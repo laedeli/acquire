@@ -358,6 +358,17 @@ func TestWhenAnEpisodeOpensToAnAutomaticGrab(t *testing.T) {
 		!autoOpen(stream, day, utc("2026-10-30T07:30:00Z"), pol) {
 		t.Error("the case does not open at 02:00 UTC")
 	}
+	if at, ok := opensLater(store.Title{}, day, utc("2026-10-30T00:30:00Z"), pol); ok {
+		t.Errorf("of a title whose holdings are unknown: %s", at)
+	}
+	held := utc("2026-10-29T00:00:00Z")
+	known := stream
+	known.Monitored, known.HoldingsAt = true, &held
+	wanted := day
+	wanted.State, wanted.Monitored = store.TargetWanted, true
+	if at, ok := opensLater(known, wanted, utc("2026-10-30T00:30:00Z"), pol); !ok || !at.Equal(utc("2026-10-30T02:00:00Z")) {
+		t.Errorf("opens later: %s %v", at, ok)
+	}
 	none := func() map[[2]int]store.Target { return nil }
 	pub := func(s string) Candidate {
 		at := utc(s)
@@ -379,7 +390,8 @@ func TestWhenAnEpisodeOpensToAnAutomaticGrab(t *testing.T) {
 
 // The feeds skip a release published before its episode aired — saying so
 // on the episode, never blocking it — and take nothing of an episode within
-// its air delay. The real episode, published after, is grabbed.
+// its air delay. The real episode, published after, is grabbed; so is the
+// one within its delay once that is over, the best of what is out then.
 func TestTheFeedsSkipWhatWasPublishedBeforeTheAirDate(t *testing.T) {
 	r := newFollowRig(t)
 	ctx := context.Background()
@@ -398,7 +410,7 @@ func TestTheFeedsSkipWhatWasPublishedBeforeTheAirDate(t *testing.T) {
 	}
 	autoGrabNew(t, r.svc, "")
 	run, err := r.svc.SyncRSS(ctx)
-	if err != nil || run.Grabbed != 0 || len(r.gw.added()) != 0 {
+	if err != nil || run.Grabbed != 0 || run.Waiting != 1 || len(r.gw.added()) != 0 {
 		t.Fatalf("the fake and an episode within its delay: %+v %v (adds %d)", run, err, len(r.gw.added()))
 	}
 	if blocked, _ := r.svc.st.BlockedFor(ctx, eps[0].ID); len(blocked) != 0 {
@@ -407,20 +419,23 @@ func TestTheFeedsSkipWhatWasPublishedBeforeTheAirDate(t *testing.T) {
 	if st := target(t, r.svc, eps[0].ID); !strings.Contains(st.Detail, "1 release(s) in a source's newest releases published before it aired") {
 		t.Errorf("E01 says nothing of the release skipped: %q", st.Detail)
 	}
-	if st := target(t, r.svc, eps[1].ID); st.State != store.TargetWanted {
-		t.Errorf("E02, aired today, grabbed within the delay: %+v", st)
+	if st := target(t, r.svc, eps[1].ID); st.State != store.TargetWanted || st.SearchOutcome != store.SearchSeen {
+		t.Errorf("E02, aired today, within the delay: %+v", st)
 	}
 
-	// The real E01 turns up; without a delay, a second E02 is grabbed too.
+	// The real E01 turns up, and a second E02; without a delay, E02 is open:
+	// the run searches it first and grabs the release seen within its delay,
+	// the better of the two, then the feeds the real E01.
 	feedSrc.add(tv("Show.Name.S01E01.1080p.WEB.h264-GRP", ago(time.Minute)), tv("Show.Name.S01E02.720p.WEB.h264-GRP", *day(0)))
 	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrabNew: true}, 0, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.svc.SyncRSS(ctx); err != nil {
-		t.Fatal(err)
+	run, err = r.svc.SyncRSS(ctx)
+	if err != nil || run.Searched != 1 || run.SearchGrabbed != 1 || run.Grabbed != 1 {
+		t.Fatalf("without a delay: %+v %v", run, err)
 	}
 	got := r.grabbed(t)
-	if got["S01E01"] != "Show.Name.S01E01.1080p.WEB.h264-GRP" || got["S01E02"] != "Show.Name.S01E02.720p.WEB.h264-GRP" {
+	if got["S01E01"] != "Show.Name.S01E01.1080p.WEB.h264-GRP" || got["S01E02"] != "Show.Name.S01E02.1080p.WEB.h264-GRP" {
 		t.Errorf("grabbed %v", got)
 	}
 }
@@ -778,7 +793,7 @@ func TestAStreamedEpisodeDatedToTheDayIsGrabbedOnceItIsOut(t *testing.T) {
 		t.Errorf("E02 opens at %s, want an hour after 21:00 in New York the evening before", at.UTC())
 	}
 	run, err := r.svc.SyncRSS(ctx)
-	if err != nil || run.Grabbed != 2 {
+	if err != nil || run.Grabbed != 2 || run.Waiting != 0 {
 		t.Fatalf("the run: %+v %v", run, err)
 	}
 	got := r.grabbed(t)
@@ -789,6 +804,78 @@ func TestAStreamedEpisodeDatedToTheDayIsGrabbedOnceItIsOut(t *testing.T) {
 	}
 	if blocked, _ := r.svc.st.BlockedFor(ctx, "series:990791:s01e003"); len(blocked) != 0 {
 		t.Errorf("the fake is blocked: %v", blocked)
+	}
+}
+
+// A release of an episode a service of the United States streams, dated to
+// the day alone, published after 21:00 in New York the evening before — no
+// fake — but before its window opens, here a day after then: the newest
+// releases do not grab it and look at it once, and it makes the episode due
+// when its window opens. Once it has, the first run that takes such an
+// episode — here the retries', though the episode was never searched —
+// searches it before any other and grabs what it finds, the release seen
+// before.
+func TestAStreamedEpisodeSeenBeforeItsWindowIsGrabbedOnceItOpens(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	f := newFakeSchedule(t, r.svc)
+	r.tmdb.set(func(t *fakeTMDB) {
+		t.series[990792] = &tmdbSeries{name: "Example Salt Meridian", status: "Returning Series", tvdb: 9907792, firstAir: day(-7),
+			countries: []string{"US"}, seasons: map[int][]tmdbEpisode{1: {{title: "One", air: day(-7)}, {title: "Two", air: day(0)}}}}
+	})
+	// E01 streamed at an hour TVmaze gives, a week ago: open, and what the
+	// feeds are read for. E02 today, as TVmaze lists it without an airtime.
+	dayAlone := map[string]any{"id": 7922, "season": 1, "number": 2, "airdate": dateOf(day(0)), "airtime": "",
+		"airstamp": day(0).Add(12 * time.Hour).Format(time.RFC3339), "runtime": 50}
+	f.set(func(f *fakeSchedule) {
+		f.shows["thetvdb=9907792"] = 592
+		f.records[592] = streamed("Example Salt Meridian", "US")
+		f.eps[592] = []map[string]any{airs(1, 1, local(-7, 3, 0, "America/New_York")), dayAlone}
+	})
+	if _, _, err := r.svc.Request(ctx, store.Wanted{TMDBID: 990792, MediaType: "series", Title: "Example Salt Meridian"}, asAdmin("admin")); err != nil {
+		t.Fatal(err)
+	}
+	r.settle(t, false)
+	const id = "series:990792:s01e002"
+	if two := target(t, r.svc, id); two.AirStamp != nil {
+		t.Fatalf("E02 has an air time: %v", two.AirStamp)
+	}
+	drop := local(-1, 21, 0, "America/New_York")
+	seen := "Example.Salt.Meridian.S01E02.1080p.WEB-DL.x265-GRP"
+	addFeed(t, r.svc, "feed", newFeedSource(t, true, tv(seen, drop.Add(10*time.Minute))))
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrabNew: true,
+		AirDelayHours: DefaultAirDelayHours, AirTimes: AirTimesTVmaze, AirDelayAfterAirstampMinutes: MaxAirDelayAfterAirstampMinutes}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Matched != 0 || run.Waiting != 1 || len(r.gw.added()) != 0 {
+		t.Fatalf("before its window: %+v %v (adds %d)", run, err, len(r.gw.added()))
+	}
+	opens := drop.Add(24 * time.Hour).UTC().Format("2006-01-02 15:04 UTC")
+	if two := target(t, r.svc, id); two.SearchOutcome != store.SearchSeen || two.NextSearchAt != nil ||
+		!strings.Contains(two.SearchDetail, seen) || !strings.Contains(two.SearchDetail, "searched first once it opens, "+opens) {
+		t.Errorf("E02, seen before its window opened: %+v", two)
+	}
+	// Still closed: the retries take nothing of it.
+	if err := r.svc.SweepRetries(ctx, 10); err != nil || len(r.gw.added()) != 0 {
+		t.Fatalf("the retries before its window: %v (adds %d)", err, len(r.gw.added()))
+	}
+
+	// Two days on, as far as E02 can tell: its window open since.
+	sqlExec(t, `UPDATE acquisition_targets SET air_date = air_date - 2, air_window_opens_at = air_window_opens_at - interval '2 days' WHERE id = $1`, id)
+	if err := r.svc.SweepRetries(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	adds := r.gw.added()
+	if len(adds) != 1 {
+		t.Fatalf("the retries once its window opened: %d adds", len(adds))
+	}
+	g, err := r.svc.st.GetTargetGrab(ctx, adds[0]["wanted_item_id"].(string))
+	if err != nil || g.Covers != "S01E02" || g.ReleaseTitle != seen || g.Via != "sweep" {
+		t.Errorf("grabbed %+v %v, want the release seen before", g, err)
+	}
+	if two := target(t, r.svc, id); two.State != store.TargetGrabbed || two.SearchOutcome != store.SearchFound {
+		t.Errorf("E02: %+v", two)
 	}
 }
 

@@ -288,6 +288,114 @@ func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 	}
 }
 
+// A release the newest releases saw before its target's window opened makes
+// the target due once it opens — one searched before and due later, at its
+// opening — and it is taken once then: claimed for one search, not due again
+// until its lease is over, by two claims at once neither twice nor by both. A
+// target in flight is not marked; a search records its outcome over the mark.
+func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	ti := streamedSeries(t, s, 990896, ScheduleStreaming, "US")
+	one, two := ti.ID+":s01e001", ti.ID+":s01e002"
+	o := DueOrder{AirDelay: 7 * 24 * time.Hour, StampDelay: time.Hour, Stamps: true}
+	opens := time.Now().Add(time.Hour).Truncate(time.Second)
+	if ok, err := s.SeenBeforeWindow(ctx, two, opens, "a release before its window opened"); !ok || err != nil {
+		t.Fatalf("marked: %v %v", ok, err)
+	}
+	tg, _ := s.GetTarget(ctx, two)
+	if tg.SearchOutcome != SearchSeen || tg.SearchDetail != "a release before its window opened" || tg.NextSearchAt != nil ||
+		tg.LastSearchAt != nil || tg.SearchFailures != 0 {
+		t.Errorf("E02 seen, never searched — due once its window opens: %+v", tg)
+	}
+	// Searched before its window — from the missing tab — and due in twelve
+	// hours: due when it opens.
+	if err := s.RecordSearch(ctx, two, SearchRecord{Outcome: SearchNone, Base: 12 * time.Hour, Max: 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.SeenBeforeWindow(ctx, two, opens, "seen again"); !ok {
+		t.Fatal("E02 not marked again")
+	}
+	if tg, _ := s.GetTarget(ctx, two); tg.SearchOutcome != SearchSeen || tg.NextSearchAt == nil || !tg.NextSearchAt.Equal(opens) ||
+		tg.LastSearchAt == nil || tg.SearchFailures != 0 {
+		t.Errorf("E02 searched before, seen: %+v", tg)
+	}
+	// Its window is not open, nor is it due: nothing to take.
+	if got, err := s.TakeSeen(ctx, 10, o); err != nil || len(got) != 0 {
+		t.Errorf("before its window: %v %v", got, err)
+	}
+	// E01, open since this morning, was searched before and is due in twelve
+	// hours; a release seen of it brings that forward.
+	if err := s.RecordSearch(ctx, one, SearchRecord{Outcome: SearchNone, Base: 12 * time.Hour, Max: 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.SeenBeforeWindow(ctx, one, time.Now().Add(-time.Minute), "seen"); !ok {
+		t.Fatal("E01 not marked")
+	}
+	got, err := s.TakeSeen(ctx, 10, o)
+	if err != nil || len(got) != 1 || got[0].ID != one || got[0].NextSearchAt == nil || got[0].NextSearchAt.Before(time.Now().Add(SeenLease-time.Minute)) {
+		t.Fatalf("taken: %+v %v", got, err)
+	}
+	if again, _ := s.TakeSeen(ctx, 10, o); len(again) != 0 {
+		t.Errorf("taken twice: %v", again)
+	}
+	if d, _ := s.DueTargetsBy(ctx, 10, o); len(d) != 0 {
+		t.Errorf("due to the sweep while taken: %v", d)
+	}
+	if err := s.RecordSearch(ctx, one, SearchRecord{Outcome: SearchFound, Again: 12 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if tg, _ := s.GetTarget(ctx, one); tg.SearchOutcome != SearchFound {
+		t.Errorf("searched: %+v", tg)
+	}
+	// In flight: not marked.
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET state = 'grabbed' WHERE id = $1`, two); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.SeenBeforeWindow(ctx, two, opens, "seen"); ok {
+		t.Error("a target in flight marked")
+	}
+
+	// Ten due at once, two claims at once: each taken by one.
+	var ids []string
+	for i := 0; i < 10; i++ {
+		x := streamedSeries(t, s, int64(990900+i), ScheduleStreaming, "US")
+		ids = append(ids, x.ID+":s01e001")
+	}
+	for _, id := range ids {
+		if ok, _ := s.SeenBeforeWindow(ctx, id, time.Now().Add(-time.Minute), "seen"); !ok {
+			t.Fatalf("%s not marked", id)
+		}
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	taken := map[string]int{}
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := s.TakeSeen(ctx, 10, o)
+			if err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, x := range got {
+				taken[x.ID]++
+			}
+		}()
+	}
+	wg.Wait()
+	if len(taken) != 10 {
+		t.Errorf("taken: %v", taken)
+	}
+	for id, n := range taken {
+		if n != 1 {
+			t.Errorf("%s taken %d times", id, n)
+		}
+	}
+}
+
 // migrateAllBut applies every embedded migration but the one named: an
 // install of the release before it.
 func migrateAllBut(t *testing.T, pool *pgxpool.Pool, name string) {

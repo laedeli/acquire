@@ -93,33 +93,59 @@ func (s *Service) OnScheduleDue(ctx context.Context, name string) error {
 // date (store.DueOrder): what turns up named for an episode before it was
 // broadcast is most often a fake, and a release published before its air date
 // is rejected and blocked for it (preAired).
+//
+// First of all it takes the targets a release in the sources' newest releases
+// was matched to before their window opened, open now (store.TakeSeen): the
+// release is looked at once by the feeds, and would otherwise wait for its
+// target's turn here. They are claimed, so neither the retries' run nor the
+// newest releases' run, which take them first too, searches them again.
 func (s *Service) SweepBacklog(ctx context.Context, limit int) error {
-	due, err := s.st.DueTargetsBy(ctx, limit, s.grabPolicy(ctx).dueOrder())
+	o := s.grabPolicy(ctx).dueOrder()
+	seen, err := s.st.TakeSeen(ctx, limit, o)
 	if err != nil {
 		return err
 	}
-	return s.sweep(ctx, "sweep", due)
+	due, err := s.st.DueTargetsBy(ctx, limit-len(seen), o)
+	s.sweep(ctx, "sweep", "sweep", append(seen, due...))
+	return err
 }
 
 // SweepRetries re-examines targets whose searches found nothing or failed and
-// whose backoff has expired.
+// whose backoff has expired. Before them it takes, as SweepBacklog does, the
+// targets a release in the sources' newest releases was matched to before
+// their window opened, open now (store.TakeSeen): it runs more often than the
+// backlog sweep, and of the runs that take them first — its own, the backlog
+// sweep's, the newest releases' — the first after a window opens searches the
+// target and grabs.
 func (s *Service) SweepRetries(ctx context.Context, limit int) error {
-	due, err := s.st.RetryableTargetsBy(ctx, limit, s.grabPolicy(ctx).dueOrder())
-	if err != nil || len(due) == 0 {
+	o := s.grabPolicy(ctx).dueOrder()
+	seen, err := s.st.TakeSeen(ctx, limit, o)
+	if err != nil {
 		return err
 	}
-	return s.sweep(ctx, "retry", due)
+	due, err := s.st.RetryableTargetsBy(ctx, limit-len(seen), o)
+	s.sweep(ctx, "retry", "sweep", append(seen, due...))
+	return err
 }
 
-// sweep searches each target and, as the policy allows, grabs.
-func (s *Service) sweep(ctx context.Context, what string, due []store.Target) error {
+// sweepRun is what a pass of the sweep did: the targets it searched, of them
+// those with releases an automatic grab may take, those without and those
+// whose search failed, what it grabbed, and why grabbing stopped for the rest
+// of the pass (stopped) or the pass did (halted).
+type sweepRun struct {
+	searched, found, empty, failed, grabbed int
+	stopped, halted                         string
+}
+
+// sweep searches each target and, as the policy allows, grabs; what names
+// the pass in its log line, via its grabs.
+func (s *Service) sweep(ctx context.Context, what, via string, due []store.Target) sweepRun {
+	var run sweepRun
 	if len(due) == 0 {
-		return nil
+		return run
 	}
 	pol := s.grabPolicy(ctx)
 	grabbing := pol.GrabsAnything()
-	var found, empty, failed, grabbed int
-	var stopped, halted string
 	// capped: grabbing stopped at downloads at once, which frees itself as
 	// downloads end. A refusal that lasts until someone acts — no client, the
 	// storage floor, no room — leaves only the target that met it due on the
@@ -134,16 +160,17 @@ func (s *Service) sweep(ctx context.Context, what string, due []store.Target) er
 		if ctx.Err() != nil {
 			break // a search cut short says nothing of its target
 		}
+		run.searched++
 		usable := s.recordSearch(ctx, t, cands, err, &pol)
 		switch {
 		case err != nil:
-			failed++
+			run.failed++
 			continue
 		case len(usable) == 0:
-			empty++
+			run.empty++
 			continue
 		}
-		found++
+		run.found++
 		if !pol.GrabsAnything() {
 			continue
 		}
@@ -158,27 +185,27 @@ func (s *Service) sweep(ctx context.Context, what string, due []store.Target) er
 			// policy takes is found again on the next sweep, as the target
 			// that met the cap is, not in twelve hours.
 			if capped {
-				s.foundButWaiting(ctx, t, stopped)
+				s.foundButWaiting(ctx, t, run.stopped)
 			}
 			continue
 		}
 		if full, why := s.slotsFull(ctx); full {
 			// Nothing more starts this run. What was found is found again on
 			// the next sweep rather than in twelve hours.
-			grabbing, stopped, capped = false, why, true
+			grabbing, run.stopped, capped = false, why, true
 			s.foundButWaiting(ctx, t, why)
 			continue
 		}
-		_, err = s.grabBest(ctx, title, t, usable, "sweep")
+		_, err = s.grabBest(ctx, title, t, usable, via)
 		var capErr atCapacity
 		var r refused
 		switch {
 		case err == nil:
-			grabbed++
+			run.grabbed++
 		case errors.As(err, &capErr), errors.As(err, &r):
 			// No slot, no room, no client: none of the rest would fare
 			// better this run.
-			grabbing, stopped, capped = false, err.Error(), errors.As(err, &capErr)
+			grabbing, run.stopped, capped = false, err.Error(), errors.As(err, &capErr)
 			s.foundButWaiting(ctx, t, err.Error())
 		default:
 			s.targetGrabFailed(ctx, t, err)
@@ -187,25 +214,25 @@ func (s *Service) sweep(ctx context.Context, what string, due []store.Target) er
 			// The gateway is not taking adds: the rest of the slice would be
 			// searched — spending the sources' allowance — for grabs that
 			// cannot be handed over. It waits for the next run.
-			halted = err.Error()
+			run.halted = err.Error()
 			break
 		}
 	}
 	line := "acquire %s: %d target(s) — %d with candidates, %d empty, %d errored, %d grabbed"
-	args := []any{what, len(due), found, empty, failed, grabbed}
-	if stopped != "" {
+	args := []any{what, len(due), run.found, run.empty, run.failed, run.grabbed}
+	if run.stopped != "" {
 		line += "; stopped grabbing: %s"
-		args = append(args, stopped)
+		args = append(args, run.stopped)
 	}
-	if halted != "" {
+	if run.halted != "" {
 		line += "; stopped: the gateway does not take grabs now: %s"
-		args = append(args, halted)
+		args = append(args, run.halted)
 	}
 	log.Printf(line, args...)
-	if grabbed > 0 {
+	if run.grabbed > 0 {
 		s.notify()
 	}
-	return nil
+	return run
 }
 
 // autoGrabAllowed reports whether the sweep may grab a target it found

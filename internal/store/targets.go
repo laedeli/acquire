@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -667,6 +668,12 @@ const (
 	SearchFound = "found" // usable releases
 	SearchNone  = "none"  // nothing usable
 	SearchError = "error" // the search itself failed
+	// SearchSeen is no search: a release of the target turned up in a
+	// source's newest releases before its window opened to an automatic
+	// grab (SeenBeforeWindow). It is due when the window opens, and taken
+	// before any other then (TakeSeen); its search records its outcome over
+	// this one.
+	SearchSeen = "seen"
 )
 
 // SearchRecord is what one search of a target found and when to look again.
@@ -706,6 +713,71 @@ func (s *Store) RecordSearch(ctx context.Context, targetID string, r SearchRecor
 		       updated_at = now()
 		 WHERE id = $1`, targetID, r.Base.Seconds(), r.Max.Seconds(), r.Outcome, clipText(r.Detail))
 	return err
+}
+
+// SeenBeforeWindow records that a release of a target turned up in a
+// source's newest releases before the target's window opened to an automatic
+// grab (SearchSeen, saying so in detail), and makes it due once the window
+// opens: a due time its last search set later than at — when the window
+// opens, as acquire tells it now — is brought forward to at; a target never
+// searched, or due by then already, keeps its own, and its window alone
+// tells when it is due — sooner, should the window come to open sooner. The
+// newest releases look at a release once, and it would otherwise wait for
+// its target's turn in the backlog. Its last search is kept, the misses
+// before reset — a release was seen. Only a wanted target no grab has
+// reserved is marked; it reports whether this one was.
+func (s *Store) SeenBeforeWindow(ctx context.Context, targetID string, at time.Time, detail string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE acquisition_targets
+		   SET search_outcome = $3, search_detail = $4, search_failures = 0,
+		       search_backoff_until = CASE WHEN search_backoff_until > $2::timestamptz THEN $2::timestamptz ELSE search_backoff_until END,
+		       updated_at = now()
+		 WHERE id = $1 AND state = 'wanted' AND reserved_by = ''`, targetID, at, SearchSeen, clipText(detail))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// SeenLease is how long a target TakeSeen claimed is not due again: its
+// search records when it is due next over it, and one cut short is due again
+// once the lease is over.
+const SeenLease = 10 * time.Minute
+
+// TakeSeen claims, for one search each, the targets a release in a source's
+// newest releases named before their window opened (SearchSeen) that are due
+// now — wanted, open to an automatic grab, as DueTargetsBy has them —, at
+// most limit: the ones never searched first, then the longest due. Each is
+// due again only after SeenLease once claimed, so of the runs that take them
+// first — the backlog sweep's, the retries', the newest releases' —, on any
+// replica, one searches it.
+func (s *Store) TakeSeen(ctx context.Context, limit int, o DueOrder) ([]Target, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		WITH due AS (
+		  SELECT a.id
+		    FROM acquisition_targets a
+		    JOIN titles t ON t.id = a.title_id
+		   WHERE `+sweepableSQL(dueParams)+`
+		     AND a.search_outcome = '`+SearchSeen+`'
+		     AND (a.search_backoff_until IS NULL OR a.search_backoff_until <= now())
+		   ORDER BY a.search_backoff_until NULLS FIRST, a.id
+		   LIMIT $1
+		     FOR UPDATE OF a SKIP LOCKED)
+		UPDATE acquisition_targets a
+		   SET search_backoff_until = now() + make_interval(secs => $5::float8), updated_at = now()
+		  FROM due
+		 WHERE a.id = due.id
+		RETURNING `+targetCols, append(o.args(limit), SeenLease.Seconds())...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out, err := scanTargets(rows)
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, err
 }
 
 // ── holdings ───────────────────────────────────────────────────────────────

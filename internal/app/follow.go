@@ -544,6 +544,8 @@ func movieState(p store.Progress, now time.Time, pol SearchSettings) (status, de
 		detail += "; searched, nothing found yet"
 	case store.SearchError:
 		detail += "; the last search failed"
+	case store.SearchSeen:
+		detail += "; a release turned up in a source's newest releases: searched first"
 	default:
 		detail += "; not searched yet"
 	}

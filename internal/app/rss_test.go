@@ -677,6 +677,111 @@ func TestEachReleaseIsLookedAtOnce(t *testing.T) {
 	}
 }
 
+// A release in the newest releases of an episode whose window has not opened
+// — within its air delay — is not grabbed, and the feeds look at it once; it
+// makes the episode due when its window opens. The first run after searches
+// it before the feeds are read, and grabs the best of what is out then — the
+// release seen before is among it. One published before its episode aired
+// makes nothing due, and says so on the episode. The backlog sweep and the
+// retries, too, take an episode so due before any other.
+func TestAReleaseSeenBeforeItsWindowIsGrabbedOnceItOpens(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	_, eps := track(t, r.svc, 990711, "Show Name", 4, true)
+	// E01 and E02 aired two days ago, open; E03 today, E04 tomorrow, within
+	// their air delay.
+	for i, d := range []int{-2, -2, 0, 1} {
+		_ = r.svc.st.SetAirWindow(ctx, eps[i].ID, day(d), 0)
+	}
+	seen := "Show.Name.S01E03.1080p.WEB.h264-GRP"
+	feedSrc := newFeedSource(t, true, tv(seen, *day(0)), tv("Show.Name.S01E04.1080p.WEB.h264-FAKE", *day(0)))
+	addFeed(t, r.svc, "feed", feedSrc)
+	autoGrabNew(t, r.svc, AirTimesOff)
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Grabbed != 0 || run.Waiting != 1 || run.Searched != 0 || len(r.gw.added()) != 0 {
+		t.Fatalf("within the air delay: %+v %v (adds %d)", run, err, len(r.gw.added()))
+	}
+	// Never searched, it is due once its window opens: 30 hours after the
+	// day.
+	three := target(t, r.svc, eps[2].ID)
+	opens := day(0).Add(30 * time.Hour).Format("2006-01-02 15:04 UTC")
+	if three.State != store.TargetWanted || three.SearchOutcome != store.SearchSeen || three.NextSearchAt != nil ||
+		!strings.Contains(three.SearchDetail, seen) || !strings.Contains(three.SearchDetail, "searched first once it opens, "+opens) {
+		t.Errorf("E03, seen before its window opened: %+v", three)
+	}
+	if four := target(t, r.svc, eps[3].ID); four.SearchOutcome != "" ||
+		!strings.Contains(four.Detail, "1 release(s) in a source's newest releases published before it aired") {
+		t.Errorf("E04, a fake seen before its window opened: %q %q", four.SearchOutcome, four.Detail)
+	}
+	// Its window still closed, nothing is searched; the feeds look at
+	// nothing twice.
+	if run, _ := r.svc.SyncRSS(ctx); run.Searched != 0 || run.New != 0 || len(r.gw.added()) != 0 {
+		t.Errorf("read again: %+v", run)
+	}
+
+	// Two days on — moved back by two days, as far as E03 can tell —, its
+	// window open since this morning.
+	sqlExec(t, `UPDATE acquisition_targets SET air_date = air_date - 2, air_window_opens_at = air_window_opens_at - interval '2 days',
+	            search_backoff_until = search_backoff_until - interval '2 days' WHERE id = $1`, eps[2].ID)
+	reads := len(feedSrc.reads())
+	run, err = r.svc.SyncRSS(ctx)
+	if err != nil || run.Searched != 1 || run.SearchGrabbed != 1 || run.New != 0 {
+		t.Fatalf("its window open: %+v %v", run, err)
+	}
+	if got := r.grabbed(t); len(got) != 1 || got["S01E03"] != seen {
+		t.Errorf("grabbed %v, want the release seen before", got)
+	}
+	if three := target(t, r.svc, eps[2].ID); three.State != store.TargetGrabbed || three.SearchOutcome != store.SearchFound {
+		t.Errorf("E03: %+v", three)
+	}
+	// Its typed search, then the feed.
+	if q := feedSrc.reads()[reads:]; len(q) < 2 || q[0].Get("ep") != "3" || q[len(q)-1].Get("q") != "" {
+		t.Errorf("the queries: %v", q)
+	}
+	for _, e := range eps[:2] {
+		if st := target(t, r.svc, e.ID); st.LastSearchAt != nil {
+			t.Errorf("%s searched by the newest releases: %+v", e.ID, st)
+		}
+	}
+
+	// The sweep takes an episode so due before one never searched.
+	if ok, err := r.svc.st.SeenBeforeWindow(ctx, eps[1].ID, time.Now().Add(-time.Minute), "seen"); !ok || err != nil {
+		t.Fatalf("E02 marked: %v %v", ok, err)
+	}
+	if err := r.svc.SweepBacklog(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if one, two := target(t, r.svc, eps[0].ID), target(t, r.svc, eps[1].ID); one.LastSearchAt != nil || two.LastSearchAt == nil ||
+		two.SearchOutcome != store.SearchNone {
+		t.Errorf("the sweep took E01 %v, E02 %v (%s)", one.LastSearchAt, two.LastSearchAt, two.SearchOutcome)
+	}
+
+	// The retries take one so due — E01, never searched, no retry at all —
+	// before one whose backoff ran out — E02, searched and due again —, which
+	// the next run takes.
+	sqlExec(t, `UPDATE acquisition_targets SET search_backoff_until = now() - interval '1 minute' WHERE id = $1`, eps[1].ID)
+	searched := target(t, r.svc, eps[1].ID).LastSearchAt
+	if searched == nil {
+		t.Fatal("E02 was never searched")
+	}
+	if ok, err := r.svc.st.SeenBeforeWindow(ctx, eps[0].ID, time.Now().Add(-time.Minute), "seen"); !ok || err != nil {
+		t.Fatalf("E01 marked: %v %v", ok, err)
+	}
+	if err := r.svc.SweepRetries(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if one, two := target(t, r.svc, eps[0].ID), target(t, r.svc, eps[1].ID); one.LastSearchAt == nil || one.SearchOutcome != store.SearchNone ||
+		two.LastSearchAt == nil || !two.LastSearchAt.Equal(*searched) {
+		t.Errorf("the retries took E01 %v (%s), E02 %v", one.LastSearchAt, one.SearchOutcome, two.LastSearchAt)
+	}
+	if err := r.svc.SweepRetries(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if two := target(t, r.svc, eps[1].ID); two.LastSearchAt == nil || !two.LastSearchAt.After(*searched) {
+		t.Errorf("the next retries did not take E02: %v", two.LastSearchAt)
+	}
+}
+
 func TestFeedsOfASource(t *testing.T) {
 	typed := indexer.Source{Caps: &indexer.Caps{TVSearch: indexer.SearchMode{Available: true}, MovieSearch: indexer.SearchMode{Available: true}}}
 	tvOnly := indexer.Source{Caps: &indexer.Caps{TVSearch: indexer.SearchMode{Available: true}}}

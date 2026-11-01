@@ -83,6 +83,14 @@ type RSSRun struct {
 	New     int `json:"new"`
 	Matched int `json:"matched"`
 	Grabbed int `json:"grabbed"`
+	// Waiting are the targets a release was matched to before their window
+	// opened to an automatic grab: due when it opens (dueAtWindow).
+	// Searched are those whose window opened since that the run searched
+	// first, as the sweep does, and SearchGrabbed what it grabbed of them
+	// (searchSeen).
+	Waiting       int `json:"waiting"`
+	Searched      int `json:"searched"`
+	SearchGrabbed int `json:"searchGrabbed"`
 	// Stopped is why grabbing stopped for the rest of the run (no slot, no
 	// room, no client); Halted why the run stopped (the gateway); Skipped why
 	// no feed was read at all, as nothing could be grabbed.
@@ -178,6 +186,18 @@ func (s *Service) SyncRSS(ctx context.Context) (RSSRun, error) {
 		s.noteRSSSkipped(why)
 		return run, nil
 	}
+	// What the feeds named before its window opened, open now, first: its
+	// search finds the release seen then, and the best of what is out now
+	// is taken. Grabbing stopped there, no feed is read.
+	switch sr := s.searchSeen(ctx, pol, &run); {
+	case sr.halted != "":
+		run.Halted = sr.halted
+		return run, nil
+	case sr.stopped != "":
+		run.Skipped = sr.stopped
+		s.noteRSSSkipped(sr.stopped)
+		return run, nil
+	}
 	var fresh []release.Release
 	seen := map[string]bool{}
 	for _, src := range sources {
@@ -217,6 +237,9 @@ func (s *Service) SyncRSS(ctx context.Context) (RSSRun, error) {
 		line := fmt.Sprintf("acquire rss-sync: %d feed(s) read (%d failed, %d left for today: their source keeps the rest of its daily limit for the sweep and searches; "+
 			"%d not read: their source has used its release downloads for today), %d release(s), %d new, %d matched to what is wanted, %d grabbed",
 			run.Feeds, run.Failed, run.Limited, run.Spent, run.Read, run.New, run.Matched, run.Grabbed)
+		if run.Waiting > 0 {
+			line += fmt.Sprintf("; %d target(s) matched before their window opened, searched first once it does", run.Waiting)
+		}
 		if run.Stopped != "" {
 			line += "; stopped grabbing: " + run.Stopped
 		}
@@ -235,8 +258,9 @@ func (s *Service) SyncRSS(ctx context.Context) (RSSRun, error) {
 	if err != nil {
 		return run, err
 	}
-	groups := s.matchFresh(ctx, m, pol, fresh, &run)
+	groups, later := s.matchFresh(ctx, m, pol, fresh, &run)
 	s.grabMatched(ctx, pol, groups, &run)
+	s.dueAtWindow(ctx, pol, later, &run)
 	return run, nil
 }
 
@@ -525,8 +549,13 @@ type matched struct {
 // for: for a series' release the first of the episodes it holds that an
 // automatic grab may take now, for a movie's its target. A season pack is
 // never grabbed on its own, nor an episode or a movie that is not out yet —
-// a release named for one before it airs is most often a fake.
-func (s *Service) matchFresh(ctx context.Context, m matcher, pol SearchSettings, fresh []release.Release, run *RSSRun) []*matched {
+// a release named for one before it airs is most often a fake. A release of
+// a target an automatic grab would take but for its window, which opens
+// later (opensLater) — of a series' release, the first of the episodes it
+// holds, when it holds none an automatic grab may take now —, is matched to
+// it in later: the target is searched first once its window opens
+// (dueAtWindow).
+func (s *Service) matchFresh(ctx context.Context, m matcher, pol SearchSettings, fresh []release.Release, run *RSSRun) (groups, later []*matched) {
 	now := s.now()
 	targets := map[string][]store.Target{}
 	targetsOf := func(titleID string) []store.Target {
@@ -540,14 +569,14 @@ func (s *Service) matchFresh(ctx context.Context, m matcher, pol SearchSettings,
 		targets[titleID] = ts
 		return ts
 	}
+	// A target is open now or opens later, never both: one key for both.
 	byTarget := map[string]*matched{}
-	var order []*matched
-	add := func(title store.Title, t store.Target, r release.Release) {
+	add := func(into *[]*matched, title store.Title, t store.Target, r release.Release) {
 		g := byTarget[t.ID]
 		if g == nil {
 			g = &matched{title: title, target: t}
 			byTarget[t.ID] = g
-			order = append(order, g)
+			*into = append(*into, g)
 		}
 		g.releases = append(g.releases, r)
 	}
@@ -563,17 +592,33 @@ func (s *Service) matchFresh(ctx context.Context, m matcher, pol SearchSettings,
 			if !ok || cov.Pack() {
 				continue
 			}
+			// After the episodes, tags only — the episode's title may come
+			// first, an extra's word in it too.
+			tagsOnly := func(t store.Target) bool {
+				return release.ExtraAfter(rest, t.EpisodeTitle) == "" && release.TagsOnly(rest, t.EpisodeTitle)
+			}
+			var waits *store.Target
+			taken := false
 			for _, t := range targetsOf(title.ID) {
-				if t.SeasonNumber != nil && t.EpisodeNumber != nil && cov.Covers(*t.SeasonNumber, *t.EpisodeNumber) &&
-					grabbableNow(title, t, now, pol) && pol.Grabs(title, t, now) {
-					// After the episodes, tags only — the episode's title may
-					// come first, an extra's word in it too.
-					if release.ExtraAfter(rest, t.EpisodeTitle) == "" && release.TagsOnly(rest, t.EpisodeTitle) {
+				if t.SeasonNumber == nil || t.EpisodeNumber == nil || !cov.Covers(*t.SeasonNumber, *t.EpisodeNumber) || !pol.Grabs(title, t, now) {
+					continue
+				}
+				if grabbableNow(title, t, now, pol) {
+					if tagsOnly(t) {
 						run.Matched++
-						add(title, t, r)
+						add(&groups, title, t, r)
 					}
+					taken = true
 					break
 				}
+				if waits == nil {
+					if _, ok := opensLater(title, t, now, pol); ok {
+						waits = &t
+					}
+				}
+			}
+			if !taken && waits != nil && tagsOnly(*waits) {
+				add(&later, title, *waits, r)
 			}
 			continue
 		}
@@ -585,27 +630,40 @@ func (s *Service) matchFresh(ctx context.Context, m matcher, pol SearchSettings,
 			continue
 		}
 		for _, t := range targetsOf(title.ID) {
-			if t.Kind == "movie" && grabbableNow(title, t, now, pol) && pol.Grabs(title, t, now) {
+			if t.Kind != "movie" || !pol.Grabs(title, t, now) {
+				continue
+			}
+			if grabbableNow(title, t, now, pol) {
 				run.Matched++
-				add(title, t, r)
+				add(&groups, title, t, r)
+			} else if _, ok := opensLater(title, t, now, pol); ok {
+				add(&later, title, t, r)
 			}
 		}
 	}
-	return order
+	return groups, later
 }
 
 // grabbableNow reports whether a target is what the sweep may grab now
-// (store's sweepable): wanted, not reserved, monitored with its title, listed
-// by TMDB, of holdings acquire knows — learned after the target was added —,
-// and open to an automatic grab (autoOpen).
+// (store's sweepable): one it may look at (sweepable), open to an automatic
+// grab (autoOpen).
 func grabbableNow(title store.Title, t store.Target, now time.Time, pol SearchSettings) bool {
+	return sweepable(title, t) && autoOpen(title, t, now, pol)
+}
+
+// sweepable reports whether the sweep may look at a target, its window aside
+// (store's sweepableSQL; a title held for an admin's approval is
+// SearchSettings.Grabs'): wanted, not reserved, monitored with its title,
+// listed by TMDB, of holdings acquire knows — learned after the target was
+// added.
+func sweepable(title store.Title, t store.Target) bool {
 	switch {
 	case t.State != store.TargetWanted, t.ReservedBy != "", !t.Monitored, !title.Monitored, !title.HoldingsKnown(), t.TMDBGoneAt != nil:
 		return false
 	case t.AddedAt != nil && t.AddedAt.After(*title.HoldingsAt):
 		return false
 	}
-	return autoOpen(title, t, now, pol)
+	return true
 }
 
 // autoOpen reports whether an automatic grab may take a target now, as
@@ -618,10 +676,28 @@ func autoOpen(title store.Title, t store.Target, now time.Time, pol SearchSettin
 	if t.WindowAt == nil {
 		return t.Kind == "movie" && !t.ReleasePending
 	}
-	if schedulePending(title, t, pol) || (pol.exactAirTimes() && t.Kind == "episode" && t.ScheduleHold != "") {
+	if schedulePending(title, t, pol) || scheduleHeld(t, pol) {
 		return false
 	}
 	return !openAt(title, t, pol).After(now)
+}
+
+// opensLater is when a target the sweep may look at (sweepable) opens to an
+// automatic grab, and whether that is after now (openAt): of one with a
+// window, neither held for the schedule source nor of a series whose air
+// times wait to be read — those open at no moment acquire knows yet.
+func opensLater(title store.Title, t store.Target, now time.Time, pol SearchSettings) (time.Time, bool) {
+	if !sweepable(title, t) || t.WindowAt == nil || schedulePending(title, t, pol) || scheduleHeld(t, pol) {
+		return time.Time{}, false
+	}
+	at := openAt(title, t, pol)
+	return at, at.After(now)
+}
+
+// scheduleHeld reports whether an episode is held for the schedule source
+// (store.Target.ScheduleHold), its air times used.
+func scheduleHeld(t store.Target, pol SearchSettings) bool {
+	return pol.exactAirTimes() && t.Kind == "episode" && t.ScheduleHold != ""
 }
 
 // schedulePending reports whether an episode waits for its series' air times
@@ -689,32 +765,9 @@ func (s *Service) grabMatched(ctx context.Context, pol SearchSettings, groups []
 		if ctx.Err() != nil {
 			return
 		}
-		profile, _ := s.ScoringProfile(ctx, g.title.ProfileID)
-		blocked, err := s.st.BlockedFor(ctx, g.target.ID)
-		if err != nil {
-			log.Printf("acquire rss-sync: blocklist of %s unreadable, not applied: %v", g.target.ID, err)
-		}
-		days := s.airDays(ctx, g.target)
-		cands := make([]Candidate, 0, len(g.releases))
-		for _, r := range g.releases {
-			c := s.candidate(r, profile, routes)
-			c.Stage, c.MatchedVia = "rss", "feed"
-			if g.target.Kind != "movie" {
-				cov := release.ParseCoverage(c.Title)
-				c.Covers, c.Pack = cov.String(), cov.Pack()
-			}
-			markRejected(&c, g.title, g.target, blocked, days, pol.exactAirTimes())
-			cands = append(cands, c)
-		}
-		sortCandidates(cands)
-		usable := s.autoCandidates(ctx, g.target, cands, &pol)
+		cands, usable := s.rankMatched(ctx, &pol, g, routes)
 		if len(usable) == 0 {
-			if n := preAiredCount(cands); n > 0 {
-				// Skipped, not blocked: the target says why it is still
-				// missing, and a person may pick the release.
-				_ = s.st.SetTargetDetail(ctx, g.target.ID, clip(fmt.Sprintf(
-					"%d release(s) in a source's newest releases published before it aired — most likely fakes, skipped", n), 300))
-			}
+			s.notePreAired(ctx, g.target, cands)
 			continue
 		}
 		if !grabbing {
@@ -726,7 +779,7 @@ func (s *Service) grabMatched(ctx context.Context, pol SearchSettings, groups []
 			s.foundButWaiting(ctx, g.target, "in a source's newest releases; "+why)
 			continue
 		}
-		_, err = s.grabBest(ctx, g.title, g.target, usable, "rss")
+		_, err := s.grabBest(ctx, g.title, g.target, usable, "rss")
 		var capErr atCapacity
 		var r refused
 		var ng *store.NotGrabbableError
@@ -746,4 +799,102 @@ func (s *Service) grabMatched(ctx context.Context, pol SearchSettings, groups []
 			return
 		}
 	}
+}
+
+// rankMatched ranks the releases a target was matched to as the sweep ranks
+// what its search finds — scored by the title's quality profile; those
+// blocked for the target, an extra and one published before the target aired
+// rejected (markRejected); the sure before the less sure — and returns them,
+// and the ones an automatic grab may take (autoCandidates).
+func (s *Service) rankMatched(ctx context.Context, pol *SearchSettings, g *matched, routes map[string]string) (cands, usable []Candidate) {
+	profile, _ := s.ScoringProfile(ctx, g.title.ProfileID)
+	blocked, err := s.st.BlockedFor(ctx, g.target.ID)
+	if err != nil {
+		log.Printf("acquire rss-sync: blocklist of %s unreadable, not applied: %v", g.target.ID, err)
+	}
+	days := s.airDays(ctx, g.target)
+	cands = make([]Candidate, 0, len(g.releases))
+	for _, r := range g.releases {
+		c := s.candidate(r, profile, routes)
+		c.Stage, c.MatchedVia = "rss", "feed"
+		if g.target.Kind != "movie" {
+			cov := release.ParseCoverage(c.Title)
+			c.Covers, c.Pack = cov.String(), cov.Pack()
+		}
+		markRejected(&c, g.title, g.target, blocked, days, pol.exactAirTimes())
+		cands = append(cands, c)
+	}
+	sortCandidates(cands)
+	return cands, s.autoCandidates(ctx, g.target, cands, pol)
+}
+
+// notePreAired says on a target nothing matched to it could be taken for how
+// many of the releases were published before it aired: skipped, not blocked
+// — the target says why it is still missing, and a person may pick one.
+func (s *Service) notePreAired(ctx context.Context, t store.Target, cands []Candidate) {
+	if n := preAiredCount(cands); n > 0 {
+		_ = s.st.SetTargetDetail(ctx, t.ID, clip(fmt.Sprintf(
+			"%d release(s) in a source's newest releases published before it aired — most likely fakes, skipped", n), 300))
+	}
+}
+
+// dueAtWindow makes each target a release was matched to before its window
+// opened (matchFresh's later) due when the window opens, and taken before
+// any other then (store.SeenBeforeWindow): by the first run after it of the
+// newest releases (searchSeen), the backlog sweep or the retries, whichever
+// comes first — its typed search finds the release again, and the best of
+// what is out then is grabbed as the sweep grabs. A feed's release is looked at once: it would
+// otherwise wait for its target's turn in the backlog. Only a release an
+// automatic grab would take once the window opens makes it due (rankMatched):
+// one the profile accepts, not blocked for the target, no extra, not
+// published before the target aired — of which the target says so, as of one
+// open now —, one episode or one short run.
+func (s *Service) dueAtWindow(ctx context.Context, pol SearchSettings, groups []*matched, run *RSSRun) {
+	if len(groups) == 0 {
+		return
+	}
+	routes := s.clientRoutes(ctx)
+	now := s.now()
+	for _, g := range groups {
+		if ctx.Err() != nil {
+			return
+		}
+		cands, usable := s.rankMatched(ctx, &pol, g, routes)
+		if len(usable) == 0 {
+			s.notePreAired(ctx, g.target, cands)
+			continue
+		}
+		at, ok := opensLater(g.title, g.target, now, pol)
+		if !ok {
+			continue
+		}
+		best := usable[0]
+		marked, err := s.st.SeenBeforeWindow(ctx, g.target.ID, at, clip(fmt.Sprintf(
+			"%d release(s) in a source's newest releases before its window opened, best %s via %s (score %d): searched first once it opens, %s",
+			len(usable), best.Title, best.Indexer, best.Score, at.UTC().Format("2006-01-02 15:04 UTC")), 300))
+		switch {
+		case err != nil:
+			log.Printf("acquire rss-sync: %s due when its window opens: %v", g.target.ID, err)
+		case marked:
+			run.Waiting++
+		}
+	}
+}
+
+// searchSeen searches the targets a release in the newest releases was
+// matched to before their window opened, open since (store.TakeSeen) — at
+// most sweepBatch a run —, and grabs as the sweep does: the release seen then
+// is among what each one's typed search finds, and the best of what is out
+// now is taken. The search is the sweep's, counted against a source's whole
+// daily limit as the sweep's are; the backlog sweep and the retries take the
+// same targets first, and whichever takes one searches it.
+func (s *Service) searchSeen(ctx context.Context, pol SearchSettings, run *RSSRun) sweepRun {
+	due, err := s.st.TakeSeen(ctx, sweepBatch, pol.dueOrder())
+	if err != nil {
+		log.Printf("acquire rss-sync: the targets whose window opened: %v", err)
+		return sweepRun{}
+	}
+	sr := s.sweep(ctx, "rss-sync, the targets matched before their window opened", "rss", due)
+	run.Searched, run.SearchGrabbed = sr.searched, sr.grabbed
+	return sr
 }
