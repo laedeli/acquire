@@ -304,7 +304,8 @@ func (s *Store) RetryableTargets(ctx context.Context, limit int) ([]Target, erro
 }
 
 // RetryableTargetsBy is RetryableTargets in the order the policy asks for, as
-// DueTargetsBy orders them.
+// DueTargetsBy orders them; as there, none a source's newest releases named
+// before its window opened (TakeSeen).
 func (s *Store) RetryableTargetsBy(ctx context.Context, limit int, o DueOrder) ([]Target, error) {
 	order := `a.search_backoff_until`
 	args := o.args(limit)
@@ -319,6 +320,7 @@ func (s *Store) RetryableTargetsBy(ctx context.Context, limit int, o DueOrder) (
 		 WHERE `+sweepableSQL(dueParams)+`
 		   AND a.search_failures > 0
 		   AND a.search_backoff_until IS NOT NULL AND a.search_backoff_until <= now()
+		   AND a.search_outcome <> '`+SearchSeen+`'
 		 ORDER BY `+order+`
 		 LIMIT $1`, args...)
 	if err != nil {

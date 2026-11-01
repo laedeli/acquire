@@ -474,7 +474,7 @@ own](#what-is-grabbed-on-its-own)) before all others — what aired recently,
 then what a request asked for —, so they do not wait their turn behind the
 old backlog. Before any of them, each run — `backlog-sweep`'s and
 `retry-failed`'s — takes the targets a source's newest releases named before
-their window opened, once it has ([before the window
+their window opened, once it has, one at a time ([before the window
 opens](#the-sources-newest-releases)). It searches each with its typed search
 and records the outcome on the target:
 
@@ -483,6 +483,7 @@ and records the outcome on the target:
 | **found** — releases an automatic grab may take | in twelve hours (on the next sweep when a grab was refused) |
 | **none** — nothing, or nothing acceptable | 30 minutes after the first miss, doubling, up to a day |
 | **error** — the search itself failed | the same backoff |
+| **seen** — no search: a source's newest releases named a release of it before its window opened | once the window opens, before any other ([before the window opens](#the-sources-newest-releases)) |
 
 So every searched target moves to the back, and the sweep works through the
 whole backlog. A release published before its target aired is taken for a
@@ -859,18 +860,24 @@ RSS feed — and matches them to what is wanted:
   profile accepts, not blocked for the target, no extra, not published
   before the target aired (of which the target says so, as of one open now),
   one episode or one short run. The target says so — its search outcome
-  `seen`, the release, and when the window opens —, and a due time its last
-  search set later is brought forward to then. Once the window is open, the
-  next run of `rss-sync` — before it reads the feeds —, `backlog-sweep` or
-  `retry-failed`, whichever comes first, searches the target before any
-  other, with its typed search, and grabs as the sweep grabs: the release
-  seen before is among what it finds, and the best of what is out then is
-  taken (its `via` is `rss` from `rss-sync`'s run, `sweep` from the others).
-  Each takes such a target for one search, so no other run — on any replica
-  — searches it too; a search cut short leaves it due again ten minutes on.
-  A run takes at most ten of them; the search is the sweep's, and counts
-  against a source's whole daily limit, as the sweep's do. Grabbing stopped
-  there — no slot, no room —, `rss-sync` reads no feed that run.
+  `seen`, the release, and when the window opens —, a due time its last
+  search set later is brought forward to then, and its misses before are
+  kept. Once the window is open, the next run of `rss-sync` — before it reads
+  the feeds —, `backlog-sweep` or `retry-failed`, whichever comes first,
+  searches the target before any other, with its typed search, and grabs as
+  the sweep grabs: the release seen before is among what it finds, and the
+  best of what is out then is taken (its `via` is `rss` from `rss-sync`'s
+  run, `sweep` from the others). A run takes them one at a time, each
+  claimed for ten minutes right before its search, so no other run — on any
+  replica — searches it meanwhile; a search cut short leaves it due again
+  once the claim is over, and a run that stops early leaves the rest
+  unclaimed, due to the next. The sweep's slices and the retries take such a
+  target no other way. A run takes at most ten of them, and `rss-sync` spends
+  at most five minutes of its run on them, so the feeds are read whatever
+  they take; the search is the sweep's, and counts against a source's whole
+  daily limit, as the sweep's do. Once grabbing stopped among them — no slot,
+  no room —, or every download slot is taken, a run claims no more of them:
+  they keep their mark for the next, and `rss-sync` reads no feed that run.
 - **A source that fails** or limits backs off as it does for any search
   ([its health](./indexers-and-nzb.md#health-backoff-and-allowances)) and fails
   nothing: the other sources are read, and its cursor stays where it was.
@@ -927,7 +934,7 @@ changed — its interval, or switched off — is left as it is.
 |---|---|---|
 | `backlog-sweep` | 30 minutes | searches ten due targets ([the sweep](#the-backlog-sweep)) — first those the newest releases named before their window opened, then the new things with `autoGrabNew` — and grabs what the policy allows |
 | `retry-failed` | 15 minutes | the same — first, as `backlog-sweep` does, those the newest releases named before their window opened — for targets whose searches found nothing or failed, once their backoff ran out |
-| `rss-sync` | 15 minutes | first searches, as the sweep does, the targets the newest releases named before their window opened, once it has — at most ten —, then reads every source's newest releases, matches them to what is wanted and grabs what the policy allows ([the newest releases](#the-sources-newest-releases)) — nothing while nothing could be grabbed; in a worker of its own |
+| `rss-sync` | 15 minutes | first searches, as the sweep does, the targets the newest releases named before their window opened, once it has — at most ten, in at most five minutes —, then reads every source's newest releases, matches them to what is wanted and grabs what the policy allows ([the newest releases](#the-sources-newest-releases)) — nothing while nothing could be grabbed; in a worker of its own |
 | `inventory-refresh` | 6 hours | reads TMDB for what runs, what ended (weekly) and the requested movies that wait (daily), at most 300 calls a run, a third kept for the series that ended or were never read ([TMDB, read again](#tmdb-read-again)), and then, outside that budget, the air times still due of every series an automatic grab may take at TVmaze, at most 2,000 calls a run ([exact air times](#exact-air-times)); in a worker of its own, which also reads every follow at once, every 15 minutes a request whose title TMDB could not be read for yet and a series whose air times TVmaze did not give, and makes a run two minutes after acquire starts |
 | `holdings-reconcile` | 6 hours | asks the catalog what the library holds ([what the library holds](#what-the-library-holds)); in a worker of its own |
 | `grab-recovery` | 1 hour | makes failed targets wanted again once their wait ran out, imports the grabs whose download finished unseen, and gives up stale grabs ([when a grab fails](#when-a-grab-fails)) |

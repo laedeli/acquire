@@ -58,6 +58,10 @@ const (
 	// rssReserve is the part of a source's daily query limit, in percent,
 	// the feeds leave to the sweep and to people's searches.
 	rssReserve = 30
+	// rssSeenTime is how long of a run the searches of the targets the feeds
+	// named before their window opened may take (searchSeen): the feeds are
+	// read after, in what is left of rssRunTime.
+	rssSeenTime = 5 * time.Minute
 )
 
 // rssLimit is the part of a source's daily query limit the feeds may spend:
@@ -190,7 +194,7 @@ func (s *Service) SyncRSS(ctx context.Context) (RSSRun, error) {
 	// What the feeds named before its window opened, open now, first: its
 	// search finds the release seen then, and the best of what is out now
 	// is taken. Grabbing stopped there, no feed is read.
-	switch sr := s.searchSeen(ctx, pol, &run); {
+	switch sr := s.searchSeen(ctx, &run); {
 	case sr.halted != "":
 		run.Halted = sr.halted
 		return run, nil
@@ -887,20 +891,27 @@ func (s *Service) dueAtWindow(ctx context.Context, pol SearchSettings, groups []
 	}
 }
 
-// searchSeen searches the targets a release in the newest releases was
-// matched to before their window opened, open since (store.TakeSeen) — at
-// most sweepBatch a run —, and grabs as the sweep does: the release seen then
-// is among what each one's typed search finds, and the best of what is out
-// now is taken. The search is the sweep's, counted against a source's whole
-// daily limit as the sweep's are; the backlog sweep and the retries take the
-// same targets first, and whichever takes one searches it.
-func (s *Service) searchSeen(ctx context.Context, pol SearchSettings, run *RSSRun) sweepRun {
-	due, err := s.st.TakeSeen(ctx, sweepBatch, pol.dueOrder())
-	if err != nil {
-		log.Printf("acquire rss-sync: the targets whose window opened: %v", err)
-		return sweepRun{}
+// searchSeen searches, before the feeds are read, the targets a release in
+// the newest releases was matched to before their window opened, open since,
+// and grabs as the sweep does (sweepPass.seen): the release seen then is
+// among what each one's typed search finds, and the best of what is out now
+// is taken. A run searches at most sweepBatch of them, for at most its
+// seenPerRun — the feeds are read after, whatever the searches take —, each
+// claimed right before its search. The search is the sweep's, counted against
+// a source's whole daily limit as the sweep's are; the backlog sweep and the
+// retries take the same targets first, and whichever claims one searches it.
+func (s *Service) searchSeen(ctx context.Context, run *RSSRun) sweepRun {
+	p := s.newPass(ctx, "rss-sync, the targets matched before their window opened", "rss")
+	limit := s.timing.seenPerRun
+	if limit <= 0 {
+		limit = rssSeenTime
 	}
-	sr := s.sweep(ctx, "rss-sync, the targets matched before their window opened", "rss", due)
+	sctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	if _, _, err := p.seen(sctx, sweepBatch, p.pol.dueOrder()); err != nil && sctx.Err() == nil {
+		log.Printf("acquire rss-sync: the targets whose window opened: %v", err)
+	}
+	sr := p.end()
 	run.Searched, run.SearchGrabbed = sr.searched, sr.grabbed
 	return sr
 }

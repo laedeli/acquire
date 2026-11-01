@@ -45,10 +45,13 @@ type searchTiming struct {
 	manualDeadline  time.Duration
 	manualPerSource time.Duration
 	typedPerSource  time.Duration
+	// seenPerRun bounds a run of the newest releases' searches of the
+	// targets it named before their window opened (rssSeenTime).
+	seenPerRun time.Duration
 }
 
 var defaultTiming = searchTiming{
-	manualDeadline: manualDeadline, manualPerSource: manualPerSource, typedPerSource: typedPerSource,
+	manualDeadline: manualDeadline, manualPerSource: manualPerSource, typedPerSource: typedPerSource, seenPerRun: rssSeenTime,
 }
 
 var (

@@ -782,6 +782,208 @@ func TestAReleaseSeenBeforeItsWindowIsGrabbedOnceItOpens(t *testing.T) {
 	}
 }
 
+// A target the newest releases named before its window opened is claimed
+// right before its search, not with the rest of a pass: a pass the gateway
+// stops leaves the next one unclaimed, due to the run after. In a pass, those
+// come before the due targets of the backlog.
+func TestASeenTargetIsClaimedRightBeforeItsSearch(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	_, eps := track(t, r.svc, 990712, "Show Name", 3, true)
+	feedSrc := newFeedSource(t, true, tv("Show.Name.S01E02.1080p.WEB.h264-GRP", ago(time.Hour)), tv("Show.Name.S01E03.1080p.WEB.h264-GRP", ago(time.Hour)))
+	addFeed(t, r.svc, "feed", feedSrc)
+	autoGrabNew(t, r.svc, AirTimesOff)
+	for _, e := range eps[1:] {
+		if ok, err := r.svc.st.SeenBeforeWindow(ctx, e.ID, time.Now().Add(-time.Minute), "seen"); !ok || err != nil {
+			t.Fatalf("%s marked: %v %v", e.ID, ok, err)
+		}
+	}
+	r.gw.mu.Lock()
+	r.gw.addStatus = 503
+	r.gw.mu.Unlock()
+	if err := r.svc.SweepBacklog(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	two, three := target(t, r.svc, eps[1].ID), target(t, r.svc, eps[2].ID)
+	if two.LastSearchAt == nil || three.LastSearchAt != nil || three.SearchOutcome != store.SearchSeen || three.NextSearchAt != nil {
+		t.Errorf("the gateway stopped the pass after E02: E02 %v, E03 %v %q %v", two.LastSearchAt, three.LastSearchAt, three.SearchOutcome, three.NextSearchAt)
+	}
+	if one := target(t, r.svc, eps[0].ID); one.LastSearchAt != nil {
+		t.Errorf("E01 searched in a pass the gateway stopped: %v", one.LastSearchAt)
+	}
+	// The gateway back: E03 first, then the due E01.
+	r.gw.mu.Lock()
+	r.gw.addStatus = 0
+	r.gw.mu.Unlock()
+	reads := len(feedSrc.reads())
+	if err := r.svc.SweepBacklog(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if q := feedSrc.reads()[reads:]; len(q) < 2 || q[0].Get("ep") != "3" || q[1].Get("ep") != "1" {
+		t.Errorf("the searches: %v", q)
+	}
+	if three := target(t, r.svc, eps[2].ID); three.State != store.TargetGrabbed {
+		t.Errorf("E03: %+v", three)
+	}
+}
+
+// A run of the newest releases searches at most ten of the targets it named
+// before their window opened, and only for its own share of the run: with
+// none left, it reads the feeds all the same. Once grabbing stopped among
+// those — every download slot taken —, it claims no more of them, and reads
+// no feed: they keep their mark for the next run.
+func TestTheNewestReleasesSearchTheTargetsSeenBeforeTheirWindowWithinBounds(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	_, eps := track(t, r.svc, 990713, "Show Name", 12, true)
+	feedSrc := newFeedSource(t, true, tv("Show.Name.S01E12.1080p.WEB.h264-GRP", ago(time.Hour)))
+	addFeed(t, r.svc, "feed", feedSrc)
+	autoGrabNew(t, r.svc, AirTimesOff)
+	for _, e := range eps[:11] {
+		if ok, _ := r.svc.st.SeenBeforeWindow(ctx, e.ID, time.Now().Add(-time.Minute), "seen"); !ok {
+			t.Fatalf("%s not marked", e.ID)
+		}
+	}
+	// No time for them: none searched, the feeds read, E12 grabbed.
+	r.svc.timing.seenPerRun = time.Nanosecond
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Searched != 0 || run.Feeds == 0 || run.Grabbed != 1 {
+		t.Fatalf("without time for them: %+v %v", run, err)
+	}
+	if one := target(t, r.svc, eps[0].ID); one.SearchOutcome != store.SearchSeen || one.NextSearchAt != nil {
+		t.Errorf("E01 claimed: %q %v", one.SearchOutcome, one.NextSearchAt)
+	}
+	// Time enough: ten of the eleven.
+	r.svc.timing.seenPerRun = time.Minute
+	run, err = r.svc.SyncRSS(ctx)
+	if err != nil || run.Searched != 10 {
+		t.Fatalf("with time: %+v %v", run, err)
+	}
+	left := 0
+	for _, e := range eps[:11] {
+		if target(t, r.svc, e.ID).SearchOutcome == store.SearchSeen {
+			left++
+		}
+	}
+	if left != 1 {
+		t.Errorf("%d left seen, want 1", left)
+	}
+}
+
+// Once a grab of the targets the newest releases named before their window
+// opened takes the last download slot, the run claims no more of them and
+// reads no feed: the next one, seen too, keeps its mark, and the release in
+// the feed is left for a run that can grab it.
+func TestNoFeedIsReadOnceTheTargetsSeenBeforeTheirWindowFilledTheSlots(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	_, eps := track(t, r.svc, 990714, "Show Name", 3, true)
+	feedSrc := newFeedSource(t, true, tv("Show.Name.S01E01.1080p.WEB.h264-GRP", ago(time.Hour)), tv("Show.Name.S01E02.1080p.WEB.h264-GRP", ago(time.Hour)),
+		tv("Show.Name.S01E03.1080p.WEB.h264-GRP", ago(time.Hour)))
+	addFeed(t, r.svc, "feed", feedSrc)
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 1, AutoGrabNew: true,
+		AirDelayHours: DefaultAirDelayHours, AirTimes: AirTimesOff}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range eps[:2] {
+		if ok, _ := r.svc.st.SeenBeforeWindow(ctx, e.ID, time.Now().Add(-time.Minute), "seen"); !ok {
+			t.Fatalf("%s not marked", e.ID)
+		}
+	}
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.SearchGrabbed != 1 || run.Feeds != 0 || run.Skipped == "" {
+		t.Fatalf("the run: %+v %v", run, err)
+	}
+	if two := target(t, r.svc, eps[1].ID); two.SearchOutcome != store.SearchSeen || two.LastSearchAt != nil || two.NextSearchAt != nil {
+		t.Errorf("E02 after the slots filled: %q %v %v", two.SearchOutcome, two.LastSearchAt, two.NextSearchAt)
+	}
+	for _, q := range feedSrc.reads() {
+		if q.Get("q") == "" {
+			t.Errorf("a feed was read: %v", q)
+		}
+	}
+}
+
+// A release of several episodes is for the first of them an automatic grab
+// may take now: of one it holds whose window opens later — before that one
+// in the season —, it makes nothing due, even when nothing of it can be
+// grabbed for the open one (blocked for it).
+func TestAReleaseForAnOpenEpisodeMakesNoOtherItHoldsDue(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	_, eps := track(t, r.svc, 990715, "Show Name", 2, true)
+	// E01 aired yesterday, within a two days' wait; E02 two days ago, past it.
+	_ = r.svc.st.SetAirWindow(ctx, eps[0].ID, day(-1), 0)
+	name := "Show.Name.S01E01E02.1080p.WEB.h264-GRP"
+	if err := r.svc.st.Block(ctx, name, eps[1].ID, "feed", "failed before", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	addFeed(t, r.svc, "feed", newFeedSource(t, true, tv(name, ago(time.Hour))))
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrabNew: true,
+		AirDelayHours: 48, AirTimes: AirTimesOff}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Matched != 1 || run.Grabbed != 0 || run.Waiting != 0 {
+		t.Fatalf("the run: %+v %v", run, err)
+	}
+	if one := target(t, r.svc, eps[0].ID); one.SearchOutcome == store.SearchSeen {
+		t.Errorf("E01 made due by a release matched to E02: %q", one.SearchDetail)
+	}
+}
+
+// A requested movie is due once its window opens too, when a release of it
+// turns up in the newest releases before: within its air delay, it is not
+// grabbed, and once the delay is over the retries search it and grab what
+// they find, the release seen before.
+func TestAMovieSeenBeforeItsWindowIsGrabbedOnceItOpens(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	release := func(d int) map[string]any {
+		return map[string]any{"results": []map[string]any{{"iso_3166_1": "US",
+			"release_dates": []map[string]any{{"type": 4, "release_date": day(d).Format(time.RFC3339)}}}}}
+	}
+	r.tmdb.set(func(f *fakeTMDB) {
+		f.movies[990101] = map[string]any{"id": 990101, "title": "Example Brass Film", "status": "Released", "release_date": "2026-09-11",
+			"imdb_id": "tt99009101", "release_dates": release(-7)}
+		f.movies[990102] = map[string]any{"id": 990102, "title": "Example Slate Film", "status": "Released", "release_date": "2026-09-11",
+			"imdb_id": "tt99009102", "release_dates": release(-1)}
+	})
+	for _, m := range []store.Wanted{{TMDBID: 990101, MediaType: "movie", Title: "Example Brass Film", Year: 2026},
+		{TMDBID: 990102, MediaType: "movie", Title: "Example Slate Film", Year: 2026}} {
+		if _, _, err := r.svc.Request(ctx, m, asAdmin("friend")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.settle(t, false)
+	seen := "Example.Slate.Film.2026.1080p.WEB-DL.x264-GRP"
+	addFeed(t, r.svc, "feed", newFeedSource(t, true, film(seen, ago(time.Hour))))
+	// Two days' wait after the day a movie comes out: the one out a week ago
+	// is open, and the feed is read for it; yesterday's is not.
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrabNew: true,
+		AirDelayHours: 48, AirTimes: AirTimesOff}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Grabbed != 0 || run.Waiting != 1 || len(r.gw.added()) != 0 {
+		t.Fatalf("within its delay: %+v %v", run, err)
+	}
+	if m := target(t, r.svc, "movie:990102:movie"); m.SearchOutcome != store.SearchSeen || !strings.Contains(m.SearchDetail, seen) {
+		t.Errorf("the movie, seen before its window opened: %q %q", m.SearchOutcome, m.SearchDetail)
+	}
+	sqlExec(t, `UPDATE acquisition_targets SET air_date = air_date - 2, air_window_opens_at = air_window_opens_at - interval '2 days' WHERE id = 'movie:990102:movie'`)
+	if err := r.svc.SweepRetries(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	adds := r.gw.added()
+	if len(adds) != 1 {
+		t.Fatalf("once open: %d adds", len(adds))
+	}
+	if g, err := r.svc.st.GetTargetGrab(ctx, adds[0]["wanted_item_id"].(string)); err != nil || g.ReleaseTitle != seen || g.Via != "sweep" {
+		t.Errorf("grabbed %+v %v", g, err)
+	}
+}
+
 func TestFeedsOfASource(t *testing.T) {
 	typed := indexer.Source{Caps: &indexer.Caps{TVSearch: indexer.SearchMode{Available: true}, MovieSearch: indexer.SearchMode{Available: true}}}
 	tvOnly := indexer.Source{Caps: &indexer.Caps{TVSearch: indexer.SearchMode{Available: true}}}

@@ -658,7 +658,9 @@ func (s *Store) DueTargets(ctx context.Context, limit int) ([]Target, error) {
 	return s.DueTargetsBy(ctx, limit, DueOrder{})
 }
 
-// DueTargetsBy is DueTargets in the order the policy asks for (DueOrder).
+// DueTargetsBy is DueTargets in the order the policy asks for (DueOrder). A
+// target a source's newest releases named before its window opened is none
+// of them: it is searched once claimed (TakeSeen).
 func (s *Store) DueTargetsBy(ctx context.Context, limit int, o DueOrder) ([]Target, error) {
 	order := `a.last_search_at NULLS FIRST, a.air_window_opens_at NULLS FIRST, a.id`
 	args := o.args(limit)
@@ -672,6 +674,7 @@ func (s *Store) DueTargetsBy(ctx context.Context, limit int, o DueOrder) ([]Targ
 		  JOIN titles t ON t.id = a.title_id
 		 WHERE `+sweepableSQL(dueParams)+`
 		   AND (a.search_backoff_until IS NULL OR a.search_backoff_until <= now())
+		   AND a.search_outcome <> '`+SearchSeen+`'
 		 ORDER BY `+order+`
 		 LIMIT $1`, args...)
 	if err != nil {
@@ -714,9 +717,10 @@ const (
 	SearchError = "error" // the search itself failed
 	// SearchSeen is no search: a release of the target turned up in a
 	// source's newest releases before its window opened to an automatic
-	// grab (SeenBeforeWindow). It is due when the window opens, and taken
-	// before any other then (TakeSeen); its search records its outcome over
-	// this one.
+	// grab (SeenBeforeWindow). It is due when the window opens, and claimed
+	// before any other then, one at a time (TakeSeen) — the sweep's due
+	// targets and the retries' are never it —; its search records its
+	// outcome over this one.
 	SearchSeen = "seen"
 )
 
@@ -767,13 +771,13 @@ func (s *Store) RecordSearch(ctx context.Context, targetID string, r SearchRecor
 // searched, or due by then already, keeps its own, and its window alone
 // tells when it is due — sooner, should the window come to open sooner. The
 // newest releases look at a release once, and it would otherwise wait for
-// its target's turn in the backlog. Its last search is kept, the misses
-// before reset — a release was seen. Only a wanted target no grab has
-// reserved is marked; it reports whether this one was.
+// its target's turn in the backlog. Its last search is kept, and the misses
+// before it: the backoff of a miss to come grows from them. Only a wanted
+// target no grab has reserved is marked; it reports whether this one was.
 func (s *Store) SeenBeforeWindow(ctx context.Context, targetID string, at time.Time, detail string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE acquisition_targets
-		   SET search_outcome = $3, search_detail = $4, search_failures = 0,
+		   SET search_outcome = $3, search_detail = $4,
 		       search_backoff_until = CASE WHEN search_backoff_until > $2::timestamptz THEN $2::timestamptz ELSE search_backoff_until END,
 		       updated_at = now()
 		 WHERE id = $1 AND state = 'wanted' AND reserved_by = ''`, targetID, at, SearchSeen, clipText(detail))
@@ -783,9 +787,10 @@ func (s *Store) SeenBeforeWindow(ctx context.Context, targetID string, at time.T
 	return tag.RowsAffected() > 0, nil
 }
 
-// SeenLease is how long a target TakeSeen claimed is not due again: its
-// search records when it is due next over it, and one cut short is due again
-// once the lease is over.
+// SeenLease is how long a target TakeSeen claimed is not due again: a claim
+// is taken right before its target's search, which records when it is due
+// next over it — a search cut short leaves it due again once the lease is
+// over. One search and its grab fit in it many times over.
 const SeenLease = 10 * time.Minute
 
 // TakeSeen claims, for one search each, the targets a release in a source's

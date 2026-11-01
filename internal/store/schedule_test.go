@@ -313,9 +313,11 @@ func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 
 // A release the newest releases saw before its target's window opened makes
 // the target due once it opens — one searched before and due later, at its
-// opening — and it is taken once then: claimed for one search, not due again
-// until its lease is over, by two claims at once neither twice nor by both. A
-// target in flight is not marked; a search records its outcome over the mark.
+// opening, its misses kept — and it is taken once then: claimed for one
+// search, due again ten minutes on, by two claims at once neither twice nor by
+// both; the sweep's due targets and the retries' are never such a target,
+// claimed or not. A target in flight, or reserved by a grab, is not marked; a
+// search records its outcome over the mark.
 func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -332,7 +334,7 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 		t.Errorf("E02 seen, never searched — due once its window opens: %+v", tg)
 	}
 	// Searched before its window — from the missing tab — and due in twelve
-	// hours: due when it opens.
+	// hours: due when it opens, its miss kept.
 	if err := s.RecordSearch(ctx, two, SearchRecord{Outcome: SearchNone, Base: 12 * time.Hour, Max: 24 * time.Hour}); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +342,7 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 		t.Fatal("E02 not marked again")
 	}
 	if tg, _ := s.GetTarget(ctx, two); tg.SearchOutcome != SearchSeen || tg.NextSearchAt == nil || !tg.NextSearchAt.Equal(opens) ||
-		tg.LastSearchAt == nil || tg.SearchFailures != 0 {
+		tg.LastSearchAt == nil || tg.SearchFailures != 1 {
 		t.Errorf("E02 searched before, seen: %+v", tg)
 	}
 	// Its window is not open, nor is it due: nothing to take.
@@ -348,22 +350,29 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 		t.Errorf("before its window: %v %v", got, err)
 	}
 	// E01, open since this morning, was searched before and is due in twelve
-	// hours; a release seen of it brings that forward.
+	// hours; a release seen of it brings that forward. Neither the sweep's
+	// due targets nor the retries' are it — only a claim.
 	if err := s.RecordSearch(ctx, one, SearchRecord{Outcome: SearchNone, Base: 12 * time.Hour, Max: 24 * time.Hour}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := s.SeenBeforeWindow(ctx, one, time.Now().Add(-time.Minute), "seen"); !ok {
 		t.Fatal("E01 not marked")
 	}
+	if d, _ := s.DueTargetsBy(ctx, 10, o); len(d) != 0 {
+		t.Errorf("due to the sweep: %v", d)
+	}
+	if d, _ := s.RetryableTargetsBy(ctx, 10, o); len(d) != 0 {
+		t.Errorf("due to the retries: %v", d)
+	}
 	got, err := s.TakeSeen(ctx, 10, o)
-	if err != nil || len(got) != 1 || got[0].ID != one || got[0].NextSearchAt == nil || got[0].NextSearchAt.Before(time.Now().Add(SeenLease-time.Minute)) {
+	if err != nil || len(got) != 1 || got[0].ID != one || got[0].NextSearchAt == nil {
 		t.Fatalf("taken: %+v %v", got, err)
+	}
+	if lease := time.Until(*got[0].NextSearchAt); lease < 9*time.Minute || lease > 11*time.Minute {
+		t.Errorf("claimed for %s, want ten minutes", lease)
 	}
 	if again, _ := s.TakeSeen(ctx, 10, o); len(again) != 0 {
 		t.Errorf("taken twice: %v", again)
-	}
-	if d, _ := s.DueTargetsBy(ctx, 10, o); len(d) != 0 {
-		t.Errorf("due to the sweep while taken: %v", d)
 	}
 	if err := s.RecordSearch(ctx, one, SearchRecord{Outcome: SearchFound, Again: 12 * time.Hour}); err != nil {
 		t.Fatal(err)
@@ -371,12 +380,21 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 	if tg, _ := s.GetTarget(ctx, one); tg.SearchOutcome != SearchFound {
 		t.Errorf("searched: %+v", tg)
 	}
-	// In flight: not marked.
-	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET state = 'grabbed' WHERE id = $1`, two); err != nil {
+	// Reserved by a grab, or in flight: not marked.
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET reserved_by = 'grab-1' WHERE id = $1`, two); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.SeenBeforeWindow(ctx, two, opens, "seen"); ok {
+	if ok, _ := s.SeenBeforeWindow(ctx, two, opens, "seen while reserved"); ok {
+		t.Error("a target reserved by a grab marked")
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET reserved_by = '', state = 'grabbed' WHERE id = $1`, two); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.SeenBeforeWindow(ctx, two, opens, "seen in flight"); ok {
 		t.Error("a target in flight marked")
+	}
+	if tg, _ := s.GetTarget(ctx, two); tg.SearchDetail != "seen again" {
+		t.Errorf("E02 marked meanwhile: %q", tg.SearchDetail)
 	}
 
 	// Ten due at once, two claims at once: each taken by one.
@@ -416,6 +434,45 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 		if n != 1 {
 			t.Errorf("%s taken %d times", id, n)
 		}
+	}
+}
+
+// A claim another run holds, not committed yet, is skipped — neither waited
+// for nor taken twice: the claim takes the rest, and once the other commits,
+// nothing is left to take.
+func TestAClaimInFlightIsSkipped(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	a := streamedSeries(t, s, 991001, ScheduleStreaming, "US")
+	b := streamedSeries(t, s, 991002, ScheduleStreaming, "US")
+	o := DueOrder{AirDelay: 7 * 24 * time.Hour, StampDelay: time.Hour, Stamps: true}
+	for _, id := range []string{a.ID + ":s01e001", b.ID + ":s01e001"} {
+		if ok, err := s.SeenBeforeWindow(ctx, id, time.Now().Add(-time.Minute), "seen"); !ok || err != nil {
+			t.Fatalf("%s: %v %v", id, ok, err)
+		}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE acquisition_targets SET search_backoff_until = now() + interval '10 minutes' WHERE id = $1`, a.ID+":s01e001"); err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	got, err := s.TakeSeen(cctx, 10, o)
+	if err != nil {
+		t.Fatalf("waited for the other claim: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != b.ID+":s01e001" {
+		t.Fatalf("taken %+v, want the other alone", got)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.TakeSeen(ctx, 10, o); len(again) != 0 {
+		t.Fatalf("taken twice: %+v", again)
 	}
 }
 
