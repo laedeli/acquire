@@ -8,6 +8,7 @@
 package zones
 
 import (
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -134,6 +135,27 @@ func Drop(day time.Time, country string) (at time.Time, loc *time.Location, ok b
 		return time.Time{}, nil, false
 	}
 	return d.earliest.on(day, loc), loc, true
+}
+
+// DropRule is Drop's rule of one country, as the store writes it in SQL: a
+// streaming service of Country puts an episode out at Hour, Days from the
+// day it is dated, in Zone (the zone database's name of byCountry's zone), at
+// the earliest.
+type DropRule struct {
+	Country, Zone string
+	Days, Hour    int
+}
+
+// DropRules are the countries Drop knows a rule of, by their codes.
+func DropRules() []DropRule {
+	out := make([]DropRule, 0, len(drops))
+	for code, d := range drops {
+		if Country(code) != nil {
+			out = append(out, DropRule{Country: code, Zone: byCountry[code], Days: d.earliest.days, Hour: d.earliest.hour})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Country < out[j].Country })
+	return out
 }
 
 // UsualDrop is when most streaming services of country put out an episode

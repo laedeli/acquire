@@ -234,8 +234,10 @@ func TestWhenAReleaseIsPublishedTooEarly(t *testing.T) {
 	}
 
 	// When an automatic grab may take them: an hour after the broadcast
-	// ended, an hour after it streams; dated to the day, the air delay after
-	// it; nothing of a series whose air times were never read.
+	// ended, an hour after it streams; streamed from the United States and
+	// dated to the day, an hour after 21:00 in New York the evening before; a
+	// broadcast dated to the day, the air delay after it; nothing of a series
+	// whose air times were never read.
 	pol := SearchSettings{AirTimes: AirTimesTVmaze, AirDelayHours: 30, AirDelayAfterAirstampMinutes: 60}
 	read := time.Now()
 	us.ScheduleAt, stream.ScheduleAt = &read, &read
@@ -250,7 +252,8 @@ func TestWhenAReleaseIsPublishedTooEarly(t *testing.T) {
 		{"a broadcast", us, episode, stamp.Add(2 * time.Hour)},
 		{"a half-hour broadcast", us, half, stamp.Add(90 * time.Minute)},
 		{"streamed", stream, episode, stamp.Add(time.Hour)},
-		{"dated to the day", stream, dayOnly, day(-2).Add(30 * time.Hour)},
+		{"streamed, dated to the day", stream, dayOnly, local(-3, 22, 0, "America/New_York")},
+		{"a broadcast dated to the day", us, dayOnly, day(-2).Add(30 * time.Hour)},
 	} {
 		if got := openAt(tc.title, tc.target, pol); !got.Equal(tc.want) {
 			t.Errorf("%s opens at %s, want %s", tc.name, got.UTC(), tc.want.UTC())
@@ -270,6 +273,107 @@ func TestWhenAReleaseIsPublishedTooEarly(t *testing.T) {
 	pol.AirTimes = AirTimesOff
 	if !autoOpen(never, episode, time.Now(), pol) || !autoOpen(us, held, time.Now(), pol) {
 		t.Error("with air times off, an episode waits for them")
+	}
+}
+
+// When an episode opens to an automatic grab. Of a series streamed that
+// TVmaze dates to the day alone — as it lists one whose airstamp has no
+// airtime —, an hour after the earliest a streaming service of its country
+// puts it out: in the United States 21:00 in New York the evening before
+// (01:00 UTC in summer time, 02:00 in winter), so on 30 October 02:00 UTC,
+// not 31 October 06:00 UTC, the air delay after the day. The country is its
+// service's, else the first TMDB names; a later day of TVmaze's tells; a
+// window that opens later holds. Dated to the minute, a broadcast, a movie,
+// air times off, and a country without such an hour — or none — are as
+// they were.
+func TestWhenAnEpisodeOpensToAnAutomaticGrab(t *testing.T) {
+	utc := func(s string) time.Time {
+		at, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	date := func(s string) *time.Time {
+		d := utc(s + "T00:00:00Z")
+		return &d
+	}
+	read := time.Now()
+	series := func(kind, country string, countries ...string) store.Title {
+		return store.Title{Kind: "series", ScheduleKind: kind, ScheduleCountry: country, Countries: countries,
+			ScheduleAt: &read, ScheduleVersion: store.ScheduleVersion}
+	}
+	season, ep := 1, 1
+	episode := func(day string) store.Target {
+		return store.Target{Kind: "episode", SeasonNumber: &season, EpisodeNumber: &ep, AirDate: date(day), WindowAt: date(day)}
+	}
+	stamped := episode("2026-10-30")
+	stamped.AirStamp = ptr(utc("2026-10-30T07:00:00Z"))
+	moved := episode("2026-10-30")
+	moved.ScheduleDay = date("2026-11-02")
+	graced := episode("2026-10-30")
+	graced.WindowAt = ptr(utc("2026-10-30T06:00:00Z"))
+	movie := store.Target{Kind: "movie", AirDate: date("2026-10-30"), WindowAt: date("2026-10-30"), ReleaseKind: "digital", ReleaseCountry: "US"}
+	stream := series(store.ScheduleStreaming, "US", "US")
+	pol := SearchSettings{AirTimes: AirTimesTVmaze, AirDelayHours: 30, AirDelayAfterAirstampMinutes: 60}
+	off := pol
+	off.AirTimes = AirTimesOff
+	now := pol
+	now.AirDelayAfterAirstampMinutes = 0
+	for _, tc := range []struct {
+		name   string
+		title  store.Title
+		target store.Target
+		pol    SearchSettings
+		want   string
+	}{
+		{"streamed from the US, dated to the day", stream, episode("2026-10-30"), pol, "2026-10-30T02:00:00Z"},
+		{"... by a service everywhere, a series from the US", series(store.ScheduleStreaming, "", "US", "GB"), episode("2026-10-30"), pol, "2026-10-30T02:00:00Z"},
+		{"... without a wait after it streams", stream, episode("2026-10-30"), now, "2026-10-30T01:00:00Z"},
+		{"... in winter", stream, episode("2026-12-04"), pol, "2026-12-04T03:00:00Z"},
+		{"... TVmaze's later day, after the clocks turned", stream, moved, pol, "2026-11-02T03:00:00Z"},
+		{"... a window that opens later", stream, graced, pol, "2026-10-30T06:00:00Z"},
+		{"... air times off", stream, episode("2026-10-30"), off, "2026-10-31T06:00:00Z"},
+		{"streamed, dated to the minute", stream, stamped, pol, "2026-10-30T08:00:00Z"},
+		{"streamed from a country without a drop hour", series(store.ScheduleStreaming, "DE", "DE"), episode("2026-10-30"), pol, "2026-10-31T06:00:00Z"},
+		{"streamed by a service everywhere, a series from there", series(store.ScheduleStreaming, "", "GB", "US"), episode("2026-10-30"), pol, "2026-10-31T06:00:00Z"},
+		{"streamed, no country at all", series(store.ScheduleStreaming, ""), episode("2026-10-30"), pol, "2026-10-31T06:00:00Z"},
+		{"a broadcast dated to the day", series(store.ScheduleBroadcast, "US", "US"), episode("2026-10-30"), pol, "2026-10-31T06:00:00Z"},
+		{"a broadcast dated to the minute", series(store.ScheduleBroadcast, "US", "US"), stamped, pol, "2026-10-30T09:00:00Z"},
+		{"a series TVmaze names neither network nor service of", series("", "", "US"), episode("2026-10-30"), pol, "2026-10-31T06:00:00Z"},
+		{"a requested movie", store.Title{Kind: "movie", Countries: []string{"US"}}, movie, pol, "2026-10-31T06:00:00Z"},
+	} {
+		if got := openAt(tc.title, tc.target, tc.pol); !got.Equal(utc(tc.want)) {
+			t.Errorf("%s: opens at %s, want %s", tc.name, got.UTC().Format(time.RFC3339), tc.want)
+		}
+	}
+
+	// The case: a US service, the episode dated 30 October to the day alone,
+	// its releases from 07:21 UTC. Open from 02:00 UTC; the releases are no
+	// fakes and sure; one from 19:00 in New York the evening before is a fake,
+	// one from 23:00 there before most services put it out, taken after the
+	// others.
+	day := episode("2026-10-30")
+	if autoOpen(stream, day, utc("2026-10-30T01:59:00Z"), pol) || !autoOpen(stream, day, utc("2026-10-30T02:00:00Z"), pol) ||
+		!autoOpen(stream, day, utc("2026-10-30T07:30:00Z"), pol) {
+		t.Error("the case does not open at 02:00 UTC")
+	}
+	none := func() map[[2]int]store.Target { return nil }
+	pub := func(s string) Candidate {
+		at := utc(s)
+		return Candidate{Title: "Example.Lantern.Quay.S01E01.1080p.WEB-DL.x265-GRP", PubDate: &at}
+	}
+	if why := preAired(pub("2026-10-30T07:21:00Z"), stream, day, none, true); why != "" {
+		t.Errorf("a release of 07:21 UTC: %s", why)
+	}
+	if why := earlyStream(pub("2026-10-30T07:21:00Z"), stream, day, true); why != "" {
+		t.Errorf("a release of 07:21 UTC is less sure: %s", why)
+	}
+	if why := preAired(pub("2026-10-29T23:00:00Z"), stream, day, none, true); !strings.Contains(why, "most likely a fake") {
+		t.Errorf("a release of 19:00 in New York the evening before: %q", why)
+	}
+	if why := earlyStream(pub("2026-10-30T03:00:00Z"), stream, day, true); why == "" {
+		t.Error("a release of 23:00 in New York the evening before is as sure as the others")
 	}
 }
 
@@ -580,7 +684,7 @@ func TestAFakeAroundTheBroadcastIsNotTaken(t *testing.T) {
 // before is a fake. Dated to the day alone, a series streamed from the United
 // States streams from 21:00 in New York the evening before, at the earliest:
 // a release from before is skipped, one from that evening on taken, and the
-// episode waits the air delay after its air date.
+// episode is taken an hour after that evening's 21:00.
 func TestAStreamedSeries(t *testing.T) {
 	r := newFollowRig(t)
 	ctx := context.Background()
@@ -620,6 +724,71 @@ func TestAStreamedSeries(t *testing.T) {
 	}
 	if blocked, _ := r.svc.st.BlockedFor(ctx, two.ID); len(blocked) != 0 {
 		t.Errorf("blocked: %v", blocked)
+	}
+}
+
+// The case this rule is for: a series a service of the United States
+// streams, two episodes of it dated yesterday, which TVmaze lists on their
+// day with an airstamp but no airtime — dated to the day alone —, each in
+// the newest releases from 07:21 UTC that day, by more than one group. The
+// first run of the newest releases grabs them: they opened an hour after
+// 21:00 in New York the evening before, where the day alone — here a week's
+// air delay — would have kept them. A release of the evening before that is
+// still a fake.
+func TestAStreamedEpisodeDatedToTheDayIsGrabbedOnceItIsOut(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	f := newFakeSchedule(t, r.svc)
+	r.tmdb.set(func(t *fakeTMDB) {
+		t.series[990791] = &tmdbSeries{name: "Example Lantern Quay", status: "Returning Series", tvdb: 9907791, firstAir: day(-8),
+			countries: []string{"US"}, seasons: map[int][]tmdbEpisode{1: {{title: "One", air: day(-8)}, {title: "Two", air: day(-1)}, {title: "Three", air: day(-1)}}}}
+	})
+	// As TVmaze lists them: the day, an airstamp at noon UTC, no airtime.
+	dated := func(number, d int) map[string]any {
+		return map[string]any{"id": 7900 + number, "season": 1, "number": number, "airdate": dateOf(day(d)), "airtime": "",
+			"airstamp": day(d).Add(12 * time.Hour).Format(time.RFC3339), "runtime": 50}
+	}
+	f.set(func(f *fakeSchedule) {
+		f.shows["thetvdb=9907791"] = 591
+		f.records[591] = streamed("Example Lantern Quay", "US")
+		f.eps[591] = []map[string]any{dated(1, -8), dated(2, -1), dated(3, -1)}
+	})
+	if _, _, err := r.svc.Request(ctx, store.Wanted{TMDBID: 990791, MediaType: "series", Title: "Example Lantern Quay"}, asAdmin("admin")); err != nil {
+		t.Fatal(err)
+	}
+	r.settle(t, false)
+	ti, _ := r.svc.st.TitleByID(ctx, "series:990791")
+	two := target(t, r.svc, "series:990791:s01e002")
+	if two.AirStamp != nil || ti.ScheduleKind != store.ScheduleStreaming || ti.ScheduleCountry != "US" {
+		t.Fatalf("the episode: %v, %q from %q", two.AirStamp, ti.ScheduleKind, ti.ScheduleCountry)
+	}
+	out := day(-1).Add(7*time.Hour + 21*time.Minute)
+	fake := "Example.Lantern.Quay.S01E03.2160p.WEB-DL.x265-FAKE"
+	addFeed(t, r.svc, "feed", newFeedSource(t, true,
+		tv("Example.Lantern.Quay.S01E02.1080p.WEB-DL.x265-GRP", out),
+		tv("Example.Lantern.Quay.S01E02.1080p.WEB-DL.x265-OTHERGRP", out.Add(4*time.Minute)),
+		tv("Example.Lantern.Quay.S01E03.1080p.WEB-DL.x265-GRP", out.Add(time.Minute)),
+		tv("Example.Lantern.Quay.S01E03.1080p.WEB-DL.x265-OTHERGRP", out.Add(6*time.Minute)),
+		tv(fake, local(-2, 19, 0, "America/New_York"))))
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrabNew: true,
+		AirDelayHours: MaxAirDelayHours, AirTimes: AirTimesTVmaze, AirDelayAfterAirstampMinutes: 60}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if at := openAt(ti, two, r.svc.grabPolicy(ctx)); !at.Equal(local(-2, 22, 0, "America/New_York")) {
+		t.Errorf("E02 opens at %s, want an hour after 21:00 in New York the evening before", at.UTC())
+	}
+	run, err := r.svc.SyncRSS(ctx)
+	if err != nil || run.Grabbed != 2 {
+		t.Fatalf("the run: %+v %v", run, err)
+	}
+	got := r.grabbed(t)
+	for _, e := range []string{"S01E02", "S01E03"} {
+		if !strings.HasPrefix(got[e], "Example.Lantern.Quay."+e+".1080p.WEB-DL.x265-") {
+			t.Errorf("%s: grabbed %q", e, got[e])
+		}
+	}
+	if blocked, _ := r.svc.st.BlockedFor(ctx, "series:990791:s01e003"); len(blocked) != 0 {
+		t.Errorf("the fake is blocked: %v", blocked)
 	}
 }
 
@@ -1007,17 +1176,20 @@ func ids(ts []store.Target) []string {
 // When an automatic grab takes an episode, as the policy says it — and what
 // the policy may say.
 func TestWhenAnAutomaticGrabTakesAnEpisode(t *testing.T) {
+	// Of a streamed episode dated to the day alone, with TVmaze's air times.
+	const dayAlone = " (TVmaze's air times; a streamed episode TVmaze dates to the day alone streams at the earliest hour its country's " +
+		"services put one out, where that hour is known), else "
 	for _, tc := range []struct {
 		pol  SearchSettings
 		want string
 	}{
 		{SearchSettings{AirDelayHours: 30, AirTimes: AirTimesTVmaze, AirDelayAfterAirstampMinutes: 60},
-			"an hour after its broadcast ends or it streams (TVmaze's air times), else 30 hours after its air date"},
+			"an hour after its broadcast ends or it streams" + dayAlone + "30 hours after its air date"},
 		{SearchSettings{AirDelayHours: 30, AirDelayAfterAirstampMinutes: 90},
-			"90 minutes after its broadcast ends or it streams (TVmaze's air times), else 30 hours after its air date"},
+			"90 minutes after its broadcast ends or it streams" + dayAlone + "30 hours after its air date"},
 		{SearchSettings{AirDelayHours: 30, AirDelayAfterAirstampMinutes: 120},
-			"2 hours after its broadcast ends or it streams (TVmaze's air times), else 30 hours after its air date"},
-		{SearchSettings{AirTimes: AirTimesTVmaze}, "once its broadcast ends or it streams (TVmaze's air times), else from its air date on"},
+			"2 hours after its broadcast ends or it streams" + dayAlone + "30 hours after its air date"},
+		{SearchSettings{AirTimes: AirTimesTVmaze}, "once its broadcast ends or it streams" + dayAlone + "from its air date on"},
 		{SearchSettings{AirDelayHours: 30, AirTimes: AirTimesOff, AirDelayAfterAirstampMinutes: 120}, "30 hours after its air date"},
 		{SearchSettings{AirDelayHours: 30, AirTimes: AirTimesTVmaze, noSchedule: true}, "30 hours after its air date"},
 	} {

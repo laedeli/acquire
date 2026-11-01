@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/laedeli/acquire/internal/zones"
 )
 
 // Target states. A target walks
@@ -479,13 +482,18 @@ const runtimeSQL = `LEAST(COALESCE(NULLIF(a.air_runtime, 0), 60), 240)`
 // (handsOffSQL); nothing of an episode held for the source (schedule_hold);
 // of an episode dated to the minute (air_stamp), the delay once its broadcast
 // ended — air_stamp and its runtime (runtimeSQL) — or, of a series streamed
-// (schedule_kind), after it streams. Of any other target: its window has
-// opened, and the air delay has passed since its air date — 00:00 UTC on the
-// day TMDB dates an episode, or the source's, when it dates it more than a
-// day later (schedule_day); the day a requested movie comes out. TMDB dates
-// the day, not the hour: the window opens a day before an evening broadcast in
-// the Americas reaches UTC, and what turns up named for the episode before it
-// was broadcast is most often a fake.
+// (schedule_kind), after it streams; of an episode of a series streamed that
+// the source dates to the day alone, its window has opened and the same delay
+// has passed since the earliest a streaming service of its country puts it
+// out (dropSQL), where that hour is the rule — the moment before which a
+// release of it is taken for a fake: the wait starts when it can be out. Of
+// any other target: its window has opened, and the air delay has passed
+// since its air date — 00:00 UTC on the day TMDB dates an episode, or the
+// source's, when it dates it more than a day later (schedule_day); the day a
+// requested movie comes out. TMDB dates the day, not the hour: the window
+// opens a day before an evening broadcast in the Americas reaches UTC, and
+// what turns up named for the episode before it was broadcast is most often
+// a fake.
 func autoOpenSQL(p openParams) string {
 	stamps := p.stamps + `::boolean`
 	return `(CASE WHEN a.air_window_opens_at IS NULL THEN a.kind = 'movie' AND NOT a.release_pending
@@ -496,8 +504,30 @@ func autoOpenSQL(p openParams) string {
 	         WHEN ` + stamps + ` AND a.air_stamp IS NOT NULL
 	              THEN a.air_stamp + make_interval(mins => ` + runtimeSQL + `) + make_interval(secs => ` + p.stampDelay + `::float8) <= now()
 	         ELSE GREATEST(a.air_window_opens_at,
-	                       (CASE WHEN ` + stamps + ` THEN GREATEST(a.air_date, a.schedule_day) ELSE a.air_date END::timestamp AT TIME ZONE 'UTC')
-	                         + make_interval(secs => ` + p.delay + `::float8)) <= now() END)`
+	                       COALESCE(CASE WHEN ` + stamps + ` AND a.kind = 'episode' AND t.schedule_kind = '` + ScheduleStreaming + `'
+	                                     THEN ` + dropSQL(`GREATEST(a.air_date, a.schedule_day)`) + `
+	                                          + make_interval(secs => ` + p.stampDelay + `::float8) END,
+	                                (CASE WHEN ` + stamps + ` THEN GREATEST(a.air_date, a.schedule_day) ELSE a.air_date END::timestamp AT TIME ZONE 'UTC')
+	                                  + make_interval(secs => ` + p.delay + `::float8))) <= now() END)`
+}
+
+// dropSQL is, of an episode of the series t dated day (a date), the earliest
+// a streaming service of the series' country puts it out, as a rule
+// (zones.Drop): the country of its service at the schedule source, else the
+// first TMDB names; NULL for a country without such a rule. It is written
+// from zones.DropRules, so it says what Drop says.
+func dropSQL(day string) string {
+	rules := zones.DropRules()
+	if len(rules) == 0 {
+		return `NULL::timestamptz`
+	}
+	var b strings.Builder
+	b.WriteString(`(CASE upper(btrim(COALESCE(NULLIF(t.schedule_country, ''), t.origin_country[1], '')))`)
+	for _, r := range rules {
+		fmt.Fprintf(&b, ` WHEN '%s' THEN ((%s) + (%d) + make_time(%d, 0, 0)) AT TIME ZONE '%s'`, r.Country, day, r.Days, r.Hour, r.Zone)
+	}
+	b.WriteString(` END)`)
+	return b.String()
 }
 
 // sweepableSQL is what the backlog sweep may look at, and a source's newest
@@ -538,7 +568,9 @@ func newSQL(days string) string {
 // days, then what a request asked for (newSQL) —; none before AirDelay has
 // passed since its air date, or — with Stamps, of an episode the schedule
 // source dates to the minute — StampDelay since its broadcast ended or it
-// streams, and nothing of a series whose air times are not read yet
+// streams, or — of one of a series streamed it dates to the day alone —
+// StampDelay since a streaming service of its country puts it out at the
+// earliest, and nothing of a series whose air times are not read yet
 // (autoOpenSQL).
 type DueOrder struct {
 	NewWithinDays int

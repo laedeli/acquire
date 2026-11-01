@@ -684,7 +684,7 @@ func preAired(c Candidate, title store.Title, t store.Target, days func() map[[2
 // airs and its runtime (broadcastLength) —, or, of a series streamed,
 // airSlack before it streams; of a streamed episode dated to the day alone,
 // the earliest a streaming service of its country puts an episode out
-// (zones.Drop), where that is the rule. Of any other episode, midnight of the
+// (streamDrop), where that is the rule. Of any other episode, midnight of the
 // day it is told by (airDay: TMDB's, or the source's when more than a day
 // later) where its series comes from (TMDB's origin country; before TMDB was
 // read for it, the country of its network or service at the schedule source;
@@ -726,7 +726,7 @@ func airCut(title store.Title, t store.Target, stamps bool) (cut time.Time, aire
 		}
 		return end, fmt.Sprintf("%s %s, a broadcast until %s%s", how, at.Format("2006-01-02 15:04 UTC"), end.Format("15:04 UTC"), moved), true
 	case stamps && streamed:
-		if at, loc, ok := zones.Drop(*date, firstOf(title.ScheduleCountry, title.Countries...)); ok {
+		if at, loc, ok := streamDrop(title, t, stamps); ok {
 			return at, fmt.Sprintf("streams on %s, from %s %s at the earliest%s", day, at.In(loc).Format("2006-01-02 15:04"), loc, moved), true
 		}
 	}
@@ -738,6 +738,25 @@ func airCut(title store.Title, t store.Target, stamps bool) (cut time.Time, aire
 	}
 	loc := zones.Of(countries...)
 	return zones.Midnight(*date, loc), fmt.Sprintf("aired on %s, %s%s", day, loc, moved), true
+}
+
+// streamDrop is, of an episode of a series streamed that the schedule source
+// dates to the day alone (stamps: its air times are used), the earliest a
+// streaming service of the series' country — of its service at the source,
+// else the first TMDB names — puts it out on the day it is told by (airDay),
+// as a rule (zones.Drop), and the zone that is counted in; ok is false of any
+// other target, and of a country without such a rule. A release published
+// before it is taken for a fake (airCut); from it, the episode opens to an
+// automatic grab the delay after it streams (openAt).
+func streamDrop(title store.Title, t store.Target, stamps bool) (at time.Time, loc *time.Location, ok bool) {
+	if !stamps || t.Kind != "episode" || t.AirStamp != nil || title.ScheduleKind != store.ScheduleStreaming {
+		return time.Time{}, nil, false
+	}
+	day := airDay(t, stamps)
+	if day == nil {
+		return time.Time{}, nil, false
+	}
+	return zones.Drop(*day, firstOf(title.ScheduleCountry, title.Countries...))
 }
 
 // broadcastLength is how long an episode the schedule source dates to the

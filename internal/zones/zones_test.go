@@ -93,3 +93,26 @@ func TestWhenAStreamingServicePutsAnEpisodeOut(t *testing.T) {
 		t.Errorf("the usual hour in the US: %s", at.UTC())
 	}
 }
+
+// The rules the store writes in SQL are Drop's: the hour on the day before or
+// after, in the country's zone, on either side of the clocks turning.
+func TestTheDropRulesAreDrops(t *testing.T) {
+	rules := DropRules()
+	if len(rules) != 1 || rules[0] != (DropRule{Country: "US", Zone: "America/New_York", Days: -1, Hour: 21}) {
+		t.Fatalf("the rules: %+v", rules)
+	}
+	for _, r := range rules {
+		loc, err := time.LoadLocation(r.Zone)
+		if err != nil {
+			t.Fatalf("%s: %v", r.Zone, err)
+		}
+		for _, day := range []string{"2026-03-07", "2026-03-08", "2026-03-09", "2026-10-30", "2026-11-01", "2026-11-02", "2027-01-01"} {
+			d, _ := time.Parse("2006-01-02", day)
+			on := d.AddDate(0, 0, r.Days)
+			want := time.Date(on.Year(), on.Month(), on.Day(), r.Hour, 0, 0, 0, loc)
+			if at, _, ok := Drop(d, r.Country); !ok || !at.Equal(want) {
+				t.Errorf("%s %s: Drop %s, the rule %s", r.Country, day, at.UTC(), want.UTC())
+			}
+		}
+	}
+}

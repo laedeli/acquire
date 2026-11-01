@@ -671,7 +671,10 @@ of the old backlog, does not list it —, the hour is **estimated**
 the show's schedule, in its network's zone, on the day the episode is told
 by; with the broadcast rule then. Without one, an episode aired in the last 30
 days or to come is held until it has an air time. A **streamed** episode
-without an hour is told by its day.
+without an hour — TVmaze lists it on its day, its `airtime` empty, whatever
+its `airstamp` — is told by its day: of a service of the United States, by
+the earliest such a service puts it out ([a release published too
+early](#a-release-published-too-early)).
 
 **When they are read.** A series' air times are read right after a read of
 it at TMDB — at once for a follow, and whenever the read adds an episode or
@@ -760,8 +763,16 @@ is told by may be a guess. A grab now in the missing tab says so instead of
 the release in the picker. A broadcast whose air time is known or estimated
 is grabbed `search.airDelayAfterAirstampMinutes` (`60`) after it ended, and
 searched by the sweep from then on; a streamed episode whose air time is
-known as long after it streams; any other `search.airDelayHours` (`30`) after
-00:00 UTC of the day it is told by.
+known as long after it streams; a streamed episode dated to the day alone,
+of a service of the United States — or, of a service TVmaze names no country
+for, of a series from there —, as long after 21:00 in New York the evening
+before its day: the earliest such a service puts it out, the moment before
+which a release of it is taken for a fake (one dated 30 October is grabbed
+from 02:00 UTC that day, not from 06:00 UTC on the 31st). Any other — a
+broadcast without an hour, a streamed episode of a service of any other
+country, every episode with `search.airTimes` `off` — `search.airDelayHours`
+(`30`) after 00:00 UTC of the day it is told by; a requested movie as long
+after the day it comes out.
 
 ### The sources' newest releases
 
@@ -851,8 +862,8 @@ the missing tab or a request's row.
 | `autoGrabNew` (`false`) | the **new things**: an episode that aired in the last `newWithinDays` days (`14`), of any tracked series; and what an approved request asked for — an episode a follow or a read of TMDB added after its series was first requested: every episode of a series a request made, its back catalogue too, and of a series acquire tracked before, the episodes TMDB lists after it was requested —, and a requested movie once it is out to watch at home |
 | `autoGrab` (`false`) | **everything missing**: the old backlog too — the import's episodes and movies, however long ago they aired |
 | `airTimes` (`tvmaze`) | not a switch of what: where the moment an episode airs comes from — TVmaze's public schedule, or `off`, the air date alone ([exact air times](#exact-air-times)) |
-| `airDelayAfterAirstampMinutes` (`60`, 0 to 1440) | how long an automatic grab waits after a broadcast ends, or after an episode streams, when its air time is known |
-| `airDelayHours` (`30`, 0 to 168) | how long an automatic grab waits after an air date — 00:00 UTC of the day TMDB dates — of an episode whose air time is not known, and after the day a requested movie comes out to watch at home. TMDB dates the day, not the hour: the window opens a day before an evening broadcast in the Americas reaches UTC. `0` grabs from the air date on |
+| `airDelayAfterAirstampMinutes` (`60`, 0 to 1440) | how long an automatic grab waits after a broadcast ends, or after an episode streams, when its air time is known — and after 21:00 in New York the evening before, of an episode a service of the United States streams that TVmaze dates to the day alone: the earliest such a service puts it out ([a release published too early](#a-release-published-too-early)) |
+| `airDelayHours` (`30`, 0 to 168) | how long an automatic grab waits after an air date — 00:00 UTC of the day TMDB dates — of an episode whose air time is not known — but, with TVmaze's air times, one a service of the United States streams (above) —, and after the day a requested movie comes out to watch at home. TMDB dates the day, not the hour: the window opens a day before an evening broadcast in the Americas reaches UTC. `0` grabs from the air date on |
 
 `autoGrab` keeps its meaning; with it on, `autoGrabNew` changes nothing. With
 `autoGrabNew` alone, the old backlog — what the import brought, and the
@@ -1160,7 +1171,7 @@ own data, edited by admins only:
 | `PUT` · `DELETE` | `/api/download-clients/{id}` | replace · remove a client (`409` while downloads are in flight, and for a managed client) |
 | `GET` | `/api/download-clients/types` | the client types the gateway runs |
 | `POST` | `/api/download-clients/test` | reach a client through the gateway without saving it |
-| `GET` · `PUT` | `/api/settings/search` | the search and grab policy: `preferProtocol`, `storageFloorGb`, `maxConcurrentGrabs`, `autoGrab` (everything missing is grabbed on its own; `false` by default), `autoGrabNew` (the new things are; `false`), `newWithinDays` (how recently an episode aired to be new; `14`, 1 to 365), `airDelayHours` (how long an automatic grab waits after an air date when the air time is not known; `30`, 0 to 168), `airTimes` (where exact air times come from: `tvmaze`, the default, or `off`) and `airDelayAfterAirstampMinutes` (how long it waits after a broadcast ends or an episode streams; `60`, 0 to 1440) — see [what is grabbed on its own](#what-is-grabbed-on-its-own) —, and, read only, `airTimesStatus` `{on, running, read, unknown, pending, earlier, lastError, failingEnded, held, heldMoved, warning}`: how far TVmaze's air times are of the series that run, how many episodes of any series are held (after TMDB moved them, too), for how many series that ended TVmaze did not answer, and a warning when more than a third of the series that run are not known to TVmaze. A `PUT` is read over the policy stored: a field it does not name keeps its value; one switching `autoGrab` or `autoGrabNew` on while a series that runs is not read yet answers `409` `{message, confirm: "airTimes", airTimesStatus}`, until it is sent again with `?confirm=airTimes` |
+| `GET` · `PUT` | `/api/settings/search` | the search and grab policy: `preferProtocol`, `storageFloorGb`, `maxConcurrentGrabs`, `autoGrab` (everything missing is grabbed on its own; `false` by default), `autoGrabNew` (the new things are; `false`), `newWithinDays` (how recently an episode aired to be new; `14`, 1 to 365), `airDelayHours` (how long an automatic grab waits after an air date when the air time is not known — but of an episode a service of the United States streams, dated to the day alone, which opens `airDelayAfterAirstampMinutes` after 21:00 in New York the evening before; `30`, 0 to 168), `airTimes` (where exact air times come from: `tvmaze`, the default, or `off`) and `airDelayAfterAirstampMinutes` (how long it waits after a broadcast ends or an episode streams; `60`, 0 to 1440) — see [what is grabbed on its own](#what-is-grabbed-on-its-own) —, and, read only, `airTimesStatus` `{on, running, read, unknown, pending, earlier, lastError, failingEnded, held, heldMoved, warning}`: how far TVmaze's air times are of the series that run, how many episodes of any series are held (after TMDB moved them, too), for how many series that ended TVmaze did not answer, and a warning when more than a third of the series that run are not known to TVmaze. A `PUT` is read over the policy stored: a field it does not name keeps its value; one switching `autoGrab` or `autoGrabNew` on while a series that runs is not read yet answers `409` `{message, confirm: "airTimes", airTimesStatus}`, until it is sent again with `?confirm=airTimes` |
 | `GET` · `PUT` | `/api/settings/requests` | how requests are taken: `autoApprove` (a request from someone who is not an admin is approved at once, by `autoApprove`; `false` by default — it awaits an admin's approval, and changes nothing until then) — see [approval](#approval) |
 
 Writes send the revision they were based on in `If-Match` and get `409` when it

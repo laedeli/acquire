@@ -44,7 +44,11 @@ type SearchSettings struct {
 	// evening broadcast in the Americas is a day later in UTC. Releases
 	// named for an episode before it was broadcast are most often fakes.
 	// 0 grabs from the air date on. It holds for an episode whose air time is
-	// not known (AirTimes).
+	// not known (AirTimes) — a broadcast's, or one streamed from a country
+	// without an hour its streaming services put episodes out at, as a rule
+	// (zones.Drop); one streamed from a country with one opens
+	// AirDelayAfterAirstampMinutes after that hour (streamDrop) —, and for a
+	// requested movie.
 	AirDelayHours int `json:"airDelayHours"`
 	// AirTimes is where the moment an episode airs comes from: "tvmaze" —
 	// the default — reads it from TVmaze's public schedule, asking by the
@@ -53,7 +57,9 @@ type SearchSettings struct {
 	AirTimes string `json:"airTimes"`
 	// AirDelayAfterAirstampMinutes is how long an automatic grab waits after
 	// an episode's broadcast ends, or after it streams, when its air time is
-	// known; 0 grabs from then on.
+	// known — and, of a series streamed that the schedule source dates to the
+	// day alone, after the earliest a streaming service of its country puts
+	// it out, where that hour is the rule (streamDrop); 0 grabs from then on.
 	AirDelayAfterAirstampMinutes int `json:"airDelayAfterAirstampMinutes"`
 
 	// noSchedule is set on the policy in force when acquire has no schedule
@@ -139,7 +145,9 @@ func handsOff(title store.Title) bool { return title.HandsOff() }
 
 // grabbedWhen says when an automatic grab takes an episode, as the policy
 // has it: "an hour after its broadcast ends or it streams (TVmaze's air
-// times), else 30 hours after its air date".
+// times; a streamed episode TVmaze dates to the day alone streams at the
+// earliest hour its country's services put one out, where that hour is
+// known), else 30 hours after its air date".
 func (p SearchSettings) grabbedWhen() string {
 	date := "from its air date on"
 	if p.AirDelayHours > 0 {
@@ -157,7 +165,8 @@ func (p SearchSettings) grabbedWhen() string {
 	case m > 0:
 		stamp = fmt.Sprintf("%d minutes after its broadcast ends or it streams", m)
 	}
-	return stamp + " (TVmaze's air times), else " + date
+	return stamp + " (TVmaze's air times; a streamed episode TVmaze dates to the day alone streams at the earliest hour its country's " +
+		"services put one out, where that hour is known), else " + date
 }
 
 // guessedWindow reports whether a requested movie is searched from a guess:

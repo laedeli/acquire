@@ -636,17 +636,28 @@ func schedulePending(title store.Title, t store.Target, pol SearchSettings) bool
 // episode the schedule source dates to the minute — or whose hour is
 // estimated from its usual one —, the delay after its broadcast ends
 // (broadcastLength) — or, of a series streamed, after it streams —; else its
-// window, and the air delay after the day it is told by (airDay): 00:00 UTC of
+// window, and of an episode of a series streamed that the source dates to the
+// day alone, the same delay after the earliest a streaming service of its
+// country puts it out (streamDrop), where that hour is the rule — the moment
+// before which a release of it is taken for a fake (airCut) —; of any other
+// target, the air delay after the day it is told by (airDay): 00:00 UTC of
 // the day TMDB dates it, or the source's when that is more than a day later.
 func openAt(title store.Title, t store.Target, pol SearchSettings) time.Time {
-	if pol.exactAirTimes() && t.AirStamp != nil {
+	stamps := pol.exactAirTimes()
+	if stamps && t.AirStamp != nil {
 		if title.ScheduleKind == store.ScheduleStreaming {
 			return t.AirStamp.Add(pol.stampDelay())
 		}
 		return t.AirStamp.Add(broadcastLength(t) + pol.stampDelay())
 	}
 	at := *t.WindowAt
-	if day := airDay(t, pol.exactAirTimes()); day != nil && day.Add(pol.airDelay()).After(at) {
+	if drop, _, ok := streamDrop(title, t, stamps); ok {
+		if drop.Add(pol.stampDelay()).After(at) {
+			at = drop.Add(pol.stampDelay())
+		}
+		return at
+	}
+	if day := airDay(t, stamps); day != nil && day.Add(pol.airDelay()).After(at) {
 		at = day.Add(pol.airDelay())
 	}
 	return at

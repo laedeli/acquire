@@ -3,12 +3,17 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/laedeli/acquire/internal/zones"
 )
 
 // scheduleSeries is a followed series with two episodes, E01 two days ago,
@@ -188,6 +193,98 @@ func TestASeriesTheSourceDoesNotKnow(t *testing.T) {
 	}
 	if got, _ := s.TitleByID(ctx, ti.ID); got.ScheduleError != "TVmaze did not answer" || got.ScheduleAt == nil {
 		t.Errorf("down: %+v", got)
+	}
+}
+
+// streamedSeries is a followed series read at TMDB, from countries, with an
+// episode dated yesterday and one tomorrow, whose air times the source read
+// as kind, from country — none of them to the minute — and whose holdings
+// are known.
+func streamedSeries(t *testing.T, s *Store, tmdb int64, kind, country string, countries ...string) Title {
+	t.Helper()
+	ctx := context.Background()
+	ti := approvedFollow(t, s, Title{TMDBID: tmdb, Kind: "series", Title: fmt.Sprintf("Example Stream %d", tmdb)})
+	if _, err := s.ApplySeriesInventory(ctx, ti.ID, SeriesRead{Status: "Returning Series", Running: true, Seasons: map[int]int{1: 2},
+		Read: []int{1}, AirTimes: true, Countries: countries, Episodes: []EpisodeRead{{TMDBID: tmdb*10 + 1, Season: 1, Episode: 1, AirDate: day(-1)},
+			{TMDBID: tmdb*10 + 2, Season: 1, Episode: 2, AirDate: day(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplySchedule(ctx, ti.ID, ScheduledShow{ID: tmdb, Kind: kind, Country: country, Targets: []ScheduledTarget{
+		{TargetID: ti.ID + ":s01e001", AirDate: day(-1)}, {TargetID: ti.ID + ":s01e002", AirDate: day(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplySeriesHoldings(ctx, ti.ID, "", "default", nil); err != nil {
+		t.Fatal(err)
+	}
+	return ti
+}
+
+// An episode of a series streamed that the source dates to the day alone
+// opens to an automatic grab the delay after its air time — StampDelay —
+// after the earliest a streaming service of its country puts it out: 21:00
+// in New York the evening before, in the United States — the country of its
+// service, else the first TMDB names —, whatever the air delay. One streamed
+// from a country without such an hour, a broadcast, and any with air times
+// off wait the air delay after the day. The drop the SQL writes is
+// zones.Drop's, on either side of the clocks turning.
+func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	streamedSeries(t, s, 990891, ScheduleStreaming, "US")
+	streamedSeries(t, s, 990892, ScheduleStreaming, "", "US", "GB") // a service everywhere, a series from the US
+	streamedSeries(t, s, 990893, ScheduleStreaming, "DE", "DE")
+	streamedSeries(t, s, 990894, ScheduleBroadcast, "US", "US")
+	streamedSeries(t, s, 990895, ScheduleStreaming, "") // no country at all
+	due := func(o DueOrder) string {
+		t.Helper()
+		ts, err := s.DueTargetsBy(ctx, 20, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, x := range ts {
+			ids = append(ids, x.ID)
+		}
+		sort.Strings(ids)
+		return strings.Join(ids, " ")
+	}
+	// A week's air delay: by its day, nothing dated yesterday is open.
+	week := DueOrder{AirDelay: 7 * 24 * time.Hour, StampDelay: time.Hour, Stamps: true}
+	if got := due(week); got != "series:990891:s01e001 series:990892:s01e001" {
+		t.Errorf("streamed from the US, opened an hour after 21:00 in New York the evening before: %s", got)
+	}
+	if eps, _, err := s.WantedForFeeds(ctx, FeedsWant{All: true, DueOrder: week}); err != nil || eps != 2 {
+		t.Errorf("the feeds: %d %v", eps, err)
+	}
+	off := week
+	off.Stamps = false
+	if got := due(off); got != "" {
+		t.Errorf("air times off: %s", got)
+	}
+	if got := due(DueOrder{StampDelay: time.Hour, Stamps: true}); got != "series:990891:s01e001 series:990892:s01e001 series:990893:s01e001 "+
+		"series:990894:s01e001 series:990895:s01e001" {
+		t.Errorf("without an air delay: %s", got)
+	}
+
+	for _, tc := range []struct {
+		country string
+		origin  []string
+		want    string
+	}{
+		{"US", nil, "US"}, {" us ", nil, "US"}, {"", []string{"US", "GB"}, "US"}, {"", []string{"GB", "US"}, ""}, {"DE", []string{"US"}, ""}, {"", nil, ""},
+	} {
+		for _, d := range []string{"2026-03-07", "2026-03-08", "2026-03-09", "2026-10-30", "2026-11-01", "2026-11-02", "2027-01-01"} {
+			var got *time.Time
+			if err := s.pool.QueryRow(ctx, `SELECT `+dropSQL(`$1::date`)+` FROM (SELECT $2::text AS schedule_country, $3::text[] AS origin_country) t`,
+				d, tc.country, nonNil(tc.origin)).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			on, _ := time.Parse("2006-01-02", d)
+			want, _, ok := zones.Drop(on, tc.want)
+			if ok != (got != nil) || (ok && !got.Equal(want)) {
+				t.Errorf("%q %v on %s: %v, want %v (%v)", tc.country, tc.origin, d, got, want, ok)
+			}
+		}
 	}
 }
 
