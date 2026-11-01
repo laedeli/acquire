@@ -20,6 +20,8 @@ import (
 // two dating it:
 //
 //   - within a day of each other: TVmaze's moment, when it gives the hour;
+//     of a streamed episode it dates to the day alone, the later day — a day
+//     after TMDB's, TVmaze's;
 //   - TVmaze more than a day later: TMDB has not caught up with a move — the
 //     episode is told by TVmaze's day and hour;
 //   - TVmaze more than a day earlier: the later of the two, TMDB's day — a
@@ -41,7 +43,8 @@ import (
 // and not listed), the hour is estimated from the usual one of its season's
 // broadcasts, else of the show's schedule, in its network's zone, on the day
 // it is told by; without one, a recent episode is held until it has an air
-// time. A streamed episode without an hour is told by its day.
+// time. A streamed episode without an hour is told by its day: the hours its
+// service puts an episode out at, counted on it.
 
 // holdWithin is how recently an episode aired, or how soon it airs, to be
 // held for TVmaze: an older one is the old backlog.
@@ -143,7 +146,13 @@ func planSchedule(title store.Title, show tvmaze.Show, targets []store.Target, n
 		case stamp != nil:
 			plan.Stamp = stamp
 		case !broadcast:
-			// Streamed, dated to the day: its day tells.
+			// Streamed, dated to the day: its day tells — TVmaze's when it is
+			// later than TMDB's, a day later too: the hours its service puts
+			// it out at are counted on it, and a mismatch only ever delays.
+			if day.After(tmdbDay) && plan.Day == nil {
+				d := day
+				plan.Day = &d
+			}
 		default:
 			if est := estimate(season, day); est != nil {
 				plan.Stamp, plan.Estimated = est, true

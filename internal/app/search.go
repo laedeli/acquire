@@ -597,14 +597,14 @@ func markRejected(c *Candidate, title store.Title, t store.Target, blocked map[s
 // (zones.Drop), but before most do (zones.UsualDrop) — some put it out then,
 // and so does a fake.
 func earlyStream(c Candidate, title store.Title, t store.Target, stamps bool) string {
-	if !stamps || c.PubDate == nil || t.Kind != "episode" || t.AirStamp != nil || title.ScheduleKind != store.ScheduleStreaming {
+	if c.PubDate == nil {
 		return ""
 	}
-	day := airDay(t, stamps)
-	if day == nil {
+	day, country, ok := streamedDay(title, t, stamps)
+	if !ok {
 		return ""
 	}
-	usual, loc, ok := zones.UsualDrop(*day, firstOf(title.ScheduleCountry, title.Countries...))
+	usual, loc, ok := zones.UsualDrop(day, country)
 	if !ok || !c.PubDate.Before(usual) {
 		return ""
 	}
@@ -684,8 +684,8 @@ func preAired(c Candidate, title store.Title, t store.Target, days func() map[[2
 // airs and its runtime (broadcastLength) —, or, of a series streamed,
 // airSlack before it streams; of a streamed episode dated to the day alone,
 // the earliest a streaming service of its country puts an episode out
-// (streamDrop), where that is the rule. Of any other episode, midnight of the
-// day it is told by (airDay: TMDB's, or the source's when more than a day
+// (streamedDay, zones.Drop), where that is the rule. Of any other episode,
+// midnight of the day it is told by (airDay: TMDB's, or the source's when
 // later) where its series comes from (TMDB's origin country; before TMDB was
 // read for it, the country of its network or service at the schedule source;
 // UTC when neither names one acquire knows) — TMDB dates the day as broadcast
@@ -726,8 +726,10 @@ func airCut(title store.Title, t store.Target, stamps bool) (cut time.Time, aire
 		}
 		return end, fmt.Sprintf("%s %s, a broadcast until %s%s", how, at.Format("2006-01-02 15:04 UTC"), end.Format("15:04 UTC"), moved), true
 	case stamps && streamed:
-		if at, loc, ok := streamDrop(title, t, stamps); ok {
-			return at, fmt.Sprintf("streams on %s, from %s %s at the earliest%s", day, at.In(loc).Format("2006-01-02 15:04"), loc, moved), true
+		if d, country, ok := streamedDay(title, t, stamps); ok {
+			if at, loc, ok := zones.Drop(d, country); ok {
+				return at, fmt.Sprintf("streams on %s, from %s %s at the earliest%s", day, at.In(loc).Format("2006-01-02 15:04"), loc, moved), true
+			}
 		}
 	}
 	countries := title.Countries
@@ -740,23 +742,24 @@ func airCut(title store.Title, t store.Target, stamps bool) (cut time.Time, aire
 	return zones.Midnight(*date, loc), fmt.Sprintf("aired on %s, %s%s", day, loc, moved), true
 }
 
-// streamDrop is, of an episode of a series streamed that the schedule source
-// dates to the day alone (stamps: its air times are used), the earliest a
-// streaming service of the series' country — of its service at the source,
-// else the first TMDB names — puts it out on the day it is told by (airDay),
-// as a rule (zones.Drop), and the zone that is counted in; ok is false of any
-// other target, and of a country without such a rule. A release published
-// before it is taken for a fake (airCut); from it, the episode opens to an
-// automatic grab the delay after it streams (openAt).
-func streamDrop(title store.Title, t store.Target, stamps bool) (at time.Time, loc *time.Location, ok bool) {
+// streamedDay is, of an episode of a series streamed that the schedule source
+// dates to the day alone (stamps: its air times are used), the day it is told
+// by (airDay) and the country whose streaming services' hours tell it — of
+// its service at the source, else the first TMDB names; ok is false of any
+// other target. Where that country's services put an episode out at hours
+// that are the rule: a release published before the earliest (zones.Drop) is
+// taken for a fake (airCut), one before most do (zones.UsualDrop) is less sure
+// than the others (earlyStream), and the episode opens to an automatic grab
+// the delay after most do (openAt).
+func streamedDay(title store.Title, t store.Target, stamps bool) (day time.Time, country string, ok bool) {
 	if !stamps || t.Kind != "episode" || t.AirStamp != nil || title.ScheduleKind != store.ScheduleStreaming {
-		return time.Time{}, nil, false
+		return time.Time{}, "", false
 	}
-	day := airDay(t, stamps)
-	if day == nil {
-		return time.Time{}, nil, false
+	d := airDay(t, stamps)
+	if d == nil {
+		return time.Time{}, "", false
 	}
-	return zones.Drop(*day, firstOf(title.ScheduleCountry, title.Countries...))
+	return *d, firstOf(title.ScheduleCountry, title.Countries...), true
 }
 
 // broadcastLength is how long an episode the schedule source dates to the

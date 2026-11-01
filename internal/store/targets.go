@@ -110,8 +110,9 @@ type Target struct {
 	// AirStampEstimated is an air time estimated from the usual hour of
 	// the series' broadcasts; ScheduleEpisodeID the schedule source's id of
 	// the episode taken for it; ScheduleDay the source's date of it when
-	// more than a day after TMDB's; ScheduleHold why no automatic grab takes
-	// it until TMDB and the source agree, or it has an air time.
+	// more than a day after TMDB's — of a streamed episode it dates to the
+	// day alone, when after TMDB's at all —; ScheduleHold why no automatic
+	// grab takes it until TMDB and the source agree, or it has an air time.
 	AirStampEstimated bool       `json:"airStampEstimated,omitempty"`
 	ScheduleEpisodeID int64      `json:"scheduleEpisodeId,omitempty"`
 	ScheduleDay       *time.Time `json:"scheduleDay,omitempty"`
@@ -461,8 +462,17 @@ func (s *Store) InvalidateHeldScores(ctx context.Context, profileID string) (int
 
 // openParams name the parameters autoOpenSQL reads: the air delay after an
 // air date and the delay after the moment an episode airs (in seconds), and
-// whether the schedule source's air times are used.
-type openParams struct{ delay, stampDelay, stamps string }
+// whether the schedule source's air times are used; at is the moment it
+// tells of, now() when it names none.
+type openParams struct{ delay, stampDelay, stamps, at string }
+
+// moment is the moment autoOpenSQL tells of.
+func (p openParams) moment() string {
+	if p.at == "" {
+		return "now()"
+	}
+	return p.at
+}
 
 // Of an episode the schedule source dates to the minute, how long it is
 // taken to run: its runtime, RuntimeUnknown minutes when the source gives
@@ -485,39 +495,37 @@ const runtimeSQL = `LEAST(COALESCE(NULLIF(a.air_runtime, 0), 60), 240)`
 // ended — air_stamp and its runtime (runtimeSQL) — or, of a series streamed
 // (schedule_kind), after it streams; of an episode of a series streamed that
 // the source dates to the day alone, its window has opened and the same delay
-// has passed since the earliest a streaming service of its country puts it
-// out (dropSQL), where that hour is the rule — the moment before which a
-// release of it is taken for a fake: the wait starts when it can be out. Of
-// any other target: its window has opened, and the air delay has passed
-// since its air date — 00:00 UTC on the day TMDB dates an episode, or the
-// source's, when it dates it more than a day later (schedule_day); the day a
-// requested movie comes out. TMDB dates the day, not the hour: the window
-// opens a day before an evening broadcast in the Americas reaches UTC, and
-// what turns up named for the episode before it was broadcast is most often
-// a fake.
+// has passed since most streaming services of its country put it out
+// (usualDropSQL), where that hour is the rule. Of any other target: its
+// window has opened, and the air delay has passed since its air date — 00:00
+// UTC on the day TMDB dates an episode, or the source's, when it dates it
+// later (schedule_day); the day a requested movie comes out. TMDB dates the
+// day, not the hour: the window opens a day before an evening broadcast in
+// the Americas reaches UTC, and what turns up named for the episode before it
+// was broadcast is most often a fake. The app tells the same in Go (openAt).
 func autoOpenSQL(p openParams) string {
-	stamps := p.stamps + `::boolean`
+	stamps, now := p.stamps+`::boolean`, p.moment()
 	return `(CASE WHEN a.air_window_opens_at IS NULL THEN a.kind = 'movie' AND NOT a.release_pending
 	         WHEN ` + stamps + ` AND a.kind = 'episode' AND NOT ` + scheduleReadSQL + ` AND NOT ` + handsOffSQL + ` THEN false
 	         WHEN ` + stamps + ` AND a.kind = 'episode' AND a.schedule_hold <> '' THEN false
 	         WHEN ` + stamps + ` AND a.air_stamp IS NOT NULL AND t.schedule_kind = '` + ScheduleStreaming + `'
-	              THEN a.air_stamp + make_interval(secs => ` + p.stampDelay + `::float8) <= now()
+	              THEN a.air_stamp + make_interval(secs => ` + p.stampDelay + `::float8) <= ` + now + `
 	         WHEN ` + stamps + ` AND a.air_stamp IS NOT NULL
-	              THEN a.air_stamp + make_interval(mins => ` + runtimeSQL + `) + make_interval(secs => ` + p.stampDelay + `::float8) <= now()
+	              THEN a.air_stamp + make_interval(mins => ` + runtimeSQL + `) + make_interval(secs => ` + p.stampDelay + `::float8) <= ` + now + `
 	         ELSE GREATEST(a.air_window_opens_at,
 	                       COALESCE(CASE WHEN ` + stamps + ` AND a.kind = 'episode' AND t.schedule_kind = '` + ScheduleStreaming + `'
-	                                     THEN ` + dropSQL(`GREATEST(a.air_date, a.schedule_day)`) + `
+	                                     THEN ` + usualDropSQL(`GREATEST(a.air_date, a.schedule_day)`) + `
 	                                          + make_interval(secs => ` + p.stampDelay + `::float8) END,
 	                                (CASE WHEN ` + stamps + ` THEN GREATEST(a.air_date, a.schedule_day) ELSE a.air_date END::timestamp AT TIME ZONE 'UTC')
-	                                  + make_interval(secs => ` + p.delay + `::float8))) <= now() END)`
+	                                  + make_interval(secs => ` + p.delay + `::float8))) <= ` + now + ` END)`
 }
 
-// dropSQL is, of an episode of the series t dated day (a date), the earliest
-// a streaming service of the series' country puts it out, as a rule
-// (zones.Drop): the country of its service at the schedule source, else the
-// first TMDB names; NULL for a country without such a rule. It is written
-// from zones.DropRules, so it says what Drop says.
-func dropSQL(day string) string {
+// usualDropSQL is, of an episode of the series t dated day (a date), when
+// most streaming services of the series' country put it out, as a rule
+// (zones.UsualDrop): the country of its service at the schedule source, else
+// the first TMDB names; NULL for a country without such a rule. It is written
+// from zones.DropRules, so it says what UsualDrop says.
+func usualDropSQL(day string) string {
 	rules := zones.DropRules()
 	if len(rules) == 0 {
 		return `NULL::timestamptz`
@@ -525,10 +533,47 @@ func dropSQL(day string) string {
 	var b strings.Builder
 	b.WriteString(`(CASE upper(btrim(COALESCE(NULLIF(t.schedule_country, ''), t.origin_country[1], '')))`)
 	for _, r := range rules {
-		fmt.Fprintf(&b, ` WHEN '%s' THEN ((%s) + (%d) + make_time(%d, 0, 0)) AT TIME ZONE '%s'`, r.Country, day, r.Days, r.Hour, r.Zone)
+		fmt.Fprintf(&b, ` WHEN '%s' THEN ((%s) + (%d) + make_time(%d, 0, 0)) AT TIME ZONE '%s'`, r.Country, day, r.UsualDays, r.UsualHour, r.Zone)
 	}
 	b.WriteString(` END)`)
 	return b.String()
+}
+
+// AutoOpenAt reports, of each target and moment given — ids[i] at at[i] —,
+// whether an automatic grab may take the target then, as the sweep tells it
+// (autoOpenSQL at that moment): what DueTargetsBy would say of its window.
+// The feeds tell the same in Go; acquire's tests hold the two to each other.
+func (s *Store) AutoOpenAt(ctx context.Context, ids []string, at []time.Time, o DueOrder) ([]bool, error) {
+	if len(ids) != len(at) {
+		return nil, fmt.Errorf("%d targets, %d moments", len(ids), len(at))
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT x.i, `+autoOpenSQL(openParams{delay: "$2", stampDelay: "$3", stamps: "$4", at: "x.at"})+`
+		  FROM unnest($1::text[], $5::timestamptz[]) WITH ORDINALITY AS x(id, at, i)
+		  JOIN acquisition_targets a ON a.id = x.id
+		  JOIN titles t ON t.id = a.title_id`, append([]any{ids}, append(o.window(), at)...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]bool, len(ids))
+	n := 0
+	for rows.Next() {
+		var i int
+		var open bool
+		if err := rows.Scan(&i, &open); err != nil {
+			return nil, err
+		}
+		out[i-1] = open
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if n != len(ids) {
+		return nil, fmt.Errorf("%d of %d targets found", n, len(ids))
+	}
+	return out, nil
 }
 
 // sweepableSQL is what the backlog sweep may look at, and a source's newest
@@ -570,9 +615,8 @@ func newSQL(days string) string {
 // passed since its air date, or — with Stamps, of an episode the schedule
 // source dates to the minute — StampDelay since its broadcast ended or it
 // streams, or — of one of a series streamed it dates to the day alone —
-// StampDelay since a streaming service of its country puts it out at the
-// earliest, and nothing of a series whose air times are not read yet
-// (autoOpenSQL).
+// StampDelay since most streaming services of its country put it out, and
+// nothing of a series whose air times are not read yet (autoOpenSQL).
 type DueOrder struct {
 	NewWithinDays int
 	AirDelay      time.Duration

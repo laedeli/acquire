@@ -14,6 +14,7 @@ import (
 	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/release"
 	"github.com/laedeli/acquire/internal/store"
+	"github.com/laedeli/acquire/internal/zones"
 )
 
 // The sources' newest releases (rss-sync).
@@ -713,11 +714,13 @@ func schedulePending(title store.Title, t store.Target, pol SearchSettings) bool
 // estimated from its usual one —, the delay after its broadcast ends
 // (broadcastLength) — or, of a series streamed, after it streams —; else its
 // window, and of an episode of a series streamed that the source dates to the
-// day alone, the same delay after the earliest a streaming service of its
-// country puts it out (streamDrop), where that hour is the rule — the moment
-// before which a release of it is taken for a fake (airCut) —; of any other
-// target, the air delay after the day it is told by (airDay): 00:00 UTC of
-// the day TMDB dates it, or the source's when that is more than a day later.
+// day alone, the same delay after most streaming services of its country put
+// it out (streamedDay, zones.UsualDrop), where that hour is the rule: not the
+// earliest some do, before which a release of it is taken for a fake
+// (airCut) — of the releases from then on, the ones from most services' hour
+// are surer (earlyStream), and the window gives them the delay to turn up —;
+// of any other target, the air delay after the day it is told by (airDay):
+// 00:00 UTC of the day TMDB dates it, or the source's when that is later.
 func openAt(title store.Title, t store.Target, pol SearchSettings) time.Time {
 	stamps := pol.exactAirTimes()
 	if stamps && t.AirStamp != nil {
@@ -727,11 +730,13 @@ func openAt(title store.Title, t store.Target, pol SearchSettings) time.Time {
 		return t.AirStamp.Add(broadcastLength(t) + pol.stampDelay())
 	}
 	at := *t.WindowAt
-	if drop, _, ok := streamDrop(title, t, stamps); ok {
-		if drop.Add(pol.stampDelay()).After(at) {
-			at = drop.Add(pol.stampDelay())
+	if day, country, ok := streamedDay(title, t, stamps); ok {
+		if out, _, ok := zones.UsualDrop(day, country); ok {
+			if out.Add(pol.stampDelay()).After(at) {
+				at = out.Add(pol.stampDelay())
+			}
+			return at
 		}
-		return at
 	}
 	if day := airDay(t, stamps); day != nil && day.Add(pol.airDelay()).After(at) {
 		at = day.Add(pol.airDelay())
@@ -740,8 +745,9 @@ func openAt(title store.Title, t store.Target, pol SearchSettings) time.Time {
 }
 
 // airDay is the day an episode is told by: TMDB's, or — with the schedule
-// source's air times — the source's, when it dates it more than a day later
-// (TMDB has not caught up with a move).
+// source's air times — the source's, when it dates it later: TMDB has not
+// caught up with a move, or, of a streamed episode dated to the day alone,
+// dates it by a day of its own (planSchedule keeps the source's day then).
 func airDay(t store.Target, stamps bool) *time.Time {
 	if stamps && t.ScheduleDay != nil && (t.AirDate == nil || t.ScheduleDay.After(*t.AirDate)) {
 		return t.ScheduleDay

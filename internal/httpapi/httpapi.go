@@ -914,9 +914,9 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 // out, and what grabs on its own: everything missing (search.autoGrab), or
 // the new things (search.autoGrabNew, aired in the last newWithinDays days) —
 // airDelayAfterAirstampMinutes after an episode airs when its air time is
-// known (airTimes) or, streamed and dated to the day alone, after the
-// earliest its country's streaming services put it out, where that hour is
-// known; airDelayHours after its air date when not.
+// known (airTimes) or, streamed and dated to the day alone, after most of its
+// country's streaming services put it out, where that hour is known;
+// airDelayHours after its air date when not.
 func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.Missing(r.Context(), intParam(r, "limit", 500, 1, 5000))
 	if err != nil {

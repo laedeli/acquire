@@ -94,11 +94,13 @@ func TestWhenAStreamingServicePutsAnEpisodeOut(t *testing.T) {
 	}
 }
 
-// The rules the store writes in SQL are Drop's: the hour on the day before or
-// after, in the country's zone, on either side of the clocks turning.
+// The rules the store writes in SQL are Drop's and UsualDrop's — in the
+// United States 21:00 in New York the evening before at the earliest, most at
+// 03:00 on the day —: the hour on the day before or after, in the rule's
+// zone, on the days around each turn of its clocks.
 func TestTheDropRulesAreDrops(t *testing.T) {
 	rules := DropRules()
-	if len(rules) != 1 || rules[0] != (DropRule{Country: "US", Zone: "America/New_York", Days: -1, Hour: 21}) {
+	if len(rules) != 1 || rules[0] != (DropRule{Country: "US", Zone: "America/New_York", Days: -1, Hour: 21, UsualDays: 0, UsualHour: 3}) {
 		t.Fatalf("the rules: %+v", rules)
 	}
 	for _, r := range rules {
@@ -106,13 +108,37 @@ func TestTheDropRulesAreDrops(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", r.Zone, err)
 		}
-		for _, day := range []string{"2026-03-07", "2026-03-08", "2026-03-09", "2026-10-30", "2026-11-01", "2026-11-02", "2027-01-01"} {
-			d, _ := time.Parse("2006-01-02", day)
-			on := d.AddDate(0, 0, r.Days)
-			want := time.Date(on.Year(), on.Month(), on.Day(), r.Hour, 0, 0, 0, loc)
-			if at, _, ok := Drop(d, r.Country); !ok || !at.Equal(want) {
-				t.Errorf("%s %s: Drop %s, the rule %s", r.Country, day, at.UTC(), want.UTC())
+		turns := clockTurns(loc, 2026, 2027)
+		if len(turns) != 4 {
+			t.Fatalf("%s turns its clocks on %v", r.Zone, turns)
+		}
+		for _, turn := range turns {
+			for _, d := range []time.Time{turn.AddDate(0, 0, -1), turn, turn.AddDate(0, 0, 1)} {
+				at := func(days, hour int) time.Time {
+					on := d.AddDate(0, 0, days)
+					return time.Date(on.Year(), on.Month(), on.Day(), hour, 0, 0, 0, loc)
+				}
+				if got, _, ok := Drop(d, r.Country); !ok || !got.Equal(at(r.Days, r.Hour)) {
+					t.Errorf("%s %s: Drop %s, the rule %s", r.Country, d.Format("2006-01-02"), got.UTC(), at(r.Days, r.Hour).UTC())
+				}
+				if got, _, ok := UsualDrop(d, r.Country); !ok || !got.Equal(at(r.UsualDays, r.UsualHour)) {
+					t.Errorf("%s %s: UsualDrop %s, the rule %s", r.Country, d.Format("2006-01-02"), got.UTC(), at(r.UsualDays, r.UsualHour).UTC())
+				}
 			}
 		}
 	}
+}
+
+// clockTurns are the days of the years from to to on which loc turns its
+// clocks: its offset at noon is not the day before's.
+func clockTurns(loc *time.Location, from, to int) []time.Time {
+	var out []time.Time
+	for d := time.Date(from, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() <= to; d = d.AddDate(0, 0, 1) {
+		_, before := time.Date(d.Year(), d.Month(), d.Day()-1, 12, 0, 0, 0, loc).Zone()
+		_, now := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, loc).Zone()
+		if before != now {
+			out = append(out, d)
+		}
+	}
+	return out
 }

@@ -154,6 +154,63 @@ func TestWhatAReadOfTVmazeMakesOfAnEpisode(t *testing.T) {
 	}
 }
 
+// A streamed episode TVmaze dates to the day alone a day after TMDB is told
+// by TVmaze's day, as one dated more than a day later is: the hours its
+// service puts it out at are counted on it. Dated 5 November by TMDB and 6
+// November by TVmaze, it opens an hour after 03:00 in New York on 6 November,
+// not on the 5th, and a release from before 21:00 there on the 5th is a fake,
+// one from that morning too. A day earlier, TMDB's day tells, the later of
+// the two; a broadcast a day later is told by its moment, as before.
+func TestAStreamedEpisodeTVmazeDatesADayLater(t *testing.T) {
+	read := time.Now()
+	title := store.Title{Kind: "series", ScheduleKind: store.ScheduleStreaming, ScheduleCountry: "US", Countries: []string{"US"},
+		ScheduleAt: &read, ScheduleVersion: store.ScheduleVersion}
+	tmdb := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	season, number := 1, 3
+	target := store.Target{ID: "x:s01e003", Kind: "episode", SeasonNumber: &season, EpisodeNumber: &number, AirDate: &tmdb, WindowAt: &tmdb}
+	plan := func(kind string, tvm time.Time, hour string) store.ScheduledTarget {
+		t.Helper()
+		e := tvmaze.Episode{ID: 11, Season: 1, Number: 3, AirDate: &tvm, AirTime: hour}
+		if hour != "" {
+			h, _ := time.Parse("15:04", hour)
+			ny, _ := time.LoadLocation("America/New_York")
+			st := time.Date(tvm.Year(), tvm.Month(), tvm.Day(), h.Hour(), h.Minute(), 0, 0, ny).UTC()
+			e.AirStamp = &st
+		}
+		ps := planSchedule(title, tvmaze.Show{ID: 1, Kind: kind, Country: "US", Zone: "America/New_York", Episodes: []tvmaze.Episode{e}},
+			[]store.Target{target}, tmdb)
+		if len(ps) != 1 {
+			t.Fatalf("plans: %+v", ps)
+		}
+		return ps[0]
+	}
+	later := tmdb.AddDate(0, 0, 1)
+	p := plan(tvmaze.Streaming, later, "")
+	if p.Day == nil || !p.Day.Equal(later) || p.Stamp != nil || p.Hold != "" {
+		t.Fatalf("a day later: %+v (day %v)", p, p.Day)
+	}
+	told := target
+	told.ScheduleDay = p.Day
+	pol := SearchSettings{AirTimes: AirTimesTVmaze, AirDelayHours: 30, AirDelayAfterAirstampMinutes: 60}
+	if at := openAt(title, told, pol); !at.Equal(time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC)) {
+		t.Errorf("opens at %s, want 04:00 in New York on 6 November", at.UTC())
+	}
+	none := func() map[[2]int]store.Target { return nil }
+	for _, s := range []string{"2026-11-05T08:00:00Z", "2026-11-06T01:59:00Z"} {
+		at, _ := time.Parse(time.RFC3339, s)
+		c := Candidate{Title: "Example.Show.S01E03.1080p.WEB-DL.x265-GRP", PubDate: &at}
+		if why := preAired(c, title, told, none, true); !strings.Contains(why, "most likely a fake") || !strings.Contains(why, "TMDB dates it 2026-11-05") {
+			t.Errorf("a release of %s: %q", s, why)
+		}
+	}
+	if p := plan(tvmaze.Streaming, tmdb.AddDate(0, 0, -1), ""); p.Day != nil || p.Hold != "" {
+		t.Errorf("a day earlier: %+v (day %v)", p, p.Day)
+	}
+	if p := plan(tvmaze.Broadcast, later, "21:00"); p.Day != nil || p.Stamp == nil || p.Estimated {
+		t.Errorf("a broadcast a day later: %+v (day %v)", p, p.Day)
+	}
+}
+
 // The usual hour of a season is the one most of its episodes air at — of two
 // as often, the later episode's.
 func TestTheUsualHourOfASeason(t *testing.T) {

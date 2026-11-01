@@ -16,14 +16,15 @@ import (
 // published before it ended, and waits a while after; of a streamed episode,
 // nothing published more than half an hour before it streams. An episode the
 // source dates more than a day after TMDB is told by the source's date and
-// hour (schedule_day): TMDB has not caught up with a move. Of a broadcast the
-// source gives no hour for, the hour is estimated from its usual one
-// (air_stamp_estimated). An episode the two date apart that cannot be told
-// the same, or of a broadcast without an hour to estimate, is held: no
-// automatic grab takes it (schedule_hold). Until a series' air times are read
-// by the rules of this version (schedule_version), an automatic grab takes
-// nothing of it. A series' show id at the source is kept on its title, so it
-// is looked up once.
+// hour (schedule_day): TMDB has not caught up with a move; a streamed one it
+// dates to the day alone, by its date when it is after TMDB's at all. Of a
+// broadcast the source gives no hour for, the hour is estimated from its
+// usual one (air_stamp_estimated). An episode the two date apart that cannot
+// be told the same, or of a broadcast without an hour to estimate, is held:
+// no automatic grab takes it (schedule_hold). Until a series' air times are
+// read by the rules of this version (schedule_version), an automatic grab
+// takes nothing of it. A series' show id at the source is kept on its title,
+// so it is looked up once.
 
 // How the schedule source says a series airs (titles.schedule_kind).
 const (
@@ -56,7 +57,8 @@ type ScheduledShow struct {
 // episode taken for it (0: none); Stamp and Runtime, the moment it airs and
 // how long it runs, as the source says, or Estimated from the usual hour of
 // the series' broadcasts; Day, the source's date of it when more than a day
-// after TMDB's; Hold, why no automatic grab takes it ("": none).
+// after TMDB's — of a streamed episode dated to the day alone, when after
+// TMDB's at all —; Hold, why no automatic grab takes it ("": none).
 type ScheduledTarget struct {
 	TargetID  string
 	AirDate   *time.Time

@@ -221,12 +221,14 @@ func streamedSeries(t *testing.T, s *Store, tmdb int64, kind, country string, co
 
 // An episode of a series streamed that the source dates to the day alone
 // opens to an automatic grab the delay after its air time — StampDelay —
-// after the earliest a streaming service of its country puts it out: 21:00
-// in New York the evening before, in the United States — the country of its
-// service, else the first TMDB names —, whatever the air delay. One streamed
-// from a country without such an hour, a broadcast, and any with air times
-// off wait the air delay after the day. The drop the SQL writes is
-// zones.Drop's, on either side of the clocks turning.
+// after most streaming services of its country put it out: 03:00 in New York
+// on its day, in the United States — the country of its service, else the
+// first TMDB names —, whatever the air delay; on the source's day when that
+// is later than TMDB's, and not before a window that opens later. One
+// streamed from a country without such an hour, a broadcast, and any with air
+// times off wait the air delay after the day. The hour the SQL writes is
+// zones.UsualDrop's on every day of two years, the turns of the clocks among
+// them.
 func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -235,6 +237,16 @@ func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 	streamedSeries(t, s, 990893, ScheduleStreaming, "DE", "DE")
 	streamedSeries(t, s, 990894, ScheduleBroadcast, "US", "US")
 	streamedSeries(t, s, 990895, ScheduleStreaming, "") // no country at all
+	// Dated yesterday by TMDB: the source's day tomorrow; a window that opens
+	// in an hour.
+	streamedSeries(t, s, 990896, ScheduleStreaming, "US")
+	streamedSeries(t, s, 990897, ScheduleStreaming, "US")
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET schedule_day = air_date + 2 WHERE id = 'series:990896:s01e001'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET air_window_opens_at = now() + interval '1 hour' WHERE id = 'series:990897:s01e001'`); err != nil {
+		t.Fatal(err)
+	}
 	due := func(o DueOrder) string {
 		t.Helper()
 		ts, err := s.DueTargetsBy(ctx, 20, o)
@@ -251,7 +263,7 @@ func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 	// A week's air delay: by its day, nothing dated yesterday is open.
 	week := DueOrder{AirDelay: 7 * 24 * time.Hour, StampDelay: time.Hour, Stamps: true}
 	if got := due(week); got != "series:990891:s01e001 series:990892:s01e001" {
-		t.Errorf("streamed from the US, opened an hour after 21:00 in New York the evening before: %s", got)
+		t.Errorf("streamed from the US, opened an hour after 03:00 in New York on its day: %s", got)
 	}
 	if eps, _, err := s.WantedForFeeds(ctx, FeedsWant{All: true, DueOrder: week}); err != nil || eps != 2 {
 		t.Errorf("the feeds: %d %v", eps, err)
@@ -273,17 +285,28 @@ func TestAStreamedEpisodeOpensAtItsDrop(t *testing.T) {
 	}{
 		{"US", nil, "US"}, {" us ", nil, "US"}, {"", []string{"US", "GB"}, "US"}, {"", []string{"GB", "US"}, ""}, {"DE", []string{"US"}, ""}, {"", nil, ""},
 	} {
-		for _, d := range []string{"2026-03-07", "2026-03-08", "2026-03-09", "2026-10-30", "2026-11-01", "2026-11-02", "2027-01-01"} {
+		rows, err := s.pool.Query(ctx, `SELECT d::date, `+usualDropSQL(`d::date`)+`
+		      FROM generate_series('2026-01-01'::date, '2027-12-31'::date, interval '1 day') AS d,
+		           (SELECT $1::text AS schedule_country, $2::text[] AS origin_country) t`, tc.country, nonNil(tc.origin))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for rows.Next() {
+			var on time.Time
 			var got *time.Time
-			if err := s.pool.QueryRow(ctx, `SELECT `+dropSQL(`$1::date`)+` FROM (SELECT $2::text AS schedule_country, $3::text[] AS origin_country) t`,
-				d, tc.country, nonNil(tc.origin)).Scan(&got); err != nil {
+			if err := rows.Scan(&on, &got); err != nil {
 				t.Fatal(err)
 			}
-			on, _ := time.Parse("2006-01-02", d)
-			want, _, ok := zones.Drop(on, tc.want)
+			n++
+			want, _, ok := zones.UsualDrop(on, tc.want)
 			if ok != (got != nil) || (ok && !got.Equal(want)) {
-				t.Errorf("%q %v on %s: %v, want %v (%v)", tc.country, tc.origin, d, got, want, ok)
+				t.Errorf("%q %v on %s: %v, want %v (%v)", tc.country, tc.origin, on.Format("2006-01-02"), got, want, ok)
 			}
+		}
+		rows.Close()
+		if n != 730 {
+			t.Errorf("%q %v: %d days", tc.country, tc.origin, n)
 		}
 	}
 }
