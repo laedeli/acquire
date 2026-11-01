@@ -153,7 +153,7 @@ function SearchAndGrab({ api }: { api: Api }) {
         <Field
           label="wait after the air date (hours)"
           error={fields.airDelayHours}
-          hint="TMDB dates the day an episode airs, not the hour: for an episode whose air time is not known, an automatic grab waits this long after 00:00 UTC of that day — and of the day a requested movie comes out to watch at home. A release published before the day began where the series comes from — of a series streamed from the United States, before 21:00 in New York the evening before — is taken for a fake and skipped; a person may still pick it. 0: from the air date on."
+          hint="TMDB dates the day an episode airs, not the hour: for an episode whose air time is not known, an automatic grab waits this long after 00:00 UTC of that day — but, with TVmaze's air times, for one a service of the United States streams, which waits the time after it airs from 03:00 in New York on its day, when most such services have put it out — and after the day a requested movie comes out to watch at home. A release published before the day began where the series comes from — of a series streamed from the United States, before 21:00 in New York the evening before — is taken for a fake and skipped; a person may still pick it. 0: from the air date on."
         >
           <Input
             type="number"
@@ -180,7 +180,7 @@ function SearchAndGrab({ api }: { api: Api }) {
         <Field
           label="wait after it airs (minutes)"
           error={fields.airDelayAfterAirstampMinutes}
-          hint="how long an automatic grab waits after an episode's broadcast ends, or after it streams, when its air time is known. 0: from then on."
+          hint="how long an automatic grab waits after an episode's broadcast ends, or after it streams, when its air time is known — and, of one a service of the United States streams that TVmaze dates to the day alone, after 03:00 in New York on its day, when most such services have put it out. 0: from then on."
         >
           <Input
             type="number"

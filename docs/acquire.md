@@ -1282,12 +1282,16 @@ Tabs:
   or `S04E07`, filterable by kind and air date, and shown a hundred at a time.
   Each row says its state in words — missing, on its way, needs attention —
   and why: not searched yet, found a release, nothing found and when it is
-  looked at again, search failed, no id a source accepts. One message strip
+  looked at again, search failed, seen in a source's newest releases — searched
+  first once its wait is over, the release and when on hover —, no id a source
+  accepts. One message strip
   says how many titles' holdings are unknown and why, in words, with **show
   them** and **ask the catalog again**; the catalog's own sentence and the item
   id are under its **details**. The header says what is grabbed on its own:
   everything missing, the new things (with the days that make an episode
-  new), or nothing, and how long after an air date. Admin actions: one action menu per row (**pick a release** — the
+  new), or nothing, and how long after it airs or its air date — of a
+  streamed episode dated to the day alone, after the hour most services of
+  its country put one out. Admin actions: one action menu per row (**pick a release** — the
   target's typed search, a season pack among them — and **grab now**), **grab
   all** per group, and **grab N selected** for the rows ticked; a toast says
   how many were queued and how many skipped.

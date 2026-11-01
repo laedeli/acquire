@@ -93,6 +93,12 @@ function row(r: () => number, title: string, titleId: string, kind: string, seas
   const s = r()
   const searched = iso(NOW - Math.floor(r() * 3) * DAY - 3600_000)
   if (s < 0.45) return base
+  if (s < 0.47)
+    return {
+      ...base,
+      searchOutcome: 'seen',
+      searchDetail: `1 release(s) in a source's newest releases before its window opened, best ${title.replace(/ /g, '.')}.${what}.1080p.WEB via source-b (score 410): searched first once it opens, ${iso(NOW + 3600_000).slice(0, 16).replace('T', ' ')} UTC`,
+    }
   if (s < 0.75)
     return { ...base, searchOutcome: 'none', searchDetail: 'nothing found', lastSearchAt: searched, searchFailures: 2, backoffUntil: iso(NOW + 6 * 3600_000) }
   if (s < 0.95)
