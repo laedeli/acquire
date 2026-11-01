@@ -290,7 +290,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.3/acquire-0.6.3.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.4/acquire-0.6.4.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -639,6 +639,31 @@ hours, so the sources are not asked every sweep for grabs that cannot happen.
 What the sweep finds and does not grab on its own — the old backlog, with only
 the new things grabbed — still waits twelve hours. Targets a 0.6.2 sweep left
 waiting come round at the time it set.
+
+**To 0.6.4.** Nothing to set, and no migration. An episode a streaming
+service puts out that TVmaze dates to the day alone — its `airstamp` without
+an `airtime`, as TVmaze lists many episodes of services of the United States
+— no longer waits `search.airDelayHours` (30) after 00:00 UTC of its day: it
+is grabbed on its own `search.airDelayAfterAirstampMinutes` (60) after the
+hour most streaming services of its country put an episode out, where that
+hour is the rule — of a service of the United States, 03:00 in New York on
+its day. One dated 30 October opens at 08:00 UTC that day, not at 06:00 UTC
+on the 31st. A release of it from 21:00 in New York the evening before is no
+fake, as before, and the ones from 03:00 on are taken first. Of such an
+episode TVmaze dates a day after TMDB, TVmaze's day tells: a series that
+runs has its air times read again on every run of `inventory-refresh` — the
+first two minutes after acquire starts —, and its episodes are told so from
+then on.
+
+A release the sources' newest releases list while its episode or movie waits
+for its window — the air delay, or the wait after it airs — no longer waits
+for its target's turn in the backlog: the target is due when the window
+opens, and the first run after that of `rss-sync`, `backlog-sweep` or
+`retry-failed`, whichever comes first, searches it before any other and
+grabs, within the storage floor and the downloads at once, as ever. Until
+then its search outcome is `seen` (the missing tab: seen in a source's newest
+releases), its misses kept. `rss-sync` spends at most five minutes of a run
+on those searches, ten targets at most, and reads the feeds after.
 
 ### Moving an existing deployment to the chart
 
