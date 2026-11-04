@@ -233,9 +233,11 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/api/history", s.history)
 		r.Get("/api/targets/{id}/search", s.searchTarget) // admin — TYPED search
 		// Grabs bound to targets (targetsapi.go): a search and grab queued per
-		// target or for a selection, a pick among a target's results, and the
-		// holdings reconcile, asked now.
+		// target or for a selection, a pick among a target's results — or one
+		// that replaces a held target's file —, a target with its grabs, and
+		// the holdings reconcile, asked now.
 		r.Post("/api/targets/grab", s.grabTargets)             // admin
+		r.Get("/api/targets/{id}", s.getTarget)                // admin
 		r.Post("/api/targets/{id}/pick", s.pickTarget)         // admin
 		r.Post("/api/holdings/reconcile", s.reconcileHoldings) // admin
 		// Subtitles in the instance's languages (subtitlesapi.go): the tab's

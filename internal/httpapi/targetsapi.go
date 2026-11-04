@@ -54,20 +54,37 @@ func (s *Server) grabTargets(w http.ResponseWriter, r *http.Request) {
 // grab is bound to every wanted target the release covers: a file of several
 // episodes, or a season pack, covers more than the one it was found for.
 //
+// With "replace": true the release replaces the file the library holds of a
+// held target instead (app.ReplaceTargetCandidate): grabbed as any grab, its
+// target held all the while, its download handed to the catalog's
+// replaceSource for the item held — which keeps the title's id, and with it
+// everyone's progress and ratings. A target that is not held, a replacement
+// that is not set up, and one while another is under way are refused (409),
+// saying why. GET /api/targets/{id} follows it.
+//
 //	POST /api/targets/{id}/pick   {candidate}
+//	POST /api/targets/{id}/pick   {"replace": true, …candidate}
 func (s *Server) pickTarget(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
-	var c app.Candidate
-	if !decodeBody(w, r, &c) {
+	var body struct {
+		app.Candidate
+		Replace bool `json:"replace"`
+	}
+	if !decodeBody(w, r, &body) {
 		return
 	}
+	c := body.Candidate
 	if c.Source == "" && c.Release == "" {
 		http.Error(w, "release or source is required", http.StatusBadRequest)
 		return
 	}
-	g, err := s.svc.GrabTargetCandidate(r.Context(), chi.URLParam(r, "id"), c)
+	pick := s.svc.GrabTargetCandidate
+	if body.Replace {
+		pick = s.svc.ReplaceTargetCandidate
+	}
+	g, err := pick(r.Context(), chi.URLParam(r, "id"), c)
 	var ng *store.NotGrabbableError
 	switch {
 	case err == nil:
@@ -79,6 +96,62 @@ func (s *Server) pickTarget(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, err.Error(), http.StatusBadGateway)
 	}
+}
+
+// maxTargetGrabsShown is how many of a target's grabs its read shows.
+const maxTargetGrabsShown = 10
+
+// getTarget reads one target with its newest grabs — those that brought its
+// file and those that replace it, the newest first —, each with its state and
+// detail and what became of its file: how an admin follows a replacement
+// (pick with replace) to its end.
+//
+//	GET /api/targets/{id}   {target, grabs: [{…grab, files: [{state, path, itemId, detail}]}]}
+func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	t, err := s.st.GetTarget(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	grabs, err := s.st.GrabsOf(r.Context(), id, maxTargetGrabsShown)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	type file struct {
+		State  string `json:"state"`
+		Path   string `json:"path"`
+		ItemID string `json:"itemId,omitempty"`
+		Detail string `json:"detail"`
+	}
+	type grab struct {
+		store.TargetGrab
+		Files []file `json:"files"`
+	}
+	out := make([]grab, 0, len(grabs))
+	for _, g := range grabs {
+		files, err := s.st.GrabFiles(r.Context(), g.ID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		row := grab{TargetGrab: g, Files: []file{}}
+		for _, f := range files {
+			if f.TargetID == id {
+				row.Files = append(row.Files, file{State: f.State, Path: f.Path, ItemID: f.ItemID, Detail: f.Detail})
+			}
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"target": t, "grabs": out})
 }
 
 // reconcileHoldings asks katalog-api now what the library holds of every

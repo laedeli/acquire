@@ -228,6 +228,7 @@ func capabilityDoc(cfg config.Config) capability {
 			{Name: "downloads", Summary: "list in-flight downloads", Method: "GET", Path: "/api/downloads"},
 			{Name: "missing", Summary: "the backlog: monitored, aired, not held, of titles whose holdings are known", Method: "GET", Path: "/api/missing"},
 			{Name: "grab-missing", Summary: "queue a search and grab for missing targets", Method: "POST", Path: "/api/targets/grab", Role: "admin"},
+			{Name: "target", Summary: "a tracked episode or movie with its grabs: those that brought its file, and those that replace it", Method: "GET", Path: "/api/targets/{id}", Role: "admin"},
 			{Name: "reconcile", Summary: "ask the catalog what the library holds of every tracked title", Method: "POST", Path: "/api/holdings/reconcile", Role: "admin"},
 			{Name: "series", Summary: "tracked series with acquisition progress", Method: "GET", Path: "/api/series"},
 			{Name: "calendar", Summary: "upcoming and recent episodes", Method: "GET", Path: "/api/calendar"},

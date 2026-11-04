@@ -22,7 +22,7 @@ func TestTargetRoutesAreAdminOnlyAndBounded(t *testing.T) {
 		return r.WithContext(context.WithValue(r.Context(), roleKey, []string{"zaentrum-admin"}))
 	}
 	for name, h := range map[string]http.HandlerFunc{
-		"grab": s.grabTargets, "pick": s.pickTarget, "reconcile": s.reconcileHoldings,
+		"grab": s.grabTargets, "pick": s.pickTarget, "reconcile": s.reconcileHoldings, "read": s.getTarget,
 	} {
 		w := httptest.NewRecorder()
 		h(w, asUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))))
@@ -42,9 +42,11 @@ func TestTargetRoutesAreAdminOnlyAndBounded(t *testing.T) {
 			t.Errorf("grab %.40s: %d, want %d", body, w.Code, want)
 		}
 	}
-	w := httptest.NewRecorder()
-	s.pickTarget(w, asAdmin(httptest.NewRequest(http.MethodPost, "/api/targets/x/pick", strings.NewReader(`{"title":"x"}`))))
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("a pick without its release: %d", w.Code)
+	for _, body := range []string{`{"title":"x"}`, `{"replace":true,"title":"x"}`} {
+		w := httptest.NewRecorder()
+		s.pickTarget(w, asAdmin(httptest.NewRequest(http.MethodPost, "/api/targets/x/pick", strings.NewReader(body))))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("a pick without its release (%s): %d", body, w.Code)
+		}
 	}
 }

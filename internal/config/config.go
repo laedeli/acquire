@@ -62,6 +62,13 @@ type Config struct {
 	// acquire: a finished download outside it is copied in before it is handed
 	// to the catalog. "" hands every download over where it lies, as before.
 	ArrivalsRoot string
+	// ReplaceRoot (ACQUIRE_REPLACE_ROOT) is the catalog's folder of the files
+	// handed to its replaceSource (the library's .work/replace), as acquire and
+	// the catalog both see it, writable for acquire: a grab that replaces a
+	// held title's file is copied there, outside the arrivals the scan walks,
+	// and the catalog takes it from there into the arrivals as it gives the
+	// title the file. "" replaces no title's file. It needs ArrivalsRoot.
+	ReplaceRoot string
 	// DownloadsReserveBytes (ACQUIRE_DOWNLOADS_RESERVE, bytes) is kept free on
 	// the volume the managed clients work on: no release is handed to one of
 	// them that would leave less.
@@ -155,6 +162,7 @@ func Load() Config {
 		DownloadsRoot: downloads,
 
 		ArrivalsRoot:          strings.TrimRight(env("ACQUIRE_ARRIVALS_ROOT"), "/"),
+		ReplaceRoot:           strings.TrimRight(env("ACQUIRE_REPLACE_ROOT"), "/"),
 		DownloadsReserveBytes: bytesOf(env("ACQUIRE_DOWNLOADS_RESERVE")),
 
 		EndpointDeny:          splitList(env("ACQUIRE_ENDPOINT_DENY")),

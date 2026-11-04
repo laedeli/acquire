@@ -132,6 +132,11 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	if errors.Is(err, store.ErrNotFound) {
 		finish(store.ImportFailed, "the title is no longer tracked; nothing handed over")
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabFailed, "the title is no longer tracked")
+		if g.ReplacesItemID != "" {
+			// A replacement waiting for the catalog leaves no copy behind.
+			s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
+			s.pruneReplaceFolder(g.ID)
+		}
 		return
 	}
 	if err != nil {
@@ -150,6 +155,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		files = mapClientPaths(files, c.RemotePath, c.LocalPath)
 	case !errors.Is(err, store.ErrNotFound):
 		retry("the download client could not be read", err)
+		return
+	}
+	if g.ReplacesItemID != "" {
+		// A replacement of a held title's file goes to the catalog's
+		// replaceSource, never to the ingest (replace.go).
+		s.runReplaceImport(ctx, im, g, title, targets, c, files)
 		return
 	}
 	videos := listVideos(files)
@@ -485,17 +496,30 @@ func (s *Service) untakenCopies(ctx context.Context, grabID string) []string {
 }
 
 // dropCopies deletes copies the catalog did not take from the arrivals, with
-// the subtitles copied next to each, and the grab's folders they leave empty.
-// Only copies under the grab's own folder are touched: a file handed over in
-// place is the client's.
+// the subtitles copied next to each, and the grab's folders they leave empty —
+// and the copy of a replacement the catalog did not take from the replace
+// folder. Only copies under the grab's own folders are touched: a file handed
+// over in place is the client's, and one the catalog took into the arrivals
+// is the library's.
 func (s *Service) dropCopies(grabID string, paths []string) {
-	if s.cfg.ArrivalsRoot == "" || len(paths) == 0 {
+	if len(paths) == 0 {
 		return
 	}
-	root := filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(grabID))
+	var roots []string
+	for _, base := range []string{s.cfg.ArrivalsRoot, s.cfg.ReplaceRoot} {
+		if base != "" {
+			roots = append(roots, filepath.Join(base, "acquire", safeName(grabID)))
+		}
+	}
 	for _, p := range paths {
-		rel, err := filepath.Rel(root, filepath.Clean(p))
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		root := ""
+		for _, r := range roots {
+			rel, err := filepath.Rel(r, filepath.Clean(p))
+			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				root = r
+			}
+		}
+		if root == "" {
 			continue
 		}
 		for _, side := range arrivals.Sidecars(p) {

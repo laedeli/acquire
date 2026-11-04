@@ -64,6 +64,13 @@ func TestCopyOnImportSettings(t *testing.T) {
 	if got := Load().DownloadsReserveBytes; got != 0 {
 		t.Errorf("a reserve that is no byte count = %d, want 0", got)
 	}
+	if got := Load().ReplaceRoot; got != "" {
+		t.Errorf("the replace folder unset = %q, want none", got)
+	}
+	t.Setenv("ACQUIRE_REPLACE_ROOT", "/var/lib/katalog/.work/replace/")
+	if got := Load().ReplaceRoot; got != "/var/lib/katalog/.work/replace" {
+		t.Errorf("the replace folder = %q", got)
+	}
 }
 
 func TestClusterDomainFromResolvConf(t *testing.T) {

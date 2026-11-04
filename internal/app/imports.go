@@ -143,22 +143,25 @@ func (s *Service) RunImports(ctx context.Context) {
 	}
 }
 
-// removeLeftovers takes away the temporary files of copies into the arrivals
-// that were killed mid-way (a pod killed for memory, a node lost), under the
-// arrivals folder acquire copies into alone; each is said in the log.
+// removeLeftovers takes away the temporary files of copies into the arrivals,
+// or into the replace folder, that were killed mid-way (a pod killed for
+// memory, a node lost), under the folders acquire copies into alone; each is
+// said in the log.
 func (s *Service) removeLeftovers(now time.Time) {
-	if s.cfg.ArrivalsRoot == "" {
-		return
-	}
-	removed, n, err := arrivals.RemoveLeftovers(filepath.Join(s.cfg.ArrivalsRoot, "acquire"), leftoverAge, now)
-	for _, p := range removed {
-		log.Printf("acquire: removed %s, the temporary file of a copy into the arrivals that was killed mid-way", p)
-	}
-	if len(removed) > 0 {
-		log.Printf("acquire: removed %d abandoned temporary file(s), %d bytes", len(removed), n)
-	}
-	if err != nil {
-		log.Printf("acquire: look for abandoned temporary files in the arrivals: %v", err)
+	for _, root := range []string{s.cfg.ArrivalsRoot, s.cfg.ReplaceRoot} {
+		if root == "" {
+			continue
+		}
+		removed, n, err := arrivals.RemoveLeftovers(filepath.Join(root, "acquire"), leftoverAge, now)
+		for _, p := range removed {
+			log.Printf("acquire: removed %s, the temporary file of a copy that was killed mid-way", p)
+		}
+		if len(removed) > 0 {
+			log.Printf("acquire: removed %d abandoned temporary file(s) under %s, %d bytes", len(removed), root, n)
+		}
+		if err != nil {
+			log.Printf("acquire: look for abandoned temporary files under %s: %v", root, err)
+		}
 	}
 }
 

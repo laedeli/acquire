@@ -402,11 +402,12 @@ func (s *Service) giveUpToAnother(ctx context.Context, g store.TargetGrab, name 
 	if name == "" {
 		name = "a download it gives no name"
 	}
-	why := clip(fmt.Sprintf("%s holds another download under its job id %s (%s), not %s: this grab's download is gone; wanted again",
-		g.Adapter, g.ClientJobID, name, g.ReleaseTitle), 300)
+	why := clip(fmt.Sprintf("%s holds another download under its job id %s (%s), not %s: this grab's download is gone; %s",
+		g.Adapter, g.ClientJobID, name, g.ReleaseTitle, afterward(g, "wanted again")), 300)
 	if _, err := s.st.FreeTargetGrab(ctx, g.ID, why); err != nil {
 		return
 	}
+	_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file was not replaced: "+why))
 	log.Printf("acquire: grab %s given up: %s", g.ID, why)
 	s.notify()
 }

@@ -151,20 +151,7 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 	if covers == "" && title.Kind != "movie" && len(targets) == 1 {
 		covers = coords(targets[0])
 	}
-	g := store.TargetGrab{
-		ID: newTargetGrabID(), TitleID: title.ID, Via: via,
-		ReleaseTitle: c.Title, Covers: covers, Indexer: c.Indexer, ReleaseGUID: c.GUID,
-		Protocol: c.Protocol, SizeBytes: c.Size, Reason: c.Reason, Source: endpoint.Redact(c.link),
-	}
-	if c.IndexerID > 0 {
-		id := c.IndexerID
-		g.IndexerID = &id
-	}
-	var seeders *int32
-	if c.Protocol == "torrent" {
-		n := int32(c.Seeders)
-		seeders, g.Seeders = &n, &n
-	}
+	g := newGrab(title, c, via, covers)
 	// Reserved under the cap on downloads at once, counted and taken in one
 	// step: the sweep, the feeds and the grab queue cannot both take the
 	// last slot.
@@ -176,12 +163,40 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 	if err != nil {
 		return store.TargetGrab{}, err
 	}
+	return s.handOverGrab(ctx, title, g, c)
+}
 
+// newGrab is the grab of a release for a title, not reserved yet: its id, where
+// it comes from, what it covers, and the release with its link redacted.
+func newGrab(title store.Title, c Candidate, via, covers string) store.TargetGrab {
+	g := store.TargetGrab{
+		ID: newTargetGrabID(), TitleID: title.ID, Via: via,
+		ReleaseTitle: c.Title, Covers: covers, Indexer: c.Indexer, ReleaseGUID: c.GUID,
+		Protocol: c.Protocol, SizeBytes: c.Size, Reason: c.Reason, Source: endpoint.Redact(c.link),
+	}
+	if c.IndexerID > 0 {
+		id := c.IndexerID
+		g.IndexerID = &id
+	}
+	if c.Protocol == "torrent" {
+		n := int32(c.Seeders)
+		g.Seeders = &n
+	}
+	return g
+}
+
+// handOverGrab hands a reserved grab's release to a download client — routed
+// and admitted by the storage guard as every hand-over is (handOff) — and
+// binds the grab to the client's job. A hand-over that does not happen gives
+// the reservation back (handOverFailed). Once the add is sent it and its
+// bookkeeping run to their end even if the caller goes away.
+func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.TargetGrab, c Candidate) (store.TargetGrab, error) {
+	covers := g.Covers
 	label := strings.TrimSpace(title.Title + " " + covers)
 	out, err := s.handOff(ctx, handoff{
 		WantedID: g.ID, Title: label, Link: c.link, Protocol: c.Protocol,
 		ReleaseTitle: c.Title, Indexer: c.Indexer, IndexerID: c.IndexerID, ReleaseGUID: c.GUID,
-		Size: c.Size, Seeders: seeders, Reason: c.Reason,
+		Size: c.Size, Seeders: g.Seeders, Reason: c.Reason,
 	})
 	// What follows records what became of the hand-over: the gateway may have
 	// the release, whether or not the caller still waits.
@@ -214,9 +229,14 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 		log.Printf("acquire: bind target grab %s to %s/%s: %v", g.ID, out.Client.ID, out.JobID, err)
 		bound = g
 	}
+	reason := fmt.Sprintf("%s for %d target(s) of %s", g.Via, len(bound.TargetIDs), title.Title)
+	if g.ReplacesItemID != "" {
+		reason = fmt.Sprintf("%s of the file of item %s, %s", g.Via, g.ReplacesItemID, title.Title)
+		_ = s.st.ReplaceSaid(wctx, bound, replacing(g, "its file is being replaced: "+detail))
+	}
 	_ = s.st.RecordHistory(wctx, store.HistoryEntry{
 		Kind: "grabbed", Subject: g.ID, Title: c.Title, Indexer: c.Indexer, Protocol: out.Protocol,
-		SizeMb: c.Size >> 20, Score: c.Score, Reason: clip(fmt.Sprintf("%s for %d target(s) of %s", via, len(bound.TargetIDs), title.Title), 300),
+		SizeMb: c.Size >> 20, Score: c.Score, Reason: clip(reason, 300),
 	})
 	s.notify()
 	return bound, nil
@@ -232,8 +252,13 @@ func (s *Service) handOverFailed(ctx context.Context, g store.TargetGrab, c Cand
 	if errors.As(err, &lost) {
 		why := clip(answerLostDetail+" ("+lost.Error()+")", 300)
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabPending, why)
-		for _, id := range g.TargetIDs {
-			_ = s.st.SetTargetDetail(ctx, id, why)
+		if g.ReplacesItemID != "" {
+			// A replacement's target is held, and says so first.
+			_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file is being replaced: "+why))
+		} else {
+			for _, id := range g.TargetIDs {
+				_ = s.st.SetTargetDetail(ctx, id, why)
+			}
 		}
 		log.Printf("acquire: grab %s: %v; its reservation stays for the download's events", g.ID, err)
 		return
@@ -615,6 +640,7 @@ func (s *Service) completeTargetGrab(ctx context.Context, g store.TargetGrab, ev
 			"whose import is not done (%s); queued once it is", ev.Adapter, ev.ClientID, busy.State), 300)
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabDownloaded, why)
 		_, _ = s.st.MoveGrabTargets(ctx, g.ID, []string{store.TargetGrabbed, store.TargetDownloaded}, store.TargetDownloaded, why)
+		_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its new file is "+why))
 		log.Printf("acquire: grab %s: its import waits: %s/%s still holds the import of %s (%s)",
 			g.ID, ev.Adapter, ev.ClientID, busy.WantedID, busy.State)
 		s.notify()
@@ -639,6 +665,7 @@ func (s *Service) completeTargetGrab(ctx context.Context, g store.TargetGrab, ev
 	}
 	// Targets downloaded already waited for another download's import to end.
 	_, _ = s.st.MoveGrabTargets(ctx, g.ID, []string{store.TargetGrabbed, store.TargetDownloaded}, store.TargetDownloaded, detail)
+	_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its new file is downloaded; it goes to the catalog, which replaces the file it has with it"))
 	s.wakeImports()
 	s.notify()
 	return done, nil
@@ -669,6 +696,9 @@ func (s *Service) failTargetGrab(ctx context.Context, g store.TargetGrab, ev eve
 	for _, id := range g.TargetIDs {
 		_ = s.BlockFailedRelease(ctx, id, g.ReleaseTitle, g.Indexer, clip(detail, 200))
 	}
+	// A replacement's target is held, and stays so: only its line changes.
+	_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file was not replaced: the download failed ("+detail+
+		"), that release blocked for it; the library keeps the file it has"))
 	s.notify()
 	return true, nil
 }
@@ -683,7 +713,7 @@ func (s *Service) cancelTargetGrab(ctx context.Context, adapter, jobID string) {
 	if err != nil || (g.State != store.GrabPending && g.State != store.GrabGrabbed && g.State != store.GrabDownloaded) {
 		return
 	}
-	const why = "cancelled: its download was removed from the client; wanted again, that release blocked for it"
+	why := "cancelled: its download was removed from the client; " + afterward(g, "wanted again") + ", that release blocked for it"
 	switch _, err := s.st.FreeTargetGrab(ctx, g.ID, why); {
 	case errors.Is(err, store.ErrNotInFlight):
 		return // imported or given up meanwhile
@@ -694,6 +724,7 @@ func (s *Service) cancelTargetGrab(ctx context.Context, adapter, jobID string) {
 	for _, id := range g.TargetIDs {
 		_ = s.BlockFailedRelease(ctx, id, g.ReleaseTitle, g.Indexer, "its download was cancelled")
 	}
+	_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file was not replaced: "+why))
 	// The job's import may be another grab's, on a job id the client gave again.
 	if im, err := s.st.GetImport(ctx, adapter, jobID); err == nil && im.WantedID == g.ID && im.State == store.ImportPending {
 		im.State, im.Detail, im.NextAt = store.ImportDone, "the grab was cancelled; nothing more handed over", time.Now()
@@ -774,13 +805,14 @@ func (s *Service) SweepStaleGrabs(ctx context.Context) (int, error) {
 				continue
 			}
 		}
-		const why = "nothing was heard of its download for two days and the gateway does not know it: given up, wanted again"
+		why := "nothing was heard of its download for two days and the gateway does not know it: given up, " + afterward(g, "wanted again")
 		switch _, err := s.st.FreeTargetGrab(ctx, g.ID, why); {
 		case errors.Is(err, store.ErrNotInFlight):
 			continue // imported or given up while the sweep ran: left as it is
 		case err != nil:
 			return freed, err
 		}
+		_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file was not replaced: "+why))
 		log.Printf("acquire: grab %s given up: %s", g, why)
 		freed++
 	}
