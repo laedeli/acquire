@@ -1,0 +1,224 @@
+package katalog
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Giving a title another file: katalog-manager's GraphQL replaceSource. The
+// title keeps its id and everything kept by it — its metadata, artwork,
+// subtitles, everyone's progress and ratings —; what described the old file
+// goes, and the title is encoded again from the new one.
+
+// replaceTimeout bounds one replaceSource call. It does more than an ingest:
+// it reads the new file's quick hash, takes it into the arrivals, deletes the
+// old file — which, of several gigabytes, a busy network share takes a while
+// to — and sends the re-encode.
+const replaceTimeout = 3 * time.Minute
+
+// The codes of a replaceSource refusal (its GraphQL error's extensions.code).
+const (
+	// ReplaceNotFound: the catalog has no such title.
+	ReplaceNotFound = "NOT_FOUND"
+	// ReplaceConflict: the file is another title's or an extra's (itemId,
+	// extraId), or the arrivals hold a file of its name already.
+	ReplaceConflict = "SOURCE_CONFLICT"
+	// ReplaceRefused: anything else the catalog does not take: a path outside
+	// its roots, a file a scan takes for no title's, a series, a title of two
+	// files.
+	ReplaceRefused = "SOURCE_REFUSED"
+	// ReplaceBusy: the catalog gives the title no file now — asked only while
+	// the title is idle (ifIdle), its transcode or package runs, or waits for
+	// its worker, which reads the old file; or the library's retire job runs,
+	// whose trash an old file asked to go goes through.
+	ReplaceBusy = "SOURCE_BUSY"
+	// ReplaceForbidden: acquire's account may not replace a title's file (or
+	// not delete the old one).
+	ReplaceForbidden = "FORBIDDEN"
+)
+
+// ReplaceRequest is one replaceSource: the title by its catalog id, the new
+// file by its path as the catalog sees it, whether the old file is deleted
+// once the title has the new one, whether the title is encoded again from it,
+// and whether it is asked only while the title is idle (no transcode or
+// package of it running, or waiting for its worker).
+type ReplaceRequest struct {
+	ItemID        string
+	Path          string
+	DeleteOldFile bool
+	Reencode      bool
+	IfIdle        bool
+}
+
+// Reencode is what encoding the title again from its new file did, as the
+// catalog's reencodeItem answers.
+type Reencode struct {
+	Titles    int    `json:"titles"`
+	Reencoded int    `json:"reencoded"`
+	Busy      int    `json:"busy"`
+	NotSent   int    `json:"notSent"`
+	Message   string `json:"message"`
+}
+
+// ReplaceResult is what a replaceSource did: the title, the file it had and
+// the one it has now (the same, and Replaced false, when the path was its
+// file already), whether the old file was deleted — and where it lies in the
+// library's trash, for its grace, when it went there —, and the re-encode.
+type ReplaceResult struct {
+	ItemID         string    `json:"itemId"`
+	OldPath        string    `json:"oldPath"`
+	Path           string    `json:"path"`
+	Replaced       bool      `json:"replaced"`
+	OldFileDeleted bool      `json:"oldFileDeleted"`
+	OldFileTrash   string    `json:"oldFileTrash"`
+	OldSidecars    int       `json:"oldSidecars"`
+	Reencode       *Reencode `json:"reencode"`
+	Message        string    `json:"message"`
+}
+
+// ReplaceError is a replaceSource that did not happen: refused with a code,
+// a GraphQL error without one, or an answer that is no GraphQL answer
+// (Status, its HTTP status). Nothing changed in the catalog for any of them —
+// it refuses before it changes anything, and a failure inside its
+// transaction undoes it.
+type ReplaceError struct {
+	Code    string
+	Message string
+	ItemID  string // SOURCE_CONFLICT: the title in the way
+	ExtraID string // SOURCE_CONFLICT: the extra in the way
+	Status  int    // the HTTP status of an answer that is no GraphQL answer; 0 otherwise
+}
+
+func (e *ReplaceError) Error() string {
+	switch {
+	case e.Status != 0:
+		return fmt.Sprintf("replaceSource %d: %s", e.Status, e.Message)
+	case e.Code != "":
+		return e.Code + ": " + e.Message
+	}
+	return e.Message
+}
+
+// Refused reports whether the catalog turned this replace down for good: no
+// such title, a file in the way or one it does not take. Asking again with
+// the same file changes nothing.
+func (e *ReplaceError) Refused() bool {
+	switch e.Code {
+	case ReplaceNotFound, ReplaceConflict, ReplaceRefused:
+		return true
+	}
+	return false
+}
+
+// Waits reports whether the replace may be taken later as it is: the title
+// is busy, acquire's account may not replace files yet, or the catalog does
+// not know replaceSource as acquire asks it (a GraphQL validation error, a
+// route it does not have, a sign-in it refuses) — a catalog from before
+// acquire's account could ask it.
+func (e *ReplaceError) Waits() bool {
+	switch {
+	case e.Code == ReplaceBusy, e.Code == ReplaceForbidden:
+		return true
+	case e.Status == http.StatusUnauthorized, e.Status == http.StatusForbidden, e.Status == http.StatusNotFound,
+		e.Status == http.StatusMethodNotAllowed:
+		return true
+	case e.Code == "" && e.Status == 0:
+		m := strings.ToLower(e.Message)
+		return strings.Contains(m, "unknown argument") || strings.Contains(m, "cannot query field") ||
+			strings.Contains(m, "feature not configured")
+	}
+	return false
+}
+
+const replaceMutation = `mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean) {
+  replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle) {
+    itemId oldPath path replaced oldFileDeleted oldFileTrash oldSidecars
+    reencode { titles reencoded busy notSent message }
+    message
+  }
+}`
+
+// ReplaceSource gives the catalog's item another file (katalog-manager's
+// GraphQL replaceSource, at /query), with acquire's service account. A
+// refusal, and any answer that says the replace did not happen, is a
+// *ReplaceError; an error of any other kind (the catalog out of reach, the
+// connection lost before its answer) says nothing of whether it happened.
+func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceResult, error) {
+	if c.ManagerURL == "" {
+		return ReplaceResult{}, fmt.Errorf("katalog-manager URL not configured")
+	}
+	body, err := json.Marshal(map[string]any{
+		"query": replaceMutation,
+		"variables": map[string]any{
+			"item": in.ItemID, "path": in.Path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle,
+		},
+	})
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, replaceTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ManagerURL+"/query", bytes.NewReader(body))
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.authHeader(ctx, req)
+	hc := http.Client{Timeout: replaceTimeout}
+	if c.HTTP != nil {
+		hc.Transport = c.HTTP.Transport
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:
+			return ReplaceResult{}, &ReplaceError{Status: resp.StatusCode, Message: clipBody(raw)}
+		}
+		// A gateway's 502, a 503 of a restart: whether it happened is not said.
+		return ReplaceResult{}, fmt.Errorf("replaceSource %d: %s", resp.StatusCode, clipBody(raw))
+	}
+	var out struct {
+		Data struct {
+			ReplaceSource *ReplaceResult `json:"replaceSource"`
+		} `json:"data"`
+		Errors []struct {
+			Message    string         `json:"message"`
+			Extensions map[string]any `json:"extensions"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ReplaceResult{}, fmt.Errorf("replaceSource: the answer is no GraphQL answer: %w", err)
+	}
+	if len(out.Errors) > 0 {
+		e := out.Errors[0]
+		str := func(k string) string { s, _ := e.Extensions[k].(string); return s }
+		return ReplaceResult{}, &ReplaceError{Code: str("code"), Message: e.Message, ItemID: str("itemId"), ExtraID: str("extraId")}
+	}
+	if out.Data.ReplaceSource == nil {
+		return ReplaceResult{}, fmt.Errorf("replaceSource answered neither a result nor an error: %s", clipBody(raw))
+	}
+	return *out.Data.ReplaceSource, nil
+}
+
+// clipBody is an answer's body for an error, its first 300 bytes.
+func clipBody(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > 300 {
+		s = s[:300]
+	}
+	return s
+}
