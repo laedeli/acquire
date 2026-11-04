@@ -122,8 +122,16 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 		key, _ := body.Variables["key"].(string)
 		if strings.Contains(body.Query, "replaceSourceDone") {
 			f.askedDone = append(f.askedDone, body.Variables)
-			if f.mode == "down" {
+			switch f.mode {
+			case "down":
 				http.Error(w, "bad gateway", http.StatusBadGateway)
+				return
+			case "refused":
+				refuse("SOURCE_REFUSED", "a replace's key is kept with the library's v2 layout alone")
+				return
+			case "unkeyed":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"replaceSourceDone": katalog.ReplaceResult{
+					ItemID: item, Replaced: true, Message: "no answer of a replace"}}})
 				return
 			}
 			var answer any
@@ -693,6 +701,55 @@ func TestALostAnswerIsAskedAboutBeforeAnythingIsDoneAgain(t *testing.T) {
 		if r.released() != 1 {
 			t.Errorf("gone %v: released %d times, want once", gone, r.released())
 		}
+	}
+}
+
+// A catalog that refuses to say what a replace asked with the key did keeps
+// no key: the replacement goes on as it is, the file copied and handed over
+// again, and refused as such it ends, not replaced.
+func TestACatalogThatKeepsNoKeyHasTheReplacementGoOn(t *testing.T) {
+	r := newReplaceRig(t)
+	ctx := context.Background()
+	g, err := r.pick(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.kat.set("lost")
+	r.finished(t, g)
+	r.kat.retire(t, "item-film")
+	r.kat.set("refused")
+	r.due(t, g)
+	r.svc.importNext(ctx)
+	if done := r.kat.doneCalls(); len(done) != 1 {
+		t.Fatalf("asked whether it was done %d times, want once", len(done))
+	}
+	if got := r.grab(t, g.ID); got.State != store.GrabFailed || !strings.Contains(got.Detail, "not replaced: the catalog refused it (SOURCE_REFUSED") {
+		t.Errorf("the grab: %+v; want it refused as the catalog refused the replace", got)
+	}
+}
+
+// An answer of the catalog to what a replace asked with the key did that is
+// no repeated one is no word that it did it: the replacement goes on as it
+// is, the file copied and handed over again.
+func TestAnAnswerThatIsNoRepeatedOneIsNoWordOfAReplace(t *testing.T) {
+	r := newReplaceRig(t)
+	ctx := context.Background()
+	g, err := r.pick(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.kat.set("lost")
+	r.finished(t, g)
+	r.kat.retire(t, "item-film")
+	r.kat.set("unkeyed")
+	r.due(t, g)
+	r.svc.importNext(ctx)
+	if calls, done := r.kat.calls(), r.kat.doneCalls(); len(done) != 1 || len(calls) != 2 {
+		t.Fatalf("asked %d times, and whether it was done %d; want the file handed over again after the question", len(calls),
+			len(done))
+	}
+	if got := r.grab(t, g.ID); got.State != store.GrabImported {
+		t.Errorf("the grab: %+v", got)
 	}
 }
 
