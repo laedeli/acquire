@@ -22,21 +22,25 @@ import (
 // replaceCatalog is katalog-manager's GraphQL replaceSource as it answers
 // with the library's v2 layout: a file handed over in the replace folder is
 // taken into the arrivals under its name (refused when the arrivals hold one
-// of its name), the title's file becomes it, the old file is deleted when
-// asked, and a file that is the title's already changes nothing. Its ingest
-// counts the hand-overs it is given, which a replacement never is.
+// of its name), the title's file becomes it, the old file asked to go is
+// superseded — kept where it lies, for the catalog's retire job —, a file
+// that is the title's already changes nothing, and a key a replace of the
+// title was asked with already answers what that one did (repeated). Its
+// ingest counts the hand-overs it is given, which a replacement never is.
 type replaceCatalog struct {
 	mu                  sync.Mutex
 	arrivals, replaceTo string
 	files               map[string]string // item → the title's file
+	keys                map[string]katalog.ReplaceResult
 	asked               []map[string]any
 	ingests             int
 	// mode: "" replaces; "keep" replaces and keeps the old file, which lies
-	// outside the arrivals; "trash" replaces and moves the old file into the
-	// library's trash, as it does an original in its version's folder;
-	// "notfound", "conflict", "refused", "busy",
-	// "forbidden" refuse with their code; "old" is a catalog without ifIdle;
-	// "down" answers 502 and does nothing; "lost" replaces, then answers 502.
+	// outside the arrivals, as the legacy layout does; "legacy" deletes it;
+	// "notfound", "conflict", "covered", "refused", "busy", "forbidden"
+	// refuse with their code; "old" is a catalog without ifIdle; "down"
+	// answers 502 and does nothing; "lost" replaces, then answers 502;
+	// "other" replaces, and answers for another item; "nofile" answers a
+	// file it did not take.
 	mode string
 }
 
@@ -96,6 +100,10 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 		case "conflict":
 			refuse("SOURCE_CONFLICT", path+" is a file of item other already", "itemId", "other")
 			return
+		case "covered":
+			refuse("SOURCE_COVERED", "item "+item+" has no file of its own: the file of episode holder covers it, and is the one to replace",
+				"itemId", "holder")
+			return
 		case "refused":
 			refuse("SOURCE_REFUSED", path+" is no title's file to a scan: it is an extra by the extras convention (trailer)")
 			return
@@ -116,6 +124,13 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 		old, ok := f.files[item]
 		if !ok {
 			refuse("NOT_FOUND", "unknown item: "+item)
+			return
+		}
+		key, _ := body.Variables["key"].(string)
+		if done, ok := f.keys[item+"/"+key]; ok && key != "" {
+			done.Repeated, done.Reencode = true, nil
+			done.Message = "a replace asked with the key " + key + " gave the title its file already: nothing changed"
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"replaceSource": done}})
 			return
 		}
 		arrival := path
@@ -140,24 +155,33 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 		}
 		f.files[item] = arrival
 		res.Replaced = true
-		said := "the old file is deleted"
+		said := "the old file stays where it lies, a source of the title as it was"
 		switch {
 		case f.mode == "keep":
 			said = "the old file is kept: it is not under the media root"
-		case f.mode == "trash" && body.Variables["delete"] == true:
-			trash := filepath.Join(filepath.Dir(f.replaceTo), "trash", "20261104", "s-old", "original.mkv")
-			if os.MkdirAll(filepath.Dir(trash), 0o755) == nil && os.Rename(old, trash) == nil {
-				res.OldFileDeleted, res.OldFileTrash = true, trash
-				said = "the old file, the title's original in version v-1, is in the library's trash, " + trash +
-					", until 2026-11-06T00:00:00Z at the earliest, from where it can be put back"
-			}
-		case body.Variables["delete"] == true && os.Remove(old) == nil:
-			res.OldFileDeleted = true
+		case f.mode == "legacy" && body.Variables["delete"] == true && os.Remove(old) == nil:
+			res.OldFileDeleted, said = true, "the old file is deleted"
+		case body.Variables["delete"] == true:
+			res.OldFileSuperseded = true
+			said = "the old file stays where it lies, superseded: the retire job moves it into the library's trash once a version " +
+				"of the title made of the new file is complete and verified"
 		}
 		if body.Variables["reencode"] == true {
 			res.Reencode = &katalog.Reencode{Titles: 1, Reencoded: 1, Message: "encoding it again"}
 		}
 		res.Message = "the title's file is " + arrival + " now, in place of " + old + "; " + said + "; encoding it again"
+		if key != "" {
+			if f.keys == nil {
+				f.keys = map[string]katalog.ReplaceResult{}
+			}
+			f.keys[item+"/"+key] = res
+		}
+		switch f.mode {
+		case "other":
+			res.ItemID = "item-other"
+		case "nofile":
+			res.Path = filepath.Join(f.arrivals, "gone", filepath.Base(arrival))
+		}
 		if f.mode == "lost" {
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 			return
@@ -262,11 +286,12 @@ func (r *replaceRig) grab(t *testing.T, id string) store.TargetGrab {
 // its movie stays held as the item, playable, saying its file is being
 // replaced; a second replacement and a plain pick are refused meanwhile. Its
 // download is copied into the replace folder, never into the arrivals and
-// never to the ingest, and handed to replaceSource for the item: the old file
-// deleted, the title encoded again, asked only while it is idle. The catalog
-// takes it into the arrivals; the movie is held by the same item with the new
-// file's release, the copy's folder is gone, and the download is released in
-// its client.
+// never to the ingest, and handed to replaceSource for the item with the
+// grab's id as its key: the old file to go, the title encoded again, asked
+// only while it is idle. The catalog takes it into the arrivals and keeps the
+// old file superseded; the movie is held by the same item with the new file's
+// release, the copy's folder is gone, and the download is released in its
+// client.
 func TestAHeldMovieIsGivenTheReleasePicked(t *testing.T) {
 	r := newReplaceRig(t)
 	ctx := context.Background()
@@ -307,15 +332,15 @@ func TestAHeldMovieIsGivenTheReleasePicked(t *testing.T) {
 	calls := r.kat.calls()
 	copyPath := filepath.Join(r.replace, "acquire", g.ID, replaceRelease+".mkv")
 	if len(calls) != 1 || calls[0]["item"] != "item-film" || calls[0]["path"] != copyPath || calls[0]["delete"] != true ||
-		calls[0]["reencode"] != true || calls[0]["idle"] != true {
+		calls[0]["reencode"] != true || calls[0]["idle"] != true || calls[0]["key"] != g.ID {
 		t.Fatalf("replaceSource was asked %v, want item-film with %s", calls, copyPath)
 	}
 	arrival := filepath.Join(r.arrivals, replaceRelease+".mkv")
 	if got := r.kat.fileOf("item-film"); got != arrival {
 		t.Errorf("the title's file is %s, want %s", got, arrival)
 	}
-	if left := treeOf(t, r.arrivals); !reflect.DeepEqual(left, []string{replaceRelease + ".mkv"}) {
-		t.Errorf("the arrivals hold %v: the new file alone (the old one deleted, nothing of acquire's own)", left)
+	if left := treeOf(t, r.arrivals); !reflect.DeepEqual(left, []string{"A Film (1999).mkv", replaceRelease + ".mkv"}) {
+		t.Errorf("the arrivals hold %v: the new file and the old one, superseded (nothing of acquire's own)", left)
 	}
 	if left := treeOf(t, r.replace); len(left) != 0 || exists(filepath.Join(r.replace, "acquire", g.ID)) {
 		t.Errorf("the replace folder still holds %v", left)
@@ -327,11 +352,11 @@ func TestAHeldMovieIsGivenTheReleasePicked(t *testing.T) {
 	st = target(t, r.svc, r.target)
 	if st.State != store.TargetHeld || st.HeldItemID != "item-film" || !st.HeldPlayable || st.HeldSource != "grab" ||
 		st.HeldRelease != replaceRelease ||
-		st.Detail != "in the library as item item-film; its file replaced with "+replaceRelease+".mkv; the old file deleted; encoding it again" {
+		st.Detail != "in the library as item item-film; "+supersededSummary {
 		t.Fatalf("the movie after its replace: %+v", st)
 	}
 	got := r.grab(t, g.ID)
-	if got.State != store.GrabImported || got.Detail != "its file replaced with "+replaceRelease+".mkv; the old file deleted; encoding it again" {
+	if got.State != store.GrabImported || got.Detail != supersededSummary {
 		t.Errorf("the grab after its replace: %+v", got)
 	}
 	if im := r.importOf(t, "nzbget", g.ClientJobID); im.State != store.ImportDone || !strings.Contains(im.Detail, "released in nzbget") {
@@ -341,7 +366,9 @@ func TestAHeldMovieIsGivenTheReleasePicked(t *testing.T) {
 		t.Errorf("released %d times, want once", r.released())
 	}
 	files, _ := r.svc.st.GrabFiles(ctx, g.ID)
-	said := "the title's file is " + replaceRelease + ".mkv now, in place of A Film (1999).mkv; the old file is deleted; encoding it again"
+	said := "the title's file is " + replaceRelease + ".mkv now, in place of A Film (1999).mkv; the old file stays where it lies, " +
+		"superseded: the retire job moves it into the library's trash once a version of the title made of the new file is complete and " +
+		"verified; encoding it again"
 	if len(files) != 1 || files[0].State != "imported" || files[0].Path != arrival || files[0].ItemID != "item-film" ||
 		files[0].Detail != said {
 		t.Errorf("the grab's file: %+v", files)
@@ -367,6 +394,7 @@ func TestARefusedReplacementLeavesTheOldFile(t *testing.T) {
 	for _, tc := range []struct{ mode, code, says string }{
 		{"notfound", "NOT_FOUND", "unknown item: item-film"},
 		{"conflict", "SOURCE_CONFLICT", "is a file of item other already"},
+		{"covered", "SOURCE_COVERED", "has no file of its own: the file of episode holder covers it"},
 		{"refused", "SOURCE_REFUSED", "is no title's file to a scan"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -505,8 +533,8 @@ func TestAReplacementWaitsForTheCatalog(t *testing.T) {
 			if got := r.grab(t, g.ID); got.State != store.GrabImported {
 				t.Errorf("the grab once the catalog took it: %+v", got)
 			}
-			if r.kat.fileOf("item-film") != filepath.Join(r.arrivals, replaceRelease+".mkv") || exists(r.old) {
-				t.Error("the title does not have its new file alone")
+			if r.kat.fileOf("item-film") != filepath.Join(r.arrivals, replaceRelease+".mkv") || !exists(r.old) {
+				t.Error("the title does not have its new file, the old one superseded")
 			}
 			if r.released() != 1 {
 				t.Errorf("released %d times, want once", r.released())
@@ -516,9 +544,9 @@ func TestAReplacementWaitsForTheCatalog(t *testing.T) {
 }
 
 // An answer lost after the catalog replaced the file, and a catalog out of
-// reach, are asked again later: the copy the catalog took into the arrivals
-// is asked about where it lies now, which the catalog answers is the title's
-// file already — and nothing is copied or replaced twice.
+// reach, are asked again later, with the same key: the copy the catalog took
+// into the arrivals is asked about where it lies now, and the catalog
+// answers what it did (repeated) — nothing is copied or replaced twice.
 func TestALostAnswerIsAskedAgainWhereTheFileLies(t *testing.T) {
 	r := newReplaceRig(t)
 	ctx := context.Background()
@@ -541,7 +569,7 @@ func TestALostAnswerIsAskedAgainWhereTheFileLies(t *testing.T) {
 	r.due(t, g)
 	r.svc.importNext(ctx)
 	arrival := filepath.Join(r.arrivals, replaceRelease+".mkv")
-	if r.kat.fileOf("item-film") != arrival || exists(r.old) {
+	if r.kat.fileOf("item-film") != arrival || !exists(r.old) {
 		t.Fatal("the catalog did not replace the file on the second ask")
 	}
 	if got := r.grab(t, g.ID); got.State != store.GrabDownloaded {
@@ -552,8 +580,8 @@ func TestALostAnswerIsAskedAgainWhereTheFileLies(t *testing.T) {
 	r.due(t, g)
 	r.svc.importNext(ctx)
 	calls := r.kat.calls()
-	if len(calls) != 3 || calls[2]["path"] != arrival {
-		t.Fatalf("the third ask: %v, want the file where the catalog took it", calls)
+	if len(calls) != 3 || calls[2]["path"] != arrival || calls[2]["key"] != g.ID {
+		t.Fatalf("the third ask: %v, want the file where the catalog took it, with the grab's key", calls)
 	}
 	st := target(t, r.svc, r.target)
 	if st.State != store.TargetHeld || st.HeldItemID != "item-film" || st.HeldSource != "grab" ||
@@ -563,7 +591,7 @@ func TestALostAnswerIsAskedAgainWhereTheFileLies(t *testing.T) {
 	if got := r.grab(t, g.ID); got.State != store.GrabImported {
 		t.Errorf("the grab: %+v", got)
 	}
-	if left := treeOf(t, r.arrivals); !reflect.DeepEqual(left, []string{replaceRelease + ".mkv"}) {
+	if left := treeOf(t, r.arrivals); !reflect.DeepEqual(left, []string{"A Film (1999).mkv", replaceRelease + ".mkv"}) {
 		t.Errorf("the arrivals hold %v", left)
 	}
 	if r.released() != 1 {
@@ -728,32 +756,128 @@ func TestAnOldFileTheCatalogKeepsIsSaid(t *testing.T) {
 	}
 }
 
-// An old file the catalog moves into the library's trash — the title's
-// original in its version's folder — is said so: the movie and the grab say
-// it lies in the trash until its grace is over, and the grab's file holds
-// the catalog's words with the place to put it back from.
-func TestAnOldFileInTheTrashIsSaid(t *testing.T) {
-	r := newReplaceRig(t)
-	g, err := r.pick(t)
-	if err != nil {
-		t.Fatal(err)
+// supersededSummary is the grab's and the movie's line of a replace whose
+// old file the catalog keeps superseded.
+const supersededSummary = "its file replaced with " + replaceRelease + ".mkv; the old file kept until the new version is verified, " +
+	"then retired through the library's trash; encoding it again"
+
+// The catalog's answer for another item than the one asked, or of a file
+// that is not on disk, is kept for someone to look at: the grab fails saying
+// so, the movie says it, and nothing is released in the client.
+func TestAnAnswerThatDoesNotHoldReleasesNothing(t *testing.T) {
+	for _, tc := range []struct{ mode, says string }{
+		{"other", "the catalog answered for item item-other, and item item-film was asked"},
+		{"nofile", "which is not there"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r := newReplaceRig(t)
+			g, err := r.pick(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.kat.set(tc.mode)
+			r.finished(t, g)
+			if got := r.grab(t, g.ID); got.State != store.GrabFailed || !strings.Contains(got.Detail, tc.says) {
+				t.Errorf("the grab: %+v", got)
+			}
+			if im := r.importOf(t, "nzbget", g.ClientJobID); im.State != store.ImportFailed || !strings.HasPrefix(im.Detail, "kept in the client: ") {
+				t.Errorf("the import: %+v", im)
+			}
+			if st := target(t, r.svc, r.target); st.State != store.TargetHeld || !strings.Contains(st.Detail, tc.says) {
+				t.Errorf("the movie: %+v", st)
+			}
+			if r.released() != 0 {
+				t.Errorf("released %d times, want none", r.released())
+			}
+		})
 	}
-	r.kat.set("trash")
-	r.finished(t, g)
-	trash := filepath.Join(filepath.Dir(r.replace), "trash", "20261104", "s-old", "original.mkv")
-	if !exists(trash) || exists(r.old) {
-		t.Fatalf("the old file: in the trash %v, where it was %v", exists(trash), exists(r.old))
+}
+
+// A replacement whose grab was picked while replacing was set up here, and
+// that is no longer — ACQUIRE_REPLACE_ROOT unset by a restart, or no absolute
+// path —, ends at its next turn: the grab fails saying why, the copy an
+// earlier attempt handed over goes with its folder, the client keeps the
+// download. A pick is refused while the root is no absolute path.
+func TestAReplacementNoLongerSetUpEnds(t *testing.T) {
+	for _, root := range []string{"", "relative/replace"} {
+		r := newReplaceRig(t)
+		ctx := context.Background()
+		g, err := r.pick(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.kat.set("busy")
+		r.finished(t, g)
+		copyPath := filepath.Join(r.replace, "acquire", g.ID, replaceRelease+".mkv")
+		if !exists(copyPath) {
+			t.Fatalf("the copy is not kept while it waits: %v", treeOf(t, r.replace))
+		}
+		r.svc.cfg.ReplaceRoot = root
+		r.due(t, g)
+		if !r.svc.importNext(ctx) {
+			t.Fatal("the replacement was not taken up once due")
+		}
+		if n := len(r.kat.calls()); n != 1 {
+			t.Errorf("root %q: the catalog was asked %d times, want once", root, n)
+		}
+		if got := r.grab(t, g.ID); got.State != store.GrabFailed || !strings.Contains(got.Detail, "ACQUIRE_REPLACE_ROOT") {
+			t.Errorf("root %q: the grab: %+v", root, got)
+		}
+		if exists(copyPath) || exists(filepath.Dir(copyPath)) {
+			t.Errorf("root %q: the copy stays: %v", root, treeOf(t, r.replace))
+		}
+		if r.released() != 0 || r.kat.fileOf("item-film") != r.old {
+			t.Errorf("root %q: released %d, the title's file %s", root, r.released(), r.kat.fileOf("item-film"))
+		}
+		if root != "" {
+			var ng *store.NotGrabbableError
+			if _, err := r.pick(t); !errors.As(err, &ng) || !strings.Contains(err.Error(), "no absolute path") {
+				t.Errorf("a pick with a relative root: %v", err)
+			}
+		}
 	}
-	want := "its file replaced with " + replaceRelease + ".mkv; the old file in the library's trash until its grace is over, as the grab's file says; encoding it again"
-	if got := r.grab(t, g.ID); got.State != store.GrabImported || got.Detail != want {
-		t.Errorf("the grab: %+v", got)
-	}
-	if st := target(t, r.svc, r.target); st.State != store.TargetHeld || st.Detail != "in the library as item item-film; "+want {
-		t.Errorf("the movie: %+v", st)
-	}
-	files, _ := r.svc.st.GrabFiles(context.Background(), g.ID)
-	if len(files) != 1 || !strings.HasPrefix(files[0].Detail, "the old file lies in the library's trash, "+trash+", until its grace is over · ") {
-		t.Errorf("the grab's file: %+v", files)
+}
+
+// A replacement the catalog keeps waiting — busy, or out of reach — is given
+// up three days after its download finished: the grab fails saying how long
+// and why, its copy goes, and the client keeps the download for its own
+// cleanup.
+func TestAReplacementWaitingThreeDaysEnds(t *testing.T) {
+	for _, mode := range []string{"busy", "down"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newReplaceRig(t)
+			ctx := context.Background()
+			g, err := r.pick(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.kat.set(mode)
+			r.finished(t, g)
+			copyPath := filepath.Join(r.replace, "acquire", g.ID, replaceRelease+".mkv")
+			if got := r.grab(t, g.ID); got.State != store.GrabDownloaded || !exists(copyPath) {
+				t.Fatalf("the grab while it waits: %+v", got)
+			}
+			appSQL(t, `UPDATE imports SET created_at = now() - interval '73 hours' WHERE adapter = 'nzbget' AND client_job_id = $1`,
+				g.ClientJobID)
+			r.due(t, g)
+			r.svc.importNext(ctx)
+			got := r.grab(t, g.ID)
+			if got.State != store.GrabFailed || !strings.Contains(got.Detail, "the catalog kept it waiting 72h0m0s after its download finished") {
+				t.Errorf("the grab after three days: %+v", got)
+			}
+			if im := r.importOf(t, "nzbget", g.ClientJobID); im.State != store.ImportFailed || !strings.HasPrefix(im.Detail, "kept in the client: ") {
+				t.Errorf("the import: %+v", im)
+			}
+			if exists(copyPath) {
+				t.Errorf("the copy stays: %v", treeOf(t, r.replace))
+			}
+			if r.released() != 0 || r.kat.fileOf("item-film") != r.old {
+				t.Errorf("released %d, the title's file %s", r.released(), r.kat.fileOf("item-film"))
+			}
+			if st := target(t, r.svc, r.target); st.State != store.TargetHeld || st.HeldItemID != "item-film" {
+				t.Errorf("the movie: %+v", st)
+			}
+		})
 	}
 }
 
@@ -790,5 +914,35 @@ func TestAReplacementCountsTwiceOnTheMediaStorage(t *testing.T) {
 	r.svc.freeSpace = func(string) (int64, error) { return 1 << 40, nil }
 	if _, err := r.pick(t); err != nil {
 		t.Errorf("a replacement with room for it: %v", err)
+	}
+}
+
+// dropCopies deletes the copies under the grab's own folders alone: another
+// grab's copy, the library's files in the arrivals and a file the client
+// keeps stay, whatever the grab's files list.
+func TestDropCopiesTouchesTheGrabsOwnFoldersAlone(t *testing.T) {
+	r := newReplaceRig(t)
+	own := filepath.Join(r.replace, "acquire", "tg_own", "Own.mkv")
+	other := filepath.Join(r.replace, "acquire", "tg_other", "Other.mkv")
+	ownArrival := filepath.Join(r.arrivals, "acquire", "tg_own", "Arrival.mkv")
+	client := filepath.Join(r.downloads, "nzbget", "complete", "Kept.mkv")
+	for _, p := range []string{own, other, ownArrival, client} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.svc.dropCopies("tg_own", []string{own, other, ownArrival, client, r.old, filepath.Join(r.replace, "acquire", "tg_own")})
+	for _, gone := range []string{own, ownArrival, filepath.Dir(own)} {
+		if exists(gone) {
+			t.Errorf("%s stays", gone)
+		}
+	}
+	for _, kept := range []string{other, client, r.old} {
+		if !exists(kept) {
+			t.Errorf("%s went", kept)
+		}
 	}
 }

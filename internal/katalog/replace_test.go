@@ -11,10 +11,11 @@ import (
 )
 
 // replaceSource is asked of katalog-manager's GraphQL at /query with the
-// service account's bearer: the title by its id, the new file, and what to do
-// with the old one, the re-encode and a busy title, as variables. Its answer
-// is read whole; a refusal is a ReplaceError with the catalog's code and the
-// title in the way.
+// service account's bearer: the title by its id, the new file, what to do
+// with the old one, the re-encode, a busy title and its key, as variables.
+// Its answer is read whole — the old file superseded, the answer repeated —;
+// a refusal is a ReplaceError with the catalog's code and the title in the
+// way.
 func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 	var got struct {
 		Query     string         `json:"query"`
@@ -22,7 +23,7 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 	}
 	var auth string
 	answer := `{"data":{"replaceSource":{"itemId":"i1","oldPath":"/m/.work/incoming/Old.mkv","path":"/m/.work/incoming/New.mkv",` +
-		`"replaced":true,"oldFileDeleted":true,"oldFileTrash":"/m/.work/trash/20261104/s1/original.mkv","oldSidecars":1,` +
+		`"replaced":true,"oldFileDeleted":false,"oldFileSuperseded":true,"repeated":true,"oldSidecars":1,` +
 		`"reencode":{"titles":1,"reencoded":1,"busy":0,"notSent":0,` +
 		`"message":"encoding it again"},"message":"the title's file is /m/.work/incoming/New.mkv now"}}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,25 +39,26 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 	c := New(srv.URL, "", staticToken("svc-token"))
 
 	res, err := c.ReplaceSource(context.Background(), ReplaceRequest{ItemID: "i1", Path: "/m/.work/replace/acquire/tg_1/New.mkv",
-		DeleteOldFile: true, Reencode: true, IfIdle: true})
+		DeleteOldFile: true, Reencode: true, IfIdle: true, Key: "tg_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if auth != "Bearer svc-token" {
 		t.Errorf("Authorization %q", auth)
 	}
-	if !strings.Contains(got.Query, "replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle)") {
+	if !strings.Contains(got.Query, "replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, "+
+		"key: $key)") || !strings.Contains(got.Query, "oldFileSuperseded repeated") {
 		t.Errorf("query: %s", got.Query)
 	}
-	want := map[string]any{"item": "i1", "path": "/m/.work/replace/acquire/tg_1/New.mkv", "delete": true, "reencode": true, "idle": true}
+	want := map[string]any{"item": "i1", "path": "/m/.work/replace/acquire/tg_1/New.mkv", "delete": true, "reencode": true, "idle": true,
+		"key": "tg_1"}
 	for k, v := range want {
 		if got.Variables[k] != v {
 			t.Errorf("variable %s = %v, want %v", k, got.Variables[k], v)
 		}
 	}
-	if !res.Replaced || !res.OldFileDeleted || res.Path != "/m/.work/incoming/New.mkv" || res.OldSidecars != 1 ||
-		res.OldFileTrash != "/m/.work/trash/20261104/s1/original.mkv" ||
-		res.Reencode == nil || res.Reencode.Reencoded != 1 || res.Message == "" {
+	if !res.Replaced || res.OldFileDeleted || !res.OldFileSuperseded || !res.Repeated || res.Path != "/m/.work/incoming/New.mkv" ||
+		res.OldSidecars != 1 || res.Reencode == nil || res.Reencode.Reencoded != 1 || res.Message == "" {
 		t.Errorf("result: %+v", res)
 	}
 
@@ -73,6 +75,8 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 			200, ReplaceConflict, true, false, "i2", "is a file of item i2 already"},
 		{"no title's file", `{"errors":[{"message":"x is no title's file to a scan: it is an extra","extensions":{"code":"SOURCE_REFUSED"}}]}`,
 			200, ReplaceRefused, true, false, "", "an extra"},
+		{"a covered episode", `{"errors":[{"message":"item e2 has no file of its own","extensions":{"code":"SOURCE_COVERED","itemId":"e1"}}]}`,
+			200, ReplaceCovered, true, false, "e1", "has no file of its own"},
 		{"busy", `{"errors":[{"message":"transcode is running","extensions":{"code":"SOURCE_BUSY"}}]}`,
 			200, ReplaceBusy, false, true, "", "transcode is running"},
 		{"forbidden", `{"errors":[{"message":"forbidden: replaceSource requires the zaentrum-admin role or the platform's service account","extensions":{"code":"FORBIDDEN","role":"zaentrum-admin"}}]}`,

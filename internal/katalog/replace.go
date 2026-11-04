@@ -14,46 +14,56 @@ import (
 // Giving a title another file: katalog-manager's GraphQL replaceSource. The
 // title keeps its id and everything kept by it — its metadata, artwork,
 // subtitles, everyone's progress and ratings —; what described the old file
-// goes, and the title is encoded again from the new one.
+// goes, and the title is encoded again from the new one. With the library's
+// v2 layout the catalog deletes no file then: the old original asked to go is
+// superseded, kept where it lies until the title's new version is complete
+// and verified, when the catalog's retire job moves it into the library's
+// trash.
 
 // replaceTimeout bounds one replaceSource call. It does more than an ingest:
-// it reads the new file's quick hash, takes it into the arrivals, deletes the
-// old file — which, of several gigabytes, a busy network share takes a while
-// to — and sends the re-encode.
+// it reads the new file's quick hash, takes it into the arrivals, and sends
+// the re-encode, on a busy network share.
 const replaceTimeout = 3 * time.Minute
 
 // The codes of a replaceSource refusal (its GraphQL error's extensions.code).
 const (
 	// ReplaceNotFound: the catalog has no such title.
 	ReplaceNotFound = "NOT_FOUND"
-	// ReplaceConflict: the file is another title's or an extra's (itemId,
-	// extraId), or the arrivals hold a file of its name already.
+	// ReplaceConflict: the file is another title's, an extra's or an original
+	// the library keeps (itemId, extraId), or the arrivals hold a file of its
+	// name already.
 	ReplaceConflict = "SOURCE_CONFLICT"
+	// ReplaceCovered: the title is an episode another episode's file covers,
+	// which has no file of its own (itemId names the holder).
+	ReplaceCovered = "SOURCE_COVERED"
 	// ReplaceRefused: anything else the catalog does not take: a path outside
-	// its roots, a file a scan takes for no title's, a series, a title of two
-	// files.
+	// its roots, a link, a file a scan takes for no title's, a series, a title
+	// of two files.
 	ReplaceRefused = "SOURCE_REFUSED"
-	// ReplaceBusy: the catalog gives the title no file now — asked only while
-	// the title is idle (ifIdle), its transcode or package runs, or waits for
-	// its worker, which reads the old file; or the library's retire job runs,
-	// whose trash an old file asked to go goes through.
+	// ReplaceBusy: the catalog gives the title no file now, and may later —
+	// asked only while the title is idle (ifIdle), a step that reads its
+	// original runs or waits for its worker; its original is being retired;
+	// its version is placed and its handover not recorded; a file or its
+	// settings could not be read; a migration is not in place.
 	ReplaceBusy = "SOURCE_BUSY"
-	// ReplaceForbidden: acquire's account may not replace a title's file (or
-	// not delete the old one).
+	// ReplaceForbidden: acquire's account may not replace a title's file:
+	// the catalog's library.replace.clients does not name its client (yet).
 	ReplaceForbidden = "FORBIDDEN"
 )
 
 // ReplaceRequest is one replaceSource: the title by its catalog id, the new
-// file by its path as the catalog sees it, whether the old file is deleted
-// once the title has the new one, whether the title is encoded again from it,
-// and whether it is asked only while the title is idle (no transcode or
-// package of it running, or waiting for its worker).
+// file by its path as the catalog sees it, whether the old file goes once the
+// title has the new one, whether the title is encoded again from it, whether
+// it is asked only while the title is idle (no step that reads its original
+// running, or waiting for its worker), and its key: one asked again with it
+// changes nothing and answers what it did (acquire's grab id).
 type ReplaceRequest struct {
 	ItemID        string
 	Path          string
 	DeleteOldFile bool
 	Reencode      bool
 	IfIdle        bool
+	Key           string
 }
 
 // Reencode is what encoding the title again from its new file did, as the
@@ -68,18 +78,22 @@ type Reencode struct {
 
 // ReplaceResult is what a replaceSource did: the title, the file it had and
 // the one it has now (the same, and Replaced false, when the path was its
-// file already), whether the old file was deleted — and where it lies in the
-// library's trash, for its grace, when it went there —, and the re-encode.
+// file already), whether the old file was deleted (the legacy layout) or is
+// superseded (the v2 layout: kept until the title's new version is verified,
+// then retired through the library's trash), whether it was asked with a key
+// a replace was asked with already (Repeated: nothing changed, the answer is
+// what that one did), and the re-encode.
 type ReplaceResult struct {
-	ItemID         string    `json:"itemId"`
-	OldPath        string    `json:"oldPath"`
-	Path           string    `json:"path"`
-	Replaced       bool      `json:"replaced"`
-	OldFileDeleted bool      `json:"oldFileDeleted"`
-	OldFileTrash   string    `json:"oldFileTrash"`
-	OldSidecars    int       `json:"oldSidecars"`
-	Reencode       *Reencode `json:"reencode"`
-	Message        string    `json:"message"`
+	ItemID            string    `json:"itemId"`
+	OldPath           string    `json:"oldPath"`
+	Path              string    `json:"path"`
+	Replaced          bool      `json:"replaced"`
+	OldFileDeleted    bool      `json:"oldFileDeleted"`
+	OldFileSuperseded bool      `json:"oldFileSuperseded"`
+	Repeated          bool      `json:"repeated"`
+	OldSidecars       int       `json:"oldSidecars"`
+	Reencode          *Reencode `json:"reencode"`
+	Message           string    `json:"message"`
 }
 
 // ReplaceError is a replaceSource that did not happen: refused with a code,
@@ -106,11 +120,11 @@ func (e *ReplaceError) Error() string {
 }
 
 // Refused reports whether the catalog turned this replace down for good: no
-// such title, a file in the way or one it does not take. Asking again with
-// the same file changes nothing.
+// such title, an episode with no file of its own, a file in the way or one
+// it does not take. Asking again with the same file changes nothing.
 func (e *ReplaceError) Refused() bool {
 	switch e.Code {
-	case ReplaceNotFound, ReplaceConflict, ReplaceRefused:
+	case ReplaceNotFound, ReplaceConflict, ReplaceCovered, ReplaceRefused:
 		return true
 	}
 	return false
@@ -136,9 +150,9 @@ func (e *ReplaceError) Waits() bool {
 	return false
 }
 
-const replaceMutation = `mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean) {
-  replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle) {
-    itemId oldPath path replaced oldFileDeleted oldFileTrash oldSidecars
+const replaceMutation = `mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean, $key: String) {
+  replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, key: $key) {
+    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated oldSidecars
     reencode { titles reencoded busy notSent message }
     message
   }
@@ -157,6 +171,7 @@ func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceR
 		"query": replaceMutation,
 		"variables": map[string]any{
 			"item": in.ItemID, "path": in.Path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle,
+			"key": in.Key,
 		},
 	})
 	if err != nil {

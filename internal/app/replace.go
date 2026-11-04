@@ -34,28 +34,38 @@ import (
 // library's .work/replace) at <replace>/acquire/<grab>/<file name> — outside
 // the arrivals, which the scan walks, so no scan takes it for a title of its
 // own, and under a dot name until it is whole — and hands it to
-// katalog-manager's replaceSource for the item held: the old file deleted, the
-// title encoded again, asked only while the title is idle. The catalog takes
-// the file into the arrivals, <arrivals>/<file name>, in the transaction that
-// gives the title the file, and puts it back when that transaction fails: a
-// scan finds it the title's from then on. The title keeps its id and what is
-// kept by it — its metadata, artwork, subtitles, everyone's progress and
-// ratings.
+// katalog-manager's replaceSource for the item held: the old file to go, the
+// title encoded again, asked only while the title is idle, with the grab's id
+// as its key. The catalog takes the file into the arrivals, <arrivals>/<file
+// name>, under the lock its scan takes on that name, and keeps the old
+// original where it lies, superseded, until the title's new version is
+// complete and verified, when its retire job moves it into the library's
+// trash: a wrong release can be taken back until then. The title keeps its id
+// and what is kept by it — its metadata, artwork, subtitles, everyone's
+// progress and ratings.
 //
 //   - Replaced: the target is held by the item as before, with the new file's
 //     release and score; the download is released in its client as an
-//     imported one is.
-//   - Refused (no such title, a file in the way, a file the catalog does not
-//     take): nothing changed in the catalog, so the old file stays the title's;
-//     the copy is deleted and the client keeps the download.
-//   - Waiting (the title's transcode or package runs, acquire's account may not
-//     replace files yet, a catalog that does not know replaceSource as acquire
-//     asks it): the copy stays where no scan sees it, and the replace is asked
-//     again half an hour later, up to six hours apart.
-//   - The catalog out of reach, or its answer lost: asked again a minute later,
-//     up to an hour apart. A copy the catalog took into the arrivals before its
-//     answer was lost is asked about where it lies now: the catalog answers
-//     that it is the title's file already.
+//     imported one is. An answer for another item than the one asked, or of
+//     a file that is not on disk, is kept for someone to look at: the grab
+//     fails saying so, and nothing is released.
+//   - Refused (no such title, an episode with no file of its own, a file in
+//     the way, a file the catalog does not take): nothing changed in the
+//     catalog, so the old file stays the title's; the copy is deleted and the
+//     client keeps the download.
+//   - Waiting (a step of the title that reads its original runs, acquire's
+//     account may not replace files yet, a catalog that does not know
+//     replaceSource as acquire asks it, a catalog out of reach): the copy
+//     stays where no scan sees it, and the replace is asked again — half an
+//     hour later, up to six hours apart, while the catalog says it waits; a
+//     minute later, up to an hour apart, while it cannot be asked. Three days
+//     after its download finished a replacement still waiting ends: the grab
+//     fails saying why, its copy goes, and the client keeps the download for
+//     its own cleanup.
+//   - Its answer lost: asked again with the same key, the catalog answers
+//     what it did (repeated) and changes nothing, wherever the copy went.
+//   - Replacing no longer set up here (ACQUIRE_REPLACE_ROOT unset, or no
+//     absolute path; no arrivals, no catalog): the grab ends, its copy goes.
 
 // replacing is the line of a target a grab replaces the file of: that the
 // library holds it as the item, and how the replacement goes.
@@ -81,6 +91,9 @@ func (s *Service) replaceUnready() string {
 	case s.cfg.ReplaceRoot == "":
 		return "replacing a held title's file is not set up here: ACQUIRE_REPLACE_ROOT, the catalog's folder of the files " +
 			"handed to its replaceSource, is not set (the addon chart's replace.enabled)"
+	case !filepath.IsAbs(s.cfg.ReplaceRoot):
+		return "replacing a held title's file is not set up here: ACQUIRE_REPLACE_ROOT is " + s.cfg.ReplaceRoot +
+			", no absolute path"
 	case s.cfg.ArrivalsRoot == "":
 		return "replacing a held title's file needs the downloads copied into the library (ACQUIRE_ARRIVALS_ROOT), which is not set"
 	case s.kc == nil || s.cfg.ManagerURL == "":
@@ -184,6 +197,14 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		s.pruneReplaceFolder(g.ID)
 		log.Printf("acquire: grab %s: the file of item %s not replaced: %s", g.ID, g.ReplacesItemID, why)
 		s.notify()
+	}
+
+	// Replacing still set up here? A grab picked before it was switched off
+	// ends, its copy gone.
+	if why := s.replaceUnready(); why != "" {
+		s.dropOwnCopy(g, im.Arrival)
+		fail(why)
+		return
 	}
 
 	var t store.Target
@@ -301,7 +322,7 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	}
 
 	res, err := s.kc.ReplaceSource(ctx, katalog.ReplaceRequest{ItemID: g.ReplacesItemID, Path: path,
-		DeleteOldFile: true, Reencode: true, IfIdle: true})
+		DeleteOldFile: true, Reencode: true, IfIdle: true, Key: g.ID})
 	// The catalog's words name the files by their whole paths: a line names
 	// them by their names.
 	named := func(msg string) string {
@@ -311,9 +332,27 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		return msg
 	}
 	var re *katalog.ReplaceError
+	// waited is the end of a replacement the catalog keeps waiting longer
+	// than replaceWaitCap after its download finished: it is given up.
+	waited := func(why string) bool {
+		if time.Since(im.CreatedAt) < replaceWaitCap {
+			return false
+		}
+		fail(fmt.Sprintf("the catalog kept it waiting %s after its download finished (%s)", replaceWaitCap, why))
+		return true
+	}
 	switch {
+	case err == nil && res.ItemID != "" && res.ItemID != g.ReplacesItemID:
+		// The catalog's word is of another title than the one asked: kept
+		// for someone to look at, nothing released.
+		why := fmt.Sprintf("the catalog answered for item %s, and item %s was asked: %s", res.ItemID, g.ReplacesItemID, named(res.Message))
+		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabFailed, clip(why, 300))
+		finish(store.ImportFailed, "kept in the client: "+why)
+		_ = s.st.ReplaceSaid(ctx, g, replacing(g, why))
+		log.Printf("acquire: grab %s: %s", g.ID, why)
+		s.notify()
 	case err == nil:
-		s.replaced(ctx, im, g, title, t, f, c, res, path == arrival, finish)
+		s.replaced(ctx, im, g, title, t, f, c, res, path == arrival || res.Repeated, finish)
 	case errors.As(err, &re) && re.Refused():
 		if re.Code == katalog.ReplaceNotFound {
 			// The library holds it as an item the catalog does not have: what
@@ -329,20 +368,52 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 			State: "failed", Path: dst, ItemID: g.ReplacesItemID, Detail: clip(why, 300)})
 		fail(why)
 	case errors.As(err, &re) && re.Waits():
-		im.Attempts++
-		wait := catalogWait(im.Attempts)
 		why := "waiting for the catalog: " + named(re.Error())
 		if re.Code == katalog.ReplaceBusy {
 			why = "waiting for the catalog, busy now: " + named(re.Message)
 		}
+		if waited(why) {
+			return
+		}
+		im.Attempts++
+		wait := catalogWait(im.Attempts)
 		im.Detail, im.NextAt = clip(why+"; tried again in "+wait.String(), 300), time.Now().Add(wait)
 		save()
 		_ = s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID, TargetID: t.ID,
 			State: "waiting", Path: dst, ItemID: g.ReplacesItemID, Detail: clip(why, 300)})
 		downloaded(why + "; tried again in " + wait.String() + ", the copy kept where no scan sees it")
 	default:
+		if waited("the catalog could not be asked to replace it: " + named(err.Error())) {
+			return
+		}
 		retry("the catalog could not be asked to replace it", err)
 	}
+}
+
+// replaceWaitCap is how long after its download finished a replacement the
+// catalog keeps waiting is given up.
+const replaceWaitCap = 72 * time.Hour
+
+// dropOwnCopy deletes the copy of a replacement where it lies, path, while
+// it is the grab's own — in a folder acquire/<grab>/ outside the arrivals —,
+// and that folder once it is empty: what an earlier attempt handed over, once
+// replacing is no longer set up here to say where its folder is.
+func (s *Service) dropOwnCopy(g store.TargetGrab, path string) {
+	dir := filepath.Dir(filepath.Clean(path))
+	switch {
+	case path == "" || !filepath.IsAbs(path) || filepath.Base(dir) != safeName(g.ID) || filepath.Base(filepath.Dir(dir)) != "acquire":
+		return
+	case s.cfg.ArrivalsRoot != "" && (dir == filepath.Clean(s.cfg.ArrivalsRoot) || strings.HasPrefix(dir, filepath.Clean(s.cfg.ArrivalsRoot)+"/")):
+		return
+	}
+	for _, side := range arrivals.Sidecars(path) {
+		_ = os.Remove(side)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("acquire: grab %s: remove the copy %s: %v", g.ID, path, err)
+		return
+	}
+	_ = os.Remove(dir)
 }
 
 // replaced records a replace the catalog did: the target held by the item as
@@ -378,10 +449,7 @@ func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetG
 			said = strings.ReplaceAll(said, p, filepath.Base(p))
 		}
 	}
-	if res.OldFileTrash != "" {
-		// Where to put it back from comes first: the line is cut at its length.
-		said = "the old file lies in the library's trash, " + res.OldFileTrash + ", until its grace is over · " + said
-	}
+
 	_ = s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID, TargetID: t.ID,
 		State: "imported", Path: res.Path, ItemID: item, Detail: clip(said, 300)})
 	_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabImported, clip(summary, 300))
@@ -403,16 +471,16 @@ func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetG
 }
 
 // replaceSummary says what a replace did, for the grab's and the target's
-// lines: the new file, the old one's deletion, the re-encode.
+// lines: the new file, what became of the old one, the re-encode.
 func replaceSummary(res katalog.ReplaceResult, again bool) string {
 	parts := []string{"its file replaced with " + filepath.Base(res.Path)}
 	if again {
 		parts[0] = "its file is " + filepath.Base(res.Path) + ", as the catalog took it before its answer was lost"
 	}
 	switch {
+	case res.OldFileSuperseded:
+		parts = append(parts, "the old file kept until the new version is verified, then retired through the library's trash")
 	case again:
-	case res.OldFileTrash != "":
-		parts = append(parts, "the old file in the library's trash until its grace is over, as the grab's file says")
 	case res.OldFileDeleted:
 		parts = append(parts, "the old file deleted")
 	default:
