@@ -503,7 +503,7 @@ func replaceSummary(res katalog.ReplaceResult, again bool) string {
 // pruneReplaceFolder removes the grab's folder of the replace folder once
 // nothing is left in it: the catalog took the copy, or it was deleted.
 func (s *Service) pruneReplaceFolder(grabID string) {
-	if s.cfg.ReplaceRoot == "" {
+	if !filepath.IsAbs(s.cfg.ReplaceRoot) {
 		return
 	}
 	_ = os.Remove(filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(grabID)))

@@ -507,7 +507,7 @@ func (s *Service) dropCopies(grabID string, paths []string) {
 	}
 	var roots []string
 	for _, base := range []string{s.cfg.ArrivalsRoot, s.cfg.ReplaceRoot} {
-		if base != "" {
+		if filepath.IsAbs(base) {
 			roots = append(roots, filepath.Join(base, "acquire", safeName(grabID)))
 		}
 	}

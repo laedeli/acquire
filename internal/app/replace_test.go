@@ -978,3 +978,31 @@ func TestDropOwnCopyTouchesTheGrabsOwnCopyAlone(t *testing.T) {
 		t.Errorf("the grab's own copy stays: %v", treeOf(t, r.replace))
 	}
 }
+
+// A replace root that is no absolute path names no folder of acquire's: the
+// grab's folder under it, as the working directory would read it, is neither
+// pruned nor emptied.
+func TestARelativeReplaceRootTouchesNothing(t *testing.T) {
+	r := newReplaceRig(t)
+	t.Chdir(t.TempDir())
+	copyPath := filepath.Join("relative", "replace", "acquire", "tg_x", "Copy.mkv")
+	if err := os.MkdirAll(filepath.Dir(copyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copyPath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.cfg.ReplaceRoot = filepath.Join("relative", "replace")
+	r.svc.dropCopies("tg_x", []string{copyPath})
+	r.svc.pruneReplaceFolder("tg_x")
+	if !exists(copyPath) {
+		t.Error("a copy under a relative replace root went")
+	}
+	if err := os.Remove(copyPath); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.pruneReplaceFolder("tg_x")
+	if !exists(filepath.Dir(copyPath)) {
+		t.Error("a folder under a relative replace root was pruned")
+	}
+}
