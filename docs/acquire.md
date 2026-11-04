@@ -189,7 +189,7 @@ target:
   download's first event binds the grab — or, when none comes, the stale-grab
   sweep gives it up ([when a grab fails](#when-a-grab-fails)).
 
-Grabs come from six places:
+Grabs come from seven places:
 
 - the **backlog sweep**, as the search and grab policy allows
   ([the sweep](#the-backlog-sweep), [what is grabbed on its
@@ -212,7 +212,10 @@ Grabs come from six places:
   is grabbed for that series' targets. One of a series acquire does not track,
   or of several, is refused rather than filed as a movie request — and so is
   one that names a tracked series (and its year, when it names one) but no
-  episode.
+  episode;
+- a **pick with replace**, through the API: a release picked for a target the
+  library holds already, which replaces the file it holds and keeps the title
+  ([replacing a held title's file](#replacing-a-held-titles-file)).
 
 An automatic grab — the sweep's, a newest release's, and the missing tab's
 **grab** — takes a release only when it holds the episode alone, or one run of
@@ -252,7 +255,10 @@ stateDiagram-v2
 - **waiting** — the catalog does not take episodes by identity yet: the copy
   stays, the client keeps the download, and the hand-over is tried again.
 - **held** — the library holds it: the item, the item whose file it is held
-  through when another episode's file covers it, and whether it plays.
+  through when another episode's file covers it, and whether it plays. A
+  held target whose file is being replaced stays held all the while; its
+  detail line says how the replacement goes
+  ([replacing a held title's file](#replacing-a-held-titles-file)).
 - **failed** — its release failed it: the download failed, the download holds
   no file for it, or the catalog refused the file. The detail line says which.
   The release is blocked for it, so the next grab picks another, and it is
@@ -460,6 +466,101 @@ a copy of the catalog:
 A holding acquire tracks no target for is ignored: the library holds things
 nobody monitors, and they must not become things acquire hunts. A movie the
 library holds gets its one target.
+
+### Replacing a held title's file
+
+A title the library holds may be given another file — a better copy of the
+same work, or one to replace a file the library cannot keep as it is — and
+stay the title it is: its id, and with it its metadata, artwork, subtitles,
+everyone's progress and ratings. An admin searches the target
+(`GET /api/targets/{id}/search`) and sends the release back with
+`"replace": true`:
+
+```
+POST /api/targets/movie:990002:movie/pick
+{"replace": true, "title": "Example.Film.1999.1080p.BluRay.x265-GROUP", "release": "<the search result's release>", …}
+```
+
+The grab is the target's own, as any pick: the same routing to a client by
+protocol, the same storage guard and the same cap on downloads at once. What
+it replaces is the file of the item the target is held as, which the grab
+names (`replacesItemId`). The target is not moved: it stays **held**, and the
+library plays the file it has until the catalog has the new one; its detail
+line says how the replacement goes (`held as item …; its file is being
+replaced: grabbed NZB … via nzbget`), and `GET /api/targets/{id}` lists its
+grabs with their states and details. One replacement of a file runs at a time.
+A movie's file is replaced, or an episode's that is its own and holds it
+alone: a season pack, a file of several episodes, and an episode held through
+another one's file are refused. So is a target that is not held — a plain pick
+grabs that one — and a replacement where acquire has no replace folder (see
+below), each with a `409` saying why.
+
+The finished download does not go to the ingest, which would answer that the
+library holds the title already. The import worker copies its video into the
+catalog's **replace folder** — `ACQUIRE_REPLACE_ROOT`, the library's
+`.work/replace` — at `<replace>/acquire/<grab>/<file name>`, through a
+temporary dot name renamed into place once it is whole, and hands it to
+katalog-manager's `replaceSource` for the item: the old file deleted once the
+title has the new one, the title encoded again from it, and only while the
+title is idle (`deleteOldFile`, `reencode` and `ifIdle`, all true). The
+catalog takes the file from there into the arrivals, `<arrivals>/<file name>`,
+in the transaction that gives the title the file, and puts it back when that
+transaction fails.
+
+**Why there.** The arrivals are the folder the catalog's scan walks: a video
+it finds there that is no title's file becomes a title of its own. A copy into
+the arrivals, as a grab of a missing title makes, could be taken in by a scan
+before the replace — a second title, and a replace refused because its file is
+that title's. The replace folder lies outside the arrivals, so no scan sees
+the copy while it waits; the catalog moves it into the arrivals together with
+giving the title the file, so from the moment it lies there it is the title's
+file, which is where a scan takes it for that title's. A download a client
+keeps inside the arrivals is no file to replace another with, and is refused.
+Subtitle files beside the download's video are not carried over: the title
+keeps the subtitles it has, and acquire's subtitles look for its languages
+again once the new file is packaged.
+
+What it comes to, said on the grab and on the target:
+
+- **Replaced**: the target is held by the same item, with the new file's
+  release, quality and score; the grab is imported; the copy's folder is gone;
+  and the download is released in its client as an imported one is. The
+  catalog deletes an old file that lies in the arrivals, and takes the
+  title's original in its version's folder into the library's trash the way
+  its retire job takes an original, recorded as a retired one is: the
+  target, the grab and the grab's file say it lies in the trash until the
+  trash's grace is over — the grab's file with its path, to put it back from
+  until then (`GET /api/targets/{id}`). One the catalog keeps is said so, its
+  reason on the grab's file.
+- **Refused** — no such title (`NOT_FOUND`: its holdings are asked again),
+  a file in the way (`SOURCE_CONFLICT`), a file the catalog does not take
+  (`SOURCE_REFUSED`) —: the catalog changes nothing when it refuses, so the
+  title keeps its old file. The grab fails (`not replaced: the catalog refused
+  it (…)`), the target says so and that the library keeps the file it has,
+  the copy is deleted from the replace folder, and the client keeps the
+  download. The same holds for a download without a file for the target, a
+  release that failed to download (blocked for the target), a download given
+  up or cancelled, and a target the library no longer holds as that item when
+  the download is done.
+- **Waiting** — the catalog is busy (`SOURCE_BUSY`: the title's transcode or
+  package runs or waits for its worker, or the library's retire job runs,
+  whose trash the old file goes through), acquire's service account may not
+  replace files (`FORBIDDEN`), a catalog that does not know `replaceSource` as
+  acquire asks it —: the copy stays in the replace folder, where no scan sees
+  it, the target says what it waits for, and the replace is asked again half
+  an hour later, up to six hours apart.
+- **The catalog out of reach, or its answer lost**: asked again a minute
+  later, up to an hour apart. A copy the catalog took into the arrivals before
+  its answer was lost is asked about where it lies now, which the catalog
+  answers is the title's file already: nothing is copied or replaced twice.
+
+The catalog's side: `replaceSource` needs the library's v2 layout (its
+`.work/replace`), and has to let acquire's service account — a token with the
+addon role — call it with `deleteOldFile` and `ifIdle`, and answer where the
+old file lies in its trash (`oldFileTrash`); a catalog that does not leaves
+the replacement waiting, saying so. It logs every replace with who asked it,
+so acquire's can be read back there. The chart mounts the replace
+folder with `replace.enabled` ([deploying](./deploying.md#values)).
 
 ### The backlog sweep
 
@@ -1185,7 +1286,8 @@ authenticated. Clients read it with **fetch-streaming** rather than
 | `GET` | `/api/series` | any signed-in | every tracked series with episodes, held, missing, on their way, unaired, whether its holdings are known, and whether a request follows it (`followed`) |
 | `GET` | `/api/counts` | any signed-in | the headline numbers, with the titles and targets of unknown holdings |
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
-| `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference) |
+| `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
+| `GET` | `/api/targets/{id}` | **admin** | a target `{target, grabs}`: its state and detail, and its newest grabs (ten), each with its state, detail, `via`, the item whose file it replaces (`replacesItemId`) and what became of its file (`files`) |
 | `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped}` |
 | `POST` | `/api/holdings/reconcile` | **admin** | ask the catalog now what the library holds; `202` |
 
@@ -1451,12 +1553,15 @@ read and why that failed, `schedule_kind` whether it is broadcast or streamed,
 **`target_grabs`** — one row per release handed over for targets: the title,
 the targets it was bound to, the client job, its state (`pending`, `grabbed`,
 `downloaded`, `imported`, `failed`) and detail, what it covers, where it came
-from (`via`: sweep, rss, missing, pick, search, request) and the release that won, with its
-link redacted (`source`) and the full one sealed (`source_ct`).
+from (`via`: sweep, rss, missing, pick, search, request, replace) and the release that won, with its
+link redacted (`source`) and the full one sealed (`source_ct`), and of a grab
+that replaces a held title's file the item whose file it replaces
+(`replaces_item_id`).
 **`grab_targets`** records each target's file of a finished grab: the path
 handed over, the episode run it covers, the item the catalog answered, and
 what became of it (`imported`, `held` by an item of the library's own,
-`waiting`, `missing`, `failed`).
+`waiting`, `missing`, `failed`) — of a replacement, its copy in the replace
+folder while it waits for the catalog, then the file the catalog took.
 
 **`subtitle_titles`**, **`subtitle_wants`** and **`subtitle_downloads`** —
 [subtitles](#subtitles): each catalog item acquire looks subtitles for (the
@@ -1511,6 +1616,7 @@ new download the client gave that job id: it replaces the row.
 | `ACQUIRE_INBOX_ROOT` | `/var/lib/katalog/packages/_inbox` | staging folder on the media storage |
 | `ACQUIRE_DOWNLOADS_ROOT` | `/var/lib/katalog/packages/_downloads` | where downloads are visible to acquire when a client names no folder of its own |
 | `ACQUIRE_ARRIVALS_ROOT` | unset | the library's arrivals as acquire and the catalog see it, writable: finished downloads outside it are copied in before the hand-over; unset hands every download over in place |
+| `ACQUIRE_REPLACE_ROOT` | unset | the catalog's folder of the files handed to its `replaceSource` (the library's `.work/replace`), as acquire and the catalog see it, writable: where a grab that replaces a held title's file waits for the catalog ([replacing a held title's file](#replacing-a-held-titles-file)); unset replaces no title's file. Needs `ACQUIRE_ARRIVALS_ROOT` |
 | `ACQUIRE_DOWNLOADS_RESERVE` | `0` | bytes kept free on the volume the managed clients work on: a release for one of them waits until that volume holds twice its size for an NZB, its size for a torrent, plus this |
 | `ACQUIRE_MANAGED_CLIENTS` | unset | the download clients the deployment runs: a JSON list in the shape the console writes a client in (`id`, `type`, `baseUrl`, `auth`, `username`, `secret`, `protocols`, `category`, `remotePath`, `localPath`), stored as managed clients at start; set but empty declares none |
 | `ACQUIRE_SUBTITLES` | `true` | `false` turns [subtitles](#subtitles) off |
