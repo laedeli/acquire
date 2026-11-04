@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.4/acquire-0.6.4.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.5/acquire-0.6.5.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -665,6 +665,17 @@ grabs, within the storage floor and the downloads at once, as ever. Until
 then its search outcome is `seen` (the missing tab: seen in a source's newest
 releases), its misses kept. `rss-sync` spends at most five minutes of a run
 on those searches, ten targets at most, and reads the feeds after.
+
+**To 0.6.5.** Migration 044 runs at start: a grab can name the held title
+whose file it replaces. Nothing else changes until an admin picks a release
+with `replace` for a target the library holds already ([replacing a held
+title's file](./acquire.md#replacing-a-held-titles-file)), and only where
+`replace.enabled` is on (off by default) and the catalog lets acquire's
+service account replace a title's file: its setting
+`library.replace.clients` names `oidc.serviceClientId`, a catalog that
+keeps the old file superseded, replaces only with a key and while the
+title is idle. Upgrade the catalog first: against an older one, a replace
+waits, and ends after 72 hours with its copy deleted.
 
 ### Moving an existing deployment to the chart
 
