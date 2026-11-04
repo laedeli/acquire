@@ -482,7 +482,10 @@ POST /api/targets/movie:990002:movie/pick
 ```
 
 The grab is the target's own, as any pick: the same routing to a client by
-protocol, the same storage guard and the same cap on downloads at once. What
+protocol, the same storage guard — which counts the release twice on the
+media storage, its copy and the package the catalog encodes of it, as the old
+original stays until the new version is verified — and the same cap on
+downloads at once. What
 it replaces is the file of the item the target is held as, which the grab
 names (`replacesItemId`). The target is not moved: it stays **held**, and the
 library plays the file it has until the catalog has the new one; its detail
@@ -493,19 +496,23 @@ A movie's file is replaced, or an episode's that is its own and holds it
 alone: a season pack, a file of several episodes, and an episode held through
 another one's file are refused. So is a target that is not held — a plain pick
 grabs that one — and a replacement where acquire has no replace folder (see
-below), each with a `409` saying why.
+below; one that is no absolute path is none), each with a `409` saying why.
 
 The finished download does not go to the ingest, which would answer that the
 library holds the title already. The import worker copies its video into the
 catalog's **replace folder** — `ACQUIRE_REPLACE_ROOT`, the library's
 `.work/replace` — at `<replace>/acquire/<grab>/<file name>`, through a
 temporary dot name renamed into place once it is whole, and hands it to
-katalog-manager's `replaceSource` for the item: the old file deleted once the
-title has the new one, the title encoded again from it, and only while the
-title is idle (`deleteOldFile`, `reencode` and `ifIdle`, all true). The
-catalog takes the file from there into the arrivals, `<arrivals>/<file name>`,
-in the transaction that gives the title the file, and puts it back when that
-transaction fails.
+katalog-manager's `replaceSource` for the item: the old file to go, the title
+encoded again from the new one, only while the title is idle (`deleteOldFile`,
+`reencode` and `ifIdle`, all true), and the grab's id as the replace's `key`.
+The catalog takes the file from there into the arrivals, `<arrivals>/<file
+name>`, under the lock its scan takes on that name and never over a file
+there, together with giving the title the file. It deletes no file then: the
+old original is kept where it lies, superseded, until a version of the title
+made of the new file is complete and verified; its retire job then moves it
+into the library's trash, for the trash's grace. A release that turns out
+wrong can be taken back until then.
 
 **Why there.** The arrivals are the folder the catalog's scan walks: a video
 it finds there that is no title's file becomes a title of its own. A copy into
@@ -525,15 +532,15 @@ What it comes to, said on the grab and on the target:
 - **Replaced**: the target is held by the same item, with the new file's
   release, quality and score; the grab is imported; the copy's folder is gone;
   and the download is released in its client as an imported one is. The
-  catalog deletes an old file that lies in the arrivals, and takes the
-  title's original in its version's folder into the library's trash the way
-  its retire job takes an original, recorded as a retired one is: the
-  target, the grab and the grab's file say it lies in the trash until the
-  trash's grace is over — the grab's file with its path, to put it back from
-  until then (`GET /api/targets/{id}`). One the catalog keeps is said so, its
-  reason on the grab's file.
+  target and the grab say the old file is kept until the new version is
+  verified, then retired through the library's trash; the grab's file holds
+  the catalog's own words (`GET /api/targets/{id}`). An answer of the catalog
+  for another item than the one asked, or of a file that is not on disk, is
+  kept for someone to look at: the grab fails saying so, and nothing is
+  released.
 - **Refused** — no such title (`NOT_FOUND`: its holdings are asked again),
-  a file in the way (`SOURCE_CONFLICT`), a file the catalog does not take
+  an episode with no file of its own (`SOURCE_COVERED`), a file in the way
+  (`SOURCE_CONFLICT`), a file the catalog does not take
   (`SOURCE_REFUSED`) —: the catalog changes nothing when it refuses, so the
   title keeps its old file. The grab fails (`not replaced: the catalog refused
   it (…)`), the target says so and that the library keeps the file it has,
@@ -542,25 +549,35 @@ What it comes to, said on the grab and on the target:
   release that failed to download (blocked for the target), a download given
   up or cancelled, and a target the library no longer holds as that item when
   the download is done.
-- **Waiting** — the catalog is busy (`SOURCE_BUSY`: the title's transcode or
-  package runs or waits for its worker, or the library's retire job runs,
-  whose trash the old file goes through), acquire's service account may not
-  replace files (`FORBIDDEN`), a catalog that does not know `replaceSource` as
+- **Waiting** — the catalog is busy (`SOURCE_BUSY`: a step of the title that
+  reads its original runs or waits for its worker, its original is being
+  retired, or what the catalog needs could not be read now), acquire's
+  service account may not replace files (`FORBIDDEN`: the catalog does not
+  name its client yet), a catalog that does not know `replaceSource` as
   acquire asks it —: the copy stays in the replace folder, where no scan sees
   it, the target says what it waits for, and the replace is asked again half
-  an hour later, up to six hours apart.
-- **The catalog out of reach, or its answer lost**: asked again a minute
-  later, up to an hour apart. A copy the catalog took into the arrivals before
-  its answer was lost is asked about where it lies now, which the catalog
-  answers is the title's file already: nothing is copied or replaced twice.
+  an hour later, up to six hours apart. The catalog out of reach is asked
+  again a minute later, up to an hour apart. A replacement still waiting
+  three days after its download finished ends: the grab fails saying how long
+  and why, its copy is deleted, and the client keeps the download for its own
+  cleanup.
+- **Its answer lost**: asked again with the same key, wherever the copy lies
+  now, the catalog answers what it did and changes nothing (`repeated`):
+  nothing is copied or replaced twice.
+- **Replacing no longer set up** — `ACQUIRE_REPLACE_ROOT` unset by a restart,
+  or no absolute path, the arrivals or the catalog not configured —: a grab
+  picked before ends at its next turn, its copy deleted, the client keeping
+  the download.
 
 The catalog's side: `replaceSource` needs the library's v2 layout (its
-`.work/replace`), and has to let acquire's service account — a token with the
-addon role — call it with `deleteOldFile` and `ifIdle`, and answer where the
-old file lies in its trash (`oldFileTrash`); a catalog that does not leaves
-the replacement waiting, saying so. It logs every replace with who asked it,
-so acquire's can be read back there. The chart mounts the replace
-folder with `replace.enabled` ([deploying](./deploying.md#values)).
+`.work/replace`), and has to let acquire's service account call it — its
+setting `library.replace.clients` names the account's client
+(`oidc.serviceClientId`), an addon it does not name being refused — with
+`deleteOldFile`, `ifIdle` and `key`, and answer `oldFileSuperseded` and
+`repeated`; a catalog that does not leaves the replacement waiting, saying so.
+It logs every replace when it begins and when it ends, with who asked it, so
+acquire's can be read back there. The chart mounts the replace folder with
+`replace.enabled` ([deploying](./deploying.md#values)).
 
 ### The backlog sweep
 
@@ -1616,7 +1633,7 @@ new download the client gave that job id: it replaces the row.
 | `ACQUIRE_INBOX_ROOT` | `/var/lib/katalog/packages/_inbox` | staging folder on the media storage |
 | `ACQUIRE_DOWNLOADS_ROOT` | `/var/lib/katalog/packages/_downloads` | where downloads are visible to acquire when a client names no folder of its own |
 | `ACQUIRE_ARRIVALS_ROOT` | unset | the library's arrivals as acquire and the catalog see it, writable: finished downloads outside it are copied in before the hand-over; unset hands every download over in place |
-| `ACQUIRE_REPLACE_ROOT` | unset | the catalog's folder of the files handed to its `replaceSource` (the library's `.work/replace`), as acquire and the catalog see it, writable: where a grab that replaces a held title's file waits for the catalog ([replacing a held title's file](#replacing-a-held-titles-file)); unset replaces no title's file. Needs `ACQUIRE_ARRIVALS_ROOT` |
+| `ACQUIRE_REPLACE_ROOT` | unset | the catalog's folder of the files handed to its `replaceSource` (the library's `.work/replace`), as acquire and the catalog see it, an absolute path, writable: where a grab that replaces a held title's file waits for the catalog ([replacing a held title's file](#replacing-a-held-titles-file)); unset, or no absolute path, replaces no title's file. Needs `ACQUIRE_ARRIVALS_ROOT` |
 | `ACQUIRE_DOWNLOADS_RESERVE` | `0` | bytes kept free on the volume the managed clients work on: a release for one of them waits until that volume holds twice its size for an NZB, its size for a torrent, plus this |
 | `ACQUIRE_MANAGED_CLIENTS` | unset | the download clients the deployment runs: a JSON list in the shape the console writes a client in (`id`, `type`, `baseUrl`, `auth`, `username`, `secret`, `protocols`, `category`, `remotePath`, `localPath`), stored as managed clients at start; set but empty declares none |
 | `ACQUIRE_SUBTITLES` | `true` | `false` turns [subtitles](#subtitles) off |
