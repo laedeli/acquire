@@ -946,3 +946,35 @@ func TestDropCopiesTouchesTheGrabsOwnFoldersAlone(t *testing.T) {
 		}
 	}
 }
+
+// dropOwnCopy deletes a replacement's copy where it lies only while that is
+// the grab's own — in a folder acquire/<grab>/, an absolute path outside the
+// arrivals —, and its folder once empty: another grab's copy, a copy in the
+// arrivals' folder of the grab, a relative path and the library's file stay.
+func TestDropOwnCopyTouchesTheGrabsOwnCopyAlone(t *testing.T) {
+	r := newReplaceRig(t)
+	g := store.TargetGrab{ID: "tg_own"}
+	own := filepath.Join(r.replace, "acquire", "tg_own", "Own.mkv")
+	other := filepath.Join(r.replace, "acquire", "tg_other", "Other.mkv")
+	inArrivals := filepath.Join(r.arrivals, "acquire", "tg_own", "Arrival.mkv")
+	for _, p := range []string{own, other, inArrivals} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{other, inArrivals, r.old, "acquire/tg_own/Own.mkv", ""} {
+		r.svc.dropOwnCopy(g, p)
+	}
+	for _, kept := range []string{other, inArrivals, r.old, own} {
+		if !exists(kept) {
+			t.Errorf("%s went", kept)
+		}
+	}
+	r.svc.dropOwnCopy(g, own)
+	if exists(own) || exists(filepath.Dir(own)) {
+		t.Errorf("the grab's own copy stays: %v", treeOf(t, r.replace))
+	}
+}
