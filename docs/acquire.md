@@ -509,10 +509,13 @@ encoded again from the new one, only while the title is idle (`deleteOldFile`,
 The catalog takes the file from there into the arrivals, `<arrivals>/<file
 name>`, under the lock its scan takes on that name and never over a file
 there, together with giving the title the file. It deletes no file then: the
-old original is kept where it lies, superseded, until a version of the title
-made of the new file is complete and verified; its retire job then moves it
-into the library's trash, for the trash's grace. A release that turns out
-wrong can be taken back until then.
+old original is kept where it lies, superseded, until the title's version
+made of the new file has been complete for the catalog's
+`library.superseded.delay` (a week by default) and verifies, and only while
+what deleting the old file gives up against it lies within the catalog's
+`library.superseded.accept` — else it waits for an admin of the catalog to
+decide; its retire job then moves it into the library's trash, for the
+trash's grace. A release that turns out wrong can be taken back until then.
 
 **Why there.** The arrivals are the folder the catalog's scan walks: a video
 it finds there that is no title's file becomes a title of its own. A copy into
@@ -539,7 +542,8 @@ What it comes to, said on the grab and on the target:
   kept for someone to look at: the grab fails saying so, and nothing is
   released.
 - **Refused** — no such title (`NOT_FOUND`: its holdings are asked again),
-  an episode with no file of its own (`SOURCE_COVERED`), a file in the way
+  an episode with no file of its own (`SOURCE_COVERED`), an episode whose
+  file covers other episodes too (`SOURCE_COVERS`), a file in the way
   (`SOURCE_CONFLICT`), a file the catalog does not take
   (`SOURCE_REFUSED`) —: the catalog changes nothing when it refuses, so the
   title keeps its old file. The grab fails (`not replaced: the catalog refused
@@ -563,7 +567,15 @@ What it comes to, said on the grab and on the target:
   cleanup.
 - **Its answer lost**: asked again with the same key, wherever the copy lies
   now, the catalog answers what it did and changes nothing (`repeated`):
-  nothing is copied or replaced twice.
+  nothing is replaced twice. Before acquire copies the file again for an
+  attempt whose copy it handed over before, and before it says the file was
+  not replaced once the client no longer has the download, it asks the
+  catalog with the key what it did (`replaceSourceDone`, which changes
+  nothing): a replace the catalog says it did ends the grab replaced, nothing
+  copied again. A copy handed over again is deleted when the catalog answers
+  that an earlier one did it. A repeated answer says what became of the file
+  since (`fileState`): one the catalog has superseded or retired since is no
+  disagreement with the disk.
 - **Replacing no longer set up** — `ACQUIRE_REPLACE_ROOT` unset by a restart,
   or no absolute path, the arrivals or the catalog not configured —: a grab
   picked before ends at its next turn, its copy deleted, the client keeping
@@ -573,8 +585,9 @@ The catalog's side: `replaceSource` needs the library's v2 layout (its
 `.work/replace`), and has to let acquire's service account call it — its
 setting `library.replace.clients` names the account's client
 (`oidc.serviceClientId`), an addon it does not name being refused — with
-`deleteOldFile`, `ifIdle` and `key`, and answer `oldFileSuperseded` and
-`repeated`; a catalog that does not leaves the replacement waiting, saying so.
+`deleteOldFile`, `ifIdle` and `key`, answer `oldFileSuperseded`, `repeated`
+and `fileState`, and know `replaceSourceDone`; a catalog that does not leaves
+the replacement waiting, saying so.
 It logs every replace when it begins and when it ends, with who asked it, so
 acquire's can be read back there. The chart mounts the replace folder with
 `replace.enabled` ([deploying](./deploying.md#values)).

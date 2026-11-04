@@ -37,7 +37,8 @@ builds on are documented canonically in the platform docs:
   the library holds already: it is grabbed as any release, and its file goes
   to the catalog's `replaceSource`, which gives the title the new file and
   keeps the title — its id, and everyone's progress and ratings with it —,
-  the old file kept until the new version is verified. See
+  the old file kept until the new version has been complete for the
+  catalog's delay (a week by default) and verifies. See
   [replacing a held title's file](./docs/acquire.md#replacing-a-held-titles-file).
 - **Subtitles from OpenSubtitles.com** — in the configured languages (by
   default the platform's), for the movies and episodes the library holds that
