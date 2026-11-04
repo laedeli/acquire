@@ -100,6 +100,18 @@ endpoints:
 # no folder of its own. The media claim is mounted at /var/lib/katalog.
 downloadsRoot: /var/lib/katalog
 
+# Replacing a held title's file: an admin's pick with replace (POST
+# /api/targets/{id}/pick with "replace": true) grabs a release for a title the
+# library holds, and its download is copied into the catalog's replace folder
+# (.work/replace of the media claim, which acquire then mounts writable) and
+# handed to the catalog's replaceSource, which keeps the title and its id. The
+# catalog needs the library's v2 layout and must let acquire's service account
+# call replaceSource with deleteOldFile. Takes effect with a download client the
+# chart runs (clients.*), whose downloads are copied. Off: acquire writes
+# nothing of the media claim but the arrivals, and refuses a pick with replace.
+replace:
+  enabled: false
+
 # The download clients the addon can run itself, each optional. acquire stores
 # the enabled ones as managed clients (it needs no setup for them). They work on
 # the downloads claim below, not on the media storage; acquire copies each

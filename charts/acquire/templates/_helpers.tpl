@@ -18,6 +18,12 @@ anything an install or the chart gives.
      finished downloads into it, the one part of the claim it writes. */}}
 {{- define "acquire.arrivals" -}}.work/incoming{{- end -}}
 
+{{/* acquire.replace — the catalog's folder of the files handed to its
+     replaceSource, on the media claim: with replace.enabled, where a grab
+     that replaces a held title's file waits for the catalog, outside the
+     arrivals the catalog's scan walks. */}}
+{{- define "acquire.replace" -}}.work/replace{{- end -}}
+
 {{/* acquire.downloadsClaim — the claim the download clients work on (the
      release is always acquire). */}}
 {{- define "acquire.downloadsClaim" -}}acquire-downloads{{- end -}}

@@ -753,3 +753,57 @@ func TestChartDownloadsTolerations(t *testing.T) {
 		}
 	}
 }
+
+// TestChartReplaceFolder: with replace.enabled, acquire mounts the catalog's
+// replace folder of the media claim writable and is told where it is — the
+// one writable mount of the claim besides the arrivals —, and the operator
+// takes the render; off (the default), and with no client to copy from,
+// acquire is told of none and mounts none.
+func TestChartReplaceFolder(t *testing.T) {
+	const replace = acquireMediaMount + "/.work/replace"
+	media := str(t, values(t), "zaentrum.media.claimName")
+	for name, args := range map[string][]string{
+		"off":        nil,
+		"no clients": {"--set", "replace.enabled=true", "--set", "clients.qbittorrent.enabled=false", "--set", "clients.nzbget.enabled=false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ac := containerOf(t, mustFind(t, mustRender(t, args...), "Deployment", "acquire"))
+			if envOf(ac, "ACQUIRE_REPLACE_ROOT") != nil {
+				t.Error("acquire is told of a replace folder")
+			}
+			for _, m := range ac.VolumeMounts {
+				if m.MountPath == replace || m.SubPath == ".work/replace" {
+					t.Errorf("acquire mounts %s (%s)", m.MountPath, m.SubPath)
+				}
+			}
+		})
+	}
+
+	objs := mustRender(t, "--set", "replace.enabled=true")
+	if v := violations(objs, platformGuard(t, values(t), chartMeta(t))); len(v) > 0 {
+		t.Errorf("the operator would refuse:\n  %s", strings.Join(v, "\n  "))
+	}
+	acquire := mustFind(t, objs, "Deployment", "acquire")
+	aw, ac := workloadOf(t, acquire), containerOf(t, acquire)
+	wantEnv(t, "acquire", ac, map[string]string{
+		"ACQUIRE_REPLACE_ROOT":  replace,
+		"ACQUIRE_ARRIVALS_ROOT": acquireMediaMount + "/.work/incoming",
+	})
+	wantMountOf(t, aw, ac, replace, media, ".work/replace", false)
+	wantMountOf(t, aw, ac, acquireMediaMount+"/.work/incoming", media, ".work/incoming", false)
+	wantMountOf(t, aw, ac, acquireMediaMount, media, "", true)
+	for _, o := range objs {
+		if o.Kind != "Deployment" {
+			continue
+		}
+		w := workloadOf(t, o)
+		for _, c := range append(w.Template.Spec.InitContainers, w.Template.Spec.Containers...) {
+			for _, m := range c.VolumeMounts {
+				if volumeClaim(w, m.Name) == media && !m.ReadOnly &&
+					(o.Metadata.Name != "acquire" || (m.SubPath != ".work/incoming" && m.SubPath != ".work/replace")) {
+					t.Errorf("%s container %s mounts the media claim writable at %s", o.ref(), c.Name, m.MountPath)
+				}
+			}
+		}
+	}
+}

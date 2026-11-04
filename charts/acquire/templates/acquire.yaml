@@ -165,6 +165,13 @@ spec:
             # this much left free.
             - name: ACQUIRE_ARRIVALS_ROOT
               value: {{ printf "%s/%s" $media (include "acquire.arrivals" .) | quote }}
+            {{- if .Values.replace.enabled }}
+            # A grab that replaces a held title's file is copied into the
+            # catalog's replace folder, outside the arrivals its scan walks;
+            # the catalog takes it from there as it gives the title the file.
+            - name: ACQUIRE_REPLACE_ROOT
+              value: {{ printf "%s/%s" $media (include "acquire.replace" .) | quote }}
+            {{- end }}
             - name: ACQUIRE_DOWNLOADS_RESERVE
               value: {{ include "acquire.downloadsReserve" . | quote }}
             {{- end }}
@@ -202,6 +209,13 @@ spec:
             - name: media
               mountPath: {{ printf "%s/%s" $media (include "acquire.arrivals" .) }}
               subPath: {{ include "acquire.arrivals" . }}
+            {{- if .Values.replace.enabled }}
+            # The catalog's replace folder, writable: where the copy of a
+            # replacement waits for the catalog.
+            - name: media
+              mountPath: {{ printf "%s/%s" $media (include "acquire.replace" .) }}
+              subPath: {{ include "acquire.replace" . }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if $clients }}

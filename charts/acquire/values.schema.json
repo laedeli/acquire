@@ -149,6 +149,18 @@
       "default": "/var/lib/katalog",
       "minLength": 1
     },
+    "replace": {
+      "type": "object",
+      "title": "Replacing a held title's file",
+      "description": "An admin's pick with replace grabs a release for a title the library holds; its download is copied into the catalog's replace folder (.work/replace of the media claim, mounted writable then) and handed to the catalog's replaceSource, which keeps the title. Takes effect with a download client the chart runs; needs the library's v2 layout and a catalog that lets acquire's service account replace a title's file.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Replace held titles' files",
+          "default": false
+        }
+      }
+    },
     "clients": {
       "type": "object",
       "title": "Download clients",
