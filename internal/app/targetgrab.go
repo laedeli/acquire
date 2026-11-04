@@ -196,7 +196,7 @@ func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.T
 	out, err := s.handOff(ctx, handoff{
 		WantedID: g.ID, Title: label, Link: c.link, Protocol: c.Protocol,
 		ReleaseTitle: c.Title, Indexer: c.Indexer, IndexerID: c.IndexerID, ReleaseGUID: c.GUID,
-		Size: c.Size, Seeders: g.Seeders, Reason: c.Reason,
+		Size: c.Size, Seeders: g.Seeders, Reason: c.Reason, Replaces: g.ReplacesItemID != "",
 	})
 	// What follows records what became of the hand-over: the gateway may have
 	// the release, whether or not the caller still waits.

@@ -49,6 +49,10 @@ type handoff struct {
 	Size         int64
 	Seeders      *int32
 	Reason       string
+	// Replaces says the release replaces a held title's file: the media
+	// storage holds its copy and the title's new package while the old
+	// original is kept, until the catalog verifies the new version.
+	Replaces bool
 }
 
 // handedOff is where a release went.
@@ -83,7 +87,7 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 			return refused{err}
 		}
 		// Last gate before anything is written to disk. Fails closed.
-		if err := s.AdmitGrab(ctx, c, h.Size, protocol); err != nil {
+		if err := s.admitGrab(ctx, c, h.Size, protocol, h.Replaces); err != nil {
 			return refused{err}
 		}
 		client, routed = c, true

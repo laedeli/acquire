@@ -34,7 +34,17 @@ import (
 // archive and its unpacking), its size for a torrent, and the reserve
 // (ACQUIRE_DOWNLOADS_RESERVE) on top. The media storage the copy lands on
 // keeps the floor. A release turned away waits, and the request says why.
+//
+// A release that replaces a held title's file needs twice its size on the
+// media storage: its copy, and the package the catalog encodes of it, while
+// the old original and its package stay until the new version is verified.
 func (s *Service) AdmitGrab(ctx context.Context, c store.DownloadClient, sizeBytes int64, protocol string) error {
+	return s.admitGrab(ctx, c, sizeBytes, protocol, false)
+}
+
+// admitGrab is AdmitGrab of a release that replaces a held title's file, or
+// not.
+func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeBytes int64, protocol string, replaces bool) error {
 	pol := s.grabPolicy(ctx)
 	g := storage.Guard{
 		Path:          s.downloadsPath(c),
@@ -48,7 +58,15 @@ func (s *Service) AdmitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		}
 		g.Path = s.cfg.ArrivalsRoot
 	}
-	if err := g.Admit(sizeBytes); err != nil {
+	media := sizeBytes
+	if replaces && sizeBytes > 0 {
+		media = 2 * sizeBytes
+	}
+	if err := g.Admit(media); err != nil {
+		if replaces {
+			return fmt.Errorf("%w; a replacement counts twice its %s: its copy and the new package, while the old original is kept "+
+				"until the new version is verified", err, storage.Human(sizeBytes))
+		}
 		return err
 	}
 	if full, why := s.slotsFull(ctx); full {

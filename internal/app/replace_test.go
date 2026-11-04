@@ -756,3 +756,39 @@ func TestAnOldFileInTheTrashIsSaid(t *testing.T) {
 		t.Errorf("the grab's file: %+v", files)
 	}
 }
+
+// A release that replaces a held title's file needs twice its size on the
+// media storage, its copy and its new package while the old original is
+// kept: one the media storage holds once, not twice, is refused, saying so,
+// while a plain grab of it would be admitted.
+func TestAReplacementCountsTwiceOnTheMediaStorage(t *testing.T) {
+	r := newReplaceRig(t)
+	ctx := context.Background()
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", StorageFloorGB: 0, MaxConcurrentGrabs: 3}, 0,
+		"test"); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.freeSpace = func(path string) (int64, error) {
+		if path == r.svc.cfg.ArrivalsRoot {
+			return 60 << 30, nil // the release (8 GB) and the headroom (50 GB), not twice the release
+		}
+		return 1 << 40, nil
+	}
+	if _, err := r.pick(t); err == nil || !strings.Contains(err.Error(), "a replacement counts twice its 8.0 GB") {
+		t.Fatalf("a replacement the media storage holds once: %v", err)
+	}
+	if len(r.gw.added()) != 0 {
+		t.Error("a refused replacement reached the gateway")
+	}
+	c, err := r.svc.resolveClient(ctx, "", "usenet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.AdmitGrab(ctx, c, 8<<30, "usenet"); err != nil {
+		t.Errorf("a plain grab of it: %v", err)
+	}
+	r.svc.freeSpace = func(string) (int64, error) { return 1 << 40, nil }
+	if _, err := r.pick(t); err != nil {
+		t.Errorf("a replacement with room for it: %v", err)
+	}
+}
