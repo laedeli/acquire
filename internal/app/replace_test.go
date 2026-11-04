@@ -25,14 +25,16 @@ import (
 // of its name), the title's file becomes it, the old file asked to go is
 // superseded — kept where it lies, for the catalog's retire job —, a file
 // that is the title's already changes nothing, and a key a replace of the
-// title was asked with already answers what that one did (repeated). Its
-// ingest counts the hand-overs it is given, which a replacement never is.
+// title was asked with already answers what that one did (repeated), as
+// replaceSourceDone does, changing nothing. Its ingest counts the hand-overs
+// it is given, which a replacement never is.
 type replaceCatalog struct {
 	mu                  sync.Mutex
 	arrivals, replaceTo string
 	files               map[string]string // item → the title's file
 	keys                map[string]katalog.ReplaceResult
-	asked               []map[string]any
+	asked               []map[string]any // replaceSource's
+	askedDone           []map[string]any // replaceSourceDone's
 	ingests             int
 	// mode: "" replaces; "keep" replaces and keeps the old file, which lies
 	// outside the arrivals, as the legacy layout does; "legacy" deletes it;
@@ -54,6 +56,31 @@ func (f *replaceCatalog) calls() []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]map[string]any(nil), f.asked...)
+}
+
+// doneCalls are the replaceSourceDone asks.
+func (f *replaceCatalog) doneCalls() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.askedDone...)
+}
+
+// retire retires the file a replace of item gave it, as the catalog's retire
+// job does once the title's version is complete: gone from the disk, and the
+// replace's answer saying so.
+func (f *replaceCatalog) retire(t *testing.T, item string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, res := range f.keys {
+		if strings.HasPrefix(k, item+"/") {
+			if err := os.Remove(res.Path); err != nil {
+				t.Fatal(err)
+			}
+			res.Path, res.FileState = "", "deleted"
+			f.keys[k] = res
+		}
+	}
 }
 
 func (f *replaceCatalog) fileOf(item string) string {
@@ -79,7 +106,6 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 			http.NotFound(w, r)
 			return
 		}
-		f.asked = append(f.asked, body.Variables)
 		refuse := func(code, msg string, ext ...string) {
 			e := map[string]any{"code": code}
 			if len(ext) == 2 {
@@ -93,6 +119,26 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 		}
 		item, _ := body.Variables["item"].(string)
 		path, _ := body.Variables["path"].(string)
+		key, _ := body.Variables["key"].(string)
+		if strings.Contains(body.Query, "replaceSourceDone") {
+			f.askedDone = append(f.askedDone, body.Variables)
+			if f.mode == "down" {
+				http.Error(w, "bad gateway", http.StatusBadGateway)
+				return
+			}
+			var answer any
+			if done, ok := f.keys[item+"/"+key]; ok {
+				done.Repeated, done.Reencode = true, nil
+				if done.FileState == "" {
+					done.FileState = "present"
+				}
+				done.Message = "a replace asked with the key " + key + " gave the title its file already: nothing changed"
+				answer = done
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"replaceSourceDone": answer}})
+			return
+		}
+		f.asked = append(f.asked, body.Variables)
 		switch f.mode {
 		case "notfound":
 			refuse("NOT_FOUND", "unknown item: "+item)
@@ -126,9 +172,11 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 			refuse("NOT_FOUND", "unknown item: "+item)
 			return
 		}
-		key, _ := body.Variables["key"].(string)
 		if done, ok := f.keys[item+"/"+key]; ok && key != "" {
 			done.Repeated, done.Reencode = true, nil
+			if done.FileState == "" {
+				done.FileState = "present"
+			}
 			done.Message = "a replace asked with the key " + key + " gave the title its file already: nothing changed"
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"replaceSource": done}})
 			return
@@ -596,6 +644,89 @@ func TestALostAnswerIsAskedAgainWhereTheFileLies(t *testing.T) {
 	}
 	if r.released() != 1 {
 		t.Errorf("released %d times, want once", r.released())
+	}
+}
+
+// A replacement whose answer was lost once the catalog took its file, which
+// the catalog has moved on since (retired, the title's new version
+// complete), is asked about with its key before anything is copied again or
+// said not replaced: the catalog's word that it replaced it ends the grab
+// replaced, its file said retired, nothing copied, the download released —
+// the client holding the download still, or no longer.
+func TestALostAnswerIsAskedAboutBeforeAnythingIsDoneAgain(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		r := newReplaceRig(t)
+		ctx := context.Background()
+		g, err := r.pick(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.kat.set("lost")
+		r.finished(t, g)
+		if got := r.grab(t, g.ID); got.State != store.GrabDownloaded || len(r.kat.calls()) != 1 {
+			t.Fatalf("gone %v: the grab with the answer lost: %+v, %d asks", gone, got, len(r.kat.calls()))
+		}
+		r.kat.retire(t, "item-film")
+		if gone {
+			if err := os.RemoveAll(filepath.Join(r.downloads, "nzbget", "complete", replaceRelease)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.kat.set("")
+		r.due(t, g)
+		r.svc.importNext(ctx)
+		if calls, done := r.kat.calls(), r.kat.doneCalls(); len(calls) != 1 || len(done) != 1 || done[0]["key"] != g.ID ||
+			done[0]["item"] != "item-film" {
+			t.Fatalf("gone %v: asked %v, and whether it was done %v; want it asked about with its key alone", gone, calls, done)
+		}
+		if got := r.grab(t, g.ID); got.State != store.GrabImported {
+			t.Errorf("gone %v: the grab: %+v", gone, got)
+		}
+		st := target(t, r.svc, r.target)
+		if st.State != store.TargetHeld || st.HeldItemID != "item-film" ||
+			!strings.Contains(st.Detail, "its file was replaced before the catalog's answer was lost, and is deleted since") {
+			t.Errorf("gone %v: the movie: %+v", gone, st)
+		}
+		if left := treeOf(t, r.replace); len(left) != 0 {
+			t.Errorf("gone %v: copied again: %v", gone, left)
+		}
+		if r.released() != 1 {
+			t.Errorf("gone %v: released %d times, want once", gone, r.released())
+		}
+	}
+}
+
+// A repeated answer to a copy handed over again drops that copy: what the
+// catalog did was done with an earlier attempt's, which it took.
+func TestARepeatedAnswerDropsTheGrabsOwnCopy(t *testing.T) {
+	r := newReplaceRig(t)
+	ctx := context.Background()
+	g, err := r.pick(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.kat.set("lost")
+	r.finished(t, g)
+	// a copy at the name handed over again, as an attempt stopped while it
+	// copied left one
+	dst := filepath.Join(r.replace, "acquire", safeName(g.ID), replaceRelease+".mkv")
+	if err := os.WriteFile(dst, []byte("half a copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.kat.set("")
+	r.due(t, g)
+	r.svc.importNext(ctx)
+	if calls := r.kat.calls(); len(calls) != 2 || calls[1]["path"] != dst {
+		t.Fatalf("the asks: %v", calls)
+	}
+	if got := r.grab(t, g.ID); got.State != store.GrabImported {
+		t.Errorf("the grab: %+v", got)
+	}
+	if left := treeOf(t, r.replace); len(left) != 0 {
+		t.Errorf("the copy the catalog did not take is left: %v", left)
+	}
+	if !exists(filepath.Join(r.arrivals, replaceRelease+".mkv")) {
+		t.Error("the file the catalog took is gone")
 	}
 }
 

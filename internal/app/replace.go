@@ -206,6 +206,59 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		fail(why)
 		return
 	}
+	// waited is the end of a replacement the catalog keeps waiting longer
+	// than replaceWaitCap after its download finished: it is given up.
+	waited := func(why string) bool {
+		if time.Since(im.CreatedAt) < replaceWaitCap {
+			return false
+		}
+		fail(fmt.Sprintf("the catalog kept it waiting %s after its download finished (%s)", replaceWaitCap, why))
+		return true
+	}
+	// waitFor has the replacement wait for the catalog, which could not be
+	// asked or keeps it waiting (err), and asks again later.
+	waitFor := func(what string, err error) {
+		var re *katalog.ReplaceError
+		if !errors.As(err, &re) || !re.Waits() {
+			if !waited(what + ": " + err.Error()) {
+				retry(what, err)
+			}
+			return
+		}
+		why := "waiting for the catalog: " + err.Error()
+		if re.Code == katalog.ReplaceBusy {
+			why = "waiting for the catalog, busy now: " + re.Message
+		}
+		if waited(why) {
+			return
+		}
+		im.Attempts++
+		wait := catalogWait(im.Attempts)
+		im.Detail, im.NextAt = clip(why+"; tried again in "+wait.String(), 300), time.Now().Add(wait)
+		save()
+		downloaded(why + "; tried again in " + wait.String() + ", the copy kept where no scan sees it")
+	}
+	// takenBefore asks the catalog, changing nothing, whether a replace asked
+	// with the grab's key gave the title its file already, an earlier
+	// attempt's answer lost: its answer (repeated), nil when none did. ok is
+	// false when the catalog could not tell, and the replacement waits.
+	takenBefore := func() (done *katalog.ReplaceResult, ok bool) {
+		done, err := s.kc.ReplaceSourceDone(ctx, g.ReplacesItemID, g.ID)
+		var re *katalog.ReplaceError
+		switch {
+		case err == nil:
+			if done != nil && !done.Repeated {
+				done = nil
+			}
+			return done, true
+		case errors.As(err, &re) && re.Refused():
+			// No replace of it the catalog keeps a key of: asked as it is,
+			// the replace is refused so again, or done.
+			return nil, true
+		}
+		waitFor("the catalog could not be asked whether it took the file before", err)
+		return nil, false
+	}
 
 	var t store.Target
 	for _, x := range targets {
@@ -254,6 +307,17 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		}
 		info, err := os.Stat(p)
 		if err != nil {
+			// The catalog may have taken it, its answer lost, and moved it
+			// on since: asked before it is said not replaced.
+			done, ok := takenBefore()
+			if !ok {
+				return
+			}
+			if done != nil {
+				f = fileFor{File: videoFile{Path: im.Arrival, Size: g.SizeBytes}, Targets: []store.Target{t}}
+				s.replaced(ctx, im, g, title, t, f, c, *done, true, finish)
+				return
+			}
 			fail("the download is gone from its client, and its copy is neither where it was handed over nor in the arrivals")
 			return
 		}
@@ -299,6 +363,19 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		// answers is the title's file already when it took it.
 		path = arrival
 	default:
+		if im.Arrival == dst {
+			// Handed over before, and neither where it was nor in the
+			// arrivals as it was: the catalog may have taken it, its answer
+			// lost, and moved it on since — asked before it is copied again.
+			done, ok := takenBefore()
+			if !ok {
+				return
+			}
+			if done != nil {
+				s.replaced(ctx, im, g, title, t, f, c, *done, true, finish)
+				return
+			}
+		}
 		if err := arrivals.Copy(ctx, src, dst); err != nil {
 			retry("copying it for the replacement failed", err)
 			return
@@ -332,15 +409,6 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		return msg
 	}
 	var re *katalog.ReplaceError
-	// waited is the end of a replacement the catalog keeps waiting longer
-	// than replaceWaitCap after its download finished: it is given up.
-	waited := func(why string) bool {
-		if time.Since(im.CreatedAt) < replaceWaitCap {
-			return false
-		}
-		fail(fmt.Sprintf("the catalog kept it waiting %s after its download finished (%s)", replaceWaitCap, why))
-		return true
-	}
 	switch {
 	case err == nil && res.ItemID != "" && res.ItemID != g.ReplacesItemID:
 		// The catalog's word is of another title than the one asked: kept
@@ -352,6 +420,11 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		log.Printf("acquire: grab %s: %s", g.ID, why)
 		s.notify()
 	case err == nil:
+		if res.Repeated && filepath.Clean(res.Path) != filepath.Clean(dst) {
+			// What it did was done with an earlier attempt's copy: this
+			// one's goes.
+			s.dropOwnCopy(g, dst)
+		}
 		s.replaced(ctx, im, g, title, t, f, c, res, path == arrival || res.Repeated, finish)
 	case errors.As(err, &re) && re.Refused():
 		if re.Code == katalog.ReplaceNotFound {
@@ -423,7 +496,10 @@ func (s *Service) dropOwnCopy(g store.TargetGrab, path string) {
 // its first answer lost: the catalog answers that nothing changed then.
 func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetGrab, title store.Title, t store.Target,
 	f fileFor, c store.DownloadClient, res katalog.ReplaceResult, again bool, finish func(state, detail string)) {
-	if _, err := os.Stat(res.Path); err != nil {
+	if movedOn(res) {
+		// The catalog says its file went on since (superseded, retired):
+		// there is nothing on disk to hold its word against.
+	} else if _, err := os.Stat(res.Path); err != nil {
 		// The catalog's word and the disk disagree: kept for someone to look
 		// at, the copy left where it is.
 		why := fmt.Sprintf("the catalog says the title's file is %s now, which is not there (%v)", res.Path, err)
@@ -470,11 +546,24 @@ func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetG
 	s.notify()
 }
 
+// movedOn reports whether a repeated answer says the file the replace gave
+// the title went on since: superseded by another, or retired, so that it may
+// be at its path no more.
+func movedOn(res katalog.ReplaceResult) bool {
+	return res.Repeated && res.FileState != "" && res.FileState != "present"
+}
+
 // replaceSummary says what a replace did, for the grab's and the target's
 // lines: the new file, what became of the old one, the re-encode.
 func replaceSummary(res katalog.ReplaceResult, again bool) string {
 	parts := []string{"its file replaced with " + filepath.Base(res.Path)}
-	if again {
+	switch {
+	case movedOn(res) && res.Path == "":
+		parts[0] = "its file was replaced before the catalog's answer was lost, and is " + res.FileState + " since"
+	case movedOn(res):
+		parts[0] = "its file was replaced with " + filepath.Base(res.Path) + " before the catalog's answer was lost, and is " +
+			res.FileState + " since"
+	case again:
 		parts[0] = "its file is " + filepath.Base(res.Path) + ", as the catalog took it before its answer was lost"
 	}
 	switch {
