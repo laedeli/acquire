@@ -39,7 +39,13 @@ type TargetGrab struct {
 	ClientJobID string   `json:"clientJobId"`
 	State       string   `json:"state"`
 	Detail      string   `json:"detail"`
-	Via         string   `json:"via"` // sweep | missing | pick | search
+	Via         string   `json:"via"` // sweep | rss | missing | pick | search | request | replace
+	// ReplacesItemID is the catalog item whose file the grab replaces (an
+	// admin's pick with replace, migration 044): its one target stays held
+	// while the grab runs, and its download goes to the catalog's
+	// replaceSource instead of the ingest. "" for a grab that brings a file
+	// the library does not hold.
+	ReplacesItemID string `json:"replacesItemId,omitempty"`
 
 	ReleaseTitle string `json:"releaseTitle"`
 	Covers       string `json:"covers"`
@@ -64,13 +70,13 @@ func TargetGrabAAD(id string) (table, rowID, field string) { return "target_grab
 
 const targetGrabCols = `id, title_id, target_ids, adapter, client_job_id, state, detail, via,
 	release_title, covers, indexer, indexer_id, release_guid, protocol, size_bytes, seeders, reason,
-	source, source_ct, source_kid, created_at, updated_at`
+	source, source_ct, source_kid, created_at, updated_at, replaces_item_id`
 
 func scanTargetGrab(r interface{ Scan(...any) error }) (TargetGrab, error) {
 	var g TargetGrab
 	err := r.Scan(&g.ID, &g.TitleID, &g.TargetIDs, &g.Adapter, &g.ClientJobID, &g.State, &g.Detail, &g.Via,
 		&g.ReleaseTitle, &g.Covers, &g.Indexer, &g.IndexerID, &g.ReleaseGUID, &g.Protocol, &g.SizeBytes,
-		&g.Seeders, &g.Reason, &g.Source, &g.SourceCT, &g.SourceKID, &g.CreatedAt, &g.UpdatedAt)
+		&g.Seeders, &g.Reason, &g.Source, &g.SourceCT, &g.SourceKID, &g.CreatedAt, &g.UpdatedAt, &g.ReplacesItemID)
 	if g.TargetIDs == nil {
 		g.TargetIDs = []string{}
 	}
@@ -157,25 +163,8 @@ func (s *Store) ReserveTargetGrabWithin(ctx context.Context, g TargetGrab, ancho
 		return TargetGrab{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if max > 0 {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, reserveLock); err != nil {
-			return TargetGrab{}, err
-		}
-		var n int
-		if err := tx.QueryRow(ctx, `
-			SELECT (`+downloadsInFlightSQL+`)
-			     + (SELECT count(*) FROM target_grabs g
-			         WHERE g.created_at > now() - interval '1 hour'
-			           AND (g.state = 'pending'
-			                OR (g.state = 'grabbed' AND NOT EXISTS (SELECT 1 FROM downloads d
-			                                                         WHERE d.adapter = g.adapter AND d.client_job_id = g.client_job_id
-			                                                           AND d.wanted_id = g.id))))`).
-			Scan(&n); err != nil {
-			return TargetGrab{}, err
-		}
-		if n >= max {
-			return TargetGrab{}, &AtCapacityError{InFlight: n, Max: max}
-		}
+	if err := underCap(ctx, tx, max); err != nil {
+		return TargetGrab{}, err
 	}
 
 	rows, err := tx.Query(ctx, `
@@ -226,6 +215,166 @@ func (s *Store) ReserveTargetGrabWithin(ctx context.Context, g TargetGrab, ancho
 		return TargetGrab{}, err
 	}
 	return g, tx.Commit(ctx)
+}
+
+// underCap takes, in tx, the lock reservations with a cap take and refuses
+// one (AtCapacityError) while max grabs are under way: downloads in flight,
+// grabs handed over the gateway has not reported yet, and reservations being
+// handed over. With max 0 there is no cap, and nothing is counted.
+func underCap(ctx context.Context, tx pgx.Tx, max int) error {
+	if max <= 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, reserveLock); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `
+		SELECT (`+downloadsInFlightSQL+`)
+		     + (SELECT count(*) FROM target_grabs g
+		         WHERE g.created_at > now() - interval '1 hour'
+		           AND (g.state = 'pending'
+		                OR (g.state = 'grabbed' AND NOT EXISTS (SELECT 1 FROM downloads d
+		                                                         WHERE d.adapter = g.adapter AND d.client_job_id = g.client_job_id
+		                                                           AND d.wanted_id = g.id))))`).
+		Scan(&n); err != nil {
+		return err
+	}
+	if n >= max {
+		return &AtCapacityError{InFlight: n, Max: max}
+	}
+	return nil
+}
+
+// ReplaceVia is the via of a grab that replaces a held title's file.
+const ReplaceVia = "replace"
+
+// ReserveReplaceGrab writes a pending grab that replaces the file the library
+// holds of a target, as the item itemID (an admin's pick with replace). Its
+// one target is not moved: it stays held, as the library plays the file it
+// has until the catalog has the new one, and the grab's row (its state and
+// detail) says how the replacement goes. The grab takes a place under the cap
+// on downloads at once as any grab does, counted and taken under the
+// reservations' lock (max > 0).
+//
+// It is refused, saying why (a NotGrabbableError that names no state), when
+// the target is not held; when it is held as another item than itemID (it
+// changed since the caller read it); when it is held through the file of
+// another episode, or its item's file covers other episodes too — one
+// release of one episode does not replace a file of several —; and while
+// another replacement of its file is under way. Two at once for one target
+// wait on its row's lock, and the second finds the first's grab.
+func (s *Store) ReserveReplaceGrab(ctx context.Context, g TargetGrab, targetID, itemID string, max int) (TargetGrab, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return TargetGrab{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := underCap(ctx, tx, max); err != nil {
+		return TargetGrab{}, err
+	}
+	refuse := func(format string, args ...any) (TargetGrab, error) {
+		return TargetGrab{}, &NotGrabbableError{TargetID: targetID, Detail: fmt.Sprintf(format, args...)}
+	}
+	var state, held, via string
+	err = tx.QueryRow(ctx, `SELECT state, held_item_id, held_via FROM acquisition_targets WHERE id = $1 FOR UPDATE`, targetID).
+		Scan(&state, &held, &via)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return TargetGrab{}, ErrNotFound
+	case err != nil:
+		return TargetGrab{}, err
+	case state != TargetHeld || held == "":
+		return refuse("it is %s, not held: there is no file of it to replace — pick a release without replace", state)
+	case held != itemID:
+		return refuse("the library holds it as item %s now, not as item %s: search it again", held, itemID)
+	case via != "":
+		return refuse("it is held through the file of item %s, which covers other episodes too: that file is not replaced by one of one episode", via)
+	}
+	var covered []string
+	rows, err := tx.Query(ctx, `
+		SELECT CASE WHEN season_number IS NULL OR episode_number IS NULL THEN id
+		            ELSE 'S' || lpad(season_number::text, 2, '0') || 'E' || lpad(episode_number::text, 2, '0') END
+		  FROM acquisition_targets
+		 WHERE held_via = $1 AND state = 'held' AND id <> $2
+		 ORDER BY season_number, episode_number, id`, itemID, targetID)
+	if err != nil {
+		return TargetGrab{}, err
+	}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			rows.Close()
+			return TargetGrab{}, err
+		}
+		covered = append(covered, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return TargetGrab{}, err
+	}
+	if len(covered) > 0 {
+		return refuse("the file of item %s covers other episodes too (%s): it is not replaced by one of one episode",
+			itemID, strings.Join(covered, ", "))
+	}
+	var other string
+	err = tx.QueryRow(ctx, `
+		SELECT id FROM target_grabs
+		 WHERE replaces_item_id <> '' AND $1 = ANY(target_ids) AND state IN ('pending','grabbed','downloaded')
+		 ORDER BY created_at DESC LIMIT 1`, targetID).Scan(&other)
+	switch {
+	case err == nil:
+		return refuse("another replacement of its file is under way (%s): cancel its download first, or wait for it", other)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return TargetGrab{}, err
+	}
+
+	g.TargetIDs, g.State, g.Via, g.ReplacesItemID = []string{targetID}, GrabPending, ReplaceVia, itemID
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO target_grabs (id, title_id, target_ids, state, via, release_title, covers, indexer, indexer_id,
+		                          release_guid, protocol, size_bytes, seeders, reason, source, replaces_item_id)
+		VALUES ($1,$2,$3,'pending',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		g.ID, g.TitleID, g.TargetIDs, g.Via, g.ReleaseTitle, g.Covers, g.Indexer, g.IndexerID,
+		g.ReleaseGUID, g.Protocol, g.SizeBytes, g.Seeders, g.Reason, g.Source, g.ReplacesItemID); err != nil {
+		return TargetGrab{}, err
+	}
+	return g, tx.Commit(ctx)
+}
+
+// ReplaceSaid records, on the targets of a grab that replaces a held title's
+// file, what became of the replacement, while they are held as the item it
+// replaces the file of: a target the library lost meanwhile, or holds as
+// another item, says its own.
+func (s *Store) ReplaceSaid(ctx context.Context, g TargetGrab, detail string) error {
+	if g.ReplacesItemID == "" || len(g.TargetIDs) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE acquisition_targets SET detail = $3, updated_at = now()
+		 WHERE id = ANY($1) AND state = 'held' AND held_item_id = $2`, g.TargetIDs, g.ReplacesItemID, clipText(detail))
+	return err
+}
+
+// GrabsOf are the newest grabs bound to a target — that brought its file, or
+// replace it —, at most limit, the newest first.
+func (s *Store) GrabsOf(ctx context.Context, targetID string, limit int) ([]TargetGrab, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+targetGrabCols+` FROM target_grabs
+		 WHERE $1 = ANY(target_ids)
+		 ORDER BY created_at DESC, id DESC LIMIT $2`, targetID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TargetGrab{}
+	for rows.Next() {
+		g, err := scanTargetGrab(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
 }
 
 // ReleaseTargetGrab undoes a reservation whose hand-over did not happen: the
