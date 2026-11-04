@@ -36,6 +36,10 @@ const (
 	// ReplaceCovered: the title is an episode another episode's file covers,
 	// which has no file of its own (itemId names the holder).
 	ReplaceCovered = "SOURCE_COVERED"
+	// ReplaceCovers: the title's file covers other episodes too (a file of
+	// several episodes, itemId naming the title), which the catalog gives no
+	// other file.
+	ReplaceCovers = "SOURCE_COVERS"
 	// ReplaceRefused: anything else the catalog does not take: a path outside
 	// its roots, a link, a file a scan takes for no title's, a series, a title
 	// of two files.
@@ -82,18 +86,25 @@ type Reencode struct {
 // superseded (the v2 layout: kept until the title's new version is verified,
 // then retired through the library's trash), whether it was asked with a key
 // a replace was asked with already (Repeated: nothing changed, the answer is
-// what that one did), and the re-encode.
+// what that one did, and FileState what became of its file since), and the
+// re-encode.
 type ReplaceResult struct {
-	ItemID            string    `json:"itemId"`
-	OldPath           string    `json:"oldPath"`
-	Path              string    `json:"path"`
-	Replaced          bool      `json:"replaced"`
-	OldFileDeleted    bool      `json:"oldFileDeleted"`
-	OldFileSuperseded bool      `json:"oldFileSuperseded"`
-	Repeated          bool      `json:"repeated"`
-	OldSidecars       int       `json:"oldSidecars"`
-	Reencode          *Reencode `json:"reencode"`
-	Message           string    `json:"message"`
+	ItemID            string `json:"itemId"`
+	OldPath           string `json:"oldPath"`
+	Path              string `json:"path"`
+	Replaced          bool   `json:"replaced"`
+	OldFileDeleted    bool   `json:"oldFileDeleted"`
+	OldFileSuperseded bool   `json:"oldFileSuperseded"`
+	Repeated          bool   `json:"repeated"`
+	// FileState is, of a repeated answer, what became of the file the
+	// replace gave the title since: present (at Path), superseded (another
+	// file took its place, kept at Path until it is retired), retiring,
+	// deleted (retired through the library's trash; Path is empty) or
+	// removed. "" for an answer that is not repeated.
+	FileState   string    `json:"fileState"`
+	OldSidecars int       `json:"oldSidecars"`
+	Reencode    *Reencode `json:"reencode"`
+	Message     string    `json:"message"`
 }
 
 // ReplaceError is a replaceSource that did not happen: refused with a code,
@@ -120,11 +131,12 @@ func (e *ReplaceError) Error() string {
 }
 
 // Refused reports whether the catalog turned this replace down for good: no
-// such title, an episode with no file of its own, a file in the way or one
-// it does not take. Asking again with the same file changes nothing.
+// such title, an episode with no file of its own, a file of several episodes,
+// a file in the way or one it does not take. Asking again with the same file
+// changes nothing.
 func (e *ReplaceError) Refused() bool {
 	switch e.Code {
-	case ReplaceNotFound, ReplaceConflict, ReplaceCovered, ReplaceRefused:
+	case ReplaceNotFound, ReplaceConflict, ReplaceCovered, ReplaceCovers, ReplaceRefused:
 		return true
 	}
 	return false
@@ -152,8 +164,15 @@ func (e *ReplaceError) Waits() bool {
 
 const replaceMutation = `mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean, $key: String) {
   replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, key: $key) {
-    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated oldSidecars
+    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated fileState oldSidecars
     reencode { titles reencoded busy notSent message }
+    message
+  }
+}`
+
+const replaceDoneQuery = `query($item: ID!, $key: String!) {
+  replaceSourceDone(itemId: $item, key: $key) {
+    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated fileState oldSidecars
     message
   }
 }`
@@ -164,24 +183,43 @@ const replaceMutation = `mutation($item: ID!, $path: String!, $delete: Boolean, 
 // *ReplaceError; an error of any other kind (the catalog out of reach, the
 // connection lost before its answer) says nothing of whether it happened.
 func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceResult, error) {
-	if c.ManagerURL == "" {
-		return ReplaceResult{}, fmt.Errorf("katalog-manager URL not configured")
-	}
-	body, err := json.Marshal(map[string]any{
-		"query": replaceMutation,
-		"variables": map[string]any{
-			"item": in.ItemID, "path": in.Path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle,
-			"key": in.Key,
-		},
+	res, err := c.askReplace(ctx, "replaceSource", replaceMutation, map[string]any{
+		"item": in.ItemID, "path": in.Path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle, "key": in.Key,
 	})
 	if err != nil {
 		return ReplaceResult{}, err
+	}
+	if res == nil {
+		return ReplaceResult{}, fmt.Errorf("replaceSource answered neither a result nor an error")
+	}
+	return *res, nil
+}
+
+// ReplaceSourceDone asks the catalog, changing nothing, what the replace of
+// the item asked with key did (katalog-manager's GraphQL replaceSourceDone):
+// its answer as replaceSource asked again with the key gives it (Repeated),
+// or nil when no replace of the item was asked with it. Its errors are
+// ReplaceSource's: a *ReplaceError when the catalog answered one, any other
+// when it could not be asked.
+func (c *Client) ReplaceSourceDone(ctx context.Context, itemID, key string) (*ReplaceResult, error) {
+	return c.askReplace(ctx, "replaceSourceDone", replaceDoneQuery, map[string]any{"item": itemID, "key": key})
+}
+
+// askReplace asks the catalog's GraphQL field of a replace, query with vars:
+// its answer, nil when it answered null.
+func (c *Client) askReplace(ctx context.Context, field, query string, vars map[string]any) (*ReplaceResult, error) {
+	if c.ManagerURL == "" {
+		return nil, fmt.Errorf("katalog-manager URL not configured")
+	}
+	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, replaceTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ManagerURL+"/query", bytes.NewReader(body))
 	if err != nil {
-		return ReplaceResult{}, err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c.authHeader(ctx, req)
@@ -191,42 +229,40 @@ func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceR
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return ReplaceResult{}, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return ReplaceResult{}, err
+		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		switch resp.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:
-			return ReplaceResult{}, &ReplaceError{Status: resp.StatusCode, Message: clipBody(raw)}
+			return nil, &ReplaceError{Status: resp.StatusCode, Message: clipBody(raw)}
 		}
 		// A gateway's 502, a 503 of a restart: whether it happened is not said.
-		return ReplaceResult{}, fmt.Errorf("replaceSource %d: %s", resp.StatusCode, clipBody(raw))
+		return nil, fmt.Errorf("%s %d: %s", field, resp.StatusCode, clipBody(raw))
 	}
 	var out struct {
-		Data struct {
-			ReplaceSource *ReplaceResult `json:"replaceSource"`
-		} `json:"data"`
+		Data   map[string]*ReplaceResult `json:"data"`
 		Errors []struct {
 			Message    string         `json:"message"`
 			Extensions map[string]any `json:"extensions"`
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return ReplaceResult{}, fmt.Errorf("replaceSource: the answer is no GraphQL answer: %w", err)
+		return nil, fmt.Errorf("%s: the answer is no GraphQL answer: %w", field, err)
 	}
 	if len(out.Errors) > 0 {
 		e := out.Errors[0]
 		str := func(k string) string { s, _ := e.Extensions[k].(string); return s }
-		return ReplaceResult{}, &ReplaceError{Code: str("code"), Message: e.Message, ItemID: str("itemId"), ExtraID: str("extraId")}
+		return nil, &ReplaceError{Code: str("code"), Message: e.Message, ItemID: str("itemId"), ExtraID: str("extraId")}
 	}
-	if out.Data.ReplaceSource == nil {
-		return ReplaceResult{}, fmt.Errorf("replaceSource answered neither a result nor an error: %s", clipBody(raw))
+	if _, ok := out.Data[field]; !ok {
+		return nil, fmt.Errorf("%s answered neither a result nor an error: %s", field, clipBody(raw))
 	}
-	return *out.Data.ReplaceSource, nil
+	return out.Data[field], nil
 }
 
 // clipBody is an answer's body for an error, its first 300 bytes.

@@ -23,7 +23,7 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 	}
 	var auth string
 	answer := `{"data":{"replaceSource":{"itemId":"i1","oldPath":"/m/.work/incoming/Old.mkv","path":"/m/.work/incoming/New.mkv",` +
-		`"replaced":true,"oldFileDeleted":false,"oldFileSuperseded":true,"repeated":true,"oldSidecars":1,` +
+		`"replaced":true,"oldFileDeleted":false,"oldFileSuperseded":true,"repeated":true,"fileState":"present","oldSidecars":1,` +
 		`"reencode":{"titles":1,"reencoded":1,"busy":0,"notSent":0,` +
 		`"message":"encoding it again"},"message":"the title's file is /m/.work/incoming/New.mkv now"}}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,7 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 		t.Errorf("Authorization %q", auth)
 	}
 	if !strings.Contains(got.Query, "replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, "+
-		"key: $key)") || !strings.Contains(got.Query, "oldFileSuperseded repeated") {
+		"key: $key)") || !strings.Contains(got.Query, "oldFileSuperseded repeated fileState") {
 		t.Errorf("query: %s", got.Query)
 	}
 	want := map[string]any{"item": "i1", "path": "/m/.work/replace/acquire/tg_1/New.mkv", "delete": true, "reencode": true, "idle": true,
@@ -57,7 +57,8 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 			t.Errorf("variable %s = %v, want %v", k, got.Variables[k], v)
 		}
 	}
-	if !res.Replaced || res.OldFileDeleted || !res.OldFileSuperseded || !res.Repeated || res.Path != "/m/.work/incoming/New.mkv" ||
+	if !res.Replaced || res.OldFileDeleted || !res.OldFileSuperseded || !res.Repeated || res.FileState != "present" ||
+		res.Path != "/m/.work/incoming/New.mkv" ||
 		res.OldSidecars != 1 || res.Reencode == nil || res.Reencode.Reencoded != 1 || res.Message == "" {
 		t.Errorf("result: %+v", res)
 	}
@@ -77,6 +78,8 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 			200, ReplaceRefused, true, false, "", "an extra"},
 		{"a covered episode", `{"errors":[{"message":"item e2 has no file of its own","extensions":{"code":"SOURCE_COVERED","itemId":"e1"}}]}`,
 			200, ReplaceCovered, true, false, "e1", "has no file of its own"},
+		{"a file of several episodes", `{"errors":[{"message":"the file of item e1 covers episodes e2 too","extensions":{"code":"SOURCE_COVERS","itemId":"e1"}}]}`,
+			200, ReplaceCovers, true, false, "e1", "covers episodes e2 too"},
 		{"busy", `{"errors":[{"message":"transcode is running","extensions":{"code":"SOURCE_BUSY"}}]}`,
 			200, ReplaceBusy, false, true, "", "transcode is running"},
 		{"forbidden", `{"errors":[{"message":"forbidden: replaceSource requires the zaentrum-admin role or the platform's service account","extensions":{"code":"FORBIDDEN","role":"zaentrum-admin"}}]}`,
@@ -122,5 +125,52 @@ func TestReplaceSourceAsksTheCatalog(t *testing.T) {
 			t.Errorf("%s: %v, want an error that is no ReplaceError", name, err)
 		}
 		srv.Close()
+	}
+}
+
+// replaceSourceDone is asked of the catalog's GraphQL at /query with the
+// service account's bearer, the title and the key as variables, changing
+// nothing: its answer is read whole — what became of the file since —, null
+// is nil, and a refusal or a catalog that does not know it is a ReplaceError
+// as replaceSource's is.
+func TestReplaceSourceDoneAsksTheCatalog(t *testing.T) {
+	var got struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}
+	answer := `{"data":{"replaceSourceDone":{"itemId":"i1","oldPath":"/m/.work/incoming/Old.mkv","path":"","replaced":true,` +
+		`"oldFileDeleted":false,"oldFileSuperseded":true,"repeated":true,"fileState":"deleted","oldSidecars":0,` +
+		`"message":"a replace asked with the key \"tg_1\" gave the title its file New.mkv already: nothing changed"}}}`
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "", staticToken("svc-token"))
+	res, err := c.ReplaceSourceDone(context.Background(), "i1", "tg_1")
+	if err != nil || res == nil {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if auth != "Bearer svc-token" || !strings.Contains(got.Query, "replaceSourceDone(itemId: $item, key: $key)") ||
+		!strings.HasPrefix(strings.TrimSpace(got.Query), "query") || got.Variables["item"] != "i1" || got.Variables["key"] != "tg_1" {
+		t.Errorf("asked %q with %v, bearer %q", got.Query, got.Variables, auth)
+	}
+	if !res.Repeated || !res.Replaced || res.FileState != "deleted" || res.Path != "" || !res.OldFileSuperseded {
+		t.Errorf("the answer: %+v", res)
+	}
+	answer = `{"data":{"replaceSourceDone":null}}`
+	if res, err := c.ReplaceSourceDone(context.Background(), "i1", "tg_2"); err != nil || res != nil {
+		t.Errorf("no replace asked with the key: %+v, %v", res, err)
+	}
+	answer = `{"errors":[{"message":"Cannot query field \"replaceSourceDone\" on type \"Query\"."}]}`
+	var re *ReplaceError
+	if _, err := c.ReplaceSourceDone(context.Background(), "i1", "tg_1"); !errors.As(err, &re) || !re.Waits() {
+		t.Errorf("a catalog that does not know it: %v", err)
+	}
+	answer = `{"data":{}}`
+	if _, err := c.ReplaceSourceDone(context.Background(), "i1", "tg_1"); err == nil || errors.As(err, &re) {
+		t.Errorf("an answer without it: %v", err)
 	}
 }
