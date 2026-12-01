@@ -124,15 +124,10 @@
   white-space: nowrap;
 }
 
-/* Tables scroll rather than pushing the page sideways on a phone. */
+/* Tables take the view's width; one wider than that scrolls inside the layout's
+   content, which also keeps a worklist's selection toolbar stuck to its top. */
 .acq__main table {
   width: 100%;
-}
-
-@media (max-width: 720px) {
-  .acq__main {
-    overflow-x: auto;
-  }
 }
 
 /* Manual search: source scoping + rejected rows. */

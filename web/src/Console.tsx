@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppLayout, Icon, Toaster, type SideNavGroup } from '@nalet/design-system'
+import { AppLayout, EmptyState, Icon, Toaster, type SideNavGroup } from '@nalet/design-system'
 import {
   Captions,
   Compass,
@@ -41,6 +41,7 @@ import { Search } from './views/Search'
 import { Settings } from './views/Settings'
 
 const FALLBACK_POLL_MS = 30_000
+const CONFIG_RETRY_MS = 5_000
 
 // The console's views, in the groups of its side navigation: work — what was
 // asked for, what is on its way and what is still owed —, find, and setup,
@@ -111,6 +112,8 @@ export function Console({
   onUnauthorized?: () => void
 }) {
   const [config, setConfig] = useState<Config | null>(null)
+  // The config could not be read yet: it is asked for again until it is.
+  const [configFailed, setConfigFailed] = useState(false)
   const [view, setView] = useState<View>(viewFromHash)
 
   // Keep the address bar and the view in step, so a link lands on the right
@@ -164,14 +167,30 @@ export function Console({
   // Until then, and for someone who may not open it, a setup view is not drawn.
   const shown = setup && !admin ? null : view
 
+  // The config names the admin role. Without it nobody is known to be an admin,
+  // so it is asked for again every few seconds until it arrives (acquire may be
+  // starting while the console opens).
   useEffect(() => {
     let live = true
-    api
-      .config()
-      .then((c) => live && setConfig(c))
-      .catch(() => undefined)
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const load = () => {
+      api
+        .config()
+        .then((c) => {
+          if (!live) return
+          setConfig(c)
+          setConfigFailed(false)
+        })
+        .catch(() => {
+          if (!live) return
+          setConfigFailed(true)
+          retry = setTimeout(load, CONFIG_RETRY_MS)
+        })
+    }
+    load()
     return () => {
       live = false
+      if (retry) clearTimeout(retry)
     }
   }, [api])
 
@@ -319,6 +338,15 @@ export function Console({
             )}
             {shown === 'clients' && <Clients api={api} admin={admin} />}
             {shown === 'settings' && <Settings api={api} admin={admin} />}
+            {/* A setup view waits for the role; when the config cannot be read, it says so instead of staying blank. */}
+            {setup && role === undefined && configFailed && (
+              <EmptyState
+                illustration="error"
+                title="acquire doesn't answer"
+                description="who may change the setup isn't known until acquire answers. this view opens then; it asks again every few seconds."
+                headingLevel={2}
+              />
+            )}
           </div>
         </AppLayout>
       </div>
