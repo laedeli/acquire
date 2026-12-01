@@ -333,7 +333,7 @@ func TestATargetSeenBeforeItsWindowIsTakenOnce(t *testing.T) {
 		tg.LastSearchAt != nil || tg.SearchFailures != 0 {
 		t.Errorf("E02 seen, never searched — due once its window opens: %+v", tg)
 	}
-	// Searched before its window — from the missing tab — and due in twelve
+	// Searched before its window — from the missing view — and due in twelve
 	// hours: due when it opens, its miss kept.
 	if err := s.RecordSearch(ctx, two, SearchRecord{Outcome: SearchNone, Base: 12 * time.Hour, Max: 24 * time.Hour}); err != nil {
 		t.Fatal(err)

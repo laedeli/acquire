@@ -596,7 +596,7 @@ func TestARequestAwaitingApprovalChangesNothingOfATrackedTitle(t *testing.T) {
 // An admin grabbing a movie request awaiting approval — a find & grab, a
 // release picked for it — approves it. A series request is grabbed episode
 // by episode, never as a whole: find & grab refuses it and approves nothing.
-// Nothing of a title held for approval is grabbed from the missing tab.
+// Nothing of a title held for approval is grabbed from the missing view.
 func TestGrabbingARequestApprovesIt(t *testing.T) {
 	r := newFollowRig(t)
 	ctx := context.Background()
@@ -614,7 +614,7 @@ func TestGrabbingARequestApprovesIt(t *testing.T) {
 	src := newFakeSource(t, "usenet", "K", release)
 	addSource(t, r.svc, "example", src, nil)
 
-	// The missing tab takes nothing of either.
+	// The missing view takes nothing of either.
 	if q, _ := r.svc.RequestTargetGrabs(ctx, []string{"movie:990100:movie"}); len(q) != 0 {
 		t.Errorf("grab all, awaiting: %v", q)
 	}
@@ -1134,7 +1134,7 @@ func TestRequestState(t *testing.T) {
 }
 
 // With only the new things grabbed on their own, the sweep takes them first
-// and grabs them; the old backlog is searched and left for the missing tab.
+// and grabs them; the old backlog is searched and left for the missing view.
 func TestTheSweepGrabsOnlyTheNewThings(t *testing.T) {
 	r := newTargetRig(t, "Show.Name.S01E01.1080p.WEB-DL.x265-G", "Show.Name.S01E02.1080p.WEB-DL.x265-G")
 	ctx := context.Background()
@@ -1248,8 +1248,8 @@ func TestFollowKind(t *testing.T) {
 // A requested series TMDB files as animation from Japan is numbered by its
 // releases as one run, not by season and episode: nothing of it is grabbed on
 // its own — not from the feeds, not by the sweep —, and the request says so.
-// Its episodes are searched, and grabbed from the missing tab.
-func TestARequestedAnimeIsGrabbedFromTheMissingTabOnly(t *testing.T) {
+// Its episodes are searched, and grabbed from the missing view.
+func TestARequestedAnimeIsGrabbedFromTheMissingViewOnly(t *testing.T) {
 	r := newFollowRig(t)
 	ctx := context.Background()
 	r.tmdb.set(func(f *fakeTMDB) {
@@ -1282,7 +1282,7 @@ func TestARequestedAnimeIsGrabbedFromTheMissingTabOnly(t *testing.T) {
 		t.Errorf("not searched: %+v", st)
 	}
 	v := r.view(t, w.ID)
-	if v.AutoGrab == nil || *v.AutoGrab || !strings.Contains(v.Detail, "an anime, a daily show): grabbed from the missing tab only") {
+	if v.AutoGrab == nil || *v.AutoGrab || !strings.Contains(v.Detail, "an anime, a daily show): grabbed from the missing view only") {
 		t.Errorf("the request: %q %v", v.Detail, v.AutoGrab)
 	}
 	if _, err := r.svc.GrabTarget(ctx, "series:990751:s01e002", "missing"); err != nil || len(r.gw.added()) != 1 {
@@ -1456,7 +1456,7 @@ func TestOneDecisionOnARequestIsTaken(t *testing.T) {
 // Of a series a request made, every episode is one it asked for: with only
 // the new things grabbed on its own, its back catalogue is grabbed on its own
 // too, and its request says so. Of a series acquire tracked before, only what
-// is new is: the episodes it had before wait for the missing tab, unless
+// is new is: the episodes it had before wait for the missing view, unless
 // everything missing is grabbed on its own.
 func TestWhatOfARequestedSeriesIsGrabbedOnItsOwn(t *testing.T) {
 	r := newFollowRig(t)

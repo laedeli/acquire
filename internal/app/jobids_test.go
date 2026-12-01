@@ -162,7 +162,7 @@ func TestTheEventsOfAJobIDGivenAgain(t *testing.T) {
 	}
 }
 
-// grabOnJob grabs a target from the missing tab; the client gives the grab
+// grabOnJob grabs a target from the missing view; the client gives the grab
 // job id job.
 func (r *targetRig) grabOnJob(t *testing.T, target store.Target, job string) store.TargetGrab {
 	t.Helper()

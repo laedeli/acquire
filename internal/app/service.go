@@ -255,7 +255,7 @@ func protoLabel(protocol string) string {
 }
 
 // Profiles / SaveProfile / DeleteProfile expose the quality profiles the
-// console's settings tab edits.
+// console's settings view edits.
 func (s *Service) Profiles(ctx context.Context) ([]store.QualityProfile, error) {
 	return s.st.ListProfiles(ctx)
 }
@@ -388,7 +388,7 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 		// hand each file over by identity; a series request's download fails
 		// loudly here rather than send an ingest that would be refused.
 		s.setStatus(ctx, w.ID, "failed",
-			"a series request cannot be handed over: grab its episodes from the missing tab, where each file goes to the catalog by identity")
+			"a series request cannot be handed over: grab its episodes from the missing view, where each file goes to the catalog by identity")
 		return nil
 	}
 	if s.copiesIntoArrivals(video) {

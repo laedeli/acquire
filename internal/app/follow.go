@@ -18,7 +18,7 @@ import (
 // of a movie, wanted and monitored. A series request is not failed and is not
 // grabbed as a whole: it stays open while the series runs, showing how far
 // acquire is with it, and its episodes are grabbed as targets — on their own
-// with search.autoGrabNew, or from the missing tab. A movie request is its
+// with search.autoGrabNew, or from the missing view. A movie request is its
 // movie's target: searched from its release on, as TMDB dates it.
 //
 // A title acquire tracks already is not made twice: the request follows it,
@@ -29,7 +29,7 @@ import (
 var (
 	// errFollowsSeries: a request that follows a series is grabbed episode
 	// by episode, never as a whole.
-	errFollowsSeries = errors.New("this request follows the series: its episodes are grabbed one by one, on their own or from the missing tab")
+	errFollowsSeries = errors.New("this request follows the series: its episodes are grabbed one by one, on their own or from the missing view")
 	// errNotRead: the movie a request follows has no target yet — TMDB was
 	// not read for it yet.
 	errNotRead = errors.New("this request's movie has not been read from TMDB yet — try again in a minute")
@@ -491,7 +491,7 @@ func requestState(p store.Progress, now time.Time, pol SearchSettings) (status, 
 	}
 	switch {
 	case p.HandsOff:
-		detail += "; its releases name no season and episode (an anime, a daily show): grabbed from the missing tab only"
+		detail += "; its releases name no season and episode (an anime, a daily show): grabbed from the missing view only"
 	case pol.exactAirTimes() && !p.AirTimesRead && p.Missing+p.Unaired > 0:
 		detail += "; nothing of it is grabbed on its own until TVmaze's air times of it are read"
 		if p.ScheduleErr != "" {

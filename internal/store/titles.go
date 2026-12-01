@@ -86,7 +86,7 @@ const longSeason = 100
 // anime — numbered by an absolute episode number — or daily — named by its
 // date —; TMDB files it as animation from Japan, or as a talk or news show;
 // or a season of it holds more than longSeason episodes. It is searched, and
-// its episodes are grabbed from the missing tab.
+// its episodes are grabbed from the missing view.
 func (t Title) HandsOff() bool {
 	if t.Kind != "series" {
 		return false
@@ -120,7 +120,7 @@ const handsOffSQL = `(t.kind = 'series' AND (t.series_type IN ('anime', 'daily')
 	OR (16 = ANY(t.genres) AND 'JP' = ANY(t.origin_country)) OR ` + longSeasonSQL + `))`
 
 // HeldForApproval reports whether nothing of a title may be grabbed — on its
-// own, or from the missing tab — until an admin approves a request for it: a
+// own, or from the missing view — until an admin approves a request for it: a
 // request created it, and none of its requests is approved. A title acquire
 // tracked before is the admin's: a request awaiting approval changes nothing
 // of it.

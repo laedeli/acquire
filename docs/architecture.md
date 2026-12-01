@@ -208,7 +208,7 @@ flowchart TB
 
 The manifest also declares the setup checklist: `GET /api/setup` answers
 `ready`, `needs-setup` or `degraded` for **sources** and **clients** (required)
-and **grab-policy** (optional), and each section links to the console tab that
+and **grab-policy** (optional), and each section links to the console view that
 edits it.
 
 ## The neutral-core property, restated

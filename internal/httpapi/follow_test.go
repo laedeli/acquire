@@ -67,7 +67,7 @@ func call(t *testing.T, h http.Handler, method, target, body string, header ...s
 }
 
 // A series request follows its series and reads as following, with its
-// progress; asking again answers the same request; the missing tab and the
+// progress; asking again answers the same request; the missing view and the
 // settings say what grabs on its own.
 func TestRequestsFollowAndSayWhatGrabsOnItsOwn(t *testing.T) {
 	s, _ := testServer(t)

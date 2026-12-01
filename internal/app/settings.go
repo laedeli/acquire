@@ -140,7 +140,7 @@ func (p SearchSettings) Grabs(title store.Title, t store.Target, now time.Time) 
 // (store.Title.HandsOff): its releases name no season and episode acquire
 // can tell — an anime numbered by an absolute episode number, a daily show
 // named by its date —, so a release found for one cannot be told to be it.
-// They are searched, and grabbed from the missing tab.
+// They are searched, and grabbed from the missing view.
 func handsOff(title store.Title) bool { return title.HandsOff() }
 
 // grabbedWhen says when an automatic grab takes an episode, as the policy

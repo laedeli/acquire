@@ -33,7 +33,7 @@ func appSQL(t *testing.T, sql string, args ...any) {
 }
 
 // A gateway that is down, busy or not there fails no target, whether the
-// grab came from the Missing tab's queue or a pick: the reservation goes, the
+// grab came from the missing view's queue or a pick: the reservation goes, the
 // target stays wanted, saying why, and it is due again only after a while.
 func TestATemporaryGatewayErrorDoesNotFailTheTarget(t *testing.T) {
 	for name, set := range map[string]func(r *targetRig){

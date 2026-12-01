@@ -725,10 +725,10 @@ func TestAMovieGoesOverWithItsIdentity(t *testing.T) {
 
 // ── the console's grabs ────────────────────────────────────────────────────
 
-// Grabs asked for in the Missing tab are done one at a time: a target that is
+// Grabs asked for in the missing view are done one at a time: a target that is
 // held is not queued, and while every download slot is taken a queued grab
 // waits without spending a search.
-func TestMissingTabGrabsQueue(t *testing.T) {
+func TestMissingViewGrabsQueue(t *testing.T) {
 	r := newTargetRig(t, "Show.Name.S01E01.1080p.WEB-DL.x265-G", "Show.Name.S01E02.1080p.WEB-DL.x265-G")
 	ctx := context.Background()
 	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 1}, 0, "test"); err != nil {

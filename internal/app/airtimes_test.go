@@ -446,7 +446,7 @@ func TestTheFeedsSkipWhatWasPublishedBeforeTheAirDate(t *testing.T) {
 
 // The sweep searches nothing before its air delay is over, and skips a
 // release published before its target aired — never blocking it: a grab now
-// in the missing tab says why it took nothing, and a person may pick the
+// in the missing view says why it took nothing, and a person may pick the
 // release. The same holds for a requested movie and the day it came out to
 // watch at home, where it came out.
 func TestTheSweepSkipsWhatWasPublishedBeforeTheAirDate(t *testing.T) {

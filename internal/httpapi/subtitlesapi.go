@@ -13,14 +13,14 @@ import (
 	"github.com/laedeli/acquire/internal/subtitles"
 )
 
-// The console's subtitles tab: the overview and the list are any signed-in
+// The console's subtitles view: the overview and the list are any signed-in
 // user's to read; a search, a pick, a removal, asking for titles first and the
 // settings are an admin's.
 
 // maxSubtitleFinds bounds one request to find subtitles for a selection.
 const maxSubtitleFinds = 500
 
-// subtitleOverview is the tab's header: whether the work runs, the
+// subtitleOverview is the view's header: whether the work runs, the
 // languages and how many titles have each, the day's downloads and the tabs'
 // counts (of one language with ?language=).
 //

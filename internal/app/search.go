@@ -838,7 +838,7 @@ func (e onlyPreAired) Error() string {
 func (e onlyPreAired) Is(target error) bool { return target == errNoReleases }
 
 // autoCandidates are the releases an automatic grab of a target may take —
-// the sweep's, the sources' newest releases', and the Missing tab's search
+// the sweep's, the sources' newest releases', and the missing view's search
 // and grab — best first: the ones the profile accepts that hold the target
 // alone, or one run of at most katalog.MaxCovered episodes in a row (the most
 // one file goes over for), every one of them missing: a target acquire

@@ -80,7 +80,7 @@ type capComponent struct {
 }
 
 // capSetup points the platform at acquire's own checklist (a GET path; the
-// status contract is internal/app/setup.go) and names the console tab where
+// status contract is internal/app/setup.go) and names the console view where
 // each item is edited. Configuration values never leave acquire.
 type capSetup struct {
 	Path     string            `json:"path"`

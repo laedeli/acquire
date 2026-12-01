@@ -10,7 +10,7 @@ import (
 	"github.com/laedeli/acquire/internal/store"
 )
 
-// Grabs bound to targets, from the console's Missing tab, and the holdings
+// Grabs bound to targets, from the console's missing view, and the holdings
 // reconcile. Every route is admin-only.
 
 // maxTargetGrabs bounds one bulk request: the queue does them one at a time,
@@ -156,7 +156,7 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 
 // reconcileHoldings asks katalog-api now what the library holds of every
 // tracked title, as the holdings-reconcile schedule does. It runs in the
-// background; the Missing tab follows.
+// background; the missing view follows.
 //
 //	POST /api/holdings/reconcile
 func (s *Server) reconcileHoldings(w http.ResponseWriter, r *http.Request) {

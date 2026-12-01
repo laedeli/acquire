@@ -21,7 +21,7 @@ import (
 // A target grab is one release handed to a download client for the targets
 // it covers: one episode, a file of several episodes, a season pack, or a
 // movie. It comes from the sweep (with search.autoGrab), from the console's
-// Missing tab (a search and grab per episode or in bulk, done by a worker one
+// missing view (a search and grab per episode or in bulk, done by a worker one
 // at a time), from a pick among a target's typed search results, or from a
 // manual search result that names episodes of a tracked series.
 //
@@ -309,7 +309,7 @@ func (s *Service) GrabTarget(ctx context.Context, targetID, via string) (store.T
 
 // errAwaitsApproval: a grab of a title a request awaiting an admin's
 // approval asked for. The admin approves the request first.
-var errAwaitsApproval = errors.New("its request awaits an admin's approval: approve it in the requests tab first")
+var errAwaitsApproval = errors.New("its request awaits an admin's approval: approve it in the requests view first")
 
 // searchFailed is a target's search that could not be done: no source to
 // ask, every source failing. It says nothing about the target.
@@ -451,7 +451,7 @@ func (s *Service) recordSearch(ctx context.Context, t store.Target, cands []Cand
 	return usable
 }
 
-// ── the grab queue (the console's Missing tab) ─────────────────────────────
+// ── the grab queue (the console's missing view) ─────────────────────────────
 
 // RequestTargetGrabs queues a search and grab for each target named that can
 // be grabbed, done by the worker one at a time, and returns the ones queued.

@@ -95,7 +95,7 @@ backing off, has allowance left, and whose key can be opened.
 At most **four** requests to sources run at once across all of acquire, so a
 sweep, a manual search and a test together cannot hammer a source.
 
-**Manual search** (the search tab, and the release picker of a request) is free
+**Manual search** (the search view, and the release picker of a request) is free
 text across the fleet, the preferred protocol's sources first. It answers
 within **50 seconds**, giving each source at most 20, with whatever arrived:
 

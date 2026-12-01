@@ -62,7 +62,7 @@ func approvedFollow(t *testing.T, s *Store, ti Title) Title {
 
 // A request awaiting an admin's approval changes nothing: a title acquire
 // tracks stays as it is; one it does not is made, monitored and followed by
-// nobody, held — nothing of it due, missing or grabbed from the missing tab.
+// nobody, held — nothing of it due, missing or grabbed from the missing view.
 // Approved, it is followed; what the follow monitored of a series' seasons
 // and episodes — what would not be monitored without it — is unmonitored when
 // the follow ends, and monitored again when it is followed again.
@@ -1082,7 +1082,7 @@ func TestHandsOff(t *testing.T) {
 }
 
 // An episode a read of TMDB did not list is gone — hidden from the missing
-// tab — in a season no other rule reads again: that season is read again,
+// view — in a season no other rule reads again: that season is read again,
 // so the episode goes once a read a day later agrees, or comes back when TMDB
 // lists it again.
 func TestASeasonWithAGoneEpisodeIsReadAgain(t *testing.T) {

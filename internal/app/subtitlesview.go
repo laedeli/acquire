@@ -14,7 +14,7 @@ import (
 	"github.com/laedeli/acquire/internal/subtitles"
 )
 
-// What the console's subtitles tab reads and does.
+// What the console's subtitles view reads and does.
 
 // The statuses a title's language is in, as the console says them.
 const (
@@ -47,7 +47,7 @@ type SubtitleBudget struct {
 	AccountLeft *int                 `json:"accountLeft"`
 }
 
-// SubtitleOverview is what the tab says of the work as a whole.
+// SubtitleOverview is what the view says of the work as a whole.
 type SubtitleOverview struct {
 	// Source is the subtitle source's name, as the console shows it.
 	Source     string                `json:"source"`

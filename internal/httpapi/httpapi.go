@@ -240,7 +240,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/api/targets/{id}", s.getTarget)                // admin
 		r.Post("/api/targets/{id}/pick", s.pickTarget)         // admin
 		r.Post("/api/holdings/reconcile", s.reconcileHoldings) // admin
-		// Subtitles in the instance's languages (subtitlesapi.go): the tab's
+		// Subtitles in the instance's languages (subtitlesapi.go): the view's
 		// header and list, a person's search, pick and removal, a selection
 		// put first in line.
 		r.Get("/api/subtitles/overview", s.subtitleOverview)
@@ -252,7 +252,7 @@ func (s *Server) Handler() http.Handler {
 		r.Delete("/api/subtitles/{itemId}/{language}", s.removeSubtitle) // admin
 
 		// Configuration, admin-only (configapi.go). The platform links its setup
-		// checklist into the console tabs that edit these.
+		// checklist into the console views that edit these.
 		r.Get("/api/setup", s.setup)
 		r.Get("/api/indexers", s.listIndexers)
 		r.Post("/api/indexers", s.createIndexer)
@@ -456,7 +456,7 @@ func (s *Server) grabFound(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": "grabbed"})
 }
 
-// listProfiles / saveProfile / deleteProfile back the settings tab.
+// listProfiles / saveProfile / deleteProfile back the settings view.
 func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	out, err := s.svc.Profiles(r.Context())
 	if err != nil {

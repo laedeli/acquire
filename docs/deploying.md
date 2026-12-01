@@ -58,7 +58,7 @@ flowchart TB
   movies are handed over as before, by title; a finished episode download is
   copied and kept, its episodes **waiting for the catalog**, and handed over
   once the catalog takes it; and since nothing says what the library holds,
-  the missing tab lists nothing of a title and nothing is grabbed on its own
+  the missing view lists nothing of a title and nothing is grabbed on its own
   (see [what the library holds](./acquire.md#what-the-library-holds)).
 - For **following what is requested**, a **TMDB API key** (`tmdb.apiKey`): a
   requested series' episodes and a requested movie's release dates are read
@@ -987,7 +987,7 @@ clients and setup says so. The chart always sets both.
 ## Where the console is
 
 The console is acquire's app in the portal: `/portal/app/acquire` on the
-platform's host, with a hash route for each tab
+platform's host, with a hash route for each view
 (`/portal/app/acquire#/downloads`). The portal's home page has one tile for
 the app, which opens the console on its first view.
 The portal loads the console's bundle from acquire through its app proxy
@@ -1165,12 +1165,12 @@ Right after install the checklist reads *needs setup*. Follow its
    days, the episodes of a requested series, a requested movie once it is
    out) and **everything missing** (`search.autoGrab`, the old backlog too).
    Both are **off** by default: the sweep then only searches, and missing
-   episodes are grabbed from the missing tab — per row, or for a selection.
+   episodes are grabbed from the missing view — per row, or for a selection.
    Turn the first on to have new episodes arrive by themselves, from the
    sources' newest releases and the sweep; turn the second on once the
-   missing tab shows what you expect. Either grabs within the floor and the
+   missing view shows what you expect. Either grabs within the floor and the
    downloads at once, and never a title whose holdings are unknown.
-4. **What the library holds** — the missing tab's header says how many titles'
+4. **What the library holds** — the missing view's header says how many titles'
    holdings are known. acquire asks the catalog on its own six hours apart, the
    first time right after its first start, and after an import of titles; **ask
    the catalog now** asks at once. A title of unknown holdings is missing
@@ -1185,7 +1185,7 @@ refresh, the reconcile, the grab recovery (see
 streaming, as its download events arrive through it: without brokers, nothing
 runs on a schedule, the reconcile runs only when it is asked for, a request's
 title is read from TMDB only when it is made, and a failed episode waits for a
-grab from the missing tab.
+grab from the missing view.
 
 ## Verifying
 
@@ -1195,17 +1195,17 @@ grab from the missing tab.
 - `GET /` on acquire answers `302` to `https://<host>/portal/app/acquire`, and
   the console opens there.
 - `GET /api/v1/config/clients` on the gateway reports the same revision the
-  clients tab shows.
+  clients view shows.
 - `GET /api/health/system` has no failing `sources` or `clients` check.
 - A request → **find & grab** moves `pending → downloading` with a detail line
   naming the source and the client, then `packaging → fulfilled`, and plays.
-- The missing tab's header reads no titles of unknown holdings
+- The missing view's header reads no titles of unknown holdings
   (`GET /api/missing` answers `holdings.unknown: 0`), and its rows are
   episodes the library really lacks. One of them → **grab** moves
-  `queued → grabbed → downloaded → held`, the row leaves the tab, and the
+  `queued → grabbed → downloaded → held`, the row leaves the view, and the
   episode plays.
-- A series requested in discover reads *following* in the requests tab within
-  a minute, with its episodes counted, and the series tab marks it
+- A series requested in discover reads *following* in the requests view within
+  a minute, with its episodes counted, and the series view marks it
   *requested*. With **new episodes and requests** on, the log says what each
   `rss-sync` run read and grabbed (`acquire rss-sync: 1 feed(s) read …`), and
   an episode that turns up in a source's newest releases is grabbed without a
@@ -1223,7 +1223,7 @@ unknown, see [What the library holds](./acquire.md#what-the-library-holds)),
 and a service token with the audience katalog-api accepts (see
 [Identity](#identity)). These things read differently after the upgrade:
 
-- The **missing** tab is empty until acquire has asked the catalog what the
+- The **missing** view is empty until acquire has asked the catalog what the
   library holds — right after the first start, through the
   `holdings-reconcile` schedule, or on **ask the catalog now**. It used to
   count every aired episode, those on disk too. Against a catalog without
@@ -1231,14 +1231,14 @@ and a service token with the audience katalog-api accepts (see
 - The **sweep** searches only titles whose holdings are known, and every
   target it searched comes back after its next due time, so it works through
   the whole backlog. It grabs only once **the backlog sweep** is switched on
-  in settings, and then — like **grab** in the missing tab — only a release of
+  in settings, and then — like **grab** in the missing view — only a release of
   the episode alone or of one run of at most ten missing episodes in a row; a
   longer range or a season pack is grabbed when someone picks it.
 - A **failed** episode is tried again on its own: only its release fails it
   (its download failed, the download had no file for it, the catalog refused
   it), and it is wanted again after six hours, doubling to two days, up to five
   times, the releases that failed it blocked; then it waits for someone to
-  grab it from the missing tab. A grab that could not happen — the gateway or a
+  grab it from the missing view. A grab that could not happen — the gateway or a
   source unavailable — fails nothing.
 - A **managed client's download** is released only when the library has all
   of it. One the library did not get all of stays in its client; its grab

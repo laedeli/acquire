@@ -79,7 +79,7 @@ interval, then waits twice as long each time up to 10 minutes — at once when
 the stored clients change or the gateway reports something different running —
 and logs the refusal once, not on every attempt. acquire routes grabs only to
 the clients it stores: an
-environment client shows up in the downloads tab's client health, but no grab
+environment client shows up in the downloads view's client health, but no grab
 is sent to it.
 
 ## How acquire routes a grab

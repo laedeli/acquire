@@ -243,7 +243,7 @@ func (p *sweepPass) step(ctx context.Context, t store.Target) (over bool) {
 	title, ok := s.autoGrabAllowed(ctx, t)
 	if !ok || !p.pol.Grabs(title, t, time.Now()) {
 		// The old backlog, with only the new things grabbed on their own:
-		// found, and left for the missing tab.
+		// found, and left for the missing view.
 		return false
 	}
 	if !p.grabbing {

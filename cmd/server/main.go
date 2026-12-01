@@ -89,7 +89,7 @@ func main() {
 	// the catalog and released in their clients (ACQUIRE_ARRIVALS_ROOT); a
 	// target grab's files go over by identity, file by file.
 	go svc.RunImports(ctx)
-	// Grabs asked for in the console's missing tab, one at a time.
+	// Grabs asked for in the console's missing view, one at a time.
 	go svc.RunTargetGrabs(ctx)
 	// What the library holds, asked of katalog-api on the holdings-reconcile
 	// schedule and whenever titles are imported or derived.
