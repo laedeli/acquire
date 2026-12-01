@@ -1,0 +1,267 @@
+// acquire's API at the fetch level, for the whole console in the stand-in
+// shell (shell.html): the console builds its own Api on fetch, so this answers
+// fetch itself. Every read a view makes when it opens answers from made-up
+// data — the backlog and the library of mock.ts, and the lists below. A grab
+// and a find are queued in that data, and saved settings answer what was sent;
+// any other write is accepted and changes nothing. The event stream stays open
+// and silent. Every name is invented, as in mock.ts.
+import type {
+  Candidate,
+  ClientList,
+  ClientStatus,
+  ClientType,
+  DiscoverHit,
+  Download,
+  SetupStatus,
+  Source,
+  SourceList,
+  SubtitleKey,
+  SubtitleStatus,
+  Wanted,
+} from '../src/lib/api'
+import { makeBacklog, mockSubtitlesApi, type SubtitleScenario } from './mock'
+
+/** The realm role the stub's config names as the admin's. */
+const ADMIN_ROLE = 'acquire-admin'
+
+/** An access token as the shell hands one over, as far as the console reads it: the realm roles in its payload. */
+export function stubToken(admin: boolean): string {
+  return `stub.${btoa(JSON.stringify({ realm_access: { roles: admin ? ['user', ADMIN_ROLE] : ['user'] } }))}.stub`
+}
+
+const NOW = Math.floor(Date.now() / 3600_000) * 3600_000
+const HOUR = 3600_000
+const DAY = 24 * HOUR
+const iso = (t: number) => new Date(t).toISOString()
+
+const backlog = makeBacklog()
+const SERIES = backlog.seriesRows.slice(0, 120)
+const MOVIES = backlog.rows.filter((r) => r.kind === 'movie').map((r) => r.title.replace(/ \(\d+\)$/, ''))
+
+function wanted(): Wanted[] {
+  const base = (i: number, title: string, mediaType: string, status: string, detail: string, more: Partial<Wanted> = {}): Wanted => ({
+    id: `request-${i}`, tmdbId: 9000 + i, mediaType, title, year: 2015 + (i % 11), posterUrl: '', requestedBy: 'someone',
+    requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...more,
+  })
+  const series = (held: number, episodes: number, more: Partial<NonNullable<Wanted['progress']>> = {}): Wanted['progress'] => ({
+    kind: 'series', running: true, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes, held, playable: held,
+    onTheWay: 1, missing: Math.max(0, episodes - held - 3), failed: 0, unaired: 2,
+    next: { season: 3, episode: 7, airDate: iso(NOW + 3 * DAY) }, ...more,
+  })
+  const movie = (state: string, more: Partial<NonNullable<NonNullable<Wanted['progress']>['movie']>> = {}): Wanted['progress'] => ({
+    kind: 'movie', running: false, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes: 0, held: 0, playable: 0,
+    onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state, ...more },
+  })
+  const out: Wanted[] = [
+    base(1, SERIES[3].title, 'series', 'awaiting', 'awaits an admin’s approval · nothing of it is searched or grabbed until then', {
+      titleId: SERIES[3].titleId, approval: 'awaiting', progress: series(0, 16, { onTheWay: 0, missing: 14 }),
+    }),
+    base(2, SERIES[0].title, 'series', 'following', '18 of 24 episodes in the library · 1 on its way · 3 missing · 2 not aired yet · next S03E07 in 3 days', {
+      titleId: SERIES[0].titleId, approval: 'approved', autoGrab: true, autoGrabAired: true, progress: series(18, 24),
+    }),
+    base(3, MOVIES[0], 'movie', 'downloading', 'grabbed from source-a via client-1', {
+      titleId: 'movie-3', approval: 'approved', autoGrab: true, progress: movie('grabbed', { grabId: 'grab-3' }),
+    }),
+    base(4, MOVIES[1], 'movie', 'pending', 'out to watch at home · not searched yet', {
+      titleId: 'movie-4', approval: 'approved', progress: movie('wanted'),
+    }),
+    base(5, MOVIES[2], 'movie', 'waiting', 'comes out to watch at home in 12 days · searched from then', {
+      titleId: 'movie-5', approval: 'approved', autoGrab: true,
+      progress: movie('wanted', { releasePending: true, releaseKind: 'digital', airDate: iso(NOW + 12 * DAY) }),
+    }),
+    base(6, MOVIES[3], 'movie', 'failed', 'the download finished but the file did not match the movie', {
+      titleId: 'movie-6', approval: 'approved', progress: movie('failed'),
+    }),
+    base(7, SERIES[5].title, 'series', 'declined', 'declined by an admin', {
+      titleId: SERIES[5].titleId, approval: 'declined', progress: series(0, 10, { onTheWay: 0 }),
+    }),
+  ]
+  // the rest of a long list: series that are followed, movies that arrived
+  for (let i = 8; i <= 34; i++) {
+    out.push(
+      i % 3 === 0
+        ? base(i, MOVIES[i], 'movie', 'fulfilled', 'in the library', { itemId: `item-${i}`, approval: 'approved', progress: movie('held') })
+        : base(i, SERIES[i].title, 'series', 'following', `${10 + i} of ${14 + i} episodes in the library · 4 missing`, {
+            titleId: SERIES[i].titleId, approval: 'approved', autoGrab: true, progress: series(10 + i, 14 + i, { onTheWay: 0, unaired: 0, running: i % 2 === 0 }),
+          }),
+    )
+  }
+  return out
+}
+
+function downloads(): Download[] {
+  const job = (i: number, title: string, state: string, pct: number, more: Partial<Download> = {}): Download => ({
+    adapter: i % 3 === 2 ? 'client-2' : 'client-1', clientJobId: `job-${i}`, wantedId: `grab-${i}`, title, state,
+    nativeState: state === 'downloading' ? 'Downloading' : state === 'queued' ? 'Queued' : '', progressPct: pct,
+    bytesDone: Math.round((pct / 100) * 4.2e9), bytesTotal: 4.2e9, speedBps: state === 'downloading' ? 6.5e6 + i * 1.1e6 : 0,
+    etaSec: state === 'downloading' ? 240 + i * 95 : null, seeders: i % 3 === 2 ? 14 : null, leechers: null,
+    health: i % 3 === 2 ? null : 1000, error: '', startedAt: iso(NOW - (i + 1) * HOUR), updatedAt: iso(NOW),
+    finishedAt: state === 'completed' || state === 'failed' ? iso(NOW - i * HOUR) : null, ...more,
+  })
+  const name = (title: string, at: string) => `${title.replace(/ /g, '.')}.${at}.1080p.WEB`
+  return [
+    job(3, name(MOVIES[0], '2019'), 'downloading', 62),
+    job(1, name(SERIES[0].title, 'S03E05'), 'downloading', 31),
+    job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88),
+    job(4, name(SERIES[8].title, 'S01E03'), 'queued', 0),
+    job(5, name(SERIES[10].title, 'S02E11'), 'queued', 0),
+    job(6, name(SERIES[10].title, 'S02E10'), 'completed', 100),
+    job(7, name(MOVIES[4], '2021'), 'completed', 100),
+    job(8, name(SERIES[13].title, 'S04E01'), 'failed', 47, { error: 'par repair failed: 412 blocks missing' }),
+    job(9, name(SERIES[14].title, 'S01E08'), 'completed', 100),
+  ]
+}
+
+const CLIENTS: ClientStatus[] = [
+  { id: 'client-1', type: 'sabnzbd', name: 'client-1', reachable: true, down_bps: 2.1e7, up_bps: 0, paused: false, free_disk_bytes: 4.12e11, detail: { active_news_servers: '2' } },
+  { id: 'client-2', type: 'qbittorrent', name: 'client-2', reachable: true, down_bps: 7.6e6, up_bps: 1.2e6, paused: false, free_disk_bytes: 4.12e11 },
+]
+
+function sources(): SourceList {
+  const source = (id: number, name: string, protocol: Source['protocol'], more: Partial<Source> = {}): Source => ({
+    id, name, protocol, baseUrl: `https://${name}.example`, apiPath: '/api', apiKey: { set: true, updatedAt: iso(NOW - 40 * DAY) },
+    categories: { movie: [2000], tv: [5000] }, priority: id * 10, enabled: true, queryLimitDay: id === 1 ? 500 : null, grabLimitDay: id === 1 ? 50 : null,
+    usage: { queries: 120 - id * 30, grabs: 9 - id * 2 }, caps: null, capsAt: iso(NOW - 2 * DAY),
+    health: { state: 'ok', failures: 0, backoffUntil: null, lastError: '' }, revision: 3, createdAt: iso(NOW - 90 * DAY), updatedAt: iso(NOW - 40 * DAY), ...more,
+  })
+  return {
+    keyConfigured: true,
+    sources: [
+      source(1, 'source-a', 'usenet'),
+      source(2, 'source-b', 'usenet'),
+      source(3, 'source-c', 'torrent', {
+        health: { state: 'backoff', failures: 3, backoffUntil: iso(NOW + 2 * HOUR), lastError: 'HTTP 429: too many requests' },
+      }),
+    ],
+  }
+}
+
+function downloadClients(): ClientList {
+  const secret = { set: true, updatedAt: iso(NOW - 60 * DAY) }
+  const at = { createdAt: iso(NOW - 90 * DAY), updatedAt: iso(NOW - 60 * DAY) }
+  return {
+    revision: 7,
+    keyConfigured: true,
+    sync: { configured: true, checked: true, reachable: true, configApi: true, revision: 7, gatewayRevision: 7, applied: ['client-1', 'client-2'], errors: null },
+    clients: [
+      { id: 'client-1', type: 'sabnzbd', baseUrl: 'http://client-1:8080', auth: 'token', username: '', secret, protocols: ['usenet'], category: 'acquire',
+        remotePath: '/downloads', localPath: '', priority: 10, enabled: true, managed: true, revision: 6, ...at, status: CLIENTS[0] },
+      { id: 'client-2', type: 'qbittorrent', baseUrl: 'http://client-2:8080', auth: 'basic', username: 'acquire', secret, protocols: ['torrent'], category: 'acquire',
+        remotePath: '/data/torrents', localPath: '/downloads/torrents', priority: 20, enabled: true, managed: false, revision: 7, ...at, status: CLIENTS[1] },
+    ],
+  }
+}
+
+const CLIENT_TYPES: ClientType[] = [
+  { type: 'sabnzbd', protocols: ['usenet'], auth: ['token'], acceptsPayload: true, supportsSavePath: false, canPause: true },
+  { type: 'nzbget', protocols: ['usenet'], auth: ['basic'], acceptsPayload: true, supportsSavePath: false, canPause: true },
+  { type: 'qbittorrent', protocols: ['torrent'], auth: ['basic'], acceptsPayload: true, supportsSavePath: true, canPause: true },
+]
+
+// one thing left to set up, so requests and search show what setup still needs
+const SETUP: SetupStatus = {
+  state: 'degraded',
+  sections: [
+    { key: 'sources', state: 'ready', summary: '3 search sources, 2 answering' },
+    { key: 'clients', state: 'ready', summary: '2 download clients, both reachable' },
+    { key: 'grab-policy', state: 'degraded', summary: 'only new episodes and requests are grabbed on their own' },
+  ],
+}
+
+function discover(q: string): DiscoverHit[] {
+  return SERIES.slice(20, 32).map((s, i) => ({
+    tmdbId: s.tmdbId, mediaType: i % 3 === 0 ? 'movie' : 'series', title: s.title, year: s.year, posterUrl: '',
+    overview: `Made up for “${q}”.`, inLibrary: i % 4 === 1,
+  }))
+}
+
+function search(q: string): { candidates: Candidate[]; incomplete: string[] } {
+  const name = q.trim().replace(/\s+/g, '.') || 'Example'
+  const c = (quality: string, protocol: string, size: number, score: number, more: Partial<Candidate> = {}): Candidate => ({
+    title: `${name}.S01E01.${quality}.WEB`, indexer: protocol === 'usenet' ? 'source-a' : 'source-c', protocol, size, seeders: protocol === 'usenet' ? 0 : 31,
+    adapter: protocol === 'usenet' ? 'client-1' : 'client-2', source: '', reason: 'ranked by the quality profile', best: false, score, rejected: false,
+    resolution: quality, codec: 'h264', sourceType: 'web', release: `${quality}-${protocol}-${score}`, ...more,
+  })
+  return {
+    candidates: [
+      c('1080p', 'usenet', 2.1e9, 410, { best: true, reason: 'best by score' }),
+      c('1080p', 'torrent', 2.3e9, 380),
+      c('720p', 'usenet', 1.1e9, 220, { reason: 'lower resolution' }),
+      c('2160p', 'usenet', 1.4e10, 0, { rejected: true, reason: 'larger than the profile allows' }),
+    ],
+    incomplete: ['source-b'],
+  }
+}
+
+export type StubOptions = {
+  /** How /api/config answers: at once, after two seconds, or not at all (HTTP 503). The role is known only once it has. */
+  config?: 'slow' | 'fail'
+  /** The subtitles view's library (mock.ts): off and unset send the person to settings. */
+  subtitles?: SubtitleScenario
+}
+
+/**
+ * Answer the console's requests under `base` from made-up data; everything
+ * else goes to the real fetch. Call once, before the console renders.
+ */
+export function stubFetch(base: string, options: StubOptions = {}) {
+  const api = mockSubtitlesApi(options.subtitles ?? 'library')
+  const real = window.fetch.bind(window)
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const reads: Record<string, (q: URLSearchParams) => unknown> = {
+    config: () => pause(options.config === 'slow' ? 2000 : 0).then(() => ({ adminRole: ADMIN_ROLE, autoGrab: true })),
+    wanted,
+    downloads,
+    clients: () => CLIENTS,
+    setup: () => SETUP,
+    indexers: sources,
+    'download-clients': downloadClients,
+    'download-clients/types': () => CLIENT_TYPES,
+    'settings/search': () => api.searchSettings(),
+    'settings/requests': () => api.requestSettings(),
+    'settings/subtitles': () => api.subtitleSettings(),
+    profiles: () => api.profiles(),
+    missing: (q) => api.missing(Number(q.get('limit')) || 500),
+    counts: () => api.counts(),
+    series: () => api.series().then((series) => ({ series })),
+    'subtitles/overview': (q) => api.subtitleOverview(q.get('language') ?? ''),
+    subtitles: (q) => api.subtitles((q.get('tab') ?? '') as SubtitleStatus | '', q.get('language') ?? '').then((items) => ({ items })),
+    discover: (q) => discover(q.get('q') ?? ''),
+    search: (q) => search(q.get('q') ?? ''),
+  }
+  // the writes whose answer the console reads
+  const saved = async (current: Promise<{ revision: number }>, sent: object) => ({ ...(await current), ...sent, revision: (await current).revision + 1 })
+  const writes: Record<string, (sent: never) => unknown> = {
+    'POST targets/grab': (sent: { targetIds: string[] }) => api.grabTargets(sent.targetIds),
+    'POST subtitles/find': (sent: { keys: SubtitleKey[] }) => api.findSubtitles(sent.keys),
+    'PUT settings/search': (sent: object) => saved(api.searchSettings(), sent),
+    'PUT settings/requests': (sent: object) => saved(api.requestSettings(), sent),
+    'PUT settings/subtitles': (sent: object) => saved(api.subtitleSettings(), sent),
+  }
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+  window.fetch = async (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href)
+    if (!url.pathname.startsWith(base + 'api/')) return real(input, init)
+    const path = url.pathname.slice((base + 'api/').length)
+    if (path === 'events') {
+      // the live stream: open, and silent until the console leaves
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')))
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+      )
+    }
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      const write = writes[`${method} ${path}`]
+      return write ? json(await write(JSON.parse(String(init?.body ?? '{}')) as never)) : new Response(null, { status: 204 })
+    }
+    if (path === 'config' && options.config === 'fail') return new Response('upstream connect error', { status: 503 })
+    const read = reads[path]
+    return read ? json(await read(url.searchParams)) : new Response('not found', { status: 404 })
+  }
+}

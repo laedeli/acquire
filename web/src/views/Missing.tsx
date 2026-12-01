@@ -73,7 +73,7 @@ const rowName = (r: MissingRow) => (r.kind === 'movie' ? r.title : `${r.title} $
 const grabbable = (r: MissingRow) => (r.state === 'wanted' || r.state === 'failed') && !r.grabQueued
 
 // The status vocabulary of a missing row, written once. A grab asked for in
-// this tab (grabQueued) reads as on its way, like one the worker has taken.
+// this view (grabQueued) reads as on its way, like one the worker has taken.
 const STATES = defineStates({
   missing: { state: 'neutral', text: 'missing' },
   way: { state: 'information', text: 'on its way' },

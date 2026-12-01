@@ -4,7 +4,7 @@
 //
 // A request for a series follows it: the row says how much of it the library
 // holds and what comes next, and its episodes are grabbed one by one — on
-// their own, or from the missing tab —, never the series as a whole. A
+// their own, or from the missing view —, never the series as a whole. A
 // request for a movie waits for the movie to come out, and its grab is the
 // movie's. A request from someone who is not an admin may await an admin's
 // approval: its title is followed meanwhile, nothing of it searched or
@@ -26,7 +26,7 @@ const followsSeries = (w: Wanted) => w.progress?.kind === 'series'
  * approved, a title whose releases acquire can tell, a movie dated to watch at
  * home — and of a series, autoGrabAired: its episodes aired already too, not
  * only new ones), else by whom and where — an admin, on this row once the
- * movie is out, or in the missing tab. The row's buttons are an admin's, and
+ * movie is out, or in the missing view. The row's buttons are an admin's, and
  * there only while the movie is pending or failed; an approval or a decline
  * is made on the request as the row shows it.
  */
@@ -38,13 +38,13 @@ function onItsOwn(w: Wanted, admin: boolean): string {
     if (w.autoGrab && w.autoGrabAired) return 'its episodes are grabbed on their own as releases turn up — the ones aired already, and each new one after it airs'
     if (w.autoGrab)
       return admin
-        ? 'new episodes are grabbed on their own after they air, as releases turn up; the earlier ones from the missing tab'
-        : 'new episodes are grabbed on their own after they air, as releases turn up; an admin grabs the earlier ones in the missing tab'
-    const who = admin ? 'its episodes are grabbed from the missing tab' : 'an admin grabs its episodes in the missing tab'
+        ? 'new episodes are grabbed on their own after they air, as releases turn up; the earlier ones from the missing view'
+        : 'new episodes are grabbed on their own after they air, as releases turn up; an admin grabs the earlier ones in the missing view'
+    const who = admin ? 'its episodes are grabbed from the missing view' : 'an admin grabs its episodes in the missing view'
     return p.handsOff ? who : who + ' — grabbing on its own is off in settings'
   }
   const guessed = p.movie?.releaseKind === 'theatrical'
-  const here = admin ? 'grab it here or in the missing tab' : 'an admin grabs it'
+  const here = admin ? 'grab it here or in the missing view' : 'an admin grabs it'
   if (w.status === 'waiting') {
     if (guessed) return 'not grabbed on its own while TMDB dates it in cinemas only; once it is searched, ' + here
     return w.autoGrab

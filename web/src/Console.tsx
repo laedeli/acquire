@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Tabs, Toaster } from '@nalet/design-system'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AppLayout, Icon, Toaster, type SideNavGroup } from '@nalet/design-system'
+import {
+  Captions,
+  Compass,
+  Download as DownloadIcon,
+  HardDrive,
+  Inbox,
+  Rss,
+  Search as SearchIcon,
+  SearchX,
+  Settings as SettingsIcon,
+  Tv,
+} from 'lucide-react'
 // The console's styles: the design system's and its own layout. The build
 // emits them as one stylesheet, assets/console.css, which the portal links
 // when it mounts the console.
@@ -13,6 +25,7 @@ import {
   type Source,
   type Wanted,
 } from './lib/api'
+import { useWindowFit } from './lib/fit'
 import { debounce, useEventStream } from './lib/stream'
 import { realmRoles } from './lib/format'
 import { Requests } from './views/Requests'
@@ -29,15 +42,55 @@ import { Settings } from './views/Settings'
 
 const FALLBACK_POLL_MS = 30_000
 
-// Each surface is its own launchpad tile, so it needs its own address. Hash
-// routes give it one inside the portal's route for the app
-// (/portal/app/acquire#/downloads) that the shell's own router leaves alone.
-const TABS = ['requests', 'series', 'missing', 'subtitles', 'downloads', 'search', 'discover', 'indexers', 'clients', 'settings'] as const
-type Tab = (typeof TABS)[number]
+// The console's views, in the groups of its side navigation: work — what was
+// asked for, what is on its way and what is still owed —, find, and setup,
+// which only an admin gets. Each view has its own address, so a link, a row of
+// the portal's search or the back button leads straight to it: a hash route
+// inside the portal's route for the app (/portal/app/acquire#/downloads), which
+// the shell's own router leaves alone. A view's address is #/ and its id. The
+// app opens on the first view, and that is where its tile leads.
+const GROUPS = [
+  {
+    name: 'work',
+    views: [
+      { id: 'requests', name: 'requests', icon: Inbox },
+      { id: 'downloads', name: 'downloads', icon: DownloadIcon },
+      { id: 'missing', name: 'missing', icon: SearchX },
+      { id: 'series', name: 'series', icon: Tv },
+      { id: 'subtitles', name: 'subtitles', icon: Captions },
+    ],
+  },
+  {
+    name: 'find',
+    views: [
+      { id: 'search', name: 'search', icon: SearchIcon },
+      { id: 'discover', name: 'discover', icon: Compass },
+    ],
+  },
+  {
+    name: 'setup',
+    views: [
+      { id: 'indexers', name: 'search sources', icon: Rss },
+      { id: 'clients', name: 'clients', icon: HardDrive },
+      { id: 'settings', name: 'settings', icon: SettingsIcon },
+    ],
+  },
+] as const
 
-function tabFromHash(): Tab {
-  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  return (TABS as readonly string[]).includes(h) ? (h as Tab) : 'requests'
+type View = (typeof GROUPS)[number]['views'][number]['id']
+
+const VIEWS: readonly View[] = GROUPS.flatMap((g) => g.views.map((v) => v.id))
+const FIRST: View = GROUPS[0].views[0].id
+/** The views of the setup group: an admin's. */
+const SETUP: readonly View[] = GROUPS.filter((g) => g.name === 'setup').flatMap((g) => g.views.map((v) => v.id))
+
+const isView = (id: string): id is View => (VIEWS as readonly string[]).includes(id)
+const address = (view: View) => '#/' + view
+
+/** The view the address names; the first one where it names none. */
+function viewFromHash(): View {
+  const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
+  return isView(id) ? id : FIRST
 }
 
 /**
@@ -58,16 +111,17 @@ export function Console({
   onUnauthorized?: () => void
 }) {
   const [config, setConfig] = useState<Config | null>(null)
-  const [tab, setTabState] = useState<Tab>(tabFromHash)
+  const [view, setView] = useState<View>(viewFromHash)
 
-  // Keep the address bar and the view in step, so a tile deep-link lands on the
-  // right surface and back/forward behave.
-  const setTab = useCallback((t: string) => {
-    setTabState(t as Tab)
-    if (tabFromHash() !== t) window.location.hash = '#/' + t
+  // Keep the address bar and the view in step, so a link lands on the right
+  // view and back/forward behave.
+  const open = useCallback((id: string) => {
+    if (!isView(id)) return
+    setView(id)
+    if (window.location.hash !== address(id)) window.location.hash = address(id)
   }, [])
   useEffect(() => {
-    const onHash = () => setTabState(tabFromHash())
+    const onHash = () => setView(viewFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -86,11 +140,29 @@ export function Console({
 
   // The host may already know; otherwise read the realm roles out of the token
   // it handed us (they live in the access token, not the ID-token profile).
-  const admin = useMemo(() => {
+  // The config names the role that makes an admin, and arrives after the first
+  // paint: until then, and while there is no token to read, the role is not
+  // known, which is not the same as no admin.
+  const role = useMemo(() => {
     if (typeof isAdmin === 'boolean') return isAdmin
-    if (!config) return false
+    if (!config || !token) return undefined
     return realmRoles(token).includes(config.adminRole)
   }, [isAdmin, token, config])
+  const admin = role === true
+
+  // The setup views are an admin's. Someone else who arrives on one, from a
+  // link or by typing its address, gets the first view, and the address
+  // follows: its entry in the history is replaced, so "back" leaves the view
+  // behind instead of landing here again. Not while the role is unknown: an
+  // admin's own link to settings must hold until the config has arrived.
+  const setup = SETUP.includes(view)
+  useEffect(() => {
+    if (role !== false || !setup) return
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + address(FIRST))
+    setView(FIRST)
+  }, [role, setup])
+  // Until then, and for someone who may not open it, a setup view is not drawn.
+  const shown = setup && !admin ? null : view
 
   useEffect(() => {
     let live = true
@@ -162,77 +234,94 @@ export function Console({
 
   const active = downloads.filter((d) => d.state === 'downloading' || d.state === 'queued').length
 
-  return (
-    <div className="acq">
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: 'requests', label: `requests${wanted.length ? ` (${wanted.length})` : ''}` },
-          // The backlog sits next to requests on purpose: "what was asked for"
-          // and "what is still owed" are the same question from two ends.
-          { value: 'series', label: 'series' },
-          { value: 'missing', label: 'missing' },
-          // what the library holds, in the instance's languages: work, like missing
-          { value: 'subtitles', label: 'subtitles' },
-          { value: 'downloads', label: `downloads${active ? ` (${active})` : ''}` },
-          { value: 'search', label: 'search' },
-          { value: 'discover', label: 'discover' },
-          { value: 'indexers', label: 'search sources' },
-          { value: 'clients', label: 'clients' },
-          { value: 'settings', label: 'settings' },
-        ]}
-      />
+  // The navigation: the groups this person may open, each view with its icon,
+  // its name and its address, and the two numbers someone acts on.
+  const groups = useMemo<SideNavGroup[]>(() => {
+    const counts: Partial<Record<View, number>> = { requests: wanted.length, downloads: active }
+    return GROUPS.filter((g) => admin || g.name !== 'setup').map((g) => ({
+      name: g.name,
+      views: g.views.map((v) => ({ href: address(v.id), name: v.name, icon: <Icon icon={v.icon} />, count: counts[v.id] })),
+    }))
+  }, [admin, wanted.length, active])
 
-      <main className="acq__main">
-        {/* Requests and search are where a missing setup step bites. */}
-        {(tab === 'requests' || tab === 'search') && (
-          <SetupBanner api={api} admin={admin} onNavigate={setTab} />
-        )}
-        {tab === 'requests' && (
-          <Requests
-            api={api}
-            rows={wanted}
-            downloads={downloads}
-            admin={admin}
-            autoGrab={!!config?.autoGrab}
-            refresh={() => void loadLists()}
-          />
-        )}
-        {tab === 'series' && <Series api={api} />}
-        {tab === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
-        {tab === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={setTab} />}
-        {tab === 'downloads' && (
-          <Downloads
-            api={api}
-            rows={downloads}
-            clients={clients}
-            admin={admin}
-            refresh={() => void loadLists()}
-          />
-        )}
-        {tab === 'discover' && (
-          <Discover
-            api={api}
-            initialQuery={new URLSearchParams(window.location.search).get('q') || ''}
-            refresh={() => void loadLists()}
-          />
-        )}
-        {tab === 'search' && (
-          <Search
-            api={api}
-            sources={sources}
-            wanted={wanted}
-            admin={admin}
-            refresh={() => void loadLists()}
-          />
-        )}
-        {tab === 'indexers' && (
-          <Indexers api={api} admin={admin} preferProtocol={preferProtocol} onChanged={() => void loadSide()} />
-        )}
-        {tab === 'clients' && <Clients api={api} admin={admin} />}
-        {tab === 'settings' && <Settings api={api} admin={admin} />}
-      </main>
+  // The height the layout fills: see lib/fit.ts.
+  const root = useRef<HTMLDivElement>(null)
+  const probe = useRef<HTMLDivElement>(null)
+  useWindowFit(root, probe)
+
+  // The layout scrolls the content in a box of its own, which stays while the
+  // views change: a view opens at its top, not where the last one was left.
+  const content = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = content.current?.parentElement
+    if (box) box.scrollTop = 0
+  }, [shown])
+
+  return (
+    <div className="acq" ref={root}>
+      <div className="acq__probe" ref={probe} aria-hidden="true" />
+      <div className="acq__frame">
+        <AppLayout
+          app="acquire"
+          groups={groups}
+          current={shown ? address(shown) : undefined}
+          onNavigate={(event, href) => {
+            // the hash is set here, not by the link: it holds whatever the page's base address is
+            event.preventDefault()
+            open(href.slice(2))
+          }}
+        >
+          {/* No main landmark: the shell's page has one around the app. */}
+          <div className="acq__main" ref={content}>
+            {/* Requests and search are where a missing setup step bites. */}
+            {(shown === 'requests' || shown === 'search') && <SetupBanner api={api} admin={admin} onNavigate={open} />}
+            {shown === 'requests' && (
+              <Requests
+                api={api}
+                rows={wanted}
+                downloads={downloads}
+                admin={admin}
+                autoGrab={!!config?.autoGrab}
+                refresh={() => void loadLists()}
+              />
+            )}
+            {shown === 'downloads' && (
+              <Downloads
+                api={api}
+                rows={downloads}
+                clients={clients}
+                admin={admin}
+                refresh={() => void loadLists()}
+              />
+            )}
+            {shown === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
+            {shown === 'series' && <Series api={api} />}
+            {/* its way to settings is an admin's, as the setup group is */}
+            {shown === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={admin ? open : undefined} />}
+            {shown === 'search' && (
+              <Search
+                api={api}
+                sources={sources}
+                wanted={wanted}
+                admin={admin}
+                refresh={() => void loadLists()}
+              />
+            )}
+            {shown === 'discover' && (
+              <Discover
+                api={api}
+                initialQuery={new URLSearchParams(window.location.search).get('q') || ''}
+                refresh={() => void loadLists()}
+              />
+            )}
+            {shown === 'indexers' && (
+              <Indexers api={api} admin={admin} preferProtocol={preferProtocol} onChanged={() => void loadSide()} />
+            )}
+            {shown === 'clients' && <Clients api={api} admin={admin} />}
+            {shown === 'settings' && <Settings api={api} admin={admin} />}
+          </div>
+        </AppLayout>
+      </div>
       {/* Transient feedback after an action ("8 episodes queued"), for every view. */}
       <Toaster />
     </div>

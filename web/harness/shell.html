@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>console harness: the whole console in the shell</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap"
+    />
+    <style>
+      /* The page the portal shell gives an app, as the console finds it: a
+         column at least as high as the window, a top bar that sticks, a padded
+         column of 1200 at the most, and a plain section around the app. Nothing
+         in it has a height, so the page scrolls; the console takes the height
+         the window has left itself (src/lib/fit.ts). */
+      html,
+      body {
+        margin: 0;
+        background: #0b0f19;
+      }
+      .sh {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      .sh__bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 20px;
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--bg-2);
+        font: 500 14px/24px var(--ff-mono);
+      }
+      .sh__bar span + span {
+        color: var(--fg-muted);
+      }
+      .sh__main {
+        flex: 1;
+        width: 100%;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 24px 20px 48px;
+        box-sizing: border-box;
+      }
+      .sh__app {
+        display: block;
+      }
+      @media (max-width: 720px) {
+        .sh__bar {
+          padding: 10px 12px;
+        }
+        .sh__main {
+          padding: 16px 12px 32px;
+        }
+        .sh__main table {
+          display: block;
+          overflow-x: auto;
+          white-space: nowrap;
+        }
+      }
+
+      /* ?host=height: a shell that gives the app a height of its own. */
+      .sh--height .sh__app {
+        height: 520px;
+      }
+      /* ?host=area: a shell that gives the app everything under the top bar. */
+      .sh--area {
+        height: 100vh;
+      }
+      .sh--area .sh__main {
+        min-height: 0;
+        max-width: none;
+        padding: 0;
+      }
+      .sh--area .sh__app {
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./shell.tsx"></script>
+  </body>
+</html>

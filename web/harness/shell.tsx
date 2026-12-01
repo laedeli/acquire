@@ -1,0 +1,53 @@
+// The console harness, whole: the console as the portal shell mounts it, in a
+// page that stands in for the shell's (shell.html), on made-up data answered at
+// the fetch level (stub.ts). For the frame — the navigation, the addresses, the
+// height — where main.tsx renders one view. `npm run harness` serves it.
+//   /shell.html#/missing          a view by its address
+//   /shell.html?admin=0           someone who is not an admin
+//   /shell.html?config=slow       the role arrives two seconds late (config=fail: never)
+//   /shell.html?subtitles=off     the subtitles view on another library of mock.ts (library|calm|off|unset|error)
+//   /shell.html?host=height       a shell that gives the app a height (host=area: everything under its top bar)
+import { StrictMode, useEffect, useReducer } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Console } from '../src/Console'
+import { stubFetch, stubToken, type StubOptions } from './stub'
+
+const params = new URLSearchParams(window.location.search)
+const host = params.get('host')
+const base = '/stub/'
+const token = stubToken(params.get('admin') !== '0')
+
+stubFetch(base, {
+  config: (params.get('config') ?? undefined) as StubOptions['config'],
+  subtitles: (params.get('subtitles') ?? undefined) as StubOptions['subtitles'],
+})
+
+function Shell() {
+  // The shell's router renders the app's route again whenever the address
+  // changes, the hash included, and hands the console a new onUnauthorized
+  // each time: the stand-in does the same.
+  const [, again] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    window.addEventListener('popstate', again)
+    return () => window.removeEventListener('popstate', again)
+  }, [])
+  return (
+    <div className={host === 'height' || host === 'area' ? `sh sh--${host}` : 'sh'}>
+      <header className="sh__bar">
+        <span>portal</span>
+        <span>the shell's top bar</span>
+      </header>
+      <main className="sh__main">
+        <section className="sh__app">
+          <Console apiBase={base} token={token} onUnauthorized={() => undefined} />
+        </section>
+      </main>
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Shell />
+  </StrictMode>,
+)

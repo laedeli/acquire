@@ -605,7 +605,7 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
     pickTarget: (id: string, c: Candidate) =>
       call<unknown>('targets/' + encodeURIComponent(id) + '/pick', { method: 'POST', body: JSON.stringify(c) }),
     reconcileHoldings: () => call<unknown>('holdings/reconcile', { method: 'POST' }),
-    // Subtitles in the instance's languages: the tab's header and list (any
+    // Subtitles in the instance's languages: the view's header and list (any
     // signed-in user), a search, a pick, a removal and a selection put first
     // in line (admin), and their settings (admin).
     subtitleOverview: (language = '') =>
@@ -683,7 +683,7 @@ export type MissingRow = {
   searchFailures: number
   /** When the sweep looks again after searches that found nothing. */
   backoffUntil: string | null
-  /** A grab asked for in this tab waits for the grab worker. */
+  /** A grab asked for in the missing view waits for the grab worker. */
   grabQueued: boolean
   // False when the title carries no id an indexer will accept. Zero of 70
   // indexers accept a tmdbId, so such a row can only be searched as free text

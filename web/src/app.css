@@ -2,14 +2,39 @@
    tokens; nothing here re-defines the palette. Square corners throughout.
    Nothing here styles the page itself: the page is the portal's. */
 
+/* The root: a panel in which the app layout keeps the list of views in place
+   and scrolls the content. The layout fills the height it is given, and the
+   portal's page gives an app none, so the root takes the height the window has
+   left: its smallest height is the one lib/fit.ts measures (--acq-fit), and
+   never less than --acq-least, below which the page scrolls. A host that gives
+   the console a height is filled instead: height: 100% resolves only against a
+   height the host set. The root's own content has no height — the frame is
+   laid over it — so the root is as high as these two say, never as high as a
+   long view. The border makes the panel one: the page goes on around it, and
+   it is where a long view is cut. */
 .acq {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: var(--s-4);
+  --acq-least: 20rem;
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: max(var(--acq-least), var(--acq-fit, 0px));
+  border: 1px solid var(--border);
 }
 
+/* As high as the root's height: 100% resolves; lib/fit.ts reads it. */
+.acq__probe {
+  height: 100%;
+}
+
+/* The app layout's box: the root's, whatever made the root that high. */
+.acq__frame {
+  position: absolute;
+  inset: 0;
+}
+
+/* The current view, in the layout's content: the layout gives it no padding. */
 .acq__main {
-  padding-top: var(--s-4);
+  padding: var(--s-4);
 }
 
 /* The console's own progress bar: a square accent fill on a border-coloured
@@ -205,7 +230,7 @@
   gap: var(--s-3);
 }
 
-/* A line of state and actions above a table: the Missing tab's holdings, the
+/* A line of state and actions above a table: the missing view's holdings, the
    sweep and the bulk grab. */
 .acq__toolbar {
   display: flex;

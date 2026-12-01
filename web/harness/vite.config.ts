@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// The harness: a plain page (no federation) that renders a console view on
-// made-up data, for screenshots and design review. Run from web/:
-//   npm run harness   ->  http://127.0.0.1:5199/
+// The harness: plain pages (no federation) that render the console on made-up
+// data, for screenshots and design review: one view alone (index.html), and
+// the whole console in a page that stands in for the portal shell's
+// (shell.html). Run from web/:
+//   npm run harness   ->  http://127.0.0.1:5199/  and  /shell.html
 export default defineConfig({
   root: 'harness',
   plugins: [react()],

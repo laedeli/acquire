@@ -230,7 +230,7 @@ export function mockApi(scenario: Scenario): Api {
 }
 
 // ---- subtitles ---------------------------------------------------------------
-// A made-up library for the subtitles tab: invented series and movies in
+// A made-up library for the subtitles view: invented series and movies in
 // English, German and Chinese, most English had, German partly, Chinese
 // little; a few that need attention, many not found or waiting for the day's
 // downloads. Deterministic, like the backlog.
@@ -383,7 +383,7 @@ function candidate(title: string, at: string, lang: string, match: 'file' | 'rel
   }
 }
 
-/** The subtitles tab's Api on the made-up library; writes resolve after a short pause. */
+/** The subtitles view's Api on the made-up library; writes resolve after a short pause. */
 export function mockSubtitlesApi(scenario: SubtitleScenario, chinese: SubtitleChinese = 'zh'): Api {
   const base = mockApi('backlog')
   let rows = scenario === 'off' ? [] : subtitleRows(scenario, chinese)

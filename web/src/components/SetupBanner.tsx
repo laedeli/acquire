@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, Text } from '@nalet/design-system'
 import type { Api, SetupSection, SetupStatus } from '../lib/api'
 
-/** Which console tab edits each checklist section. */
+/** Which view of the console edits each checklist section. */
 const TARGET: Record<string, string> = {
   sources: 'indexers',
   clients: 'clients',
@@ -27,7 +27,7 @@ export function SetupBanner({
 }: {
   api: Api
   admin: boolean
-  onNavigate: (tab: string) => void
+  onNavigate: (view: string) => void
 }) {
   const [setup, setSetup] = useState<SetupStatus | null>(null)
 

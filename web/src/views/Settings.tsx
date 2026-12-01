@@ -135,12 +135,12 @@ function SearchAndGrab({ api }: { api: Api }) {
         <Field
           label="new episodes and requests"
           error={fields.autoGrabNew}
-          hint={`on: an episode that aired in the last ${newDays(draft)} days, every episode of a series a request made — of one acquire tracked before, the episodes TMDB lists after the request —, and a requested movie once it is out to watch at home are grabbed as soon as a release turns up after the wait below — in a source's newest releases, or when the backlog sweep finds one. Never on their own: what a request awaiting an admin's approval asks for, a movie TMDB dates in cinemas only, a series whose releases name no season and episode (an anime, a daily show), a series whose air times TVmaze has not given yet. off: they wait in the missing tab like the rest.`}
+          hint={`on: an episode that aired in the last ${newDays(draft)} days, every episode of a series a request made — of one acquire tracked before, the episodes TMDB lists after the request —, and a requested movie once it is out to watch at home are grabbed as soon as a release turns up after the wait below — in a source's newest releases, or when the backlog sweep finds one. Never on their own: what a request awaiting an admin's approval asks for, a movie TMDB dates in cinemas only, a series whose releases name no season and episode (an anime, a daily show), a series whose air times TVmaze has not given yet. off: they wait in the missing view like the rest.`}
         >
           <Switch
             checked={draft.autoGrabNew}
             onChange={(e) => setDraft({ ...draft, autoGrabNew: e.currentTarget.checked })}
-            label={draft.autoGrabNew ? 'grabbed on their own' : 'grabbed from the missing tab'}
+            label={draft.autoGrabNew ? 'grabbed on their own' : 'grabbed from the missing view'}
           />
         </Field>
         <Field label="new means aired in the last (days)" error={fields.newWithinDays} hint="how recently an episode aired to count as new">
@@ -202,7 +202,7 @@ function SearchAndGrab({ api }: { api: Api }) {
       <Field
         label="everything missing"
         error={fields.autoGrab}
-        hint="on: the backlog sweep and the sources' newest releases grab the best release of whatever is missing, the older backlog too, within the floor and the downloads at once above — never a season pack for one episode, a title whose holdings the catalog has not told, a movie in cinemas only, or an anime or a daily show. off: the sweep only searches, and the rest of the backlog is grabbed from the missing tab."
+        hint="on: the backlog sweep and the sources' newest releases grab the best release of whatever is missing, the older backlog too, within the floor and the downloads at once above — never a season pack for one episode, a title whose holdings the catalog has not told, a movie in cinemas only, or an anime or a daily show. off: the sweep only searches, and the rest of the backlog is grabbed from the missing view."
       >
         <Switch
           checked={draft.autoGrab}
@@ -267,7 +267,7 @@ function Requests({ api }: { api: Api }) {
       {error && <Text variant="muted">{error}</Text>}
       <Field
         label="approve requests"
-        hint="on: anyone's request is approved at once, and what it asks for is grabbed as the search and grab settings say. off: a request from someone who is not an admin awaits an admin's approval in the requests tab, and changes nothing until then — a title acquire tracks goes on as before, one it does not is only read from TMDB, nothing of it searched or grabbed. An admin's own request is always approved at once; turning this on does not approve the requests already waiting."
+        hint="on: anyone's request is approved at once, and what it asks for is grabbed as the search and grab settings say. off: a request from someone who is not an admin awaits an admin's approval in the requests view, and changes nothing until then — a title acquire tracks goes on as before, one it does not is only read from TMDB, nothing of it searched or grabbed. An admin's own request is always approved at once; turning this on does not approve the requests already waiting."
       >
         <Switch
           checked={draft.autoApprove}

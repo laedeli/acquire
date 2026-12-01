@@ -1,10 +1,12 @@
-// The console harness: renders one console view on made-up data, in a page
-// that stands in for the portal shell (dark canvas, the fonts the shell loads).
+// The console harness: renders one console view on made-up data, on the
+// portal's dark canvas and in the fonts the shell loads, as wide as the content
+// is beside the list of views in a wide window. The whole console, in a page
+// that stands in for the shell's, is shell.html (shell.tsx).
 // Not part of the console's build; `npm run harness` serves it.
-//   /?scenario=backlog|empty|unknown|error  &admin=0            the missing tab
-//   /?view=subtitles&scenario=library|calm|off|unset|error  &admin=0  the subtitles tab
+//   /?scenario=backlog|empty|unknown|error  &admin=0            the missing view
+//   /?view=subtitles&scenario=library|calm|off|unset|error  &admin=0  the subtitles view
 //   /?view=subtitles&tab=notfound&language=de&q=harbour       a tab (attention|notfound|waiting|way|has), a language, a search
-//   /?view=subtitles&picker=1                                  the picker, over the tab
+//   /?view=subtitles&picker=1                                  the picker, over the view
 //   /?view=settings&scenario=library|off                       the settings view, its subtitles section on the same data
 //   &zh=hans                                                   with the languages en, de, zh-Hans (Chinese, Simplified)
 import { StrictMode } from 'react'
@@ -41,7 +43,7 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <div className="acq">
+    <div style={{ maxWidth: 920, margin: '0 auto' }}>
       <main className="acq__main">
         <App />
       </main>

@@ -1216,7 +1216,7 @@ waits for you under *waiting*.
 
 ### In the console
 
-The **subtitles** tab is a worklist that opens on what needs you. One status
+The **subtitles** view is a worklist that opens on what needs you. One status
 per title and language, in words — *has subtitles* ("came with the file",
 "added by acquire · matches this file", "added by acquire · in Traditional
 characters"), *on its way* (in today's downloads, or asked for), *waiting*
@@ -1234,10 +1234,10 @@ today (for example "English 94% · German 40% · Chinese 13% · 9 downloads left
 today"), which it leaves out while the day's count isn't known; how many
 automatic downloads were used today, the account's count and where the
 languages are set are under its **details**. Every name, number and setting
-on the tab is read from the configuration and the account when it is shown —
+in the view is read from the configuration and the account when it is shown —
 the source's name too, which the API gives.
-With nothing set up and nothing done, the tab says so once, in its empty
-state, with **open settings**.
+With nothing set up and nothing done, the view says so once, in its empty
+state, with **open settings** for an admin.
 
 Rows are grouped by series and season, movies in a group of their own. Each
 row has one action menu — **pick a version**, **preview**, **details**,
@@ -1370,9 +1370,28 @@ signs the user in again. acquire has no sign-in, no OIDC client and no page of
 its own. **Realm roles come from the ACCESS token** — the ID-token profile
 carries none, so reading it makes every user look like a non-admin.
 
-Each tab has a hash route inside the app's route —
+Each view has a hash route inside the app's route —
 `/portal/app/acquire#/requests`, `#/downloads` and so on. The portal's home
-page has one tile for the app, which opens the console on its first view.
+page has one tile for the app, which opens the console on its first view,
+**requests**; an address that names no view opens it too.
+
+The views are listed down the side, in the design system's side navigation
+and app layout, in three groups: **work** — requests, downloads, missing,
+series, subtitles —, **find** — search, discover — and **setup** — search
+sources, clients, settings. Setup is an admin's: for anyone else the group is
+left out, and a setup address opens the first view in its place. Requests and
+downloads carry a number: how many requests there are, and how many downloads
+are downloading or queued. The frame follows the room the console has, not
+the window: with less than 840 pixels to itself the list shrinks to its
+icons, each with its name under the pointer and on keyboard focus, and with
+less than 600 the views open as a menu from the app's name, in a button
+across the top of the console.
+
+The list stays in place while the view scrolls beside it. That takes a
+height, and the portal's page gives an app none, so the console takes the
+height the window has left under what stands above it — never less than
+20rem, below which the page scrolls. A host that gives the console a height
+is filled instead.
 
 A browser that asks acquire itself for a page — `/`, or any other path the
 standalone console of earlier versions answered — gets a `302` to
@@ -1383,7 +1402,9 @@ Without `ACQUIRE_PLATFORM_URL` the redirect goes to the portal's root,
 `/portal/`, on the host the browser asked. Unknown `/api/` paths, missing files
 of the bundle and other methods are a `404`, never a redirect or a page.
 
-Tabs:
+The views, in the navigation's groups.
+
+**work**:
 
 - **requests** — status pill, chosen release, and a live progress bar with speed,
   ETA and the client's own state inline. A request that follows a series is
@@ -1395,16 +1416,15 @@ Tabs:
   *awaiting*, and says what that changes — of a title acquire tracks,
   nothing; of one it does not, that nothing of it is searched or grabbed
   until then —; a declined one is *declined*. Under each, a line says how it
-  is grabbed: on its own, or by an admin on its row or in the missing tab,
+  is grabbed: on its own, or by an admin on its row or in the missing view,
   and why — grabbing on its own off in settings, a movie in cinemas only, an
   anime or a daily show. Admin actions per row:
   **approve** and **decline** (a request awaiting approval; **approve** a
   declined one), **find & grab** (automatic pick), **releases** (interactive
   search — see below), **magnet** (paste a magnet/`.torrent` URL) — none for
   a series request, whose episodes are grabbed one by one — and **remove**.
-- **series** — every tracked series: held of its episodes, missing and on
-  their way, or *holdings unknown* until the catalog has said what it holds;
-  a series a request follows is marked *requested*.
+- **downloads** — every client job with progress and telemetry, pause/resume/
+  cancel, under per-client health chips (speed, free disk, active news servers).
 - **missing** — the backlog as a worklist. Tabs with counts filter it:
   *missing* (all of it), *on their way* (queued, grabbed, downloaded, waiting
   for the catalog), *needs attention* (the last grab failed, with the reason),
@@ -1416,7 +1436,7 @@ Tabs:
   and why: not searched yet, found a release, nothing found and when it is
   looked at again, search failed, seen in a source's newest releases — searched
   first once its wait is over, the release and when on hover —, no id a source
-  accepts. One message strip
+  accepts. One banner
   says how many titles' holdings are unknown and why, in words, with **show
   them** and **ask the catalog again**; the catalog's own sentence and the item
   id are under its **details**. The header says what is grabbed on its own:
@@ -1427,17 +1447,24 @@ Tabs:
   target's typed search, a season pack among them — and **grab now**), **grab
   all** per group, and **grab N selected** for the rows ticked; a toast says
   how many were queued and how many skipped.
+- **series** — every tracked series: held of its episodes, missing and on
+  their way, or *holdings unknown* until the catalog has said what it holds;
+  a series a request follows is marked *requested*.
 - **subtitles** — subtitles from OpenSubtitles.com in the configured
   languages, a worklist that opens on what needs you: tabs with counts (*needs attention*, *not
   found*, *waiting*, *on its way*, *with subtitles*), a language facet, rows grouped
   by series and season, **pick a version**, **preview**, **details** and
   **remove** per row, and **find German for N selected** (see
   [subtitles](#in-the-console)).
-- **downloads** — every client job with progress and telemetry, pause/resume/
-  cancel, under per-client health chips (speed, free disk, active news servers).
+
+**find**:
+
 - **search** — free-text search across the sources, scoped to some of them if
   wanted, with every release scored and grabbable.
 - **discover** — TMDB search + request; in-library titles are marked.
+
+**setup**, for admins:
+
 - **search sources** — add, edit, test, enable and remove newznab/torznab
   sources; their caps, today's usage against their limits, and their health.
 - **clients** — the download clients: add, edit, test, enable and remove, with
@@ -1458,20 +1485,36 @@ Tabs:
   profile.
 
 On **requests** and **search**, admins see what setup still needs, with a link
-to the tab that fixes it.
+to the view that fixes it.
 
-To look at a view on made-up data — for design work and screenshots —
-`npm run harness` in `web/` serves the missing tab at `http://127.0.0.1:5199/`
-on an invented backlog of 2,500 rows across 120 series (`?scenario=backlog`,
-`empty`, `unknown` or `error`; `&admin=0` for a non-admin), and the subtitles
-tab with `?view=subtitles` on an invented library of 48 series and 60 movies in
-three languages (`&scenario=library`, `calm` — nothing needs attention —,
-`off` — no account —, `unset` — the library's rows, and no API key — or
-`error`; `&tab=notfound&language=de&q=harbour` to open
-on a tab, a language and a search; `&picker=1` to open **pick a version** on
-the first row), and the settings view with `?view=settings` on the same
-library; `&zh=hans` makes the languages English, German and Chinese
-(Simplified). The harness is not part of the console's build.
+To look at the console on made-up data — for design work and screenshots —
+`npm run harness` in `web/` serves two pages at `http://127.0.0.1:5199/`.
+Neither is part of the console's build.
+
+`/shell.html` is the whole console in a page that stands in for the portal
+shell's: a top bar that sticks, a padded column of 1200 pixels at the most
+and a plain section around the console, none of them with a height. Every
+view opens on invented data, answered where the console fetches it. A grab
+and a find are queued in that data and saved settings answer what was sent;
+any other write is accepted and changes nothing, and the live stream stays
+silent. A view opens by its address (`/shell.html#/missing`). `?admin=0` is someone who is
+not an admin; `?config=slow` hands the console its role two seconds late and
+`?config=fail` never; `?subtitles=off` (or `calm`, `unset`, `error`) gives
+the subtitles view another of the libraries below; `?host=height` and
+`?host=area` are a shell that gives the console a height of its own, or
+everything under its top bar.
+
+`/` is one view alone, as wide as it is beside the list of views: the missing
+view on an invented backlog of 2,500 rows across 120 series
+(`?scenario=backlog`, `empty`, `unknown` or `error`; `&admin=0` for a
+non-admin), and the subtitles view with `?view=subtitles` on an invented
+library of 48 series and 60 movies in three languages (`&scenario=library`,
+`calm` — nothing needs attention —, `off` — no account —, `unset` — the
+library's rows, and no API key — or `error`;
+`&tab=notfound&language=de&q=harbour` to open on a tab, a language and a
+search; `&picker=1` to open **pick a version** on the first row), and the
+settings view with `?view=settings` on the same library; `&zh=hans` makes the
+languages English, German and Chinese (Simplified).
 
 The **release picker** (`releases`) runs the same search auto-grab uses but
 shows the ranked candidates — protocol, source, size, seeders and *why* each was

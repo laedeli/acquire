@@ -3,19 +3,19 @@
 //
 // Automatic downloads do the routine work: new arrivals first, then what was
 // asked for, then the rest of the library, within the day's download limit.
-// So the tab leads with the exceptions: what needs attention, what no source
+// So the view leads with the exceptions: what needs attention, what no source
 // has, what waits for a later day. One status per title and language, in
 // words — has subtitles, on its way, waiting, not found, needs attention —
 // and the line under it says why or what happens next. The source, how a
 // subtitle fits the file and the file's name are a row's details: shown on a
 // row that needs attention, in the row's menu on the others.
 //
-// The anatomy is the missing tab's: tabs with counts, a language facet and a
+// The anatomy is the missing view's: tabs with counts, a language facet and a
 // search, rows grouped by series and season (movies in a group of their
 // own), one action menu per row (pick a version, preview, details, remove)
 // and one emphasized action for a selection ("find German for 12 selected").
 // Setup — the languages, the account, whether it downloads on its own — is in
-// settings; with nothing set up and nothing done, the tab says so once, in
+// settings; with nothing set up and nothing done, the view says so once, in
 // its empty state.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -206,7 +206,7 @@ function findLabel(rows: SubtitleItem[], n: number): ReactNode {
 /** What a toast says was asked for: "German for 12 selected". */
 const findWhat = (rows: SubtitleItem[], n: number) => `${oneLanguage(rows) || 'subtitles'} for ${formatCount(n)} selected`
 
-/** Where the tab opens: a tab, a language, a search, and the picker on the first row (for review). */
+/** Where the view opens: a tab, a language, a search, and the picker on the first row (for review). */
 export type SubtitlesStart = { tab?: SubtitleStatus; language?: string; q?: string; pick?: boolean }
 
 export function Subtitles({
@@ -219,7 +219,7 @@ export function Subtitles({
   api: Api
   admin: boolean
   tick: number
-  onNavigate?: (tab: string) => void
+  onNavigate?: (view: string) => void
   start?: SubtitlesStart
 }) {
   const [overview, setOverview] = useState<SubtitleOverview | null>(null)

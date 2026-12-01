@@ -63,26 +63,28 @@ func realRoutes(t *testing.T) map[string]bool {
 	return routes
 }
 
-// consoleTabs parses the TABS list out of the console source, or skips when the
-// source is not present.
-func consoleTabs(t *testing.T) map[string]bool {
+// consoleViews parses the views out of the console source, or skips when the
+// source is not present: the ids in the GROUPS list, which the console's side
+// navigation and its addresses are both made from. A view's address is #/ and
+// its id.
+func consoleViews(t *testing.T) map[string]bool {
 	t.Helper()
 	src, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "Console.tsx"))
 	if err != nil {
 		t.Skip("console source not present (source-only build):", err)
 	}
-	m := regexp.MustCompile(`(?s)const TABS = \[(.*?)\]`).FindSubmatch(src)
+	m := regexp.MustCompile(`(?s)\nconst GROUPS = \[\n(.*?)\n\] as const\n`).FindSubmatch(src)
 	if m == nil {
-		t.Fatal("could not find the TABS list in web/src/Console.tsx — has the console been restructured?")
+		t.Fatal("could not find the GROUPS list in web/src/Console.tsx — has the console been restructured?")
 	}
-	tabs := map[string]bool{}
-	for _, q := range regexp.MustCompile(`'([^']+)'`).FindAllSubmatch(m[1], -1) {
-		tabs[string(q[1])] = true
+	views := map[string]bool{}
+	for _, q := range regexp.MustCompile(`\bid: '([^']+)'`).FindAllSubmatch(m[1], -1) {
+		views[string(q[1])] = true
 	}
-	if len(tabs) == 0 {
-		t.Fatal("parsed no tabs out of the TABS list")
+	if len(views) == 0 {
+		t.Fatal("parsed no views out of the GROUPS list")
 	}
-	return tabs
+	return views
 }
 
 // The component group must be one the platform can match against what is
@@ -200,8 +202,8 @@ func TestManagedClientsAreOptionalComponents(t *testing.T) {
 	}
 }
 
-// setup.path must be a real GET route, and every section must point at a tab
-// the console renders — the same drift-killer the tiles have.
+// setup.path must be a real GET route, and every section must point at a view
+// the console renders — the same drift-killer the commands have.
 func TestCapabilitySetupIsServedAndLinked(t *testing.T) {
 	setup := capabilityDoc(testCfg).Setup
 	if setup == nil {
@@ -213,7 +215,7 @@ func TestCapabilitySetupIsServedAndLinked(t *testing.T) {
 	if !realRoutes(t)["GET "+setup.Path] {
 		t.Errorf("setup.path %s is not a GET route", setup.Path)
 	}
-	tabs := consoleTabs(t)
+	views := consoleViews(t)
 	keys := map[string]bool{}
 	required := 0
 	for _, sec := range setup.Sections {
@@ -224,8 +226,8 @@ func TestCapabilitySetupIsServedAndLinked(t *testing.T) {
 		if sec.Title == "" || len(sec.Title) > 60 {
 			t.Errorf("section %s: title must be 1-60 characters", sec.Key)
 		}
-		if !strings.HasPrefix(sec.Target, "#/") || !tabs[strings.TrimPrefix(sec.Target, "#/")] {
-			t.Errorf("section %s targets %q, which is not a tab of the console", sec.Key, sec.Target)
+		if !strings.HasPrefix(sec.Target, "#/") || !views[strings.TrimPrefix(sec.Target, "#/")] {
+			t.Errorf("section %s targets %q, which is not a view of the console (have: %v)", sec.Key, sec.Target, keysOf(views))
 		}
 		if sec.Required {
 			required++
@@ -313,11 +315,11 @@ func TestCapabilityBringsNoTilesAndNoSection(t *testing.T) {
 // row that opens the app on its first view, and nothing would fail until
 // someone pressed it.
 func TestCapabilitySlotOpensARealView(t *testing.T) {
-	tabs := consoleTabs(t)
+	views := consoleViews(t)
 	for _, sl := range capabilityDoc(testCfg).UI.Slots {
 		_, view, ok := strings.Cut(sl.URL, "#/")
-		if !ok || !tabs[view] {
-			t.Errorf("slot %q opens %q, which is not a view of the console (have: %v)", sl.Key, sl.URL, keysOf(tabs))
+		if !ok || !views[view] {
+			t.Errorf("slot %q opens %q, which is not a view of the console (have: %v)", sl.Key, sl.URL, keysOf(views))
 		}
 	}
 }
