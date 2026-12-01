@@ -11,9 +11,8 @@
 // for another title — says so and can't be taken; a machine translation can,
 // by a person. How the search was made is under details.
 import { useEffect, useState } from 'react'
-import { Badge, Button, MessageStrip, Modal, Table, Text, formatCount, type TableColumn } from '@nalet/design-system'
+import { Badge, Banner, Button, KeepCase, Modal, Table, Text, formatCount, type TableColumn } from '@nalet/design-system'
 import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
-import { KeepCase } from './Bits'
 import { fitWords } from '../lib/format'
 
 /** Why a person can't take a candidate, in words: what can't fit the one file; "" when they can. */
@@ -161,9 +160,9 @@ export function SubtitlePicker({
   return (
     <Modal open onClose={onClose} width={980} title={<KeepCase>{name}</KeepCase>}>
       {error && (
-        <MessageStrip state="error" details={error}>
+        <Banner state="error" details={error}>
           {result ? 'Couldn’t add it.' : 'Couldn’t search.'}
-        </MessageStrip>
+        </Banner>
       )}
       {!result && !error && <Text variant="muted">{`Searching ${source}…`}</Text>}
       {result && (

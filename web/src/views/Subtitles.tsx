@@ -21,13 +21,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import {
   ActionMenu,
   Badge,
+  Banner,
   Button,
   DataTable,
   DateCell,
+  EmptyState,
   FilterBar,
   IdentifierCell,
-  IllustratedMessage,
-  MessageStrip,
+  KeepCase,
   Modal,
   SelectionToolbar,
   StatusCell,
@@ -44,7 +45,6 @@ import {
 } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
-import { KeepCase } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { ago, fitWords, until } from '../lib/format'
 
@@ -191,17 +191,15 @@ function oneLanguage(rows: SubtitleItem[]): string {
 
 /**
  * "find German for 12 selected", the language in its case; "find subtitles for
- * 12 selected". One span around the whole text: design system 0.3.0 lays out a
- * button's children as flex items, which would drop the spaces around the
- * name. TODO(design system 0.4.0): its labels keep the spaces; the span goes.
+ * 12 selected".
  */
 function findLabel(rows: SubtitleItem[], n: number): ReactNode {
   const lang = oneLanguage(rows)
   if (!lang) return `find subtitles for ${formatCount(n)} selected`
   return (
-    <span>
+    <>
       find <KeepCase>{lang}</KeepCase> for {formatCount(n)} selected
-    </span>
+    </>
   )
 }
 
@@ -449,42 +447,42 @@ export function Subtitles({
     </Button>
   ) : undefined
 
-  const strips: ReactNode[] = []
+  const banners: ReactNode[] = []
   if (overview && !setupOnly) {
     if (!overview.enabled) {
-      strips.push(
-        <MessageStrip key="off" state="information" details="subtitles.enabled is off" actions={settingsButton}>
+      banners.push(
+        <Banner key="off" state="information" details="subtitles.enabled is off" actions={settingsButton}>
           Subtitles are switched off, so nothing new is searched for.
-        </MessageStrip>,
+        </Banner>,
       )
     } else if (!overview.configured) {
-      strips.push(
-        <MessageStrip
+      banners.push(
+        <Banner
           key="setup"
           state="warning"
           details={`missing: subtitles.opensubtitles.${(overview.missing ?? []).join(', ')}`}
           actions={settingsButton}
         >
           {`${sentence(source)} isn’t set up, so nothing is downloaded. Settings shows what’s missing.`}
-        </MessageStrip>,
+        </Banner>,
       )
     } else if (overview.problem) {
-      strips.push(
-        <MessageStrip key="problem" state="error" details={overview.problem}>
+      banners.push(
+        <Banner key="problem" state="error" details={overview.problem}>
           Subtitles can’t be looked for right now.
-        </MessageStrip>,
+        </Banner>,
       )
     } else if (!overview.settings.auto) {
-      strips.push(
-        <MessageStrip key="manual" state="information" actions={settingsButton}>
+      banners.push(
+        <Banner key="manual" state="information" actions={settingsButton}>
           Automatic downloads are off. Only what you find or pick is downloaded.
-        </MessageStrip>,
+        </Banner>,
       )
     }
   }
   if (loadError && rows.length) {
-    strips.push(
-      <MessageStrip
+    banners.push(
+      <Banner
         key="load"
         state="warning"
         details={loadError}
@@ -495,14 +493,14 @@ export function Subtitles({
         }
       >
         Couldn’t refresh the list. It shows what was loaded before.
-      </MessageStrip>,
+      </Banner>,
     )
   }
   if (actionError) {
-    strips.push(
-      <MessageStrip key="action" state="error" details={actionError.detail} onDismiss={() => setActionError(null)}>
+    banners.push(
+      <Banner key="action" state="error" details={actionError.detail} onDismiss={() => setActionError(null)}>
         {actionError.what}
-      </MessageStrip>,
+      </Banner>,
     )
   }
 
@@ -534,7 +532,7 @@ export function Subtitles({
     )
   } else if (!rows.length && loadError) {
     body = (
-      <IllustratedMessage
+      <EmptyState
         illustration="error"
         title="couldn't load the subtitles"
         description="The list couldn’t be read. It fills in once it can."
@@ -552,7 +550,7 @@ export function Subtitles({
     )
   } else if (setupOnly && overview) {
     body = (
-      <IllustratedMessage
+      <EmptyState
         illustration="unknown"
         title={overview.enabled ? "subtitles aren't set up" : 'subtitles are off'}
         description={
@@ -566,7 +564,7 @@ export function Subtitles({
     )
   } else if (!filtered.length) {
     body = filtersActive && rows.length ? (
-      <IllustratedMessage
+      <EmptyState
         illustration="search"
         title="no matches"
         description="Nothing in this list fits the search and the language."
@@ -574,7 +572,7 @@ export function Subtitles({
         actions={<Button onClick={clearFilters}>clear filters</Button>}
       />
     ) : (
-      <IllustratedMessage illustration="done" title={EMPTY[tab].title} description={EMPTY[tab].description} headingLevel={3} />
+      <EmptyState illustration="done" title={EMPTY[tab].title} description={EMPTY[tab].description} headingLevel={3} />
     )
   } else {
     body = (
@@ -636,7 +634,7 @@ export function Subtitles({
           setSelected(new Set())
         }}
         tabsLabel="filter subtitles by state"
-        messages={strips.length ? strips : undefined}
+        messages={banners.length ? banners : undefined}
         filterBar={
           listShown || filtersActive ? (
             <FilterBar
@@ -667,7 +665,7 @@ export function Subtitles({
               primaryAction={(n) =>
                 admin && n > 0
                   ? {
-                      // design system 0.3.0 types the label as a string and renders it as the
+                      // the design system types the label as a string and renders it as the
                       // button's children: the node keeps the language's case
                       label: findLabel(selectedRows, n) as string,
                       icon: <Search size={14} aria-hidden />,

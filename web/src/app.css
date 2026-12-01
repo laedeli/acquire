@@ -12,8 +12,8 @@
   padding-top: var(--s-4);
 }
 
-/* The design system ships no progress bar: a square accent fill on a
-   border-coloured track, matching the players' convention. */
+/* The console's own progress bar: a square accent fill on a border-coloured
+   track, matching the players' convention. */
 .acq__bar {
   height: 6px;
   min-width: 140px;
@@ -256,13 +256,6 @@
   display: block;
   max-width: 72ch;
   overflow-wrap: anywhere;
-}
-
-/* A name inside a label the design system lowercases keeps its case
-   (KeepCase in components/Bits.tsx). TODO(design system 0.4.0): its
-   <KeepCase> (nc-keep-case) replaces this. */
-.keep-case {
-  text-transform: none;
 }
 
 /* Lines of detail, one under the other: a row's details, the header's. */

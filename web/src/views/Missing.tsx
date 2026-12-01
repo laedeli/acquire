@@ -4,7 +4,7 @@
 // Every row is an aired, monitored episode or movie that the library does not
 // hold — of a title whose holdings acquire knows. A title whose holdings are
 // unknown (never asked of the catalog, or a catalog that cannot answer) has no
-// rows here: nothing says its episodes are not on disk. One message strip says
+// rows here: nothing says its episodes are not on disk. One banner says
 // how many titles that leaves out, and why, in words; the catalog's own wording
 // and the item id are behind its "details". The titles themselves are one tab
 // away ("can't be checked").
@@ -27,13 +27,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
+  Banner,
   Button,
   DataTable,
   DateCell,
+  EmptyState,
   FilterBar,
   IdentifierCell,
-  IllustratedMessage,
-  MessageStrip,
   STATE_SEVERITY,
   SelectionToolbar,
   StatusCell,
@@ -137,7 +137,7 @@ const groupOf = (r: MissingRow) => (r.kind === 'movie' ? 'movies' : `${r.titleId
 
 /**
  * Why the catalog cannot say what the library holds, in words. The catalog's
- * own sentence (with the item id) goes into the strip's details.
+ * own sentence (with the item id) goes into the banner's details.
  */
 function holdingsReason(reason: string | undefined, one = false): string {
   const r = (reason ?? '').toLowerCase()
@@ -400,12 +400,12 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     ...(unknownCount > 0 ? [{ id: 'unknown', label: "can't be checked", count: unknownCount, state: 'warning' as const }] : []),
   ]
 
-  const strips: ReactNode[] = []
-  // a failed refresh over rows already shown is a warning strip; a failed first
+  const banners: ReactNode[] = []
+  // a failed refresh over rows already shown is a warning banner; a failed first
   // load, with nothing to show, is the error message in the list's place.
   if (loadError && rows.length) {
-    strips.push(
-      <MessageStrip
+    banners.push(
+      <Banner
         key="load"
         state="warning"
         details={loadError}
@@ -416,20 +416,20 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         }
       >
         {`couldn't refresh the list; it shows what was loaded ${ago(loadedAt)}.`}
-      </MessageStrip>,
+      </Banner>,
     )
   }
   if (actionError) {
-    strips.push(
-      <MessageStrip key="action" state="error" details={actionError.detail} onDismiss={() => setActionError(null)}>
+    banners.push(
+      <Banner key="action" state="error" details={actionError.detail} onDismiss={() => setActionError(null)}>
         {actionError.what}
-      </MessageStrip>,
+      </Banner>,
     )
   }
   if (holdings && unknownCount > 0 && tab !== 'unknown' && dismissedUnknown !== unknownCount) {
     const left = counts?.unknownTargets ?? 0
-    strips.push(
-      <MessageStrip
+    banners.push(
+      <Banner
         key="unknown"
         state="warning"
         onDismiss={() => setDismissedUnknown(unknownCount)}
@@ -459,14 +459,14 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       >
         {`${formatCount(unknownCount)} ${unknownCount === 1 ? "title can't" : "titles can't"} be checked: ${holdingsReason(holdings.reason)}.`}
         {left > 0 ? ` ${formatCount(left)} of their aired episodes are not in this list.` : ''}
-      </MessageStrip>,
+      </Banner>,
     )
   }
 
   let body: ReactNode
   if (tab === 'unaired') {
     body = (
-      <IllustratedMessage
+      <EmptyState
         illustration="empty"
         title={`${formatCount(counts?.unaired ?? 0)} not yet aired`}
         description="episodes that haven't aired and requested movies that aren't out yet aren't missing. each joins this list on the day it comes out."
@@ -476,9 +476,9 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   } else if (tab === 'unknown') {
     const listed = unknownTitles?.length ?? 0
     body = unknownError ? (
-      <MessageStrip state="error" details={unknownError}>
+      <Banner state="error" details={unknownError}>
         couldn&apos;t load the titles.
-      </MessageStrip>
+      </Banner>
     ) : (
       <>
         <DataTable<SeriesRow>
@@ -511,7 +511,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
           rowKey={(s) => s.titleId}
           loading={unknownTitles == null}
           growing={PAGE}
-          empty={<IllustratedMessage size="sm" illustration="done" title="every series can be checked" headingLevel={3} />}
+          empty={<EmptyState size="sm" illustration="done" title="every series can be checked" headingLevel={3} />}
         />
         {unknownTitles && unknownCount > listed ? (
           <p className="acq__note">
@@ -533,7 +533,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     )
   } else if (!rows.length && loadError) {
     body = (
-      <IllustratedMessage
+      <EmptyState
         illustration="error"
         title="couldn't load the missing list"
         description="the backlog could not be read. the list fills in once it can."
@@ -551,7 +551,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     )
   } else if (!rows.length) {
     body = holdings && holdings.known === 0 && unknownCount > 0 ? (
-      <IllustratedMessage
+      <EmptyState
         illustration="unknown"
         title="nothing can be checked yet"
         description={`the library's holdings are unknown for all ${formatCount(unknownCount)} titles, so nothing is known to be missing.`}
@@ -565,7 +565,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         }
       />
     ) : (
-      <IllustratedMessage
+      <EmptyState
         illustration="done"
         title="nothing missing"
         description={
@@ -578,7 +578,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     )
   } else if (!filtered.length) {
     body = filtersActive ? (
-      <IllustratedMessage
+      <EmptyState
         illustration="search"
         title="no matches"
         description="nothing in this list fits the search and filters."
@@ -586,7 +586,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         actions={<Button onClick={clearFilters}>clear filters</Button>}
       />
     ) : (
-      <IllustratedMessage
+      <EmptyState
         illustration="done"
         title={tab === 'attention' ? 'nothing needs attention' : 'nothing on its way'}
         description={tab === 'attention' ? 'no grab has failed.' : 'no grab is under way right now.'}
@@ -645,7 +645,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         activeTab={tab}
         onTabChange={(id) => setTab(id as Tab)}
         tabsLabel="filter missing by state"
-        messages={strips.length ? strips : undefined}
+        messages={banners.length ? banners : undefined}
         filterBar={
           listShown ? (
             <FilterBar
