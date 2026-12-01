@@ -161,9 +161,9 @@ Paste the https link as the chart reference and keep the name `acquire`. The
 plan shows the chart, both workloads with their images, and every object the
 chart renders. Fill in the inputs — secret ones are masked and never shown
 back — and install. Progress follows both components; once they are ready, the
-portal registers the addon from acquire's manifest (the app, its tiles, the
+portal registers the addon from acquire's manifest (the app, its tile, the
 **Request this** row and the setup checklist) without an address to type. The
-tiles open the console in place, in the portal.
+tile opens the console in place, in the portal.
 
 ### With zae
 
@@ -988,7 +988,8 @@ clients and setup says so. The chart always sets both.
 
 The console is acquire's app in the portal: `/portal/app/acquire` on the
 platform's host, with a hash route for each tab
-(`/portal/app/acquire#/downloads`), which is what the launchpad tiles open.
+(`/portal/app/acquire#/downloads`). The portal's home page has one tile for
+the app, which opens the console on its first view.
 The portal loads the console's bundle from acquire through its app proxy
 (`/api/portal/apps/acquire/embed/assets/remoteEntry.js`), renders it inside
 its own page and signs the user in. acquire has no page and no login of its
@@ -1138,7 +1139,7 @@ portal-api reads acquire's manifest and records:
 |---|---|
 | `components` | `acquire` (primary) and `download-gateway` (required), matched by workload name — **check** shows a gateway you forgot to deploy as *not deployed* |
 | `setup` | the checklist from `GET /api/setup`: **search sources** and **download clients** (required), **search and grab** (optional), each with a **configure** link into acquire's console |
-| `ui` | the `acquire` app and launchpad section, its tiles (requests, downloads, search, search sources, clients, quality profiles) and the **Request this** row in the `search.empty` slot |
+| `ui` | the `acquire` app with a console, for which the platform makes one tile in the space the addon is installed into, and the **Request this** row in the `search.empty` slot |
 
 acquire writes nothing to the portal and needs no credential for this. The
 portal never sees a configuration value — it shows the checklist states and
@@ -1287,7 +1288,7 @@ Installed as a chart:
 
 Deployed through your own channel:
 
-1. Settings → addons → **remove**. The app, tiles, slot row and section go; the
+1. Settings → addons → **remove**. The app, its tile and the slot row go; the
    answer lists the addon's workloads that are still deployed.
 2. Delete those workloads through the channel that deployed them — the
    `zaentrum.io/addon=acquire` label finds them.

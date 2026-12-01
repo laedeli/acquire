@@ -278,45 +278,46 @@ func TestCapabilityUIIsInstallable(t *testing.T) {
 	}
 }
 
-// The declared launchpad layout must be installable as-is: its own section,
-// entry points that are real routes of this console, no duplicate keys.
-func TestCapabilityTilesAreInstallable(t *testing.T) {
-	ui := capabilityDoc(testCfg).UI
-	if ui.Space == nil || ui.Space.Key != "acquire" {
-		t.Fatalf("acquire brings its own launchpad section: %+v", ui.Space)
+// One app, one tile: the manifest declares a console and neither tiles nor a
+// launchpad section, so the platform makes the app's one tile itself, from the
+// app's title, description and icon, and puts it in the space the addon was
+// installed into. The views are the console's own navigation. The served
+// document is read, not the struct: a field that came back would show there.
+func TestCapabilityBringsNoTilesAndNoSection(t *testing.T) {
+	raw, err := json.Marshal(capabilityDoc(testCfg))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(ui.Tiles) == 0 {
-		t.Fatal("acquire declares its entry points")
+	var d struct {
+		UI map[string]json.RawMessage `json:"ui"`
 	}
-	seen := map[string]bool{}
-	for _, tl := range ui.Tiles {
-		if tl.Key == "" || tl.Title == "" {
-			t.Errorf("tile needs a key and a title: %+v", tl)
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"tiles", "space"} {
+		if _, ok := d.UI[k]; ok {
+			t.Errorf("the manifest declares ui.%s: the app has one tile, which the platform makes, and joins a space", k)
 		}
-		if seen[tl.Key] {
-			t.Errorf("duplicate tile key %q — the platform would collapse them", tl.Key)
-		}
-		seen[tl.Key] = true
-		// Targets open a view INSIDE this console, never somewhere else.
-		if !strings.HasPrefix(tl.Target, "#/") {
-			t.Errorf("tile %q target must be a hash route of this console: %q", tl.Key, tl.Target)
-		}
-		if tl.Description == "" {
-			t.Errorf("tile %q should say what it is for", tl.Key)
-		}
+	}
+	var app capApp
+	if err := json.Unmarshal(d.UI["app"], &app); err != nil {
+		t.Fatal(err)
+	}
+	if app.Title == "" || app.Description == "" || app.Icon == "" {
+		t.Errorf("the platform makes the tile from the app, which needs a title, a description and an icon: %+v", app)
 	}
 }
 
-// The same drift-killer the commands have, for the launchpad tiles: every
-// declared target must be a tab the console actually renders. A renamed tab
-// would otherwise leave a tile that opens the app on its fallback view, and
-// nothing would fail until someone clicked it.
-func TestCapabilityTileTargetsAreRealTabs(t *testing.T) {
+// The same drift-killer the setup sections have, for the slot's row: it opens
+// a view the console actually renders. A renamed view would otherwise leave a
+// row that opens the app on its first view, and nothing would fail until
+// someone pressed it.
+func TestCapabilitySlotOpensARealView(t *testing.T) {
 	tabs := consoleTabs(t)
-	for _, tl := range capabilityDoc(testCfg).UI.Tiles {
-		tab := strings.TrimPrefix(tl.Target, "#/")
-		if !tabs[tab] {
-			t.Errorf("tile %q targets %q, which is not a tab of the console (have: %v)", tl.Key, tl.Target, keysOf(tabs))
+	for _, sl := range capabilityDoc(testCfg).UI.Slots {
+		_, view, ok := strings.Cut(sl.URL, "#/")
+		if !ok || !tabs[view] {
+			t.Errorf("slot %q opens %q, which is not a view of the console (have: %v)", sl.Key, sl.URL, keysOf(tabs))
 		}
 	}
 }
@@ -343,15 +344,5 @@ func TestCapabilityDeclaresConfigurationCommands(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("missing commands: %v", want)
-	}
-	var clientsTile bool
-	for _, tl := range capabilityDoc(testCfg).UI.Tiles {
-		if tl.Key == "indexers" && tl.Title != "search sources" {
-			t.Errorf("the indexers tile is titled %q, want \"search sources\"", tl.Title)
-		}
-		clientsTile = clientsTile || (tl.Key == "clients" && tl.Target == "#/clients")
-	}
-	if !clientsTile {
-		t.Error("no clients tile targeting #/clients")
 	}
 }

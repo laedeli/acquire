@@ -1371,8 +1371,8 @@ its own. **Realm roles come from the ACCESS token** — the ID-token profile
 carries none, so reading it makes every user look like a non-admin.
 
 Each tab has a hash route inside the app's route —
-`/portal/app/acquire#/requests`, `#/downloads` and so on — which the launchpad
-tiles open.
+`/portal/app/acquire#/requests`, `#/downloads` and so on. The portal's home
+page has one tile for the app, which opens the console on its first view.
 
 A browser that asks acquire itself for a page — `/`, or any other path the
 standalone console of earlier versions answered — gets a `302` to
