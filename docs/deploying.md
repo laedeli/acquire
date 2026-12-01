@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.5/acquire-0.6.5.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.6/acquire-0.6.6.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -676,6 +676,22 @@ service account replace a title's file: its setting
 keeps the old file superseded, replaces only with a key and while the
 title is idle. Upgrade the catalog first: against an older one, a replace
 waits, and ends after 72 hours with its copy deleted.
+
+**To 0.6.6.** Nothing to set, and no migration. The console is on design
+system 0.6.0 and follows its app navigation: the views down the side in
+three groups, **work** (requests, downloads, missing, series, subtitles),
+**find** (search, discover) and **setup** (search sources, clients,
+settings; for admins only), shrunk to their icons where the console is
+narrower and a menu from the app's name on a phone. Every view keeps its
+address. The console takes the height the window leaves it under the
+portal's top bar, so the list stays in place and the view scrolls. The
+manifest brings no tiles and no launchpad section of its own any more: when
+the portal registers the new version, the app's tiles become its one tile,
+in the space the addon was installed into, and the section the earlier
+versions brought is left empty and is not shown; an admin can delete it in
+the portal's settings. The portal should run design system 0.6.0 too: the
+console's stylesheet carries the design system's tokens, which a portal on
+an older version would otherwise take on.
 
 ### Moving an existing deployment to the chart
 
