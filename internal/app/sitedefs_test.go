@@ -1,0 +1,589 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/laedeli/acquire/internal/indexer/sitedef"
+	"github.com/laedeli/acquire/internal/store"
+)
+
+// A synthetic site of our own: a login form, a session cookie, a list only a
+// session sees, release files only a session and the passkey fetch.
+
+const (
+	siteUser     = "alice"
+	sitePassword = "pw-Hidden-4711"
+	sitePasskey  = "pk-feedfacecafe0001"
+	siteTorrent  = "d8:announce19:http://tracker.test4:infod4:name4:teste"
+)
+
+type fakeTracker struct {
+	mu        sync.Mutex
+	logins    int
+	sessions  map[string]bool
+	downloads []string // the session each download came with
+	challenge bool
+}
+
+func (f *fakeTracker) serve(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		_ = r.ParseForm()
+		if f.challenge {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `<html><head><title>Just a moment...</title></head><body>challenge-platform</body></html>`)
+			return
+		}
+		sid := ""
+		if c, err := r.Cookie("sid"); err == nil && f.sessions[c.Value] {
+			sid = c.Value
+		}
+		switch r.URL.Path {
+		case "/login.php":
+			fmt.Fprint(w, `<form action="takelogin.php" method="post"><input name="username"><input name="password" type="password"></form>`)
+		case "/takelogin.php":
+			if r.PostForm.Get("username") != siteUser || r.PostForm.Get("password") != sitePassword {
+				fmt.Fprintf(w, `<div class="error">Login failed for %s with %s</div>`, r.PostForm.Get("username"), r.PostForm.Get("password"))
+				return
+			}
+			f.logins++
+			id := fmt.Sprintf("s%d", f.logins)
+			f.sessions[id] = true
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: id, Path: "/"})
+			http.Redirect(w, r, "/index.php", http.StatusFound)
+		case "/index.php":
+			if sid != "" {
+				fmt.Fprint(w, `<a href="logout.php">out</a>`)
+			}
+		case "/browse.php":
+			if sid == "" {
+				http.Redirect(w, r, "/login.php", http.StatusFound)
+				return
+			}
+			q := strings.ToLower(r.Form.Get("q"))
+			var b strings.Builder
+			b.WriteString(`<a href="logout.php">out</a><table>`)
+			for i, title := range []string{"Sample Show S01E01 1080p WEB", "Sample Show S01E02 1080p WEB", "Example Film 2024 1080p BluRay"} {
+				if q != "" && !strings.Contains(strings.ToLower(title), q) {
+					continue
+				}
+				fmt.Fprintf(&b, `<tr class="row"><td><a class="t" href="details.php?id=%d">%s</a></td><td><a class="dl" href="download.php?id=%d">dl</a></td><td class="s">%d</td><td class="c">%d</td></tr>`,
+					i+1, title, i+1, 10+i, map[bool]int{true: 2, false: 1}[strings.Contains(title, "Show")])
+			}
+			b.WriteString(`</table>`)
+			fmt.Fprint(w, b.String())
+		case "/download.php":
+			if sid == "" {
+				http.Redirect(w, r, "/login.php", http.StatusFound)
+				return
+			}
+			if r.Form.Get("passkey") != sitePasskey {
+				http.Error(w, "wrong passkey", http.StatusForbidden)
+				return
+			}
+			f.downloads = append(f.downloads, sid)
+			fmt.Fprint(w, siteTorrent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newFakeTracker() *fakeTracker { return &fakeTracker{sessions: map[string]bool{}} }
+
+const siteDefinition = `---
+id: synthetic-site
+name: Synthetic Site
+description: a made-up tracker for tests
+language: en-US
+type: private
+encoding: UTF-8
+links:
+  - LINK
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies/HD, desc: "Movies"}
+    - {id: 2, cat: TV/HD, desc: "TV"}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q]
+settings:
+  - {name: username, type: text, label: Username}
+  - {name: password, type: password, label: Password}
+  - {name: passkey, type: text, label: Passkey}
+  - name: sort
+    type: select
+    label: Sort
+    default: added
+    options:
+      added: newest first
+      seeders: most seeded first
+  - {name: info_note, type: info, label: Note, default: "Keep your ratio up."}
+login:
+  path: login.php
+  method: form
+  inputs:
+    username: "{{ .Config.username }}"
+    password: "{{ .Config.password }}"
+  error:
+    - selector: div.error
+  test:
+    path: index.php
+    selector: a[href="logout.php"]
+search:
+  paths:
+    - path: browse.php
+  inputs:
+    q: "{{ .Keywords }}"
+    sort: "{{ .Config.sort }}"
+  rows:
+    selector: tr.row
+  fields:
+    category:
+      selector: td.c
+    title:
+      selector: a.t
+    details:
+      selector: a.t
+      attribute: href
+    _dl:
+      selector: a.dl
+      attribute: href
+    download:
+      text: "{{ .Result._dl }}&passkey={{ .Config.passkey }}"
+    size:
+      text: 2 GB
+    seeders:
+      selector: td.s
+`
+
+func siteYAML(link string) string { return strings.ReplaceAll(siteDefinition, "LINK", link+"/") }
+
+func siteSettings() map[string]SettingInput {
+	return map[string]SettingInput{
+		"username": {Present: true, Value: siteUser},
+		"password": {Present: true, Value: sitePassword},
+		"passkey":  {Present: true, Value: sitePasskey},
+	}
+}
+
+// captureLog collects what acquire logs during a test.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	var mu sync.Mutex
+	prev := log.Writer()
+	log.SetOutput(writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.Write(p)
+	}))
+	t.Cleanup(func() { log.SetOutput(prev) })
+	return &buf
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (w writerFunc) Write(p []byte) (int, error) { return w(p) }
+
+func noSecrets(t *testing.T, what string, v any) {
+	t.Helper()
+	var text string
+	switch x := v.(type) {
+	case string:
+		text = x
+	default:
+		b, _ := json.Marshal(v)
+		text = string(b)
+	}
+	for _, s := range []string{sitePassword, sitePasskey} {
+		if strings.Contains(text, s) {
+			t.Fatalf("%s shows a secret: %s", what, text)
+		}
+	}
+}
+
+// ── without a database ─────────────────────────────────────────────────────
+
+func TestSettingInput(t *testing.T) {
+	var in struct {
+		S map[string]SettingInput `json:"s"`
+	}
+	if err := json.Unmarshal([]byte(`{"s":{"a":"x","b":true,"c":3,"d":{"clear":true},"e":null}}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	if in.S["a"] != (SettingInput{Present: true, Value: "x"}) || in.S["b"].Value != "true" || in.S["c"].Value != "3" ||
+		!in.S["d"].Clear || in.S["e"].Present {
+		t.Fatalf("settings: %+v", in.S)
+	}
+	if err := json.Unmarshal([]byte(`{"s":{"a":[1]}}`), &in); err == nil {
+		t.Fatal("a list read as a setting")
+	}
+}
+
+func TestValidateDefinitionSource(t *testing.T) {
+	s := testService()
+	ctx := context.Background()
+	def, err := sitedef.Parse([]byte(siteYAML("https://site.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := store.Indexer{ID: 9, Kind: store.KindDefinition, Name: "Synthetic Site", BaseURL: "https://site.test/",
+		Definition: siteYAML("https://site.test"), Enabled: true, Settings: map[string]string{"username": siteUser},
+		Secrets: map[string]store.SealedSetting{"password": {CT: []byte("x")}}}
+
+	// The name and the link default to the definition's; a new source that
+	// logs in and is sent no setting starts off.
+	ix, secrets, fe := s.validateDefinitionSource(ctx, SourceInput{Definition: siteYAML("https://site.test")}, def, nil, nil)
+	if len(fe) > 0 || ix.Name != "Synthetic Site" || ix.BaseURL != "https://site.test/" || ix.Enabled || ix.Protocol != "torrent" ||
+		ix.Kind != store.KindDefinition || ix.APIPath != "" || len(secrets) != 0 || ix.Categories.TV[0] != 5000 {
+		t.Fatalf("defaults: %+v %v %+v", ix, secrets, fe)
+	}
+	// Plain settings stored as they are, secret ones to seal.
+	ix, secrets, fe = s.validateDefinitionSource(ctx, SourceInput{Settings: map[string]SettingInput{
+		"username": {Present: true, Value: "bob"}, "password": {Present: true, Value: "pw"}, "sort": {Present: true, Value: "seeders"},
+	}}, def, nil, nil)
+	if len(fe) > 0 || ix.Settings["username"] != "bob" || ix.Settings["sort"] != "seeders" || *secrets["password"] != "pw" ||
+		ix.Settings["password"] != "" || !ix.Enabled {
+		t.Fatalf("settings: %+v %v %+v", ix.Settings, secrets, fe)
+	}
+
+	cases := []struct {
+		name    string
+		in      SourceInput
+		current *store.Indexer
+		fields  string
+	}{
+		{name: "link not the definition's", in: SourceInput{Link: "https://elsewhere.test/"}, fields: "link"},
+		{name: "link refused", in: SourceInput{Link: "https://site.blocked.test/"}, fields: "link"},
+		{name: "unknown setting", in: SourceInput{Settings: map[string]SettingInput{"nope": {Present: true, Value: "x"}}}, fields: "settings.nope"},
+		{name: "not an option", in: SourceInput{Settings: map[string]SettingInput{"sort": {Present: true, Value: "size"}}}, fields: "settings.sort"},
+		{name: "info is no setting", in: SourceInput{Settings: map[string]SettingInput{"info_note": {Present: true, Value: "x"}}}, fields: "settings.info_note"},
+		{name: "control characters", in: SourceInput{Settings: map[string]SettingInput{"username": {Present: true, Value: "a\x00b"}}}, fields: "settings.username"},
+		{name: "name taken", in: SourceInput{Name: "taken"}, fields: "name"},
+		{name: "priority", in: SourceInput{Priority: intp(5000)}, fields: "priority"},
+		// A stored secret goes only to the link and by the definition it
+		// was saved with.
+		{name: "same link and definition keep the secret", in: SourceInput{Name: "Synthetic Site"}, current: &stored},
+		{name: "a new definition needs the secret again", in: SourceInput{Definition: siteYAML("https://site.test") + "\n# changed\n"}, current: &stored, fields: "settings.password"},
+		{name: "a new definition with the secret again", in: SourceInput{Definition: siteYAML("https://site.test") + "\n# changed\n",
+			Settings: map[string]SettingInput{"password": {Present: true, Value: "pw"}}}, current: &stored},
+		{name: "a new definition with the secret cleared", in: SourceInput{Definition: siteYAML("https://site.test") + "\n# changed\n",
+			Settings: map[string]SettingInput{"password": {Present: true, Clear: true}}}, current: &stored},
+	}
+	existing := []store.Indexer{{ID: 3, Name: "taken"}}
+	for _, c := range cases {
+		_, _, fe := s.validateDefinitionSource(ctx, c.in, def, existing, c.current)
+		if got := fieldsOf(fe); got != c.fields {
+			t.Errorf("%s: fields = %q, want %q (%+v)", c.name, got, c.fields, fe)
+		}
+	}
+
+	// A definition the engine cannot run is stored off; turning it on is
+	// refused, and says why.
+	captcha, err := sitedef.Parse([]byte(strings.Replace(siteYAML("https://site.test"), "  method: form\n", "  method: form\n  captcha:\n    type: image\n    selector: img\n    input: code\n", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _, fe = s.validateDefinitionSource(ctx, SourceInput{Settings: siteSettings()}, captcha, nil, nil)
+	if len(fe) > 0 || ix.Enabled {
+		t.Fatalf("captcha: %+v %+v", ix, fe)
+	}
+	on := true
+	_, _, fe = s.validateDefinitionSource(ctx, SourceInput{Enabled: &on}, captcha, nil, nil)
+	if fieldsOf(fe) != "enabled" || !strings.Contains(fe[0].Message, "cannot run here: its login asks for a captcha") {
+		t.Fatalf("enable captcha: %+v", fe)
+	}
+}
+
+// ── end to end over a real database ────────────────────────────────────────
+
+func definitionService(t *testing.T, gw *fakeGateway) *Service {
+	t.Helper()
+	svc := e2eService(t, gw, testBox(t))
+	svc.siteInterval = time.Millisecond
+	return svc
+}
+
+func TestDefinitionSourceEndToEnd(t *testing.T) {
+	logs := captureLog(t)
+	gw := &fakeGateway{}
+	svc := definitionService(t, gw)
+	ctx := context.Background()
+	tracker := newFakeTracker()
+	srv := tracker.serve(t)
+
+	// Added from the definition with its settings: on, its caps from the
+	// definition, its secrets stored and never shown.
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(srv.URL), Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := created.SourceView
+	if v.Kind != "definition" || v.Name != "Synthetic Site" || v.Protocol != "torrent" || v.BaseURL != srv.URL+"/" || !v.Enabled ||
+		v.Health.State != "ok" || v.Caps == nil || !v.Caps.TVSearch.Available || v.Definition == nil || v.Definition.Login != "form" {
+		t.Fatalf("created: %+v", v)
+	}
+	form := map[string]SettingView{}
+	for _, f := range v.Definition.Settings {
+		form[f.Name] = f
+	}
+	if !form["password"].Secret || !form["password"].Set || form["password"].Value != nil || form["password"].UpdatedAt == nil ||
+		!form["passkey"].Secret || form["username"].Secret || *form["username"].Value != siteUser || *form["sort"].Value != "added" ||
+		len(form["sort"].Options) != 2 || form["info_note"].Default != "Keep your ratio up." || form["info_note"].Value != nil {
+		t.Fatalf("settings form: %+v", v.Definition.Settings)
+	}
+	noSecrets(t, "the created source", created)
+	if got, err := svc.GetSource(ctx, v.ID); err != nil || got.ID != v.ID {
+		t.Fatalf("get: %v", err)
+	}
+	stored, _ := svc.st.GetIndexer(ctx, v.ID)
+	noSecrets(t, "the stored row", map[string]any{"settings": stored.Settings, "definition": stored.Definition})
+
+	// The test logs in and lists what is newest.
+	res, err := svc.TestStoredSource(ctx, v.ID)
+	if err != nil || !res.OK || res.Login != "logged in" || res.Items != 3 || len(res.Titles) != 3 ||
+		res.Message != "logged in; a search without keywords found 3 releases" {
+		t.Fatalf("test: %+v %v", res, err)
+	}
+	noSecrets(t, "the test", res)
+
+	// A manual search through the source's session.
+	found, err := svc.Search(ctx, "Sample Show", nil)
+	if err != nil || len(found.Candidates) != 2 || len(found.Incomplete) != 0 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	c := found.Candidates[0]
+	if c.Indexer != "Synthetic Site" || c.Protocol != "torrent" || c.IndexerID != v.ID || !strings.Contains(c.Source, "download.php?id=") {
+		t.Fatalf("candidate: %+v", c)
+	}
+	noSecrets(t, "the search", found)
+	if tracker.logins != 1 {
+		// The test's login opened the session the search goes on with.
+		t.Fatalf("logins: %d", tracker.logins)
+	}
+
+	// Grabbed: the file fetched with the session and handed over as
+	// content; the passkey reaches neither the gateway nor the grab.
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_def", Title: "Sample Show", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.GrabCandidate(ctx, "w_def", c); err != nil {
+		t.Fatal(err)
+	}
+	adds := gw.added()
+	if len(adds) != 1 {
+		t.Fatalf("adds: %d", len(adds))
+	}
+	payload, _ := base64.StdEncoding.DecodeString(fmt.Sprint(adds[0]["payload_b64"]))
+	if string(payload) != siteTorrent || adds[0]["source"] != nil && adds[0]["source"] != "" {
+		t.Fatalf("add: %v", adds[0])
+	}
+	if !strings.HasSuffix(fmt.Sprint(adds[0]["payload_name"]), ".torrent") {
+		t.Fatalf("payload name: %v", adds[0]["payload_name"])
+	}
+	noSecrets(t, "the gateway's add", adds)
+	if len(tracker.downloads) != 1 || tracker.downloads[0] == "" {
+		t.Fatalf("the file was not fetched with the session: %v", tracker.downloads)
+	}
+	g, err := svc.st.LatestGrab(ctx, "w_def")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noSecrets(t, "the grab", g.Source)
+	if !strings.Contains(g.Source, "download.php?id=") {
+		t.Fatalf("grab source: %q", g.Source)
+	}
+
+	// Settings changed: the session starts afresh, the secrets stay.
+	upd, err := svc.UpdateSource(ctx, v.ID, SourceInput{Settings: map[string]SettingInput{"sort": {Present: true, Value: "seeders"}}}, 0, "admin")
+	if err != nil || upd.Revision == v.Revision {
+		t.Fatalf("update: %+v %v", upd, err)
+	}
+	if res, _ := svc.TestStoredSource(ctx, v.ID); !res.OK {
+		t.Fatalf("test after the update: %+v", res)
+	}
+	noSecrets(t, "the log", logs.String())
+}
+
+func TestDefinitionSourcesFailingOneByOne(t *testing.T) {
+	logs := captureLog(t)
+	svc := definitionService(t, &fakeGateway{})
+	ctx := context.Background()
+	good := newFakeTracker()
+	goodSrv := good.serve(t)
+	if _, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(goodSrv.URL), Settings: siteSettings()}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+
+	// One that answers with a bot challenge: it backs off, and says so.
+	walled := newFakeTracker()
+	walled.challenge = true
+	walledSrv := walled.serve(t)
+	w, err := svc.CreateSource(ctx, SourceInput{Name: "walled", Definition: siteYAML(walledSrv.URL), Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One whose login fails: it is turned off, and says so.
+	wrong := siteSettings()
+	wrong["password"] = SettingInput{Present: true, Value: "not-the-password"}
+	lockedSrv := newFakeTracker().serve(t)
+	l, err := svc.CreateSource(ctx, SourceInput{Name: "locked", Definition: siteYAML(lockedSrv.URL), Settings: wrong}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One the engine cannot run: stored off, said, never asked.
+	captchaSrv := newFakeTracker().serve(t)
+	capY := strings.Replace(siteYAML(captchaSrv.URL), "  method: form\n", "  method: form\n  captcha:\n    type: image\n    selector: img\n    input: code\n", 1)
+	cr, err := svc.CreateSource(ctx, SourceInput{Name: "captcha", Definition: capY, Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Enabled || cr.Health.State != "cannot-run" || !strings.Contains(cr.Health.Detail, "cannot run here: its login asks for a captcha") {
+		t.Fatalf("captcha source: %+v", cr.SourceView)
+	}
+	on := true
+	var ve *ValidationError
+	if _, err := svc.UpdateSource(ctx, cr.ID, SourceInput{Enabled: &on}, cr.Revision, "admin"); !errors.As(err, &ve) || ve.Fields[0].Field != "enabled" {
+		t.Fatalf("enabling a definition that cannot run: %v", err)
+	}
+
+	found, err := svc.Search(ctx, "Example Film", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Candidates) != 1 || found.Candidates[0].Indexer != "Synthetic Site" {
+		t.Fatalf("candidates: %+v", found.Candidates)
+	}
+	if strings.Join(found.Incomplete, ",") != "locked,walled" {
+		t.Fatalf("incomplete: %v", found.Incomplete)
+	}
+	list, err := svc.ListSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]SourceView{}
+	for _, s := range list.Sources {
+		states[s.Name] = s
+	}
+	if s := states["walled"]; s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "bot challenge") || s.Health.BackoffUntil == nil {
+		t.Fatalf("walled: %+v", s.Health)
+	}
+	if s := states["locked"]; s.Enabled || s.Health.State != "login" || !strings.HasPrefix(s.Health.Detail, sitedef.LoginFailed) ||
+		!strings.Contains(s.Health.Detail, "Login failed for alice") || !strings.HasSuffix(s.Health.Detail, "disabled until its settings are fixed") {
+		t.Fatalf("locked: %+v %+v", s.Enabled, s.Health)
+	}
+	noSecrets(t, "the locked source", states["locked"])
+	if strings.Contains(logs.String(), "not-the-password") || strings.Contains(fmt.Sprint(states["locked"]), "not-the-password") {
+		t.Fatal("a wrong password was echoed")
+	}
+	if s := states["captcha"]; s.Health.State != "cannot-run" {
+		t.Fatalf("captcha: %+v", s.Health)
+	}
+	if w.ID == 0 || l.ID == 0 {
+		t.Fatal("not created")
+	}
+	// The fleet's summary names the one that is waiting.
+	sum := svc.sourceSummary(ctx)
+	if sum.Usable["torrent"] != 1 {
+		t.Fatalf("summary: %+v", sum)
+	}
+	noSecrets(t, "the log", logs.String())
+}
+
+// A definition that cannot be read is refused with every reason.
+func TestUnreadableDefinitionIsRefused(t *testing.T) {
+	svc := definitionService(t, &fakeGateway{})
+	_, err := svc.CreateSource(context.Background(), SourceInput{Definition: "id: x\nname: y\n"}, "admin")
+	var de *DefinitionError
+	if !errors.As(err, &de) || len(de.Problems) < 3 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A magnet from a definition source goes to the client as the magnet.
+func TestDefinitionMagnetGoesAsAMagnet(t *testing.T) {
+	gw := &fakeGateway{}
+	svc := definitionService(t, gw)
+	ctx := context.Background()
+	const hash = "0123456789abcdef0123456789abcdef01234567"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<ul><li><a href="item/1" data-hash="`+hash+`">Public Item S01E01</a></li></ul>`)
+	}))
+	defer srv.Close()
+	y := `---
+id: synthetic-public
+name: Synthetic Public
+description: a made-up public site
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - ` + srv.URL + `/
+caps:
+  categories:
+    tv: TV
+  modes:
+    search: [q]
+settings: []
+search:
+  paths:
+    - path: list
+  rows:
+    selector: li
+  fields:
+    title:
+      selector: a
+    details:
+      selector: a
+      attribute: href
+    infohash:
+      selector: a
+      attribute: data-hash
+    size:
+      text: 1 GB
+    seeders:
+      text: 4
+    category:
+      text: tv
+`
+	if _, err := svc.CreateSource(ctx, SourceInput{Definition: y}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	found, err := svc.Search(ctx, "Public Item", nil)
+	if err != nil || len(found.Candidates) != 1 || !strings.HasPrefix(found.Candidates[0].Source, "magnet:?") {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_mag", Title: "Public Item", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.GrabCandidate(ctx, "w_mag", found.Candidates[0]); err != nil {
+		t.Fatal(err)
+	}
+	add := gw.added()[0]
+	if src := fmt.Sprint(add["source"]); !strings.HasPrefix(src, "magnet:?") || !strings.Contains(src, hash) || add["payload_b64"] != nil && add["payload_b64"] != "" {
+		t.Fatalf("add: %v", add)
+	}
+}

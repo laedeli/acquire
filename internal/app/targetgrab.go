@@ -152,6 +152,8 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 		covers = coords(targets[0])
 	}
 	g := newGrab(title, c, via, covers)
+	// Without a definition source's secret settings either.
+	g.Source = s.redactLink(c.IndexerID, c.link)
 	// Reserved under the cap on downloads at once, counted and taken in one
 	// step: the sweep, the feeds and the grab queue cannot both take the
 	// last slot.

@@ -107,7 +107,7 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 				return handedOff{}, err
 			}
 		}
-		f, err := s.fetchRelease(ctx, link, protocol, h.Title)
+		f, err := s.fetchFrom(ctx, h.IndexerID, link, protocol, h.Title)
 		if err != nil {
 			return handedOff{}, err
 		}
@@ -174,7 +174,7 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 
 	g := store.Grab{
 		WantedID: h.WantedID, Adapter: client.ID, ClientJobID: res.ClientJobID,
-		Source: endpoint.Redact(h.Link), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
+		Source: s.redactLink(h.IndexerID, h.Link), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
 		Protocol: protocol, SizeBytes: h.Size, Seeders: h.Seeders, Reason: h.Reason,
 		ReleaseGUID: h.ReleaseGUID,
 	}
@@ -325,6 +325,23 @@ type fetched struct {
 	Body   []byte
 	Name   string
 	Magnet string
+}
+
+// fetchFrom fetches a release file from the source that offered it: through a
+// definition source's session, by its definition; from any other link as
+// fetchRelease does.
+func (s *Service) fetchFrom(ctx context.Context, indexerID int64, link, protocol, title string) (fetched, error) {
+	site, src, err := s.definitionSite(ctx, indexerID)
+	if err != nil {
+		return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", err)}
+	}
+	if site != nil {
+		if _, err := s.policy.Check(link); err != nil {
+			return fetched{}, badRelease{fmt.Errorf("release link refused: %w", err)}
+		}
+		return s.fetchDefinitionRelease(ctx, site, src, link, title)
+	}
+	return s.fetchRelease(ctx, link, protocol, title)
 }
 
 // fetchRelease downloads a release file under the endpoint policy.

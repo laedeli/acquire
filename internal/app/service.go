@@ -68,6 +68,11 @@ type Service struct {
 	slots  chan struct{}
 	refs   *secretbox.Box
 	timing searchTiming
+	// sites are the definition sources' parsed definitions and sessions;
+	// siteInterval is the least time between two requests to one site
+	// (sitedef.DefaultMinInterval when zero; tests lower it).
+	sites        siteCache
+	siteInterval time.Duration
 
 	// Copy-on-import (imports.go): a wake-up for the worker, and how free space
 	// is read where a client downloads (storage.Guard by default; tests swap it).

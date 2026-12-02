@@ -142,6 +142,8 @@ func (s *Service) ReplaceTargetCandidate(ctx context.Context, targetID string, c
 		c.Reason = "picked manually to replace the file the library holds"
 	}
 	g := newGrab(title, c, store.ReplaceVia, covers)
+	// Without a definition source's secret settings either.
+	g.Source = s.redactLink(c.IndexerID, c.link)
 	g, err = s.st.ReserveReplaceGrab(ctx, g, t.ID, t.HeldItemID, s.grabPolicy(ctx).MaxConcurrentGrabs)
 	var full *store.AtCapacityError
 	if errors.As(err, &full) {

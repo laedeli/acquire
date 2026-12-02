@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/laedeli/acquire/internal/endpoint"
 	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/release"
@@ -167,9 +166,15 @@ func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
 			continue
 		}
 		reason := sourceUnusable(ix, now)
+		if why := s.cannotRun(ix); why != "" && reason == "" {
+			reason = "cannot run here: " + why
+		}
 		src, err := s.openSource(ix)
-		if err != nil {
+		if err != nil && reason == "" {
 			reason = "its API key cannot be opened"
+			if ix.Kind == store.KindDefinition {
+				reason = "its secret settings cannot be opened"
+			}
 		}
 		if reason != "" {
 			f.unusable = append(f.unusable, ix.Name)
@@ -208,6 +213,13 @@ func (s *Service) openSource(ix store.Indexer) (indexer.Source, error) {
 		if json.Unmarshal(ix.Caps, &caps) == nil {
 			src.Caps = &caps
 		}
+	}
+	if ix.Kind == store.KindDefinition {
+		// A site definition: its own requests, through its session.
+		if err := s.openDefinitionSource(ix, &src); err != nil {
+			return indexer.Source{}, err
+		}
+		return src, nil
 	}
 	if len(ix.APIKeyCT) > 0 {
 		table, id, field := store.IndexerKeyAAD(ix.ID)
@@ -268,6 +280,12 @@ func (s *Service) recordOutcome(ctx context.Context, src indexer.Source, err err
 	msg := clip(err.Error(), 300)
 	switch indexer.KindOf(err) {
 	case indexer.KindCredentials:
+		if src.Runner != nil {
+			// A site definition's login failed, or the site refused it.
+			log.Printf("acquire: search source %s: %s; disabling it", src.Name, msg)
+			_ = s.st.DisableIndexer(wctx, src.ID, clip(msg+" — disabled until its settings are fixed", 300), "acquire")
+			return
+		}
 		log.Printf("acquire: search source %s rejected its API key; disabling it: %s", src.Name, msg)
 		_ = s.st.DisableIndexer(wctx, src.ID, clip(msg+" — disabled until the key is fixed", 300), "acquire")
 	case indexer.KindRateLimited, indexer.KindUnavailable:
@@ -955,7 +973,7 @@ func (s *Service) candidate(r release.Release, profile release.Profile, routes m
 	}
 	return Candidate{
 		Title: r.Title, Indexer: r.Indexer, Protocol: r.Protocol, Size: r.Size, Seeders: r.Seeders, PubDate: pub,
-		Adapter: routes[r.Protocol], Source: endpoint.Redact(link),
+		Adapter: routes[r.Protocol], Source: s.redactLink(r.IndexerID, link),
 		Reason: v.Summary(), Score: v.Score, Rejected: v.Rejected,
 		Resolution: info.Resolution, Codec: info.Codec, SourceType: info.Source,
 		IndexerID: r.IndexerID, GUID: r.GUID,

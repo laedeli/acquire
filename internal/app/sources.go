@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/laedeli/acquire/internal/indexer"
+	"github.com/laedeli/acquire/internal/indexer/sitedef"
 	"github.com/laedeli/acquire/internal/store"
 )
 
@@ -62,11 +63,21 @@ type SourceInput struct {
 	Enabled       *bool               `json:"enabled"`
 	QueryLimitDay OptionalInt         `json:"queryLimitDay"`
 	GrabLimitDay  OptionalInt         `json:"grabLimitDay"`
+
+	// A source from a site definition: the definition's YAML (on create; on
+	// update a new version of it, or nothing to keep the stored one), the
+	// one of its links to use, and the values of its settings — a secret
+	// one write-only, as the API key is.
+	Definition string                  `json:"definition,omitempty"`
+	Link       string                  `json:"link,omitempty"`
+	Settings   map[string]SettingInput `json:"settings,omitempty"`
 }
 
 // SourceHealth is how a source is doing, as the console shows it.
 type SourceHealth struct {
-	// State: ok | backoff | limit | failing | disabled | key
+	// State: ok | backoff | limit | failing | disabled | key, and of a
+	// definition source also cannot-run (Detail: why) and login (its login
+	// failed; Detail: what the site said)
 	State        string     `json:"state"`
 	Detail       string     `json:"detail,omitempty"`
 	Failures     int        `json:"failures"`
@@ -82,7 +93,10 @@ type SourceUsage struct {
 
 // SourceView is a search source as the API returns it. The key is write-only.
 type SourceView struct {
-	ID            int64              `json:"id"`
+	ID int64 `json:"id"`
+	// Kind is newznab (a newznab or torznab API) or definition (a site
+	// searched by a site definition, described in Definition).
+	Kind          string             `json:"kind"`
 	Name          string             `json:"name"`
 	Protocol      string             `json:"protocol"`
 	BaseURL       string             `json:"baseUrl"`
@@ -97,6 +111,7 @@ type SourceView struct {
 	Caps          *indexer.Caps      `json:"caps"`
 	CapsAt        *time.Time         `json:"capsAt"`
 	Health        SourceHealth       `json:"health"`
+	Definition    *DefinitionView    `json:"definition,omitempty"`
 	Revision      int64              `json:"revision"`
 	CreatedAt     time.Time          `json:"createdAt"`
 	UpdatedAt     time.Time          `json:"updatedAt"`
@@ -123,11 +138,19 @@ type SourceTestResult struct {
 	Items     int           `json:"items"`
 	Caps      *indexer.Caps `json:"caps,omitempty"`
 	CapsError string        `json:"capsError,omitempty"`
+	// Of a definition source: how its login went (not needed, logged in,
+	// failed), the first titles its search found, and what happened in a
+	// sentence.
+	Login   string   `json:"login,omitempty"`
+	Titles  []string `json:"titles,omitempty"`
+	Message string   `json:"message,omitempty"`
+
+	err error
 }
 
 func (s *Service) sourceView(ix store.Indexer) SourceView {
 	v := SourceView{
-		ID: ix.ID, Name: ix.Name, Protocol: ix.Protocol, BaseURL: ix.BaseURL, APIPath: ix.APIPath,
+		ID: ix.ID, Kind: store.KindNewznab, Name: ix.Name, Protocol: ix.Protocol, BaseURL: ix.BaseURL, APIPath: ix.APIPath,
 		APIKey:     SecretView{Set: len(ix.APIKeyCT) > 0, UpdatedAt: ix.APIKeyUpdatedAt},
 		Categories: indexer.Categories{Movie: ix.Categories.Movie, TV: ix.Categories.TV},
 		Priority:   ix.Priority, Enabled: ix.Enabled,
@@ -143,6 +166,21 @@ func (s *Service) sourceView(ix store.Indexer) SourceView {
 		}
 	}
 	now := time.Now()
+	if ix.Kind == store.KindDefinition {
+		v.Kind = store.KindDefinition
+		v.Definition = s.definitionView(ix)
+		switch {
+		case v.Definition.CannotRun != "":
+			v.Health.State, v.Health.Detail = "cannot-run", "cannot run here: "+v.Definition.CannotRun
+			return v
+		case !ix.Enabled && strings.HasPrefix(ix.LastError, sitedef.LoginFailed):
+			v.Health.State, v.Health.Detail = "login", ix.LastError
+			return v
+		case len(ix.Secrets) > 0 && !s.keyOpens(ix):
+			v.Health.State, v.Health.Detail = "key", "the stored secret settings cannot be opened with the configured ACQUIRE_CONFIG_KEY"
+			return v
+		}
+	}
 	switch {
 	case !ix.Enabled:
 		v.Health.State = "disabled"
@@ -159,6 +197,10 @@ func (s *Service) sourceView(ix store.Indexer) SourceView {
 }
 
 func (s *Service) keyOpens(ix store.Indexer) bool {
+	if ix.Kind == store.KindDefinition {
+		_, err := s.openSettings(ix)
+		return err == nil
+	}
 	_, err := s.openSource(ix)
 	return err == nil
 }
@@ -181,8 +223,11 @@ func (s *Service) ListSources(ctx context.Context) (SourceList, error) {
 // ── writes ─────────────────────────────────────────────────────────────────
 
 // CreateSource validates, seals the key and stores a new source, then reads
-// its caps.
+// its caps. A write that carries a definition adds a definition source.
 func (s *Service) CreateSource(ctx context.Context, in SourceInput, actor string) (SourceWriteResult, error) {
+	if strings.TrimSpace(in.Definition) != "" {
+		return s.CreateDefinitionSource(ctx, in, actor)
+	}
 	existing, err := s.st.ListIndexers(ctx)
 	if err != nil {
 		return SourceWriteResult{}, err
@@ -218,6 +263,9 @@ func (s *Service) UpdateSource(ctx context.Context, id int64, in SourceInput, if
 	if err != nil {
 		return SourceWriteResult{}, err
 	}
+	if current.Kind == store.KindDefinition {
+		return s.updateDefinitionSource(ctx, current, in, ifRevision, actor)
+	}
 	existing, err := s.st.ListIndexers(ctx)
 	if err != nil {
 		return SourceWriteResult{}, err
@@ -249,7 +297,20 @@ func (s *Service) UpdateSource(ctx context.Context, id int64, in SourceInput, if
 
 // DeleteSource removes a source and its usage counters.
 func (s *Service) DeleteSource(ctx context.Context, id int64, ifRevision int64, actor string) error {
-	return s.st.DeleteIndexer(ctx, id, ifRevision, actor)
+	if err := s.st.DeleteIndexer(ctx, id, ifRevision, actor); err != nil {
+		return err
+	}
+	s.sites.drop(id)
+	return nil
+}
+
+// GetSource returns one search source as the list does.
+func (s *Service) GetSource(ctx context.Context, id int64) (SourceView, error) {
+	ix, err := s.st.GetIndexer(ctx, id)
+	if err != nil {
+		return SourceView{}, err
+	}
+	return s.sourceView(ix), nil
 }
 
 func (s *Service) sealSourceKey(id int64, in SecretInput) (store.SecretWrite, error) {
@@ -413,6 +474,22 @@ func cleanCategories(in []int) []int {
 // or test is always sent. It returns the row as it now stands and, when the
 // caps could not be read, why.
 func (s *Service) refreshCaps(ctx context.Context, ix store.Indexer, enforceLimit bool) (store.Indexer, string) {
+	if ix.Kind == store.KindDefinition {
+		// What the definition says, without asking the site.
+		def, err := s.definitionOf(ix)
+		if err != nil {
+			return ix, err.Error()
+		}
+		if body, err := json.Marshal(def.SourceCaps()); err == nil {
+			if err := s.st.SetIndexerCaps(ctx, ix.ID, body); err != nil {
+				return ix, "caps not stored: " + err.Error()
+			}
+		}
+		if fresh, err := s.st.GetIndexer(ctx, ix.ID); err == nil {
+			ix = fresh
+		}
+		return ix, ""
+	}
 	src, err := s.openSource(ix)
 	if err != nil {
 		return ix, "the stored API key cannot be opened: " + err.Error()
@@ -495,6 +572,14 @@ func (s *Service) probe(ctx context.Context, src indexer.Source) (res SourceTest
 // used, so an admin can test an edit without retyping it. At any other address
 // the key has to be typed. Nothing is recorded.
 func (s *Service) TestSource(ctx context.Context, in SourceInput) (SourceTestResult, error) {
+	if strings.TrimSpace(in.Definition) != "" {
+		return s.testUnsavedDefinition(ctx, in)
+	}
+	if in.ID > 0 {
+		if c, err := s.st.GetIndexer(ctx, in.ID); err == nil && c.Kind == store.KindDefinition {
+			return s.testUnsavedDefinition(ctx, in)
+		}
+	}
 	var current *store.Indexer
 	if in.ID > 0 {
 		if c, err := s.st.GetIndexer(ctx, in.ID); err == nil {
@@ -541,6 +626,9 @@ func (s *Service) TestStoredSource(ctx context.Context, id int64) (SourceTestRes
 	ix, err := s.st.GetIndexer(ctx, id)
 	if err != nil {
 		return SourceTestResult{}, err
+	}
+	if ix.Kind == store.KindDefinition {
+		return s.testStoredDefinition(ctx, ix)
 	}
 	src, err := s.openSource(ix)
 	if err != nil {
@@ -657,7 +745,11 @@ func (s *Service) sourceSummary(ctx context.Context) SourceSummary {
 			continue
 		}
 		sum.Enabled[ix.Protocol]++
-		if len(ix.APIKeyCT) > 0 && !s.keyOpens(ix) {
+		if why := s.cannotRun(ix); why != "" {
+			sum.Waiting = append(sum.Waiting, ix.Name+" (cannot run here)")
+			continue
+		}
+		if (len(ix.APIKeyCT) > 0 || len(ix.Secrets) > 0) && !s.keyOpens(ix) {
 			sum.Locked = append(sum.Locked, ix.Name)
 			continue
 		}
