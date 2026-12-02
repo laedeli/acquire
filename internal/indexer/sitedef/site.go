@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +79,8 @@ type Site struct {
 	mu        sync.Mutex
 	loggedIn  bool
 	gen       int // the session's number: one more for every login
+	// loginFails counts the logins in a row the site refused.
+	loginFails int
 }
 
 // NewSite prepares a source's definition to run. It sends nothing.
@@ -336,7 +340,22 @@ type request struct {
 	form    string // a POST body, form-encoded
 	headers http.Header
 	follow  bool
+	purpose purpose
 }
+
+// purpose is what a request is for, which decides what a refusal of it
+// means.
+type purpose int
+
+const (
+	// forSearch: a refusal backs the source off.
+	forSearch purpose = iota
+	// forLogin: a 401 is a login the site refused.
+	forLogin
+	// forFile: a refusal, or a page where the file should be, is the
+	// release's: that release is rejected, the source left as it is.
+	forFile
+)
 
 // answer is what the site sent back.
 type answer struct {
@@ -345,6 +364,9 @@ type answer struct {
 	body     []byte // decoded into UTF-8 for pages; as sent for files
 	url      *url.URL
 	redirect bool
+	// moved: the answer came from another address than the one asked,
+	// after redirects followed.
+	moved bool
 }
 
 // errMagnet is a link that redirected to a magnet.
@@ -429,7 +451,7 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 	if readErr != nil {
 		return nil, s.transportError(readErr)
 	}
-	a := &answer{status: resp.StatusCode, header: resp.Header, body: b, url: resp.Request.URL}
+	a := &answer{status: resp.StatusCode, header: resp.Header, body: b, url: resp.Request.URL, moved: resp.Request.URL.String() != r.url}
 	if challenge(resp, b) {
 		return nil, &indexer.Error{Kind: indexer.KindUnavailable,
 			Msg: "the site answered with a bot challenge, which acquire does not pass — backing off"}
@@ -438,7 +460,11 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 		a.redirect = true
 		return a, nil
 	}
-	if err := statusError(resp.StatusCode); err != nil {
+	if title, ok := interstitial(b); ok {
+		return nil, &indexer.Error{Kind: indexer.KindUnavailable,
+			Msg: s.Redact(fmt.Sprintf("the site answered with a waiting or maintenance page (%q) — backing off", clip(title, 80)))}
+	}
+	if err := statusError(resp.StatusCode, r.purpose); err != nil {
 		return nil, err
 	}
 	if !raw {
@@ -462,18 +488,55 @@ func (s *Site) transportError(err error) *indexer.Error {
 	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact("the site could not be reached: " + clip(err.Error(), 200))}
 }
 
-func statusError(code int) *indexer.Error {
+// statusError says what a status means for what the request was for. Only a
+// 401 to a login's own request is about the credentials; a refusal of a
+// search backs the source off; a refusal of a release file is that release's.
+func statusError(code int, p purpose) *indexer.Error {
 	switch {
 	case code < 400:
 		return nil
-	case code == 401 || code == 403:
-		return &indexer.Error{Kind: indexer.KindCredentials, Msg: fmt.Sprintf("the site refused access (HTTP %d)", code)}
 	case code == 429:
 		return &indexer.Error{Kind: indexer.KindRateLimited, Msg: "the site is limiting requests (HTTP 429)"}
 	case code >= 500:
 		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: fmt.Sprintf("the site answered HTTP %d", code)}
+	case p == forFile:
+		return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the site refused this release's file (HTTP %d)", code)}
+	case code == 401 && p == forLogin:
+		return &indexer.Error{Kind: indexer.KindCredentials, Msg: "the site refused the login (HTTP 401)"}
+	case code == 401 || code == 403:
+		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: fmt.Sprintf("the site refused access (HTTP %d) — backing off", code)}
 	}
 	return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the site answered HTTP %d", code)}
+}
+
+var titleRE = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
+// waitingTitles are what the title of a page says that is the site waiting,
+// checking or in maintenance rather than answering.
+var waitingTitles = []string{
+	"one moment", "just a moment", "please wait", "maintenance", "temporarily unavailable", "service unavailable",
+	"be right back", "we'll be back", "under construction", "checking your browser", "ddos protection",
+	"attention required", "site is down",
+}
+
+// interstitial reports whether an answer is a page the site shows instead of
+// its own while it waits, checks or is in maintenance, and its title.
+func interstitial(body []byte) (string, bool) {
+	head := body
+	if len(head) > 16<<10 {
+		head = head[:16<<10]
+	}
+	m := titleRE.FindSubmatch(head)
+	if m == nil {
+		return "", false
+	}
+	title := strings.ToLower(normalizeSpace(html.UnescapeString(string(m[1]))))
+	for _, w := range waitingTitles {
+		if strings.Contains(title, w) {
+			return normalizeSpace(html.UnescapeString(string(m[1]))), true
+		}
+	}
+	return "", false
 }
 
 // challengeMarks are what the pages of the common bot challenges carry.

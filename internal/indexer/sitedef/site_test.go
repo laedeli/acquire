@@ -454,13 +454,24 @@ func TestTrackerLoginFailureSaysWhatTheSiteSaidWithoutThePassword(t *testing.T) 
 	settings := trackerSettings()
 	settings["password"] = "wrong-Password-99"
 	site := newTestSite(t, defFor(t, trackerDefinition, srv.URL), srv.URL, settings)
-	_, err := site.Search(context.Background(), indexer.Query{Kind: "search"})
-	if err == nil || indexer.KindOf(err) != indexer.KindCredentials {
-		t.Fatalf("err = %v", err)
-	}
-	if !strings.HasPrefix(err.Error(), LoginFailed) || !strings.Contains(err.Error(), "Wrong password for alice") ||
-		strings.Contains(err.Error(), "wrong-Password-99") {
-		t.Fatalf("message: %s", err)
+	// The first refusals back the source off; the third in a row turns it
+	// off, naming the settings to check.
+	for i := 1; i <= 3; i++ {
+		_, err := site.Search(context.Background(), indexer.Query{Kind: "search"})
+		want := indexer.KindUnavailable
+		if i == 3 {
+			want = indexer.KindCredentials
+		}
+		if err == nil || indexer.KindOf(err) != want {
+			t.Fatalf("login %d: %v (kind %v)", i, err, indexer.KindOf(err))
+		}
+		if !strings.HasPrefix(err.Error(), LoginFailed) || !strings.Contains(err.Error(), "Wrong password for alice") ||
+			strings.Contains(err.Error(), "wrong-Password-99") {
+			t.Fatalf("message: %s", err)
+		}
+		if i == 3 && !strings.Contains(err.Error(), "3 times in a row") || i == 3 && !strings.Contains(err.Error(), "check the settings username and password") {
+			t.Fatalf("third: %s", err)
+		}
 	}
 	if ts.logins != 0 || site.LoggedIn() {
 		t.Fatal("logged in with a wrong password")
@@ -683,8 +694,11 @@ func TestJSONAPIWithAnAPIKey(t *testing.T) {
 	}
 	// A wrong key fails the login, which is the API refusing it.
 	bad := newTestSite(t, defFor(t, apiDefinition, srv.URL), srv.URL, map[string]string{"apikey": "wrong-key-0000"})
-	_, err = bad.Search(ctx, indexer.Query{Kind: "search"})
-	if indexer.KindOf(err) != indexer.KindCredentials || !strings.HasPrefix(err.Error(), LoginFailed) || strings.Contains(err.Error(), "wrong-key-0000") {
+	for i := 0; i < 3; i++ {
+		_, err = bad.Search(ctx, indexer.Query{Kind: "search"})
+	}
+	if indexer.KindOf(err) != indexer.KindCredentials || !strings.HasPrefix(err.Error(), LoginFailed) || strings.Contains(err.Error(), "wrong-key-0000") ||
+		!strings.Contains(err.Error(), "check the setting apikey") {
 		t.Fatalf("wrong key: %v", err)
 	}
 }

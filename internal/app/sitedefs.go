@@ -814,9 +814,9 @@ func (s *Service) fetchDefinitionRelease(ctx context.Context, site *sitedef.Site
 		}
 	case "usenet":
 	default:
-		// Typically a page where the file should be: the site's, not the
-		// release's.
-		return fetched{}, unavailable{error: errors.New("the release link did not return a .torrent file")}
+		// Something else where the file should be: this release's link is
+		// broken, the source is not.
+		return fetched{}, badRelease{errors.New("the release link did not return a .torrent file")}
 	}
 	name := p.Name
 	if name == "" {

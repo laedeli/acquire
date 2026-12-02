@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -491,8 +492,23 @@ func TestDefinitionSourcesFailingOneByOne(t *testing.T) {
 	if s := states["walled"]; s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "bot challenge") || s.Health.BackoffUntil == nil {
 		t.Fatalf("walled: %+v", s.Health)
 	}
-	if s := states["locked"]; s.Enabled || s.Health.State != "login" || !strings.HasPrefix(s.Health.Detail, sitedef.LoginFailed) ||
-		!strings.Contains(s.Health.Detail, "Login failed for alice") || !strings.HasSuffix(s.Health.Detail, "disabled until its settings are fixed") {
+	// One refused login backs it off; three in a row turn it off, naming
+	// the settings to check.
+	if s := states["locked"]; !s.Enabled || s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "logging in failed (1 of 3") {
+		t.Fatalf("locked after one login: %+v %+v", s.Enabled, s.Health)
+	}
+	for i := 0; i < 2; i++ {
+		if res, err := svc.TestStoredSource(ctx, l.ID); err != nil || res.Login != "failed" {
+			t.Fatalf("test %d: %+v %v", i, res, err)
+		}
+	}
+	list, _ = svc.ListSources(ctx)
+	for _, s := range list.Sources {
+		states[s.Name] = s
+	}
+	if s := states["locked"]; s.Enabled || s.Health.State != "login" || !strings.HasPrefix(s.Health.Detail, sitedef.LoginFailed+" 3 times in a row") ||
+		!strings.Contains(s.Health.Detail, "Login failed for alice") || !strings.Contains(s.Health.Detail, "check the settings username and password") ||
+		!strings.HasSuffix(s.Health.Detail, "disabled until its settings are fixed") {
 		t.Fatalf("locked: %+v %+v", s.Enabled, s.Health)
 	}
 	noSecrets(t, "the locked source", states["locked"])
@@ -700,4 +716,81 @@ func TestARequestNotSentIsNotTheSourcesFailure(t *testing.T) {
 	if ix, _ := svc.st.GetIndexer(ctx, created.ID); ix.Failures != 0 || ix.BackoffUntil != nil || ix.LastError != "" {
 		t.Fatalf("a request not sent was counted: %+v", ix)
 	}
+}
+
+// One release's file failing — refused, gone, a waiting page — never turns
+// its source off: the release is rejected, or the source backs off.
+func TestOneReleaseNeverTurnsItsSourceOff(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		h    func(w http.ResponseWriter)
+	}{
+		{"403 download limit", func(w http.ResponseWriter) {
+			http.Error(w, "You have reached your daily download limit", http.StatusForbidden)
+		}},
+		{"200 html torrent gone", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, "<html><body>Torrent not found.</body></html>")
+		}},
+		{"200 waiting page", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><head><title>One moment, please...</title></head><body><script>/* check */</script></body></html>`)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc := definitionService(t, &fakeGateway{})
+			ctx := context.Background()
+			tracker := newFakeTracker()
+			inner := tracker.serve(t)
+			outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/download.php" && r.URL.Query().Get("id") == "1" {
+					c.h(w)
+					return
+				}
+				proxyTo(w, r, inner.URL)
+			}))
+			defer outer.Close()
+			created, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(outer.URL), Settings: siteSettings()}, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, err := svc.Search(ctx, "Sample Show S01E01", nil)
+			if err != nil || len(found.Candidates) == 0 {
+				t.Fatalf("search: %+v %v", found, err)
+			}
+			if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_one", Title: "Sample Show", MediaType: "movie"}); err != nil {
+				t.Fatal(err)
+			}
+			err = svc.GrabCandidate(ctx, "w_one", found.Candidates[0])
+			if err == nil {
+				t.Fatal("the grab went through")
+			}
+			ix, _ := svc.st.GetIndexer(ctx, created.ID)
+			if !ix.Enabled {
+				t.Fatalf("one release turned the source off: %q", ix.LastError)
+			}
+		})
+	}
+}
+
+// proxyTo answers a request with what base answers it.
+func proxyTo(w http.ResponseWriter, r *http.Request, base string) {
+	req, _ := http.NewRequestWithContext(r.Context(), r.Method, base+r.URL.RequestURI(), r.Body)
+	req.Header = r.Header.Clone()
+	resp, err := (&http.Transport{}).RoundTrip(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	for k, vs := range resp.Header {
+		for _, v := range vs {
+			w.Header().Add(k, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }

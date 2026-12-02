@@ -1,12 +1,16 @@
 package sitedef
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"golang.org/x/net/html"
 
 	"github.com/laedeli/acquire/internal/indexer"
 )
@@ -43,7 +47,9 @@ func (s *Site) Download(ctx context.Context, link string) (_ Payload, err error)
 		}
 		p, out, err = s.downloadOnce(ctx, link)
 		if out {
-			return Payload{}, s.loginError("the site still asks to log in for the release file")
+			// Logged in afresh, and still a page where the file should be:
+			// the release's, not the settings'.
+			return Payload{}, &indexer.Error{Kind: indexer.KindOther, Msg: "the site answered the release's link with a page, not a file, after a new login"}
 		}
 	}
 	if err != nil {
@@ -86,7 +92,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	if d != nil && d.InfoHash != nil {
 		page := before
 		if page == nil || !d.InfoHash.UseBeforeResponse {
-			a, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true}, maxPageBytes, false)
+			a, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
 			if err != nil {
 				return Payload{}, false, err
 			}
@@ -95,7 +101,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 		return s.magnetFrom(page, v)
 	}
 	if d != nil && len(d.Selectors) > 0 {
-		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true}, maxPageBytes, false)
+		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
 		if err != nil {
 			return Payload{}, false, err
 		}
@@ -129,7 +135,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	if d != nil && strings.EqualFold(d.Method, "post") {
 		method = http.MethodPost
 	}
-	r := request{method: method, url: link, headers: hdr, follow: true}
+	r := request{method: method, url: link, headers: hdr, follow: true, purpose: forFile}
 	if method == http.MethodPost {
 		u, err := url.Parse(link)
 		if err == nil {
@@ -146,10 +152,25 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	if err != nil {
 		return Payload{}, false, err
 	}
-	if isPage(a) && s.def.HasLogin() {
-		if doc, err := parseHTML(s.decode(a.body)); err == nil && s.loggedOut(a, doc) {
+	if isFile(a.body) {
+		return Payload{Body: a.body, Name: fileName(a)}, false, nil
+	}
+	if m := magnetIn(a.body); m != "" {
+		return Payload{Magnet: m}, false, nil
+	}
+	if isPage(a) {
+		doc, err := parseHTML(s.decode(a.body))
+		if err == nil && s.def.HasLogin() && (a.moved || loginForm(doc)) {
+			// Sent elsewhere, or to a login form: the session is gone.
 			return Payload{}, true, nil
 		}
+		what := "a page"
+		if t := titleRE.FindSubmatch(a.body); t != nil {
+			what = fmt.Sprintf("a page (%q)", clip(normalizeSpace(string(t[1])), 60))
+		} else if err == nil {
+			what = fmt.Sprintf("a page (%q)", clip(normalizeSpace(textOf(doc)), 60))
+		}
+		return Payload{}, false, &indexer.Error{Kind: indexer.KindOther, Msg: "the site answered this release's link with " + what + ", not a file"}
 	}
 	return Payload{Body: a.body, Name: fileName(a)}, false, nil
 }
@@ -159,7 +180,7 @@ func (s *Site) before(ctx context.Context, link string, v *Vars, hdr http.Header
 	b := s.def.Download.Before
 	path := b.Path
 	if b.PathSelector != nil {
-		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true}, maxPageBytes, false)
+		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
 		if err != nil {
 			return nil, false, err
 		}
@@ -235,6 +256,34 @@ func downloadURI(link string) *DownloadURI {
 		}
 	}
 	return d
+}
+
+// isFile reports whether a body is a release file: a .torrent (a bencoded
+// dictionary: d, then a length-prefixed key such as 8:announce or 4:info) or
+// an NZB.
+func isFile(b []byte) bool {
+	t := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if len(t) > 2 && t[0] == 'd' && t[1] >= '1' && t[1] <= '9' {
+		if i := bytes.IndexByte(t[:min(len(t), 8)], ':'); i > 1 {
+			return true
+		}
+	}
+	return bytes.Contains(bytes.ToLower(t[:min(len(t), 4096)]), []byte("<nzb"))
+}
+
+// magnetIn is a magnet a body is, or "".
+func magnetIn(b []byte) string {
+	t := strings.TrimSpace(string(b[:min(len(b), 64<<10)]))
+	if strings.HasPrefix(strings.ToLower(t), "magnet:?") && !strings.ContainsAny(t, " \n<") {
+		return t
+	}
+	return ""
+}
+
+// loginForm reports whether a page asks for a password.
+func loginForm(doc *html.Node) bool {
+	n, _ := queryFirst(doc, `input[type="password" i]`)
+	return n != nil
 }
 
 // isPage reports whether an answer is a web page rather than a file.

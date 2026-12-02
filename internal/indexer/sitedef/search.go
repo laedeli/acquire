@@ -42,10 +42,13 @@ func (s *Site) Search(ctx context.Context, q indexer.Query) (_ []Row, err error)
 		}
 		rows, out, err = s.searchOnce(ctx, q)
 		if out {
+			// The login itself succeeded — its test page showed a session
+			// —, so this says nothing of the settings: the site, or the
+			// definition's test, is off.
 			s.mu.Lock()
 			s.loggedIn = false
 			s.mu.Unlock()
-			return nil, s.loginError("the site still asks to log in right after a new login")
+			return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the site's search page shows no session right after a login that succeeded — backing off"}
 		}
 	}
 	return rows, err

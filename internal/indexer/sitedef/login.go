@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -11,15 +12,88 @@ import (
 	"github.com/laedeli/acquire/internal/indexer"
 )
 
-// LoginFailed starts the message of every login that did not open a session:
-// the source's state reads it as "logging in failed".
-const LoginFailed = "logging in failed: "
+// LoginFailed starts the message of every login the site refused: the
+// source's state reads it as "logging in failed".
+const LoginFailed = "logging in failed"
 
-// loginError is a login that did not work. It counts as rejected
-// credentials: the source is turned off until someone fixes its settings, as
-// trying again and again only gets an account locked.
-func (s *Site) loginError(format string, args ...any) error {
-	return &indexer.Error{Kind: indexer.KindCredentials, Msg: s.Redact(LoginFailed + fmt.Sprintf(format, args...))}
+// loginStrikes is how many logins in a row the site must refuse before the
+// source is turned off: one refusal may be the site's hiccup; several are the
+// settings, and more only get an account locked.
+const loginStrikes = 3
+
+// loginFailed is a login the site refused, explicitly: the definition's error
+// selector matched its answer, its test page shows no session right after
+// it, it answered the login request 401, or the settings it needs are not
+// there. The first ones back the source off; the third in a row is rejected
+// credentials, which turns it off, saying which settings to check.
+func (s *Site) loginFailed(format string, args ...any) error {
+	why := fmt.Sprintf(format, args...)
+	s.mu.Lock()
+	s.loginFails++
+	n := s.loginFails
+	s.mu.Unlock()
+	if n >= loginStrikes {
+		return &indexer.Error{Kind: indexer.KindCredentials, Msg: s.Redact(fmt.Sprintf("%s %d times in a row: %s — check the %s",
+			LoginFailed, n, why, s.loginSettingsWords()))}
+	}
+	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact(fmt.Sprintf("%s (%d of %d before the source is turned off): %s — backing off",
+		LoginFailed, n, loginStrikes, why))}
+}
+
+// loginTrouble is a login that could not be tried: the login page is not
+// what the definition expects (no form, a value missing) — the site is down,
+// in maintenance or changed. It backs the source off; it says nothing of the
+// settings.
+func (s *Site) loginTrouble(format string, args ...any) error {
+	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact("the site's login could not be used: " + fmt.Sprintf(format, args...) + " — backing off")}
+}
+
+// definitionFault is a login the definition itself cannot build (a template
+// that fails): recorded, nothing to back off from.
+func (s *Site) definitionFault(err error) error {
+	return &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact("the definition's login: " + err.Error())}
+}
+
+var configRef = regexp.MustCompile(`\.Config\.([A-Za-z0-9_-]+)|index \.Config "([^"]+)"`)
+
+// loginSettingsWords names the settings a login sends, for a message: "the
+// settings username and password".
+func (s *Site) loginSettingsWords() string {
+	var texts []string
+	l := s.def.Login
+	for _, kv := range l.Inputs {
+		texts = append(texts, kv.Value)
+	}
+	texts = append(texts, l.Cookies...)
+	hs := l.Headers
+	if len(hs) == 0 {
+		hs = s.def.Search.Headers
+	}
+	for _, h := range hs {
+		texts = append(texts, h.Values...)
+	}
+	known := map[string]bool{}
+	for _, st := range s.def.Settings {
+		known[st.Name] = true
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, t := range texts {
+		for _, m := range configRef.FindAllStringSubmatch(t, -1) {
+			n := m[1] + m[2]
+			if known[n] && !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	switch len(names) {
+	case 0:
+		return "source's settings"
+	case 1:
+		return "setting " + names[0]
+	}
+	return "settings " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // lockLogin waits for the login under way, if any, as long as ctx lets it.
@@ -90,33 +164,33 @@ func (s *Site) login(ctx context.Context) error {
 	l := s.def.Login
 	v := newVars(s.config)
 	if err := s.setCookies(l.Cookies); err != nil {
-		return s.loginError("%v", err)
+		return s.definitionFault(err)
 	}
 	hdr, err := headers(s.loginHeaders(), v)
 	if err != nil {
-		return s.loginError("%v", err)
+		return s.definitionFault(err)
 	}
 	var landing *answer
 	switch strings.ToLower(l.Method) {
 	case "cookie":
 		cookie, err := render(inputOr(l.Inputs, "cookie"), v)
 		if err != nil {
-			return s.loginError("%v", err)
+			return s.definitionFault(err)
 		}
 		if strings.TrimSpace(cookie) == "" {
-			return s.loginError("no cookie is set — copy one from a browser that is logged in to the site")
+			return s.loginFailed("no cookie is set — copy one from a browser that is logged in to the site")
 		}
 		if err := s.setCookies(strings.Split(cookie, ";")); err != nil {
-			return s.loginError("%v", err)
+			return s.loginFailed("%v", err)
 		}
 	case "post", "get":
 		q, err := s.query(l.Inputs, v, true, "")
 		if err != nil {
-			return s.loginError("%v", err)
+			return s.definitionFault(err)
 		}
-		r := request{method: http.MethodPost, url: s.resolve(l.Path), form: q, headers: hdr, follow: true}
+		r := request{method: http.MethodPost, url: s.resolve(l.Path), form: q, headers: hdr, follow: true, purpose: forLogin}
 		if strings.EqualFold(l.Method, "get") {
-			r = request{method: http.MethodGet, url: withQuery(s.resolve(l.Path), q), headers: hdr, follow: true}
+			r = request{method: http.MethodGet, url: withQuery(s.resolve(l.Path), q), headers: hdr, follow: true, purpose: forLogin}
 		}
 		landing, err = s.do(ctx, r, maxPageBytes, false)
 		if err != nil {
@@ -128,11 +202,11 @@ func (s *Site) login(ctx context.Context) error {
 			return err
 		}
 	default:
-		return s.loginError("the login method %q is not one the engine knows", l.Method)
+		return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the login method %q is not one the engine knows", l.Method)}
 	}
 	if landing != nil {
 		if msg, failed := s.errorOn(landing, l.Error, v); failed {
-			return s.loginError("the site says: %s", msg)
+			return s.loginFailed("the site says: %s", msg)
 		}
 	}
 	if err := s.testLogin(ctx, hdr); err != nil {
@@ -141,15 +215,17 @@ func (s *Site) login(ctx context.Context) error {
 	s.mu.Lock()
 	s.loggedIn = true
 	s.gen++
+	s.loginFails = 0
 	s.mu.Unlock()
 	return nil
 }
 
-// loginAnswerError says what a failed login request means: a refusal is a
-// login that failed; an outage or a challenge stays what it is.
+// loginAnswerError says what a failed login request means: a 401 to it is a
+// login the site refused; a refusal of another kind, an outage or a challenge
+// stays what it is.
 func (s *Site) loginAnswerError(err error) error {
 	if indexer.KindOf(err) == indexer.KindCredentials {
-		return s.loginError("%s", err.Error())
+		return s.loginFailed("%s", err.Error())
 	}
 	return err
 }
@@ -191,13 +267,13 @@ func (s *Site) setCookies(pairs []string) error {
 // formLogin fills in the login page's form and sends it.
 func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer, error) {
 	l := s.def.Login
-	page, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(l.Path), headers: hdr, follow: true}, maxPageBytes, false)
+	page, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(l.Path), headers: hdr, follow: true, purpose: forLogin}, maxPageBytes, false)
 	if err != nil {
 		return nil, s.loginAnswerError(err)
 	}
 	doc, err := parseHTML(page.body)
 	if err != nil {
-		return nil, s.loginError("the login page could not be read")
+		return nil, s.loginTrouble("the login page could not be read")
 	}
 	formSel := l.Form
 	if formSel == "" {
@@ -205,16 +281,16 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	}
 	form, err := queryFirst(doc, formSel)
 	if err != nil {
-		return nil, s.loginError("%v", err)
+		return nil, s.definitionFault(err)
 	}
 	if form == nil {
-		return nil, s.loginError("the login page has no form %q", formSel)
+		return nil, s.loginTrouble("the login page has no form %q", formSel)
 	}
 	fields := formFields(form)
 	for _, si := range l.SelectorInputs {
 		val, found, err := htmlValue(doc, &si.Block, v)
 		if err != nil || (!found && !si.Block.Optional) {
-			return nil, s.loginError("the login page has no value for %s", si.Name)
+			return nil, s.loginTrouble("the login page has no value for %s", si.Name)
 		}
 		fields = fields.set(si.Name, val)
 	}
@@ -222,14 +298,14 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	for _, si := range l.GetSelectorInputs {
 		val, found, err := htmlValue(doc, &si.Block, v)
 		if err != nil || (!found && !si.Block.Optional) {
-			return nil, s.loginError("the login page has no value for %s", si.Name)
+			return nil, s.loginTrouble("the login page has no value for %s", si.Name)
 		}
 		getFields = getFields.set(si.Name, val)
 	}
 	for _, kv := range l.Inputs {
 		val, err := render(kv.Value, v)
 		if err != nil {
-			return nil, s.loginError("%v", err)
+			return nil, s.definitionFault(err)
 		}
 		fields = fields.set(kv.Key, val)
 	}
@@ -248,9 +324,9 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	getQ, _ := s.query(getFields, nil, true, "")
 	target = withQuery(target, getQ)
 	method, _ := attrOf(form, "method")
-	r := request{method: http.MethodPost, url: target, form: body, headers: hdr, follow: true}
+	r := request{method: http.MethodPost, url: target, form: body, headers: hdr, follow: true, purpose: forLogin}
 	if strings.EqualFold(strings.TrimSpace(method), "get") {
-		r = request{method: http.MethodGet, url: withQuery(target, body), headers: hdr, follow: true}
+		r = request{method: http.MethodGet, url: withQuery(target, body), headers: hdr, follow: true, purpose: forLogin}
 	}
 	landing, err := s.do(ctx, r, maxPageBytes, false)
 	if err != nil {
@@ -382,32 +458,32 @@ func (s *Site) testLogin(ctx context.Context, hdr http.Header) error {
 	if t == nil || t.Path == "" {
 		return nil
 	}
-	a, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(t.Path), headers: hdr}, maxPageBytes, false)
+	a, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(t.Path), headers: hdr, purpose: forLogin}, maxPageBytes, false)
 	if err != nil {
 		return s.loginAnswerError(err)
 	}
 	if a.redirect {
 		if strings.EqualFold(s.def.Login.Method, "cookie") {
-			return s.loginError("the cookie does not open a session (the site sends its pages to another) — copy a fresh one from a browser")
+			return s.loginFailed("the cookie does not open a session (the site sends its pages to another) — copy a fresh one from a browser")
 		}
-		return s.loginError("the site still sends its pages elsewhere after logging in — check the username and password")
+		return s.loginFailed("the site still sends its pages elsewhere after logging in")
 	}
 	if t.Selector == "" {
 		return nil
 	}
 	doc, err := parseHTML(a.body)
 	if err != nil {
-		return s.loginError("the test page could not be read")
+		return s.loginTrouble("the test page could not be read")
 	}
 	hit, err := queryFirst(doc, t.Selector)
 	if err != nil {
-		return s.loginError("%v", err)
+		return s.definitionFault(err)
 	}
 	if hit == nil {
 		if strings.EqualFold(s.def.Login.Method, "cookie") {
-			return s.loginError("the cookie does not open a session — copy a fresh one from a browser")
+			return s.loginFailed("the cookie does not open a session — copy a fresh one from a browser")
 		}
-		return s.loginError("the site does not show a logged-in page — check the username and password")
+		return s.loginFailed("the site does not show a logged-in page")
 	}
 	return nil
 }
