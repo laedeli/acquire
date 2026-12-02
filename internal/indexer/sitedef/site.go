@@ -309,6 +309,11 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 	if err != nil {
 		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the definition built an address that is not valid"}
 	}
+	if len(r.headers) > 0 && !s.sameSite(r.url) {
+		// The definition's headers carry what the site is asked with — an
+		// API key among them: never to another address.
+		r.headers = nil
+	}
 	req.Header.Set("User-Agent", s.ua)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json,application/xml;q=0.9,*/*;q=0.8")
 	if method == http.MethodPost {
@@ -490,9 +495,18 @@ func headers(h Headers, v *Vars) (http.Header, error) {
 	return out, nil
 }
 
-// sameSite reports whether a link is on the site's own host: the definition's
-// headers (an API key among them) go to no other.
+// sameSite reports whether a link is on the site's own host or one of its
+// subdomains (an API at api. of it, say): the definition's headers — an API
+// key among them — go to no other.
 func (s *Site) sameSite(link string) bool {
 	u, err := url.Parse(link)
-	return err == nil && strings.EqualFold(u.Host, s.link.Host)
+	if err != nil {
+		return false
+	}
+	a := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	b := strings.TrimPrefix(strings.ToLower(s.link.Hostname()), "www.")
+	if u.Port() != s.link.Port() && (a == b) {
+		return false
+	}
+	return a == b || strings.HasSuffix(a, "."+b)
 }

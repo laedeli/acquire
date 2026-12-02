@@ -661,6 +661,19 @@ func TestJSONAPIWithAnAPIKey(t *testing.T) {
 	if err != nil || string(p.Body) != torrentBody {
 		t.Fatalf("download: %v", err)
 	}
+	// The key in the definition's header goes to the site alone, never to a
+	// file elsewhere.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "a header reached another host", http.StatusTeapot)
+			return
+		}
+		fmt.Fprint(w, torrentBody)
+	}))
+	defer other.Close()
+	if p, err := site.Download(ctx, strings.Replace(other.URL, "127.0.0.1", "localhost", 1)+"/file.torrent"); err != nil || string(p.Body) != torrentBody {
+		t.Fatalf("download elsewhere: %v", err)
+	}
 	// Nothing found is nothing, not an error.
 	none, err := site.Search(ctx, indexer.Query{Kind: "search", Term: "nothing"})
 	if err != nil || len(none) != 0 {
@@ -970,5 +983,23 @@ func TestPaceSpacesRequestsToOneHost(t *testing.T) {
 	_ = pace(ctx, "pace2.test", time.Hour)
 	if err := pace(cctx, "pace2.test", time.Hour); err == nil {
 		t.Fatal("a cancelled wait went on")
+	}
+}
+
+func TestSameSite(t *testing.T) {
+	s := &Site{}
+	s.link, _ = url.Parse("https://www.site.test/tracker/")
+	for link, want := range map[string]bool{
+		"https://www.site.test/x":      true,
+		"https://site.test/x":          true,
+		"https://api.site.test/v1":     true,
+		"https://othersite.test/x":     false,
+		"https://site.test.other/x":    false,
+		"https://www.site.test:8443/x": false,
+		"magnet:?xt=urn:btih:00":       false,
+	} {
+		if got := s.sameSite(link); got != want {
+			t.Errorf("sameSite(%s) = %v", link, got)
+		}
 	}
 }
