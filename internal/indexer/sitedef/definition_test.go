@@ -244,9 +244,13 @@ func TestCapsAndCategories(t *testing.T) {
 
 func TestIsSecret(t *testing.T) {
 	secret := []Setting{{Name: "password", Type: "password"}, {Name: "cookie", Type: "text"}, {Name: "apikey", Type: "text"},
-		{Name: "passkey", Type: "text"}, {Name: "rsskey", Type: "text"}, {Name: "pid", Type: "text"}, {Name: "token", Type: "text"}}
-	plain := []Setting{{Name: "username", Type: "text"}, {Name: "sort", Type: "select"}, {Name: "freeleech", Type: "checkbox"},
-		{Name: "apikey", Type: "checkbox"}, {Name: "info_key", Type: "info"}}
+		{Name: "passkey", Type: "text"}, {Name: "rsskey", Type: "text"}, {Name: "pid", Type: "text"}, {Name: "token", Type: "text"},
+		// A name that does not say is a secret: a pin, a code, a word.
+		{Name: "pin", Type: "text"}, {Name: "2facode", Type: "text"}, {Name: "staffpass", Type: "text"}, {Name: "csrf_token", Type: "text"},
+		{Name: "phrase", Type: "text"}, {Name: "username", Type: "password"}}
+	plain := []Setting{{Name: "username", Type: "text"}, {Name: "User", Type: "text"}, {Name: "email", Type: "text"},
+		{Name: "api-url", Type: "text"}, {Name: "apiurl", Type: "text"}, {Name: "uploader", Type: "text"}, {Name: "sub_lang", Type: "text"},
+		{Name: "sort", Type: "select"}, {Name: "freeleech", Type: "checkbox"}, {Name: "apikey", Type: "checkbox"}, {Name: "info_key", Type: "info"}}
 	for _, s := range secret {
 		if !IsSecret(s) {
 			t.Errorf("%+v is not secret", s)

@@ -569,20 +569,26 @@ func (d *Definition) Paged() bool { return d.paged }
 // HasLogin reports whether a session must be opened before searching.
 func (d *Definition) HasLogin() bool { return d.Login != nil && d.Login.Method != "" }
 
-// IsSecret reports whether a setting holds a credential: a password field, or
-// a text field named like a key, a cookie, a passkey, a token or a password.
-// A secret is stored encrypted and never shown again.
+// plainSettings are the names of text settings that are plainly no
+// credential: an account's name, a site's address, a sort order, a language.
+var plainSettings = map[string]bool{
+	"username": true, "user": true, "user_name": true, "login": true, "email": true, "mail": true,
+	"sort": true, "order": true, "type": true, "category": true, "cat": true, "freeleech": true,
+	"apiurl": true, "api_url": true, "url": true, "uploader": true, "useragent": true, "thankyou": true,
+	"lang": true, "language": true, "sub_lang": true, "audio_lang": true, "fansub_lang": true,
+	"group": true, "group_id": true,
+}
+
+// IsSecret reports whether a setting holds a credential: every password and
+// text field but the few plainly no credential (plainSettings) — a name that
+// does not say is taken for a secret. A checkbox or a select holds a choice,
+// never a secret. A secret is stored encrypted and never shown again.
 func IsSecret(st Setting) bool {
 	switch st.Type {
 	case "password":
 		return true
 	case "text":
-		n := strings.ToLower(st.Name)
-		for _, w := range []string{"pass", "key", "cookie", "token", "secret", "pid", "auth", "2fa", "otp", "session", "hash"} {
-			if strings.Contains(n, w) {
-				return true
-			}
-		}
+		return !plainSettings[strings.ReplaceAll(strings.ToLower(strings.TrimSpace(st.Name)), "-", "_")]
 	}
 	return false
 }
