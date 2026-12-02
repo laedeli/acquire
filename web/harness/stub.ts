@@ -119,11 +119,35 @@ const CLIENTS: ClientStatus[] = [
 
 function sources(): SourceList {
   const source = (id: number, name: string, protocol: Source['protocol'], more: Partial<Source> = {}): Source => ({
-    id, name, protocol, baseUrl: `https://${name}.example`, apiPath: '/api', apiKey: { set: true, updatedAt: iso(NOW - 40 * DAY) },
+    id, kind: 'newznab', name, protocol, baseUrl: `https://${name}.example`, apiPath: '/api', apiKey: { set: true, updatedAt: iso(NOW - 40 * DAY) },
     categories: { movie: [2000], tv: [5000] }, priority: id * 10, enabled: true, queryLimitDay: id === 1 ? 500 : null, grabLimitDay: id === 1 ? 50 : null,
-    usage: { queries: 120 - id * 30, grabs: 9 - id * 2 }, caps: null, capsAt: iso(NOW - 2 * DAY),
+    usage: { queries: Math.max(0, 120 - id * 30), grabs: Math.max(0, 9 - id * 2) }, caps: null, capsAt: iso(NOW - 2 * DAY),
     health: { state: 'ok', failures: 0, backoffUntil: null, lastError: '' }, revision: 3, createdAt: iso(NOW - 90 * DAY), updatedAt: iso(NOW - 40 * DAY), ...more,
   })
+  // A site searched by a site definition: its settings form, a secret said to be stored, never shown.
+  const site = (id: number, name: string, more: Partial<Source> = {}, cannotRun?: string): Source =>
+    source(id, name, 'torrent', {
+      kind: 'definition', apiPath: '', apiKey: { set: false, updatedAt: null }, baseUrl: `https://${name}.example/`,
+      caps: {
+        server: { title: name }, limits: {}, search: { available: true, params: ['q'] },
+        tvSearch: { available: true, params: ['q', 'season', 'ep'] }, movieSearch: { available: true, params: ['q', 'imdbid'] },
+        categories: [{ id: 2000, name: 'Movies', subcats: [{ id: 2040, name: 'Movies/HD' }] }, { id: 5000, name: 'TV', subcats: [{ id: 5040, name: 'TV/HD' }] }],
+      },
+      definition: {
+        id: name, name, description: 'an invented site', type: 'private', language: 'en-US',
+        links: [`https://${name}.example/`, `https://${name}-mirror.example/`], link: `https://${name}.example/`, login: 'form',
+        settings: [
+          { name: 'username', label: 'Username', type: 'text', secret: false, value: 'someone', set: true },
+          { name: 'password', label: 'Password', type: 'password', secret: true, set: true, updatedAt: iso(NOW - 10 * DAY) },
+          { name: 'freeleech', label: 'Search freeleech only', type: 'checkbox', default: 'false', secret: false, value: 'false', set: false },
+          { name: 'sort', label: 'Sort requested from site', type: 'select', default: 'added', secret: false, value: 'added', set: false,
+            options: [{ value: 'added', label: 'newest first' }, { value: 'seeders', label: 'most seeded first' }] },
+          { name: 'info_activity', label: 'Account inactivity', type: 'info', default: 'Log in to the site <b>once a month</b> to keep the account.', secret: false, set: false },
+        ],
+        ...(cannotRun ? { cannotRun, reasons: [cannotRun] } : {}),
+      },
+      ...more,
+    })
   return {
     keyConfigured: true,
     sources: [
@@ -131,6 +155,20 @@ function sources(): SourceList {
       source(2, 'source-b', 'usenet'),
       source(3, 'source-c', 'torrent', {
         health: { state: 'backoff', failures: 3, backoffUntil: iso(NOW + 2 * HOUR), lastError: 'HTTP 429: too many requests' },
+      }),
+      site(4, 'site-d'),
+      site(5, 'site-e', {
+        enabled: false,
+        health: { state: 'login', detail: 'logging in failed: the site says: wrong password — disabled until its settings are fixed', failures: 1, backoffUntil: null,
+          lastError: 'logging in failed: the site says: wrong password — disabled until its settings are fixed' },
+      }),
+      site(6, 'site-f', {
+        enabled: false,
+        health: { state: 'cannot-run', detail: 'cannot run here: its login asks for a captcha, which acquire does not solve', failures: 0, backoffUntil: null, lastError: '' },
+      }, 'its login asks for a captcha, which acquire does not solve'),
+      site(7, 'site-g', {
+        health: { state: 'backoff', failures: 1, backoffUntil: iso(NOW + HOUR),
+          lastError: 'the site answered with a bot challenge, which acquire does not pass — backing off' },
       }),
     ],
   }
@@ -237,6 +275,12 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     'PUT settings/search': (sent: object) => saved(api.searchSettings(), sent),
     'PUT settings/requests': (sent: object) => saved(api.requestSettings(), sent),
     'PUT settings/subtitles': (sent: object) => saved(api.subtitleSettings(), sent),
+    // a site definition added: the invented site's source, to fill in
+    'POST indexers/definitions': () => ({ ...sources().sources[3], id: 40, name: 'site-new', enabled: false }),
+    'POST indexers/test': () => ({
+      ok: true, items: 3, login: 'logged in', message: 'logged in; a search without keywords found 3 releases',
+      titles: ['Invented Show S01E01 1080p', 'Invented Show S01E02 1080p', 'Invented Film 2026 2160p'],
+    }),
   }
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 

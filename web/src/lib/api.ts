@@ -285,6 +285,8 @@ export interface Caps {
 
 export interface Source {
   id: number
+  /** newznab: a newznab or torznab API; definition: a site searched by a site definition. */
+  kind: 'newznab' | 'definition'
   name: string
   protocol: 'usenet' | 'torrent'
   baseUrl: string
@@ -300,15 +302,66 @@ export interface Source {
   caps: Caps | null
   capsAt: string | null
   health: {
-    state: 'ok' | 'backoff' | 'limit' | 'failing' | 'disabled' | 'key'
+    /** cannot-run and login are a definition source's: the engine does not run it, or its login failed. */
+    state: 'ok' | 'backoff' | 'limit' | 'failing' | 'disabled' | 'key' | 'cannot-run' | 'login'
     detail?: string
     failures: number
     backoffUntil: string | null
     lastError: string
   }
+  /** A definition source's definition: its links, its settings form, whether it runs. */
+  definition?: DefinitionView
   revision: number
   createdAt: string
   updatedAt: string
+}
+
+export interface DefinitionView {
+  id: string
+  name: string
+  description: string
+  type: string
+  language: string
+  links: string[]
+  /** The one of the links the source uses. */
+  link: string
+  /** How it logs in: none, form, post, get or cookie. */
+  login: string
+  settings: DefinitionSetting[]
+  /** Why the engine does not run it; absent when it does. */
+  cannotRun?: string
+  reasons?: string[]
+}
+
+/** One field of a definition's settings form. A secret's value is never sent: set says one is stored. */
+export interface DefinitionSetting {
+  name: string
+  label: string
+  type: 'text' | 'password' | 'checkbox' | 'select' | 'info' | 'info_cookie' | 'info_category_8000' | string
+  options?: { value: string; label: string }[]
+  default?: string
+  secret: boolean
+  value?: string
+  set: boolean
+  updatedAt?: string
+}
+
+/**
+ * A definition source as the console writes it. A setting omitted keeps its
+ * stored value, a string or a boolean sets it, {clear:true} removes it (a
+ * secret) or puts it back to its default.
+ */
+export interface DefinitionInput {
+  id?: number
+  definition?: string
+  name?: string
+  link?: string
+  settings?: Record<string, string | boolean | { clear: true }>
+  categories?: Categories
+  priority?: number
+  enabled?: boolean
+  queryLimitDay?: number | null
+  grabLimitDay?: number | null
 }
 
 export interface SourceList {
@@ -344,6 +397,10 @@ export interface SourceTestResult {
   items: number
   caps?: Caps
   capsError?: string
+  /** A definition source's: how its login went, the first titles found, what happened. */
+  login?: string
+  titles?: string[]
+  message?: string
 }
 
 export interface SearchSettings {
@@ -420,6 +477,8 @@ export class ApiError extends Error {
     public fields: Record<string, string> = {},
     /** A 409 that an admin may confirm, sending the write again with ?confirm=<this>. */
     public confirm?: string,
+    /** Why a site definition cannot be read (a 400), one reason each. */
+    public problems: string[] = [],
   ) {
     super(message)
   }
@@ -451,6 +510,11 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
       // A refusal an admin may confirm: its message, and what to confirm.
       const body = (await res.json().catch(() => ({}))) as { message?: string; confirm?: string }
       throw new ApiError(409, body.message || res.statusText, {}, body.confirm)
+    }
+    if (res.status === 400 && (res.headers.get('Content-Type') || '').includes('application/json')) {
+      // A site definition that cannot be read: every reason.
+      const body = (await res.json().catch(() => ({}))) as { error?: string; problems?: string[] }
+      throw new ApiError(400, body.error || res.statusText, {}, undefined, body.problems ?? [])
     }
     if (!res.ok) throw new ApiError(res.status, (await res.text()) || res.statusText)
     if (res.status === 204) return undefined as T
@@ -556,6 +620,18 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
       call<SourceTestResult>('indexers/test', { method: 'POST', body: JSON.stringify(src) }),
     /** Test a saved source as stored; the outcome becomes its health. */
     testStoredSource: (id: number) => call<SourceTestResult>('indexers/' + id + '/test', { method: 'POST' }),
+    /** Add a source from a site definition (its YAML in definition). */
+    createDefinitionSource: (src: DefinitionInput) =>
+      call<SourceWriteResult>('indexers/definitions', { method: 'POST', body: JSON.stringify(src) }),
+    updateDefinitionSource: (id: number, src: DefinitionInput, revision: number) =>
+      call<SourceWriteResult>('indexers/' + id, {
+        method: 'PUT',
+        headers: ifMatch(revision),
+        body: JSON.stringify(src),
+      }),
+    /** Test a definition source with the settings typed (with id, the stored secrets stand in for the ones not typed). */
+    testDefinitionSource: (src: DefinitionInput) =>
+      call<SourceTestResult>('indexers/test', { method: 'POST', body: JSON.stringify(src) }),
     searchSettings: () => call<SearchSettings>('settings/search'),
     /** Save the policy; confirm sends it again past a refusal an admin confirmed (ApiError.confirm). */
     saveSearchSettings: (s: SearchSettings, confirm = '') =>
