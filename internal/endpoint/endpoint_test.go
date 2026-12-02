@@ -214,12 +214,16 @@ func TestReadCapped(t *testing.T) {
 
 func TestRedact(t *testing.T) {
 	cases := map[string]string{
-		"https://idx.test/api?t=get&id=abc&apikey=SECRET":                        "https://idx.test/api?id=abc&t=get",
-		"https://idx.test/dl/1?r=SECRET&file=x.torrent":                          "https://idx.test/dl/1?file=x.torrent",
-		"https://idx.test/dl?PassKey=SECRET&token=SECRET2":                       "https://idx.test/dl",
-		"https://user:SECRET@idx.test/x":                                         "https://user@idx.test/x",
-		"https://idx.test/plain":                                                 "https://idx.test/plain",
-		"magnet:?xt=urn:btih:abc&tr=https%3A%2F%2Ft.test%2Fa%3Fpasskey%3DSECRET": "magnet:?tr=https%3A%2F%2Ft.test%2Fa&xt=urn%3Abtih%3Aabc",
+		"https://idx.test/api?t=get&id=abc&apikey=SECRET":                                                      "https://idx.test/api?id=abc&t=get",
+		"https://idx.test/dl/1?r=SECRET&file=x.torrent":                                                        "https://idx.test/dl/1?file=x.torrent",
+		"https://idx.test/dl?PassKey=SECRET&token=SECRET2":                                                     "https://idx.test/dl",
+		"https://user:SECRET@idx.test/x":                                                                       "https://user@idx.test/x",
+		"https://idx.test/plain":                                                                               "https://idx.test/plain",
+		"magnet:?xt=urn:btih:abc&tr=https%3A%2F%2Ft.test%2Fa%3Fpasskey%3DSECRET":                               "magnet:?xt=urn%3Abtih%3Aabc",
+		"magnet:?xt=urn:btih:abc&tr=https%3A%2F%2Ft.test%2FSECRET%2Fannounce":                                  "magnet:?xt=urn%3Abtih%3Aabc",
+		"https://idx.test/torrents.php?action=download&id=1&authkey=SECRET&torrent_pass=SECRET2":               "https://idx.test/torrents.php?action=download&id=1",
+		"https://idx.test/dl.php?id=1&pk=SECRET&uid=7":                                                         "https://idx.test/dl.php?id=1&uid=7",
+		"https://idx.test/dl?api_key=SECRET&key=SECRET&rsskey=SECRET&secret=SECRET&auth=SECRET&sid=SECRET&n=1": "https://idx.test/dl?n=1",
 	}
 	for in, want := range cases {
 		got := Redact(in)

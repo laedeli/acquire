@@ -297,13 +297,18 @@ func ReadCapped(r io.Reader, max int64) ([]byte, error) {
 }
 
 // credentialParams are query parameters that carry a search source's or a
-// tracker's credential.
-var credentialParams = map[string]bool{"apikey": true, "r": true, "passkey": true, "token": true}
+// tracker's credential, by the names sources and trackers give them.
+var credentialParams = map[string]bool{
+	"apikey": true, "api_key": true, "r": true, "passkey": true, "token": true, "authkey": true,
+	"torrent_pass": true, "pk": true, "key": true, "rsskey": true, "secret": true, "auth": true, "sid": true,
+}
 
 // Redact strips credentials from a link so it can be stored, logged or shown:
-// the apikey, r, passkey and token query parameters, and any password in the
-// user info. Tracker URLs inside a magnet are redacted the same way. A link
-// that does not parse is replaced entirely, since it cannot be shown safely.
+// the query parameters named like a key (apikey, api_key, r, passkey, token,
+// authkey, torrent_pass, pk, key, rsskey, secret, auth, sid), and any password
+// in the user info. A magnet loses its trackers (tr): their announce URLs
+// carry a passkey as often as not, and nothing shown needs them. A link that
+// does not parse is replaced entirely, since it cannot be shown safely.
 func Redact(raw string) string {
 	if raw == "" {
 		return ""
@@ -318,19 +323,10 @@ func Redact(raw string) string {
 		changed = true
 	}
 	q := u.Query()
-	for k, vs := range q {
-		if credentialParams[strings.ToLower(k)] {
+	for k := range q {
+		if credentialParams[strings.ToLower(k)] || (strings.EqualFold(u.Scheme, "magnet") && strings.EqualFold(k, "tr")) {
 			q.Del(k)
 			changed = true
-			continue
-		}
-		if strings.EqualFold(u.Scheme, "magnet") && strings.EqualFold(k, "tr") {
-			for i, v := range vs {
-				if r := Redact(v); r != v {
-					vs[i] = r
-					changed = true
-				}
-			}
 		}
 	}
 	if !changed {
