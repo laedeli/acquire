@@ -257,6 +257,8 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/api/indexers", s.listIndexers)
 		r.Post("/api/indexers", s.createIndexer)
 		r.Post("/api/indexers/test", s.testIndexer)
+		r.Post("/api/indexers/definitions", s.createDefinitionIndexer)
+		r.Get("/api/indexers/{id}", s.getIndexer)
 		r.Put("/api/indexers/{id}", s.updateIndexer)
 		r.Delete("/api/indexers/{id}", s.deleteIndexer)
 		r.Post("/api/indexers/{id}/test", s.testStoredIndexer)

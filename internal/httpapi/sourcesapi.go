@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -11,13 +14,22 @@ import (
 	"github.com/laedeli/acquire/internal/store"
 )
 
-// Search sources: the newznab and torznab endpoints acquire searches. Same
-// rules as the rest of the configuration API (configapi.go): admin-only,
-// If-Match revisions on writes, 422 field errors, write-only API keys.
+// Search sources: the newznab and torznab endpoints acquire searches, and the
+// sites it searches by a site definition. Same rules as the rest of the
+// configuration API (configapi.go): admin-only, If-Match revisions on writes,
+// 422 field errors, write-only API keys and secret settings. A definition that
+// cannot be read at all is a 400 with every reason.
+
+// maxDefinitionBody bounds a definition sent as the body itself, as
+// maxConfigBody bounds the JSON writes.
+const maxDefinitionBody = maxConfigBody
 
 // writeSourceError is writeConfigError with the source's own wording.
 func writeSourceError(w http.ResponseWriter, err error) {
+	var de *app.DefinitionError
 	switch {
+	case errors.As(err, &de):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the site definition is not valid", "problems": de.Problems})
 	case errors.Is(err, store.ErrNotFound):
 		http.Error(w, "no such search source", http.StatusNotFound)
 	case errors.Is(err, store.ErrExists):
@@ -51,6 +63,63 @@ func (s *Server) listIndexers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// getIndexer returns one search source as the list does: of a definition
+// source its definition, links and settings form, never a secret's value.
+//
+//	GET /api/indexers/{id}
+func (s *Server) getIndexer(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	id, ok := sourceID(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.svc.GetSource(r.Context(), id)
+	if err != nil {
+		writeSourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// createDefinitionIndexer adds a search source from a site definition: the
+// YAML itself as the body (any content type but JSON), named and linked as
+// the definition says; or JSON — a source as POST /api/indexers takes it,
+// the YAML in definition, with its name, link and settings.
+//
+//	POST /api/indexers/definitions
+func (s *Server) createDefinitionIndexer(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	var in app.SourceInput
+	if strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "json") {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDefinitionBody))
+		if err := dec.Decode(&in); err != nil {
+			http.Error(w, "invalid body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDefinitionBody))
+		if err != nil {
+			http.Error(w, "the definition is larger than 1 MiB", http.StatusRequestEntityTooLarge)
+			return
+		}
+		in.Definition = string(body)
+	}
+	if strings.TrimSpace(in.Definition) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the site definition is not valid", "problems": []string{"no definition was sent"}})
+		return
+	}
+	out, err := s.svc.CreateDefinitionSource(r.Context(), in, actorFrom(r.Context()))
+	if err != nil {
+		writeSourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // createIndexer adds a search source and reads its caps.
@@ -138,7 +207,8 @@ func (s *Server) testIndexer(w http.ResponseWriter, r *http.Request) {
 	res, err := s.svc.TestSource(r.Context(), in)
 	if err != nil {
 		var ve *app.ValidationError
-		if errors.As(err, &ve) {
+		var de *app.DefinitionError
+		if errors.As(err, &ve) || errors.As(err, &de) {
 			writeSourceError(w, err)
 			return
 		}

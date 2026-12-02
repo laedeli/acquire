@@ -38,6 +38,8 @@ func TestConfigRoutesAreRegistered(t *testing.T) {
 		"GET /api/indexers",
 		"POST /api/indexers",
 		"POST /api/indexers/test",
+		"POST /api/indexers/definitions",
+		"GET /api/indexers/{id}",
 		"PUT /api/indexers/{id}",
 		"DELETE /api/indexers/{id}",
 		"POST /api/indexers/{id}/test",
@@ -68,6 +70,8 @@ func TestConfigRoutesRequireAdmin(t *testing.T) {
 		"source-":  s.deleteIndexer,
 		"sourceT":  s.testIndexer,
 		"sourceT2": s.testStoredIndexer,
+		"sourceD+": s.createDefinitionIndexer,
+		"source":   s.getIndexer,
 		"search":   s.search,
 	}
 	for name, h := range handlers {
@@ -155,6 +159,7 @@ func TestSourceErrorStatuses(t *testing.T) {
 		{store.ErrStale, http.StatusConflict, "changed since it was read"},
 		{fmt.Errorf("seal: %w", app.ErrNoKey), http.StatusConflict, "ACQUIRE_CONFIG_KEY"},
 		{&app.ValidationError{Fields: []app.FieldError{{Entity: "source", Field: "baseUrl", Message: "bad"}}}, http.StatusUnprocessableEntity, "fieldErrors"},
+		{&app.DefinitionError{Problems: []string{"it has no id"}}, http.StatusBadRequest, `"problems":["it has no id"]`},
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
@@ -172,6 +177,7 @@ func TestSourceRoutesRefuseNonNumericIDs(t *testing.T) {
 	h := s.Handler()
 	for _, rq := range []struct{ method, path string }{
 		{http.MethodPut, "/api/indexers/abc"},
+		{http.MethodGet, "/api/indexers/x1"},
 		{http.MethodDelete, "/api/indexers/0"},
 		{http.MethodPost, "/api/indexers/-3/test"},
 	} {
