@@ -108,3 +108,24 @@ func TestAFileAnsweredWithTheLoginPageLogsInAgain(t *testing.T) {
 		t.Fatalf("download: %v, %d logins", err, ts.logins)
 	}
 }
+
+// A release's guid is its page when the definition reads one, else a hash —
+// never its download link, which may carry the passkey.
+func TestAGuidIsNeverTheDownloadLink(t *testing.T) {
+	r := Row{Title: "x", Download: "https://site.test/download.php?id=1&passkey=" + testPasskey}
+	rel := r.Release(1, "site")
+	if strings.Contains(rel.GUID, testPasskey) || len(rel.GUID) != 64 || strings.Contains(rel.GUID, "download") {
+		t.Fatalf("guid = %q", rel.GUID)
+	}
+	if again := r.Release(1, "site"); again.GUID != rel.GUID {
+		t.Fatal("the same row has two guids")
+	}
+	r.Details = "https://site.test/details.php?id=1"
+	if rel := r.Release(1, "site"); rel.GUID != r.Details || rel.Details != r.Details {
+		t.Fatalf("with details: %+v", rel)
+	}
+	m := Row{Title: "x", Magnet: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=https%3A%2F%2Ft.test%2F" + testPasskey}
+	if rel := m.Release(1, "site"); strings.Contains(rel.GUID, testPasskey) || strings.Contains(rel.GUID, "magnet") {
+		t.Fatalf("magnet guid = %q", rel.GUID)
+	}
+}

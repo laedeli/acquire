@@ -1,6 +1,8 @@
 package sitedef
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -39,8 +41,10 @@ type Row struct {
 const Protocol = "torrent"
 
 // Release is a row as acquire's release. Peers are seeders and leechers
-// together, as torznab counts them; the guid is the release's page, else its
-// file's link, else its magnet or info hash.
+// together, as torznab counts them. The guid is the release's page when the
+// definition reads one; else a hash (SHA-256, hex) of its file's link — or of
+// its magnet, or its info hash —, never the link itself, which may carry the
+// source's passkey.
 func (row Row) Release(id int64, name string) release.Release {
 	r := release.Release{
 		Protocol: Protocol, Title: strings.TrimSpace(row.Title), Indexer: name, IndexerID: id,
@@ -52,17 +56,23 @@ func (row Row) Release(id int64, name string) release.Release {
 	if r.InfoHash == "" && r.Magnet != "" {
 		r.InfoHash = infoHash(r.Magnet)
 	}
+	r.Details = row.Details
 	switch {
 	case row.Details != "":
 		r.GUID = row.Details
 	case row.Download != "":
-		r.GUID = row.Download
+		r.GUID = hashOf(row.Download)
 	case row.Magnet != "":
-		r.GUID = row.Magnet
+		r.GUID = hashOf(row.Magnet)
 	default:
-		r.GUID = row.InfoHash
+		r.GUID = hashOf(row.InfoHash)
 	}
 	return r
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }
 
 // errNotFound is a field whose selector picked nothing.

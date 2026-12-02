@@ -172,11 +172,12 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 		return handedOff{Client: client, JobID: res.ClientJobID, Protocol: protocol}, nil
 	}
 
+	red := s.redactor(ctx)
 	g := store.Grab{
 		WantedID: h.WantedID, Adapter: client.ID, ClientJobID: res.ClientJobID,
-		Source: s.redactLink(h.IndexerID, h.Link), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
+		Source: red.shown(h.IndexerID, h.Link, h.ReleaseGUID), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
 		Protocol: protocol, SizeBytes: h.Size, Seeders: h.Seeders, Reason: h.Reason,
-		ReleaseGUID: h.ReleaseGUID,
+		ReleaseGUID: red.link(h.IndexerID, h.ReleaseGUID),
 	}
 	if h.IndexerID > 0 {
 		id := h.IndexerID

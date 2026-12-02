@@ -11,10 +11,13 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/indexer/sitedef"
@@ -374,7 +377,10 @@ func TestDefinitionSourceEndToEnd(t *testing.T) {
 		t.Fatalf("search: %+v %v", found, err)
 	}
 	c := found.Candidates[0]
-	if c.Indexer != "Synthetic Site" || c.Protocol != "torrent" || c.IndexerID != v.ID || !strings.Contains(c.Source, "download.php?id=") {
+	// What is shown of where it comes from is its page, never the download
+	// link.
+	if c.Indexer != "Synthetic Site" || c.Protocol != "torrent" || c.IndexerID != v.ID || !strings.Contains(c.Source, "details.php?id=") ||
+		c.GUID != c.Source {
 		t.Fatalf("candidate: %+v", c)
 	}
 	noSecrets(t, "the search", found)
@@ -414,7 +420,7 @@ func TestDefinitionSourceEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	noSecrets(t, "the grab", g.Source)
-	if !strings.Contains(g.Source, "download.php?id=") {
+	if !strings.Contains(g.Source, "details.php?id=") || storedGUID(t, "w_def") != g.Source {
 		t.Fatalf("grab source: %q", g.Source)
 	}
 
@@ -589,7 +595,7 @@ search:
 		t.Fatal(err)
 	}
 	found, err := svc.Search(ctx, "Public Item", nil)
-	if err != nil || len(found.Candidates) != 1 || !strings.HasPrefix(found.Candidates[0].Source, "magnet:?") {
+	if err != nil || len(found.Candidates) != 1 || !strings.HasSuffix(found.Candidates[0].Source, "/item/1") {
 		t.Fatalf("search: %+v %v", found, err)
 	}
 	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
@@ -793,4 +799,86 @@ func proxyTo(w http.ResponseWriter, r *http.Request, base string) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+// A definition source's download link is the site's to keep: what the API
+// answers and the grab stores carry neither it nor a secret setting — a guid
+// is the release's page or a hash, a source shown is the release's page or
+// nothing.
+func TestDefinitionLinksShownAndStored(t *testing.T) {
+	svc := definitionService(t, &fakeGateway{})
+	ctx := context.Background()
+	srv := newFakeTracker().serve(t)
+	// Without a details field: nothing names the release's page.
+	y := strings.Replace(siteYAML(srv.URL), "    details:\n      selector: a.t\n      attribute: href\n", "", 1)
+	if _, err := svc.CreateSource(ctx, SourceInput{Definition: y, Settings: siteSettings()}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	found, err := svc.Search(ctx, "Sample Show", nil)
+	if err != nil || len(found.Candidates) == 0 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	noSecrets(t, "the candidates", found)
+	c := found.Candidates[0]
+	if c.Source != "" || strings.Contains(c.GUID, "download.php") || len(c.GUID) != 64 {
+		t.Fatalf("candidate source %q guid %q", c.Source, c.GUID)
+	}
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_links", Title: "Sample Show", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.GrabCandidate(ctx, "w_links", c); err != nil {
+		t.Fatal(err)
+	}
+	g, err := svc.st.LatestGrab(ctx, "w_links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noSecrets(t, "the grab", g)
+	if guid := storedGUID(t, "w_links"); g.Source != "" || strings.Contains(guid, "download.php") || len(guid) != 64 {
+		t.Fatalf("grab source %q guid %q", g.Source, guid)
+	}
+}
+
+// A link is redacted with the secrets of the source as it is stored, whether
+// or not this process opened its site: after an edit, after a restart.
+func TestRedactionReadsTheStoredSource(t *testing.T) {
+	svc := definitionService(t, &fakeGateway{})
+	ctx := context.Background()
+	srv := newFakeTracker().serve(t)
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(srv.URL), Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.sites.drop(created.ID)
+	link := srv.URL + "/download/" + sitePasskey + "/file.torrent?id=1"
+	red := svc.redactor(ctx)
+	if got := red.link(created.ID, link); strings.Contains(got, sitePasskey) {
+		t.Fatalf("redacted: %s", got)
+	}
+	if got := red.shown(created.ID, link, ""); got != "" {
+		t.Fatalf("shown: %q", got)
+	}
+	if got := red.shown(created.ID, link, srv.URL+"/details.php?id=1"); got != srv.URL+"/details.php?id=1" {
+		t.Fatalf("shown with details: %q", got)
+	}
+}
+
+// storedGUID is the release guid a request's grab stored.
+func storedGUID(t *testing.T, wantedID string) string {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), os.Getenv("TEST_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var guid string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT release_guid FROM acquire_app_test.grabs WHERE wanted_id=$1`, wantedID).Scan(&guid); err != nil {
+		t.Fatal(err)
+	}
+	noSecrets(t, "the stored guid", guid)
+	return guid
 }

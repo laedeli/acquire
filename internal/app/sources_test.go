@@ -136,7 +136,7 @@ func TestSourceUnusable(t *testing.T) {
 func TestReleaseReferences(t *testing.T) {
 	s := &Service{refs: processKey()}
 	link := "https://source.test/api?t=get&id=abc&apikey=SECRETKEY"
-	c := s.candidate(releaseFor(link), releaseProfile(), nil)
+	c := s.candidate(releaseFor(link), releaseProfile(), nil, nil)
 	if c.Release == "" || strings.Contains(c.Release, "SECRETKEY") {
 		t.Fatalf("reference: %q", c.Release)
 	}

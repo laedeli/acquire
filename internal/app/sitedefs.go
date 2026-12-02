@@ -142,16 +142,6 @@ func (c *siteCache) drop(id int64) {
 	delete(c.entries, id)
 }
 
-// site is the cached site of a source, if one was opened.
-func (c *siteCache) site(id int64) *sitedef.Site {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if e := c.entries[id]; e != nil {
-		return e.site
-	}
-	return nil
-}
-
 // definitionOf is a definition source's parsed definition.
 func (s *Service) definitionOf(ix store.Indexer) (*sitedef.Definition, error) {
 	e := s.sites.get(ix)
@@ -246,15 +236,85 @@ func (s *Service) openDefinitionSource(ix store.Indexer, src *indexer.Source) er
 	return nil
 }
 
-// redactLink is a link as it may be shown or stored: without the
-// credentials a link carries, nor any secret setting of the source it came
-// from.
-func (s *Service) redactLink(indexerID int64, link string) string {
+// linkRedactor cuts credentials out of links before they are shown or
+// stored: what any link carries (endpoint.Redact), and of a definition
+// source the values of its secret settings — opened from the source as it is
+// stored, so it holds after an edit and a restart, whatever session the
+// process has. It reads each source once.
+type linkRedactor struct {
+	s       *Service
+	ctx     context.Context
+	sources map[int64]*redactSource
+}
+
+type redactSource struct {
+	definition bool
+	secrets    []string
+}
+
+func (s *Service) redactor(ctx context.Context) *linkRedactor {
+	return &linkRedactor{s: s, ctx: ctx, sources: map[int64]*redactSource{}}
+}
+
+func (r *linkRedactor) source(id int64) *redactSource {
+	if src, ok := r.sources[id]; ok {
+		return src
+	}
+	src := &redactSource{}
+	r.sources[id] = src
+	if id <= 0 || r.s.st == nil {
+		return src
+	}
+	ix, err := r.s.st.GetIndexer(r.ctx, id)
+	if err != nil || ix.Kind != store.KindDefinition {
+		return src
+	}
+	src.definition = true
+	def, err := r.s.definitionOf(ix)
+	if err != nil {
+		return src
+	}
+	values, err := r.s.openSettings(ix)
+	if err != nil {
+		return src
+	}
+	for _, st := range def.Settings {
+		if v := values[st.Name]; sitedef.IsSecret(st) && len(v) >= 4 {
+			src.secrets = append(src.secrets, v)
+		}
+	}
+	return src
+}
+
+// link is a link of source id without its credentials.
+func (r *linkRedactor) link(id int64, link string) string {
+	if link == "" {
+		return ""
+	}
 	out := endpoint.Redact(link)
-	if site := s.sites.site(indexerID); site != nil {
-		out = site.Redact(out)
+	if r == nil {
+		return out
+	}
+	for _, sec := range r.source(id).secrets {
+		for _, form := range []string{sec, url.QueryEscape(sec), url.PathEscape(sec)} {
+			out = strings.ReplaceAll(out, form, "…")
+		}
 	}
 	return out
+}
+
+// shown is what is shown and stored of where a release comes from: its link
+// without credentials — and of a definition source never the download link,
+// which is the site's to keep, but the release's page (details, or a guid
+// that is one), or nothing.
+func (r *linkRedactor) shown(id int64, link, details string) string {
+	if r != nil && r.source(id).definition {
+		if isHTTP(details) {
+			return r.link(id, details)
+		}
+		return ""
+	}
+	return r.link(id, link)
 }
 
 // AllowSiteAddresses lets definition sources reach addresses that are not

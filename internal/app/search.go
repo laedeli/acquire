@@ -573,9 +573,10 @@ func (s *Service) SearchTarget(ctx context.Context, targetID string) ([]Candidat
 	}
 	days := s.airDays(ctx, t)
 	stamps := s.grabPolicy(ctx).exactAirTimes()
+	red := s.redactor(ctx)
 	out := make([]Candidate, 0, len(results))
 	for _, r := range results {
-		c := s.candidate(r.Release, profile, routes)
+		c := s.candidate(r.Release, profile, routes, red)
 		// How it was found and what identified it, so the console can show
 		// an id match as certain rather than merely plausible.
 		c.Stage, c.MatchedVia = r.Stage, r.Match.Via
@@ -952,15 +953,16 @@ func TargetSearchable(t store.Title) bool {
 // bloated multi-language remuxes.
 func (s *Service) rank(ctx context.Context, releases []release.Release, profile release.Profile) []Candidate {
 	routes := s.clientRoutes(ctx)
+	red := s.redactor(ctx)
 	out := make([]Candidate, 0, len(releases))
 	for _, r := range releases {
-		out = append(out, s.candidate(r, profile, routes))
+		out = append(out, s.candidate(r, profile, routes, red))
 	}
 	sortCandidates(out)
 	return out
 }
 
-func (s *Service) candidate(r release.Release, profile release.Profile, routes map[string]string) Candidate {
+func (s *Service) candidate(r release.Release, profile release.Profile, routes map[string]string, red *linkRedactor) Candidate {
 	v, info := release.Score(release.Candidate{
 		Title: r.Title, Protocol: r.Protocol,
 		SizeMb: r.Size / (1024 * 1024), Seeders: r.Seeders,
@@ -973,10 +975,10 @@ func (s *Service) candidate(r release.Release, profile release.Profile, routes m
 	}
 	return Candidate{
 		Title: r.Title, Indexer: r.Indexer, Protocol: r.Protocol, Size: r.Size, Seeders: r.Seeders, PubDate: pub,
-		Adapter: routes[r.Protocol], Source: s.redactLink(r.IndexerID, link),
+		Adapter: routes[r.Protocol], Source: red.shown(r.IndexerID, link, r.Details),
 		Reason: v.Summary(), Score: v.Score, Rejected: v.Rejected,
 		Resolution: info.Resolution, Codec: info.Codec, SourceType: info.Source,
-		IndexerID: r.IndexerID, GUID: r.GUID,
+		IndexerID: r.IndexerID, GUID: red.link(r.IndexerID, r.GUID),
 		Release: s.sealRef(releaseRef{
 			IndexerID: r.IndexerID, Indexer: r.Indexer, Protocol: r.Protocol, GUID: r.GUID, Link: link,
 			Title: r.Title,

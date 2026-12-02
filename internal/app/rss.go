@@ -824,8 +824,9 @@ func (s *Service) rankMatched(ctx context.Context, pol *SearchSettings, g *match
 	}
 	days := s.airDays(ctx, g.target)
 	cands = make([]Candidate, 0, len(g.releases))
+	red := s.redactor(ctx)
 	for _, r := range g.releases {
-		c := s.candidate(r, profile, routes)
+		c := s.candidate(r, profile, routes, red)
 		c.Stage, c.MatchedVia = "rss", "feed"
 		if g.target.Kind != "movie" {
 			cov := release.ParseCoverage(c.Title)

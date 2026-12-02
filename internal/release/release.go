@@ -26,6 +26,10 @@ type Release struct {
 	Link      string
 	Magnet    string
 	PubDate   time.Time
+	// Details is the release's page at its source, when the source names
+	// one: what is shown of a release whose download link is the site's to
+	// keep (a site definition's).
+	Details string
 
 	// The identities a feed says the release is of, when it carries them
 	// (newznab and torznab attributes): a series' TVDB id, an IMDb id
