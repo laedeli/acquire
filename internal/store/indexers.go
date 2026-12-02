@@ -11,10 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Indexer is one configured search source. The API key is ciphertext: the
-// store never sees it in the clear and cannot open it.
+// Source kinds: a newznab or torznab API, or a site searched by a site
+// definition.
+const (
+	KindNewznab    = "newznab"
+	KindDefinition = "definition"
+)
+
+// Indexer is one configured search source. The API key and the secret
+// settings are ciphertext: the store never sees them in the clear and cannot
+// open them.
 type Indexer struct {
 	ID              int64
+	Kind            string // newznab | definition
 	Name            string
 	Protocol        string // usenet | torrent
 	BaseURL         string
@@ -36,6 +45,13 @@ type Indexer struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 
+	// A definition source's definition (the YAML as supplied), the values
+	// of its settings that are not secret, and its secret ones sealed. Empty
+	// for a newznab source.
+	Definition string
+	Settings   map[string]string
+	Secrets    map[string]SealedSetting
+
 	// What the source has spent today (UTC), read with the row.
 	QueriesToday int
 	GrabsToday   int
@@ -45,6 +61,19 @@ type Indexer struct {
 type IndexerCategories struct {
 	Movie []int `json:"movie"`
 	TV    []int `json:"tv"`
+}
+
+// SealedSetting is one secret setting of a definition source, sealed.
+type SealedSetting struct {
+	CT        []byte    `json:"ct"`
+	KID       string    `json:"kid"`
+	UpdatedAt time.Time `json:"at"`
+}
+
+// IndexerSettingAAD is the secretbox binding for a definition source's secret
+// setting.
+func IndexerSettingAAD(id int64, name string) (table, rowID, field string) {
+	return "indexers", strconv.FormatInt(id, 10), "setting:" + name
 }
 
 // IndexerKeyAAD is the secretbox binding for a source's API key.
@@ -59,19 +88,27 @@ const utcDay = `(now() AT TIME ZONE 'UTC')::date`
 const indexerCols = `i.id, i.name, i.protocol, i.base_url, i.api_path, i.api_key_ct, i.api_key_kid,
 	i.api_key_updated_at, i.categories, i.priority, i.enabled, i.caps, i.caps_at, i.query_limit_day,
 	i.grab_limit_day, i.failures, i.backoff_until, i.last_error, i.revision, i.created_at, i.updated_at,
+	i.kind, i.definition, i.settings, i.secrets,
 	COALESCE(u.queries, 0), COALESCE(u.grabs, 0)`
 
 const indexerFrom = ` FROM indexers i LEFT JOIN indexer_usage u ON u.indexer_id = i.id AND u.day = ` + utcDay
 
 func scanIndexer(r interface{ Scan(...any) error }) (Indexer, error) {
 	var ix Indexer
-	var cats, caps []byte
+	var cats, caps, settings, secrets []byte
 	err := r.Scan(&ix.ID, &ix.Name, &ix.Protocol, &ix.BaseURL, &ix.APIPath, &ix.APIKeyCT, &ix.APIKeyKID,
 		&ix.APIKeyUpdatedAt, &cats, &ix.Priority, &ix.Enabled, &caps, &ix.CapsAt, &ix.QueryLimitDay,
 		&ix.GrabLimitDay, &ix.Failures, &ix.BackoffUntil, &ix.LastError, &ix.Revision, &ix.CreatedAt,
-		&ix.UpdatedAt, &ix.QueriesToday, &ix.GrabsToday)
+		&ix.UpdatedAt, &ix.Kind, &ix.Definition, &settings, &secrets, &ix.QueriesToday, &ix.GrabsToday)
 	if err != nil {
 		return Indexer{}, err
+	}
+	ix.Settings, ix.Secrets = map[string]string{}, map[string]SealedSetting{}
+	if len(settings) > 0 {
+		_ = json.Unmarshal(settings, &ix.Settings)
+	}
+	if len(secrets) > 0 {
+		_ = json.Unmarshal(secrets, &ix.Secrets)
 	}
 	if len(cats) > 0 {
 		_ = json.Unmarshal(cats, &ix.Categories)
@@ -124,6 +161,32 @@ func (s *Store) NextIndexerID(ctx context.Context) (int64, error) {
 	return id, err
 }
 
+// settingsJSON and secretsJSON write a definition source's settings; none is
+// {}.
+func settingsJSON(m map[string]string) []byte {
+	if m == nil {
+		m = map[string]string{}
+	}
+	b, _ := json.Marshal(m)
+	return b
+}
+
+func secretsJSON(m map[string]SealedSetting) []byte {
+	if m == nil {
+		m = map[string]SealedSetting{}
+	}
+	b, _ := json.Marshal(m)
+	return b
+}
+
+// kindOf is a source's kind as stored: newznab unless it is a definition.
+func kindOf(ix Indexer) string {
+	if ix.Kind == KindDefinition {
+		return KindDefinition
+	}
+	return KindNewznab
+}
+
 func categoriesJSON(c IndexerCategories) []byte {
 	if c.Movie == nil {
 		c.Movie = []int{}
@@ -153,10 +216,12 @@ func (s *Store) CreateIndexer(ctx context.Context, ix Indexer, key SecretWrite, 
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO indexers (id, name, protocol, base_url, api_path, api_key_ct, api_key_kid, api_key_updated_at,
-		                      categories, priority, enabled, query_limit_day, grab_limit_day)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)`,
+		                      categories, priority, enabled, query_limit_day, grab_limit_day,
+		                      kind, definition, settings, secrets)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb)`,
 		ix.ID, ix.Name, ix.Protocol, ix.BaseURL, ix.APIPath, ct, kid, keyAt,
-		categoriesJSON(ix.Categories), ix.Priority, ix.Enabled, ix.QueryLimitDay, ix.GrabLimitDay)
+		categoriesJSON(ix.Categories), ix.Priority, ix.Enabled, ix.QueryLimitDay, ix.GrabLimitDay,
+		kindOf(ix), ix.Definition, settingsJSON(ix.Settings), secretsJSON(ix.Secrets))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -173,10 +238,11 @@ func (s *Store) CreateIndexer(ctx context.Context, ix Indexer, key SecretWrite, 
 	return s.GetIndexer(ctx, ix.ID)
 }
 
-// UpdateIndexer replaces a source's editable fields. ifRevision > 0 makes the
-// write conditional (ErrStale on mismatch). resetHealth clears the failure
-// count, the backoff and the last error — for when the admin has changed how
-// the source is reached, or enabled it again.
+// UpdateIndexer replaces a source's editable fields — of a definition source
+// its definition, settings and secret settings too, as given. Its kind never
+// changes. ifRevision > 0 makes the write conditional (ErrStale on mismatch).
+// resetHealth clears the failure count, the backoff and the last error — for
+// when the admin has changed how the source is reached, or enabled it again.
 func (s *Store) UpdateIndexer(ctx context.Context, ix Indexer, key SecretWrite, ifRevision int64, resetHealth bool, actor string) (Indexer, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -205,12 +271,16 @@ func (s *Store) UpdateIndexer(ctx context.Context, ix Indexer, key SecretWrite, 
 		  failures      = CASE WHEN $14 THEN 0 ELSE failures END,
 		  backoff_until = CASE WHEN $14 THEN NULL ELSE backoff_until END,
 		  last_error    = CASE WHEN $14 THEN '' ELSE last_error END,
+		  definition = CASE WHEN kind = 'definition' THEN $15 ELSE definition END,
+		  settings   = CASE WHEN kind = 'definition' THEN $16::jsonb ELSE settings END,
+		  secrets    = CASE WHEN kind = 'definition' THEN $17::jsonb ELSE secrets END,
 		  revision = revision + 1,
 		  updated_at = now()
 		WHERE id = $1`,
 		ix.ID, ix.Name, ix.Protocol, ix.BaseURL, ix.APIPath, categoriesJSON(ix.Categories),
 		ix.Priority, ix.Enabled, ix.QueryLimitDay, ix.GrabLimitDay,
-		int(key.Op), key.CT, key.KID, resetHealth)
+		int(key.Op), key.CT, key.KID, resetHealth,
+		ix.Definition, settingsJSON(ix.Settings), secretsJSON(ix.Secrets))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {

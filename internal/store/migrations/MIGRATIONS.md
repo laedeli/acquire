@@ -31,7 +31,7 @@ same commit that adds the file.**
 | `025`–`029` | P5 / WP5 — blocklist, retry, upgrades, retention | reserved |
 | `030`–`039` | P6 / WP6 — requests, discovery, notifications | reserved |
 | `040`–`059` | P7 / WP7 — TV: episodes, split import, continuous acquisition: `040` target grabs, holdings by identity, search outcomes and the grab queue; `041` reservations, hand-overs and failure recovery; `042` follows from requests, TMDB read again on the clock, the sources' newest releases (RSS cursors); `043` air times: an episode moved, estimated or held, and the rules' version; `044` a grab that replaces a held title's file (the item it replaces); `045`–`059` free for this range | **in progress** |
-| `060`–`079` | P8 pulled forward — source and client registry: `060` search sources, `061` download clients, `062` settings, settings audit, grab provenance, `063` managed download clients, `064` imports; `065`–`079` free for this range | **in progress** |
+| `060`–`079` | P8 pulled forward — source and client registry: `060` search sources, `061` download clients, `062` settings, settings audit, grab provenance, `063` managed download clients, `064` imports; `065` search sources from site definitions (kind, definition, settings, sealed secret settings); `066`–`079` free for this range | **in progress** |
 | `080`–`089` | subtitles in the instance's languages: `080` the titles looked at, their wants per language and the downloads; `081`–`089` free for this range | **in progress** |
 | `090`+ | P9 and beyond | unreserved |
 
