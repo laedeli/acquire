@@ -1,0 +1,498 @@
+package sitedef
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/htmlindex"
+
+	"github.com/laedeli/acquire/internal/endpoint"
+	"github.com/laedeli/acquire/internal/indexer"
+)
+
+// Response size caps: a page of results is well under a megabyte, a release
+// file at most what acquire takes of one.
+const (
+	maxPageBytes     = 8 << 20
+	maxDownloadBytes = 50 << 20
+)
+
+// DefaultMinInterval is the least time between two requests to one site,
+// whatever the definition's requestDelay says.
+const DefaultMinInterval = time.Second
+
+// Config is one source's definition, ready to run.
+type Config struct {
+	Definition *Definition
+	// Settings are the source's values by setting name, secrets opened. A
+	// checkbox is "true" or "false"; a setting not given takes its default.
+	Settings map[string]string
+	// Link is the one of the definition's links the source uses.
+	Link string
+	// HTTP is the client whose transport and redirect rules every request
+	// goes through: acquire's address policy at dial time.
+	HTTP *http.Client
+	// Check is the address policy for a URL before it is asked; nil allows
+	// every http and https address.
+	Check func(raw string) error
+	// UserAgent names acquire to the site, unless the definition's own
+	// headers name something else.
+	UserAgent string
+	// MinInterval is the least time between two requests to one site;
+	// DefaultMinInterval when zero.
+	MinInterval time.Duration
+}
+
+// Site is one source's definition with its session: the cookies of a login
+// live here, in memory, as long as the source is not changed.
+type Site struct {
+	def      *Definition
+	config   map[string]string
+	link     *url.URL
+	client   *http.Client
+	check    func(string) error
+	ua       string
+	interval time.Duration
+	enc      encoding.Encoding
+	secrets  []string
+
+	mu       sync.Mutex // one login at a time
+	loggedIn bool
+	gen      int // the session's number: one more for every login
+}
+
+// NewSite prepares a source's definition to run. It sends nothing.
+func NewSite(c Config) (*Site, error) {
+	if c.Definition == nil {
+		return nil, errors.New("no definition")
+	}
+	link, err := url.Parse(strings.TrimSpace(c.Link))
+	if err != nil || (link.Scheme != "http" && link.Scheme != "https") || link.Host == "" {
+		return nil, fmt.Errorf("the link %q is not an http or https address", c.Link)
+	}
+	if !strings.HasSuffix(link.Path, "/") {
+		link.Path += "/"
+	}
+	jar, _ := cookiejar.New(nil)
+	base := c.HTTP
+	if base == nil {
+		base = &http.Client{Timeout: 60 * time.Second}
+	}
+	s := &Site{
+		def: c.Definition, link: link, check: c.Check, ua: c.UserAgent,
+		interval: c.MinInterval,
+	}
+	if s.ua == "" {
+		s.ua = "acquire"
+	}
+	if s.interval <= 0 {
+		s.interval = DefaultMinInterval
+	}
+	if d := time.Duration(c.Definition.RequestDelay * float64(time.Second)); d > s.interval {
+		s.interval = d
+	}
+	s.enc = siteEncoding(c.Definition.Encoding)
+	s.config, s.secrets = settingValues(c.Definition, c.Settings)
+	s.config["sitelink"] = link.String()
+	s.client = &http.Client{
+		Transport: base.Transport,
+		Jar:       jar,
+		Timeout:   base.Timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if follow, _ := req.Context().Value(followKey{}).(bool); !follow {
+				return http.ErrUseLastResponse
+			}
+			if base.CheckRedirect != nil {
+				return base.CheckRedirect(req, via)
+			}
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			return nil
+		},
+	}
+	return s, nil
+}
+
+// Definition is the site's definition.
+func (s *Site) Definition() *Definition { return s.def }
+
+// Link is the address the site is asked at.
+func (s *Site) Link() string { return s.link.String() }
+
+// settingValues are the values templates read as .Config: each setting's, or
+// its default; a checkbox is "True" or "" — a template tests it as true or
+// not. Secrets are the values of the settings that are secret, to be cut out
+// of anything shown.
+func settingValues(d *Definition, given map[string]string) (map[string]string, []string) {
+	out := map[string]string{}
+	var secrets []string
+	for _, st := range d.Settings {
+		v, ok := given[st.Name]
+		if !ok {
+			v = st.Default.Value
+			if st.Type == "select" && !st.Default.Set && len(st.Options) > 0 {
+				v = st.Options[0].Key
+			}
+		}
+		if st.Type == "checkbox" {
+			if b, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil && b {
+				v = "True"
+			} else {
+				v = ""
+			}
+		}
+		out[st.Name] = v
+		if IsSecret(st) && len(v) >= 4 {
+			secrets = append(secrets, v)
+		}
+	}
+	for k, v := range given {
+		if _, ok := out[k]; !ok {
+			out[k] = v
+		}
+	}
+	// The longest first, so a secret that holds another is cut whole.
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	return out, secrets
+}
+
+// Redact cuts every secret setting's value out of s.
+func (s *Site) Redact(text string) string {
+	for _, sec := range s.secrets {
+		if strings.Contains(text, sec) {
+			text = strings.ReplaceAll(text, sec, "…")
+		}
+		if q := url.QueryEscape(sec); q != sec && strings.Contains(text, q) {
+			text = strings.ReplaceAll(text, q, "…")
+		}
+	}
+	return text
+}
+
+// siteEncoding is the definition's character set; UTF-8 when it names none
+// the engine knows.
+func siteEncoding(name string) encoding.Encoding {
+	if name == "" || strings.EqualFold(name, "utf-8") || strings.EqualFold(name, "utf8") {
+		return nil
+	}
+	e, err := htmlindex.Get(name)
+	if err != nil {
+		return nil
+	}
+	return e
+}
+
+// decode turns an answer in the site's character set into UTF-8.
+func (s *Site) decode(b []byte) []byte {
+	if s.enc == nil {
+		return b
+	}
+	out, err := s.enc.NewDecoder().Bytes(b)
+	if err != nil {
+		return b
+	}
+	return out
+}
+
+// encodeValue writes a request value in the site's character set, escaped
+// for a query or a form.
+func (s *Site) encodeValue(v string) string {
+	if s.enc != nil {
+		if b, err := s.enc.NewEncoder().String(v); err == nil {
+			v = b
+		}
+	}
+	return url.QueryEscape(v)
+}
+
+// ── pacing ─────────────────────────────────────────────────────────────────
+
+var (
+	paceMu   sync.Mutex
+	paceNext = map[string]time.Time{}
+)
+
+// pace waits until a request to host may go: interval after the one before,
+// across every source that asks the same site.
+func pace(ctx context.Context, host string, interval time.Duration) error {
+	paceMu.Lock()
+	t := time.Now()
+	at := paceNext[host]
+	if at.Before(t) {
+		at = t
+	}
+	paceNext[host] = at.Add(interval)
+	paceMu.Unlock()
+	wait := time.Until(at)
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// ── requests ───────────────────────────────────────────────────────────────
+
+type followKey struct{}
+
+// request is one request a definition builds.
+type request struct {
+	method  string
+	url     string
+	form    string // a POST body, form-encoded
+	headers http.Header
+	follow  bool
+}
+
+// answer is what the site sent back.
+type answer struct {
+	status   int
+	header   http.Header
+	body     []byte // decoded into UTF-8 for pages; as sent for files
+	url      *url.URL
+	redirect bool
+}
+
+// errMagnet is a link that redirected to a magnet.
+type errMagnet struct{ magnet string }
+
+func (e *errMagnet) Error() string { return "the link redirects to a magnet" }
+
+// do sends one request at the site's pace and reads its answer, up to max
+// bytes. A bot challenge, a refusal, a rate limit or an outage is an
+// *indexer.Error of the kind that tells the source's health; the request's
+// URL is never part of an error.
+func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer, error) {
+	u, err := url.Parse(r.url)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the definition built an address that is not http or https"}
+	}
+	if s.check != nil {
+		if err := s.check(r.url); err != nil {
+			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact("the address is refused: " + err.Error())}
+		}
+	}
+	if err := pace(ctx, strings.ToLower(u.Host), s.interval); err != nil {
+		return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the request was cancelled"}
+	}
+	method := strings.ToUpper(r.method)
+	if method == "" {
+		method = http.MethodGet
+	}
+	var body io.Reader
+	if method == http.MethodPost {
+		body = strings.NewReader(r.form)
+	}
+	ctx = context.WithValue(ctx, followKey{}, r.follow)
+	req, err := http.NewRequestWithContext(ctx, method, r.url, body)
+	if err != nil {
+		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the definition built an address that is not valid"}
+	}
+	req.Header.Set("User-Agent", s.ua)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json,application/xml;q=0.9,*/*;q=0.8")
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for k, vs := range r.headers {
+		req.Header.Del(k)
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		var mr *endpoint.ErrMagnetRedirect
+		if errors.As(err, &mr) {
+			return nil, &errMagnet{magnet: mr.Magnet}
+		}
+		return nil, s.transportError(err)
+	}
+	defer resp.Body.Close()
+	b, readErr := endpoint.ReadCapped(resp.Body, max)
+	if errors.Is(readErr, endpoint.ErrTooLarge) {
+		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the site's answer is larger than %d MiB", max>>20)}
+	}
+	if readErr != nil {
+		return nil, s.transportError(readErr)
+	}
+	a := &answer{status: resp.StatusCode, header: resp.Header, body: b, url: resp.Request.URL}
+	if challenge(resp, b) {
+		return nil, &indexer.Error{Kind: indexer.KindUnavailable,
+			Msg: "the site answered with a bot challenge, which acquire does not pass — backing off"}
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		a.redirect = true
+		return a, nil
+	}
+	if err := statusError(resp.StatusCode); err != nil {
+		return nil, err
+	}
+	if !raw {
+		a.body = s.decode(b)
+	}
+	return a, nil
+}
+
+func (s *Site) transportError(err error) *indexer.Error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the site did not answer in time"}
+	}
+	if errors.Is(err, context.Canceled) {
+		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the request was cancelled"}
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact("the site could not be reached: " + clip(err.Error(), 200))}
+}
+
+func statusError(code int) *indexer.Error {
+	switch {
+	case code < 400:
+		return nil
+	case code == 401 || code == 403:
+		return &indexer.Error{Kind: indexer.KindCredentials, Msg: fmt.Sprintf("the site refused access (HTTP %d)", code)}
+	case code == 429:
+		return &indexer.Error{Kind: indexer.KindRateLimited, Msg: "the site is limiting requests (HTTP 429)"}
+	case code >= 500:
+		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: fmt.Sprintf("the site answered HTTP %d", code)}
+	}
+	return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the site answered HTTP %d", code)}
+}
+
+// challengeMarks are what the pages of the common bot challenges carry.
+var challengeMarks = [][]byte{
+	[]byte("cf-browser-verification"), []byte("challenge-platform"), []byte("cf_chl_"),
+	[]byte("<title>Just a moment...</title>"), []byte("Checking your browser before accessing"),
+	[]byte("DDoS-Guard"), []byte("ddos-guard/js-challenge"), []byte("Attention Required! | Cloudflare"),
+}
+
+// challenge reports whether an answer is a bot challenge — a page a browser
+// is meant to run to be let through — rather than the site's own.
+func challenge(resp *http.Response, body []byte) bool {
+	if strings.EqualFold(resp.Header.Get("cf-mitigated"), "challenge") {
+		return true
+	}
+	head := body
+	if len(head) > 64<<10 {
+		head = head[:64<<10]
+	}
+	switch resp.StatusCode {
+	case 403, 429, 503:
+		for _, m := range challengeMarks {
+			if bytes.Contains(head, m) {
+				return true
+			}
+		}
+	default:
+		if bytes.Contains(head, []byte("<title>Just a moment...</title>")) && bytes.Contains(head, []byte("challenge-platform")) {
+			return true
+		}
+	}
+	return false
+}
+
+// ── building requests ──────────────────────────────────────────────────────
+
+// url resolves a path the definition wrote against the site's link.
+func (s *Site) resolve(path string) string {
+	return resolve(s.link, path)
+}
+
+// query renders inputs as a query string: each value rendered (or taken as
+// it is, with no variables), empty ones left out unless keepEmpty, and $raw
+// appended as it is.
+func (s *Site) query(inputs Pairs, v *Vars, keepEmpty bool, sep string) (string, error) {
+	if sep == "" {
+		sep = "&"
+	}
+	var parts []string
+	raw := ""
+	for _, kv := range inputs {
+		val := kv.Value
+		if v != nil {
+			var err error
+			if val, err = render(kv.Value, v); err != nil {
+				return "", err
+			}
+		}
+		if kv.Key == "$raw" {
+			raw += val
+			continue
+		}
+		if val == "" && !keepEmpty {
+			continue
+		}
+		parts = append(parts, url.QueryEscape(kv.Key)+"="+s.encodeValue(val))
+	}
+	q := strings.Join(parts, sep)
+	if raw != "" {
+		raw = strings.TrimPrefix(raw, "&")
+		if q != "" {
+			q += "&"
+		}
+		q += raw
+	}
+	return q, nil
+}
+
+// withQuery appends a query to an address that may have one.
+func withQuery(u, q string) string {
+	if q == "" {
+		return u
+	}
+	if strings.Contains(u, "?") {
+		if strings.HasSuffix(u, "?") || strings.HasSuffix(u, "&") {
+			return u + q
+		}
+		return u + "&" + q
+	}
+	return u + "?" + q
+}
+
+// headers renders headers, leaving out the empty ones.
+func headers(h Headers, v *Vars) (http.Header, error) {
+	out := http.Header{}
+	for _, hv := range h {
+		for _, val := range hv.Values {
+			r, err := render(val, v)
+			if err != nil {
+				return nil, err
+			}
+			if r = strings.TrimSpace(r); r != "" && !strings.ContainsFunc(r, unicode.IsControl) {
+				out.Add(hv.Name, r)
+			}
+		}
+	}
+	return out, nil
+}
+
+// sameSite reports whether a link is on the site's own host: the definition's
+// headers (an API key among them) go to no other.
+func (s *Site) sameSite(link string) bool {
+	u, err := url.Parse(link)
+	return err == nil && strings.EqualFold(u.Host, s.link.Host)
+}
