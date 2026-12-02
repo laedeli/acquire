@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/indexer/sitedef"
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -681,5 +682,22 @@ search:
 	var ve *ValidationError
 	if _, err := svc.CreateSource(ctx, SourceInput{Name: "inside two", Definition: other}, "admin"); !errors.As(err, &ve) || ve.Fields[0].Field != "link" {
 		t.Fatalf("a loopback link: %v", err)
+	}
+}
+
+// A request given up on while it waited its turn never reached the site: it
+// is not held against the source.
+func TestARequestNotSentIsNotTheSourcesFailure(t *testing.T) {
+	svc := definitionService(t, &fakeGateway{})
+	ctx := context.Background()
+	srv := newFakeTracker().serve(t)
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(srv.URL), Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := indexer.Source{ID: created.ID, Name: created.Name}
+	svc.recordOutcome(ctx, src, &indexer.Error{Kind: indexer.KindNotSent, Msg: "the request was not sent"})
+	if ix, _ := svc.st.GetIndexer(ctx, created.ID); ix.Failures != 0 || ix.BackoffUntil != nil || ix.LastError != "" {
+		t.Fatalf("a request not sent was counted: %+v", ix)
 	}
 }

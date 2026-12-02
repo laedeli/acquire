@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,5 +163,62 @@ func TestAFaultIsTheSourcesError(t *testing.T) {
 	}
 	if res := broken.Test(context.Background()); !strings.Contains(res.Error, "engine failed") {
 		t.Fatalf("test: %+v", res)
+	}
+}
+
+// A request that gives up while it waits its turn leaves no turn behind it:
+// thirty that give up do not make the next one wait for them.
+func TestPaceKeepsNoTurnOfAWaitGivenUp(t *testing.T) {
+	const host = "pace-given-up.test"
+	var wg sync.WaitGroup
+	var notSent atomic.Int32
+	for i := 0; i < 30; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			if err := pace(ctx, host, 100*time.Millisecond); indexer.KindOf(err) == indexer.KindNotSent {
+				notSent.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if notSent.Load() == 0 {
+		t.Fatal("thirty requests in 300 ms went at 100 ms apart")
+	}
+	start := time.Now()
+	if err := pace(context.Background(), host, 100*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 150*time.Millisecond {
+		t.Fatalf("the next request waited %v for turns no request took", d)
+	}
+}
+
+// A request waiting for another login of the site watches its own context.
+func TestAWaitForALoginWatchesItsContext(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login.php" {
+			<-release
+		}
+		fmt.Fprint(w, `<table></table>`)
+	}))
+	defer srv.Close()
+	defer close(release)
+	y := strings.ReplaceAll(strings.Replace(hostLoginDefinition, "METHOD", "post", 1), "LINK", srv.URL+"/")
+	s := newTestSite(t, mustParse(t, y), srv.URL, map[string]string{"username": "u", "password": "p"})
+	go func() { _, _ = s.Search(context.Background(), indexer.Query{Kind: "search"}) }()
+	time.Sleep(50 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := s.Search(ctx, indexer.Query{Kind: "search"})
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("a search waited %v on another's login", d)
+	}
+	if indexer.KindOf(err) != indexer.KindNotSent {
+		t.Fatalf("err = %v", err)
 	}
 }

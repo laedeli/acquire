@@ -29,6 +29,9 @@ const (
 	KindRateLimited
 	// KindUnavailable: 5xx, timeouts and connection failures. Backed off.
 	KindUnavailable
+	// KindNotSent: the request never left acquire — it was cancelled while
+	// it waited its turn for the source. Nothing to hold against the source.
+	KindNotSent
 )
 
 // Error is a failed request to a search source. Msg is written for an operator

@@ -266,9 +266,9 @@ func (s *Service) ask(ctx context.Context, src indexer.Source, limit *int, perSo
 // key disables the source, a rate limit or an outage backs it off, anything
 // else is noted.
 func (s *Service) recordOutcome(ctx context.Context, src indexer.Source, err error) {
-	if err != nil && ctx.Err() != nil {
-		// The search as a whole ran out of time or was abandoned. That is not
-		// this source's failure.
+	if err != nil && (ctx.Err() != nil || indexer.KindOf(err) == indexer.KindNotSent) {
+		// The search as a whole ran out of time or was abandoned, or the
+		// request never left acquire. That is not this source's failure.
 		return
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

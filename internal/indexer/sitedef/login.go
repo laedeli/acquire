@@ -22,15 +22,29 @@ func (s *Site) loginError(format string, args ...any) error {
 	return &indexer.Error{Kind: indexer.KindCredentials, Msg: s.Redact(LoginFailed + fmt.Sprintf(format, args...))}
 }
 
+// lockLogin waits for the login under way, if any, as long as ctx lets it.
+func (s *Site) lockLogin(ctx context.Context) error {
+	select {
+	case s.loginLock <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return errNotSent("its time ran out while another login of this site was under way")
+	}
+}
+
+func (s *Site) unlockLogin() { <-s.loginLock }
+
 // ensureLogin opens a session when the definition has a login and none is
 // open.
 func (s *Site) ensureLogin(ctx context.Context) error {
-	if !s.def.HasLogin() {
+	if !s.def.HasLogin() || s.LoggedIn() {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.loggedIn {
+	if err := s.lockLogin(ctx); err != nil {
+		return err
+	}
+	defer s.unlockLogin()
+	if s.LoggedIn() {
 		return nil
 	}
 	return s.login(ctx)
@@ -46,12 +60,17 @@ func (s *Site) session() int {
 // relogin opens a new session after a request under session gen came back
 // logged out, unless another request did so meanwhile.
 func (s *Site) relogin(ctx context.Context, gen int) error {
+	if err := s.lockLogin(ctx); err != nil {
+		return err
+	}
+	defer s.unlockLogin()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.loggedIn && s.gen != gen {
+		s.mu.Unlock()
 		return nil
 	}
 	s.loggedIn = false
+	s.mu.Unlock()
 	return s.login(ctx)
 }
 
@@ -65,7 +84,8 @@ func (s *Site) LoggedIn() bool {
 	return s.loggedIn
 }
 
-// login opens a session by the definition's method. The caller holds mu.
+// login opens a session by the definition's method. The caller holds
+// loginLock.
 func (s *Site) login(ctx context.Context) error {
 	l := s.def.Login
 	v := newVars(s.config)
@@ -118,8 +138,10 @@ func (s *Site) login(ctx context.Context) error {
 	if err := s.testLogin(ctx, hdr); err != nil {
 		return err
 	}
+	s.mu.Lock()
 	s.loggedIn = true
 	s.gen++
+	s.mu.Unlock()
 	return nil
 }
 

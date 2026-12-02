@@ -70,9 +70,13 @@ type Site struct {
 	enc      encoding.Encoding
 	secrets  []string
 
-	mu       sync.Mutex // one login at a time
-	loggedIn bool
-	gen      int // the session's number: one more for every login
+	// loginLock is held by the one login under way: a channel, so a
+	// request that waits for it still watches its context. mu guards the
+	// session's state.
+	loginLock chan struct{}
+	mu        sync.Mutex
+	loggedIn  bool
+	gen       int // the session's number: one more for every login
 }
 
 // NewSite prepares a source's definition to run. It sends nothing.
@@ -94,7 +98,7 @@ func NewSite(c Config) (*Site, error) {
 	}
 	s := &Site{
 		def: c.Definition, link: link, check: c.Check, ua: c.UserAgent,
-		interval: c.MinInterval,
+		interval: c.MinInterval, loginLock: make(chan struct{}, 1),
 	}
 	if s.ua == "" {
 		s.ua = "acquire"
@@ -226,33 +230,61 @@ func (s *Site) encodeValue(v string) string {
 
 // ── pacing ─────────────────────────────────────────────────────────────────
 
+// hostPace is when a host was last asked.
+type hostPace struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
 var (
-	paceMu   sync.Mutex
-	paceNext = map[string]time.Time{}
+	paceMu sync.Mutex
+	paces  = map[string]*hostPace{}
 )
 
-// pace waits until a request to host may go: interval after the one before,
-// across every source that asks the same site.
-func pace(ctx context.Context, host string, interval time.Duration) error {
+func paceOf(host string) *hostPace {
 	paceMu.Lock()
-	t := time.Now()
-	at := paceNext[host]
-	if at.Before(t) {
-		at = t
+	defer paceMu.Unlock()
+	p := paces[host]
+	if p == nil {
+		p = &hostPace{}
+		paces[host] = p
 	}
-	paceNext[host] = at.Add(interval)
-	paceMu.Unlock()
-	wait := time.Until(at)
-	if wait <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	return p
+}
+
+// errNotSent is a request given up on while it waited its turn: it never
+// reached the site, so it says nothing of the site.
+func errNotSent(why string) error {
+	return &indexer.Error{Kind: indexer.KindNotSent, Msg: "the request was not sent: " + why}
+}
+
+// pace waits until a request to host may go: interval after the one before,
+// across every source that asks the same site. Nothing is reserved while it
+// waits: a request that gives up — its context done, or its deadline before
+// its turn — leaves no turn behind it that a later one would wait for.
+func pace(ctx context.Context, host string, interval time.Duration) error {
+	p := paceOf(host)
+	for {
+		p.mu.Lock()
+		now := time.Now()
+		next := p.last.Add(interval)
+		if !now.Before(next) {
+			p.last = now
+			p.mu.Unlock()
+			return nil
+		}
+		wait := next.Sub(now)
+		p.mu.Unlock()
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+			return errNotSent("its time runs out before its turn for this site")
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return errNotSent("its time ran out while it waited its turn for this site")
+		}
 	}
 }
 
@@ -351,7 +383,7 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 		}
 	}
 	if err := pace(ctx, strings.ToLower(u.Host), s.interval); err != nil {
-		return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the request was cancelled"}
+		return nil, err
 	}
 	var body io.Reader
 	if method == http.MethodPost {

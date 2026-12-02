@@ -95,10 +95,14 @@ func (s *Site) Test(ctx context.Context) (res TestResult) {
 		return res
 	}
 	if s.def.HasLogin() {
-		s.mu.Lock()
-		s.loggedIn = false
-		err := s.login(ctx)
-		s.mu.Unlock()
+		err := s.lockLogin(ctx)
+		if err == nil {
+			s.mu.Lock()
+			s.loggedIn = false
+			s.mu.Unlock()
+			err = s.login(ctx)
+			s.unlockLogin()
+		}
 		if err != nil {
 			res.Login, res.Error, res.Kind, res.Err = "failed", err.Error(), indexer.KindOf(err), err
 			res.Message = err.Error()
