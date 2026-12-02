@@ -92,3 +92,33 @@ func TestRewriteTemplateKeepsLiteralsAndRenamesOddNames(t *testing.T) {
 		t.Fatal("an underscore name was rewritten")
 	}
 }
+
+// A template cannot run without bound: a range over a number cannot run
+// here, a printf asking for megabytes fails, and no template writes past 64
+// KiB.
+func TestTemplatesAreBounded(t *testing.T) {
+	d := mustParse(t, strings.Replace(minimal, "    title:\n      selector: a.title\n", "    title:\n      text: \"{{ range 20000000 }}x{{ end }}\"\n", 1))
+	if !strings.Contains(d.CannotRun(), "ranges over something that is not a list") {
+		t.Fatalf("cannot run = %q", d.CannotRun())
+	}
+	for _, tmpl := range []string{
+		`{{ printf "%020000000d" 1 }}`,
+		`{{ printf "%.99999f" 1.0 }}`,
+		`{{ printf "%*d" 20000000 1 }}`,
+	} {
+		if out, err := render(tmpl, testVars()); err == nil || len(out) > 0 {
+			t.Errorf("%s rendered %d bytes, %v", tmpl, len(out), err)
+		}
+	}
+	if out, err := render(`{{ printf "%05d|%-3s|%.2f" 7 "a" 1.5 }}`, testVars()); err != nil || out != "00007|a  |1.50" {
+		t.Errorf("an ordinary printf: %q %v", out, err)
+	}
+	v := testVars()
+	v.Categories = make([]string, 70000)
+	if _, err := render(`{{ range .Categories }}x{{ end }}`, v); err == nil || !strings.Contains(err.Error(), "more than 64 KiB") {
+		t.Errorf("70000 bytes out: %v", err)
+	}
+	if out, err := render(`{{ range $i, $c := .Categories }}{{ end }}{{ range .Categories }}{{ end }}ok`, testVars()); err != nil || out != "ok" {
+		t.Errorf("ranges over lists: %q %v", out, err)
+	}
+}

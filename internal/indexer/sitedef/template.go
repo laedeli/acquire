@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"text/template"
+	"text/template/parse"
 	"time"
 )
 
@@ -84,11 +85,29 @@ func render(text string, v *Vars) (string, error) {
 			return out, err
 		}})
 	}
-	var b strings.Builder
-	if err := t.Execute(&b, v); err != nil {
+	b := &cappedWriter{}
+	if err := t.Execute(b, v); err != nil {
 		return "", fmt.Errorf("template %q: %s", clip(text, 80), templateError(err))
 	}
 	return b.String(), nil
+}
+
+// maxTemplateOutput bounds what one template writes: a value of a row, an
+// input, a path. A few bytes of template could otherwise write hundreds of
+// megabytes.
+const maxTemplateOutput = 64 << 10
+
+// cappedWriter is a builder that refuses to grow past maxTemplateOutput,
+// stopping the template that writes into it.
+type cappedWriter struct{ strings.Builder }
+
+var errTemplateOutput = fmt.Errorf("it writes more than %d KiB", maxTemplateOutput>>10)
+
+func (w *cappedWriter) Write(p []byte) (int, error) {
+	if w.Len()+len(p) > maxTemplateOutput {
+		return 0, errTemplateOutput
+	}
+	return w.Builder.Write(p)
 }
 
 var (
@@ -108,6 +127,9 @@ func compileTemplate(text string) (*template.Template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("template %q does not parse: %s", clip(text, 80), templateError(err))
 	}
+	if why := unbounded(t.Tree.Root); why != "" {
+		return nil, fmt.Errorf("template %q %s", clip(text, 80), why)
+	}
 	if len(templateCache) > 4096 {
 		templateCache = map[string]*template.Template{}
 	}
@@ -123,10 +145,71 @@ func templateError(err error) string {
 	return s
 }
 
+// unbounded says why a template could run without bound, "" when it cannot:
+// a range over anything but a list a variable holds (range 20000000 is a loop
+// of twenty million).
+func unbounded(n parse.Node) string {
+	switch x := n.(type) {
+	case *parse.ListNode:
+		if x == nil {
+			return ""
+		}
+		for _, c := range x.Nodes {
+			if why := unbounded(c); why != "" {
+				return why
+			}
+		}
+	case *parse.RangeNode:
+		ok := len(x.Pipe.Cmds) == 1 && len(x.Pipe.Cmds[0].Args) == 1
+		if ok {
+			switch x.Pipe.Cmds[0].Args[0].(type) {
+			case *parse.FieldNode, *parse.VariableNode, *parse.ChainNode, *parse.DotNode:
+			default:
+				ok = false
+			}
+		}
+		if !ok {
+			return "ranges over something that is not a list a variable holds (" + clip(x.Pipe.String(), 40) + ")"
+		}
+		if why := unbounded(x.List); why != "" {
+			return why
+		}
+		return unbounded(x.ElseList)
+	case *parse.IfNode:
+		if why := unbounded(x.List); why != "" {
+			return why
+		}
+		return unbounded(x.ElseList)
+	case *parse.WithNode:
+		if why := unbounded(x.List); why != "" {
+			return why
+		}
+		return unbounded(x.ElseList)
+	}
+	return ""
+}
+
+var printfWidth = regexp.MustCompile(`%[-+# 0]*(\*|\d+)?(?:\.(\*|\d+))?`)
+
+// boundedPrintf is printf refusing a width or precision past four digits (or
+// one taken from an argument): "%020000000d" is twenty megabytes, written
+// before any writer can refuse it.
+func boundedPrintf(format string, args ...any) (string, error) {
+	for _, m := range printfWidth.FindAllStringSubmatch(format, -1) {
+		for _, n := range m[1:] {
+			if n == "*" || len(n) > 4 {
+				return "", fmt.Errorf("printf %q asks for too wide a value", clip(format, 40))
+			}
+		}
+	}
+	return fmt.Sprintf(format, args...), nil
+}
+
 // templateFuncs are the format's functions beyond Go's own. eq and ne compare
 // as text: a definition compares a value with a number written bare
 // (eq .Config.sort 1), which Go's eq refuses across types.
 var templateFuncs = template.FuncMap{
+	"printf": boundedPrintf,
 	"re_replace": func(input, pattern, replacement string) (string, error) {
 		re, err := compileRegex(pattern)
 		if err != nil {
