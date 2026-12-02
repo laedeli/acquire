@@ -988,24 +988,6 @@ func TestPaceSpacesRequestsToOneHost(t *testing.T) {
 	}
 }
 
-func TestSameSite(t *testing.T) {
-	s := &Site{}
-	s.link, _ = url.Parse("https://www.site.test/tracker/")
-	for link, want := range map[string]bool{
-		"https://www.site.test/x":      true,
-		"https://site.test/x":          true,
-		"https://api.site.test/v1":     true,
-		"https://othersite.test/x":     false,
-		"https://site.test.other/x":    false,
-		"https://www.site.test:8443/x": false,
-		"magnet:?xt=urn:btih:00":       false,
-	} {
-		if got := s.sameSite(link); got != want {
-			t.Errorf("sameSite(%s) = %v", link, got)
-		}
-	}
-}
-
 // A site in another character set: its answers read into UTF-8, the keywords
 // sent in its own.
 func TestSiteInAnotherCharacterSet(t *testing.T) {

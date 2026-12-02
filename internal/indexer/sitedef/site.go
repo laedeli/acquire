@@ -113,8 +113,12 @@ func NewSite(c Config) (*Site, error) {
 		Jar:       jar,
 		Timeout:   base.Timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if follow, _ := req.Context().Value(followKey{}).(bool); !follow {
+			rq, _ := req.Context().Value(requestKey{}).(requestInfo)
+			if !rq.follow {
 				return http.ErrUseLastResponse
+			}
+			if err := s.redirectAllowed(req, rq); err != nil {
+				return err
 			}
 			if base.CheckRedirect != nil {
 				return base.CheckRedirect(req, via)
@@ -254,7 +258,44 @@ func pace(ctx context.Context, host string, interval time.Duration) error {
 
 // ── requests ───────────────────────────────────────────────────────────────
 
-type followKey struct{}
+// requestKey carries, on a request's context, what its redirects are checked
+// by: whether they are followed at all, and the names of the definition's
+// headers it carries.
+type requestKey struct{}
+
+type requestInfo struct {
+	follow  bool
+	headers []string
+}
+
+// errRefused is a request, or a redirect of one, that would have carried what
+// the site was asked with — a header of the definition, a secret setting, a
+// form — to a host that is not the site's. It is not sent.
+type errRefused struct{ msg string }
+
+func (e *errRefused) Error() string { return e.msg }
+
+// redirectAllowed checks a redirect before it is followed. To a host that is
+// not the site's, it goes without the definition's headers; it is refused
+// when its address carries a secret setting, or when it would send a form
+// again (a 307 or 308 of a POST).
+func (s *Site) redirectAllowed(req *http.Request, rq requestInfo) error {
+	if s.trusted(req.URL) || strings.EqualFold(req.URL.Scheme, "magnet") {
+		// The site's own host; or a magnet, which goes to the download
+		// client as the site gave it.
+		return nil
+	}
+	for _, h := range rq.headers {
+		req.Header.Del(h)
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return &errRefused{msg: "the site redirected a form to another host (" + req.URL.Hostname() + "); not sent"}
+	}
+	if s.carriesSecret(req.URL.String()) {
+		return &errRefused{msg: "the site redirected to another host (" + req.URL.Hostname() + ") with a secret setting in the address; not followed"}
+	}
+	return nil
+}
 
 // request is one request a definition builds.
 type request struct {
@@ -293,26 +334,37 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact("the address is refused: " + err.Error())}
 		}
 	}
-	if err := pace(ctx, strings.ToLower(u.Host), s.interval); err != nil {
-		return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the request was cancelled"}
-	}
 	method := strings.ToUpper(r.method)
 	if method == "" {
 		method = http.MethodGet
+	}
+	if !s.trusted(u) {
+		// Another host than the site's — one an answer chose: a row's
+		// link, a form's action. It gets none of what the site is asked
+		// with.
+		r.headers = nil
+		if method != http.MethodGet && method != http.MethodHead {
+			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "a form would go to another host than the site's (" + u.Hostname() + "); not sent"}
+		}
+		if s.carriesSecret(r.url) {
+			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the address would carry a secret setting to another host than the site's (" + u.Hostname() + "); not sent"}
+		}
+	}
+	if err := pace(ctx, strings.ToLower(u.Host), s.interval); err != nil {
+		return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the request was cancelled"}
 	}
 	var body io.Reader
 	if method == http.MethodPost {
 		body = strings.NewReader(r.form)
 	}
-	ctx = context.WithValue(ctx, followKey{}, r.follow)
+	info := requestInfo{follow: r.follow}
+	for name := range r.headers {
+		info.headers = append(info.headers, name)
+	}
+	ctx = context.WithValue(ctx, requestKey{}, info)
 	req, err := http.NewRequestWithContext(ctx, method, r.url, body)
 	if err != nil {
 		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the definition built an address that is not valid"}
-	}
-	if len(r.headers) > 0 && !s.sameSite(r.url) {
-		// The definition's headers carry what the site is asked with — an
-		// API key among them: never to another address.
-		r.headers = nil
 	}
 	req.Header.Set("User-Agent", s.ua)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json,application/xml;q=0.9,*/*;q=0.8")
@@ -330,6 +382,10 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 		var mr *endpoint.ErrMagnetRedirect
 		if errors.As(err, &mr) {
 			return nil, &errMagnet{magnet: mr.Magnet}
+		}
+		var refused *errRefused
+		if errors.As(err, &refused) {
+			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact(refused.msg)}
 		}
 		return nil, s.transportError(err)
 	}
@@ -495,18 +551,55 @@ func headers(h Headers, v *Vars) (http.Header, error) {
 	return out, nil
 }
 
-// sameSite reports whether a link is on the site's own host or one of its
-// subdomains (an API at api. of it, say): the definition's headers — an API
-// key among them — go to no other.
+// sameSite reports whether a link is on one of the site's hosts (trusted).
 func (s *Site) sameSite(link string) bool {
 	u, err := url.Parse(link)
-	if err != nil {
+	return err == nil && s.trusted(u)
+}
+
+// trusted reports whether an address is the site's: the chosen link's host
+// (on its port) or one of its subdomains (an API at api. of it, say), or a
+// host the definition's own text names in an absolute address. Only these get
+// the definition's headers, its secret settings and its forms; a host an
+// answer chooses — a row's link, a redirect, a form's action — gets none.
+func (s *Site) trusted(u *url.URL) bool {
+	if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	a := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	b := strings.TrimPrefix(strings.ToLower(s.link.Hostname()), "www.")
-	if u.Port() != s.link.Port() && (a == b) {
-		return false
+	if a == b {
+		return effectivePort(u) == effectivePort(s.link)
 	}
-	return a == b || strings.HasSuffix(a, "."+b)
+	if strings.HasSuffix(a, "."+b) {
+		return true
+	}
+	for _, h := range s.def.hosts {
+		if a == h {
+			return true
+		}
+	}
+	return false
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+// carriesSecret reports whether text holds a secret setting's value, as it
+// is or escaped for an address or a form.
+func (s *Site) carriesSecret(text string) bool {
+	for _, sec := range s.secrets {
+		if strings.Contains(text, sec) || strings.Contains(text, url.QueryEscape(sec)) || strings.Contains(text, url.PathEscape(sec)) ||
+			strings.Contains(text, s.encodeValue(sec)) {
+			return true
+		}
+	}
+	return false
 }

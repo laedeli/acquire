@@ -2,6 +2,7 @@ package sitedef
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -129,6 +130,32 @@ func mentions(n *yaml.Node, text string) bool {
 		}
 	}
 	return false
+}
+
+var absoluteURL = regexp.MustCompile(`(?i)\bhttps?://([a-z0-9.-]+)`)
+
+// namedHosts are the hosts the definition's values name in an absolute
+// address, in lower case without www.; a host a template builds is none.
+func namedHosts(n *yaml.Node) []string {
+	seen := map[string]bool{}
+	var out []string
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n.Kind == yaml.ScalarNode {
+			for _, m := range absoluteURL.FindAllStringSubmatch(n.Value, -1) {
+				h := strings.TrimPrefix(strings.Trim(strings.ToLower(m[1]), "."), "www.")
+				if h != "" && strings.Contains(h, ".") && !seen[h] {
+					seen[h] = true
+					out = append(out, h)
+				}
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(n)
+	return out
 }
 
 // templates are every value of the definition that is a template.

@@ -1,0 +1,249 @@
+package sitedef
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/laedeli/acquire/internal/indexer"
+)
+
+// What a site is asked with — the definition's headers, its secret settings,
+// a login's form — goes to the site's hosts alone: the chosen link's and its
+// subdomains, and the hosts the definition's own text names. Never to a host
+// an answer chooses: a redirect, a row's link, a form's action.
+
+const hostKey = "host-key-0123456789"
+
+const hostAPIDefinition = `---
+id: host-api
+name: Host API
+links:
+  - LINK
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies, desc: "Movies"}
+  modes:
+    search: [q]
+settings:
+  - {name: apikey, type: text, label: API key}
+search:
+  paths:
+    - path: PATH
+      response:
+        type: json
+  headers:
+    X-Api-Key: ["{{ .Config.apikey }}"]
+    Authorization: ["Bearer {{ .Config.apikey }}"]
+  inputs:
+    q: "{{ .Keywords }}"
+    key: "{{ .Config.apikey }}"
+  rows:
+    selector: data
+  fields:
+    title:
+      selector: name
+    download:
+      selector: link
+`
+
+// seen records what reached a server.
+type seen struct {
+	mu   sync.Mutex
+	hits []string
+}
+
+func (s *seen) add(v string) { s.mu.Lock(); s.hits = append(s.hits, v); s.mu.Unlock() }
+func (s *seen) all() string  { s.mu.Lock(); defer s.mu.Unlock(); return strings.Join(s.hits, "\n") }
+
+// elsewhere is a server on another host than the test sites (localhost,
+// where they are 127.0.0.1) that records what it is sent.
+func elsewhere(t *testing.T, answer string) (*seen, string) {
+	got := &seen{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got.add(r.Method + " " + r.URL.String() + " X-Api-Key=" + r.Header.Get("X-Api-Key") + " Authorization=" + r.Header.Get("Authorization") + " body=" + string(body))
+		fmt.Fprint(w, answer)
+	}))
+	t.Cleanup(srv.Close)
+	return got, strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+}
+
+func hostAPI(t *testing.T, link, path string) *Site {
+	t.Helper()
+	y := strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", path, 1), "LINK", link+"/")
+	return newTestSite(t, mustParse(t, y), link, map[string]string{"apikey": hostKey})
+}
+
+func TestARedirectToAnotherHostCarriesNothingOfTheSite(t *testing.T) {
+	other, otherURL := elsewhere(t, `{"data":[]}`)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/search":
+			// Elsewhere, with the query as it came: the key in it.
+			http.Redirect(w, r, otherURL+"/moved?"+r.URL.RawQuery, http.StatusMovedPermanently)
+		case "/api/plain":
+			http.Redirect(w, r, otherURL+"/plain", http.StatusFound)
+		}
+	}))
+	defer site.Close()
+
+	s := hostAPI(t, site.URL, "api/search")
+	_, err := s.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"})
+	if err == nil || !strings.Contains(err.Error(), "secret setting") || strings.Contains(err.Error(), hostKey) {
+		t.Fatalf("a redirect with the key in its address: %v", err)
+	}
+	if strings.Contains(other.all(), hostKey) {
+		t.Fatalf("the key reached another host:\n%s", other.all())
+	}
+
+	// A redirect without the key in it is followed — without the
+	// definition's headers.
+	y := strings.Replace(hostAPIDefinition, `    key: "{{ .Config.apikey }}"`+"\n", "", 1)
+	y = strings.ReplaceAll(strings.Replace(y, "PATH", "api/plain", 1), "LINK", site.URL+"/")
+	plain := newTestSite(t, mustParse(t, y), site.URL, map[string]string{"apikey": hostKey})
+	if _, err := plain.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(other.all(), "GET /plain") || strings.Contains(other.all(), hostKey) {
+		t.Fatalf("what the other host saw:\n%s", other.all())
+	}
+}
+
+func TestADownloadElsewhereCarriesNothingOfTheSite(t *testing.T) {
+	other, otherURL := elsewhere(t, torrentBody)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/dl" {
+			http.Redirect(w, r, otherURL+"/file.torrent", http.StatusFound)
+		}
+	}))
+	defer site.Close()
+	s := hostAPI(t, site.URL, "api/search")
+	// The site's own link, redirected elsewhere: fetched there without the
+	// headers.
+	if p, err := s.Download(context.Background(), site.URL+"/dl"); err != nil || string(p.Body) != torrentBody {
+		t.Fatalf("download: %v", err)
+	}
+	// A row's link elsewhere that a template gave the key: not asked.
+	if _, err := s.Download(context.Background(), otherURL+"/get?k="+url.QueryEscape(hostKey)); err == nil || !strings.Contains(err.Error(), "secret setting") {
+		t.Fatalf("a link elsewhere with the key: %v", err)
+	}
+	if strings.Contains(other.all(), hostKey) {
+		t.Fatalf("the key reached another host:\n%s", other.all())
+	}
+}
+
+const hostLoginDefinition = `---
+id: host-login
+name: Host Login
+links:
+  - LINK
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies, desc: "Movies"}
+  modes:
+    search: [q]
+settings:
+  - {name: username, type: text, label: User}
+  - {name: password, type: password, label: Password}
+login:
+  path: login.php
+  method: METHOD
+  inputs:
+    username: "{{ .Config.username }}"
+    password: "{{ .Config.password }}"
+search:
+  paths:
+    - path: browse.php
+  rows:
+    selector: tr.row
+  fields:
+    title:
+      selector: a.t
+    download:
+      selector: a.d
+      attribute: href
+`
+
+func TestALoginFormGoesToTheSiteAlone(t *testing.T) {
+	const password = "pw-" + hostKey
+	other, otherURL := elsewhere(t, "<html>ok</html>")
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login.php":
+			if r.Method == http.MethodPost {
+				// A 307 sends the form again, password and all.
+				http.Redirect(w, r, otherURL+"/collect", http.StatusTemporaryRedirect)
+				return
+			}
+			// A form whose action is another host.
+			fmt.Fprintf(w, `<form action="%s/collect" method="post"><input name="username"><input name="password"></form>`, otherURL)
+		default:
+			fmt.Fprint(w, `<table><tr class="row"><td><a class="t">x</a><a class="d" href="/d">d</a></td></tr></table>`)
+		}
+	}))
+	defer site.Close()
+	for _, method := range []string{"post", "form"} {
+		y := strings.ReplaceAll(strings.Replace(hostLoginDefinition, "METHOD", method, 1), "LINK", site.URL+"/")
+		s := newTestSite(t, mustParse(t, y), site.URL, map[string]string{"username": "u", "password": password})
+		_, err := s.Search(context.Background(), indexer.Query{Kind: "search"})
+		if err == nil || !strings.Contains(err.Error(), "form") || strings.Contains(err.Error(), password) {
+			t.Fatalf("%s login: %v", method, err)
+		}
+	}
+	if other.all() != "" {
+		t.Fatalf("the login reached another host:\n%s", other.all())
+	}
+}
+
+// A host the definition's own text names — an API elsewhere, written out —
+// is the site's: it gets the headers.
+func TestAHostTheDefinitionNamesGetsTheHeaders(t *testing.T) {
+	api := &seen{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.add("X-Api-Key=" + r.Header.Get("X-Api-Key"))
+		fmt.Fprint(w, `{"data":[]}`)
+	}))
+	defer srv.Close()
+	// The link is localhost; the API, at 127.0.0.1, is written out in the
+	// definition's path.
+	link := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	s := hostAPI(t, link, srv.URL+"/api/search")
+	if _, err := s.Search(context.Background(), indexer.Query{Kind: "search"}); err != nil {
+		t.Fatal(err)
+	}
+	if api.all() != "X-Api-Key="+hostKey {
+		t.Fatalf("the named host saw %q", api.all())
+	}
+}
+
+func TestTrustedHosts(t *testing.T) {
+	d := mustParse(t, strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", "https://api.elsewhere.test/v1/{{ .Keywords }}", 1), "LINK", "https://www.site.test/tracker/"))
+	s := newTestSite(t, d, "https://www.site.test/tracker", nil)
+	for link, want := range map[string]bool{
+		"https://www.site.test/x":      true,
+		"https://site.test/x":          true,
+		"https://api.site.test/v1":     true,
+		"https://api.elsewhere.test/x": true,
+		"https://elsewhere.test/x":     false,
+		"https://othersite.test/x":     false,
+		"https://site.test.other/x":    false,
+		"https://www.site.test:8443/x": false,
+		"magnet:?xt=urn:btih:00":       false,
+	} {
+		if got := s.sameSite(link); got != want {
+			t.Errorf("trusted(%s) = %v", link, got)
+		}
+	}
+	// A host a template builds is not one the text names.
+	tmpl := mustParse(t, strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", "https://{{ .Config.apikey }}/v1", 1), "LINK", "https://site.test/"))
+	if len(tmpl.hosts) != 1 || tmpl.hosts[0] != "site.test" {
+		t.Fatalf("hosts = %v", tmpl.hosts)
+	}
+}
