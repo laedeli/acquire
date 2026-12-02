@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/laedeli/acquire/internal/indexer"
 )
@@ -310,5 +312,92 @@ func TestCookies(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the copied cookie is not sent over https")
+	}
+}
+
+// namedSites serves handlers under names (site.test, other.test …) on port
+// 80, from loopback listeners, through a client that dials each name's.
+func namedSites(t *testing.T, handlers map[string]http.HandlerFunc) *http.Client {
+	t.Helper()
+	addr := map[string]string{}
+	for name, h := range handlers {
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		addr[name] = strings.TrimPrefix(srv.URL, "http://")
+	}
+	d := &net.Dialer{Timeout: 5 * time.Second}
+	tr := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, network, a string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(a)
+		if to, ok := addr[host]; ok {
+			return d.DialContext(ctx, network, to)
+		}
+		return nil, fmt.Errorf("no such test host %s", host)
+	}}
+	return &http.Client{Transport: tr, Timeout: 10 * time.Second}
+}
+
+// namedSite is a definition at http://site.test/ asked through c.
+func namedSite(t *testing.T, y string, settings map[string]string, c *http.Client) *Site {
+	t.Helper()
+	d := mustParse(t, strings.ReplaceAll(y, "LINK", "http://site.test/"))
+	if why := d.CannotRun(); why != "" {
+		t.Fatalf("cannot run: %s", why)
+	}
+	s, err := NewSite(Config{Definition: d, Settings: settings, Link: "http://site.test/", HTTP: c, MinInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A redirect carries no Referer the engine did not choose: Go would name the
+// address before it, a secret in its query.
+func TestARedirectCarriesNoRefererItWasNotGiven(t *testing.T) {
+	other := &seen{}
+	c := namedSites(t, map[string]http.HandlerFunc{
+		"site.test": func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/api/search"):
+				http.Redirect(w, r, "http://other.test/moved/search", http.StatusFound)
+			case strings.HasPrefix(r.URL.Path, "/dl"):
+				http.Redirect(w, r, "http://other.test/file.torrent", http.StatusFound)
+			case strings.HasPrefix(r.URL.Path, "/here"):
+				http.Redirect(w, r, "/there", http.StatusFound)
+			case strings.HasPrefix(r.URL.Path, "/there"):
+				other.add("site Referer=" + r.Header.Get("Referer"))
+				fmt.Fprint(w, torrentBody)
+			}
+		},
+		"other.test": func(w http.ResponseWriter, r *http.Request) {
+			other.add(r.URL.Path + " Referer=" + r.Header.Get("Referer"))
+			if strings.HasPrefix(r.URL.Path, "/file") {
+				fmt.Fprint(w, torrentBody)
+				return
+			}
+			fmt.Fprint(w, `{"data":[]}`)
+		},
+	})
+	// The key in the search's own query; the definition sets no Referer.
+	y := strings.Replace(hostAPIDefinition, "PATH", "api/search", 1)
+	s := namedSite(t, y, map[string]string{"apikey": hostKey}, c)
+	if _, err := s.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Download(context.Background(), "http://site.test/dl?id=1&passkey="+hostKey); err != nil {
+		t.Fatal(err)
+	}
+	// A definition that sets its own Referer: it goes on to the site.
+	withRef := strings.Replace(y, "    Authorization: [\"Bearer {{ .Config.apikey }}\"]\n", "    Referer: [\"http://site.test/\"]\n", 1)
+	s2 := namedSite(t, withRef, map[string]string{"apikey": hostKey}, c)
+	if _, err := s2.Download(context.Background(), "http://site.test/here?passkey="+hostKey); err != nil {
+		t.Fatal(err)
+	}
+	got := other.all()
+	if strings.Contains(got, hostKey) || !strings.Contains(got, "/moved/search Referer=\n") || !strings.Contains(got, "/file.torrent Referer=\n") {
+		t.Fatalf("what was sent:\n%s", got)
+	}
+	// To the site, the definition's own Referer goes on.
+	if !strings.Contains(got, "site Referer=http://site.test/") {
+		t.Fatalf("the definition's Referer to the site:\n%s", got)
 	}
 }

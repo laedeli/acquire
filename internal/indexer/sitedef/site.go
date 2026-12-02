@@ -306,6 +306,8 @@ type requestKey struct{}
 type requestInfo struct {
 	follow  bool
 	headers []string
+	// referer is the Referer the definition's own headers set, if any.
+	referer string
 }
 
 // errRefused is a request, or a redirect of one, that would have carried what
@@ -320,9 +322,18 @@ func (e *errRefused) Error() string { return e.msg }
 // when its address carries a secret setting, or when it would send a form
 // again (a 307 or 308 of a POST).
 func (s *Site) redirectAllowed(req *http.Request, rq requestInfo) error {
-	if s.trusted(req.URL) || strings.EqualFold(req.URL.Scheme, "magnet") {
-		// The site's own host; or a magnet, which goes to the download
-		// client as the site gave it.
+	// No Referer the engine did not choose: on a redirect Go names the
+	// address before it — its query, a secret setting in it as often as
+	// not. Only the definition's own, and only to the site.
+	req.Header.Del("Referer")
+	if strings.EqualFold(req.URL.Scheme, "magnet") {
+		// A magnet goes to the download client as the site gave it.
+		return nil
+	}
+	if s.trusted(req.URL) {
+		if rq.referer != "" {
+			req.Header.Set("Referer", rq.referer)
+		}
 		return nil
 	}
 	for _, h := range rq.headers {
@@ -415,7 +426,7 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 	if method == http.MethodPost {
 		body = strings.NewReader(r.form)
 	}
-	info := requestInfo{follow: r.follow}
+	info := requestInfo{follow: r.follow, referer: r.headers.Get("Referer")}
 	for name := range r.headers {
 		info.headers = append(info.headers, name)
 	}
