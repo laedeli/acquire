@@ -669,7 +669,7 @@ func (s *Site) sameSite(link string) bool {
 
 // trusted reports whether an address is the site's: the chosen link's host
 // (on its port) or one of its subdomains (an API at api. of it, say), or a
-// host the definition's own text names in an absolute address. Only these get
+// host the definition writes out as the address of a request it builds. Only these get
 // the definition's headers, its secret settings and its forms; a host an
 // answer chooses — a row's link, a redirect, a form's action — gets none.
 func (s *Site) trusted(u *url.URL) bool {

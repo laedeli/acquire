@@ -60,10 +60,9 @@ type Definition struct {
 	paged bool
 	// json: every search path answers JSON.
 	json bool
-	// hosts are the hosts the definition's text names in an absolute
-	// address (its links among them), in lower case without www.: besides
-	// the chosen link's, the only ones its headers and secret settings may
-	// go to.
+	// hosts are the hosts the definition writes out as the absolute address
+	// of a request it builds (requestHosts): besides the chosen link's, the
+	// only ones its headers and secret settings may go to.
 	hosts []string
 }
 
@@ -452,7 +451,7 @@ func Parse(data []byte) (*Definition, error) {
 			d.json = false
 		}
 	}
-	d.hosts = namedHosts(root.Content[0])
+	d.hosts = requestHosts(d)
 	d.cannotRun = append(unknownKeys(root.Content[0]), d.unsupported()...)
 	d.cannotRun = append(d.cannotRun, compileChecks(d, root.Content[0])...)
 	return d, nil

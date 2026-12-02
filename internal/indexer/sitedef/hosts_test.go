@@ -243,10 +243,50 @@ func TestTrustedHosts(t *testing.T) {
 			t.Errorf("trusted(%s) = %v", link, got)
 		}
 	}
-	// A host a template builds is not one the text names.
+	// A host a template builds is not one the definition writes out.
 	tmpl := mustParse(t, strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", "https://{{ .Config.apikey }}/v1", 1), "LINK", "https://site.test/"))
-	if len(tmpl.hosts) != 1 || tmpl.hosts[0] != "site.test" {
+	if len(tmpl.hosts) != 0 {
 		t.Fatalf("hosts = %v", tmpl.hosts)
+	}
+	// Nor is one it merely mentions: a legacy link, an info text, a
+	// description, a filter's argument, another of its links.
+	named := strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", "api", 1), "LINK", "https://site.test/\n  - https://mirror.test/")
+	named = strings.Replace(named, "links:\n", "description: \"see https://desc.test/ for help\"\nlegacylinks:\n  - https://legacy.test/\nlinks:\n", 1)
+	named = strings.Replace(named, "  - {name: apikey, type: text, label: API key}\n",
+		"  - {name: apikey, type: text, label: API key}\n  - {name: info_help, type: info, label: Help, default: \"Find your key at https://info.test/help\"}\n", 1)
+	named = strings.Replace(named, "    title:\n      selector: name\n", "    title:\n      selector: name\n      filters:\n        - name: replace\n          args: [\"https://filter.test/\", \"\"]\n", 1)
+	nd := mustParse(t, named)
+	if len(nd.hosts) != 0 {
+		t.Fatalf("mentioned hosts taken for the site: %v", nd.hosts)
+	}
+}
+
+// A redirect to a host the definition merely mentions gets nothing of the
+// site.
+func TestAMentionedHostIsNotTheSite(t *testing.T) {
+	for _, add := range []string{"legacylinks", "info"} {
+		other := &seen{}
+		c := namedSites(t, map[string]http.HandlerFunc{
+			"site.test": func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "http://other.test/moved?"+r.URL.RawQuery, http.StatusFound)
+			},
+			"other.test": func(w http.ResponseWriter, r *http.Request) {
+				other.add(r.URL.String() + " X-Api-Key=" + r.Header.Get("X-Api-Key"))
+				fmt.Fprint(w, `{"data":[]}`)
+			},
+		})
+		y := strings.Replace(hostAPIDefinition, "PATH", "api/search", 1)
+		if add == "legacylinks" {
+			y = strings.Replace(y, "links:\n", "legacylinks:\n  - http://other.test/\nlinks:\n", 1)
+		} else {
+			y = strings.Replace(y, "  - {name: apikey, type: text, label: API key}\n",
+				"  - {name: apikey, type: text, label: API key}\n  - {name: info_help, type: info, label: Help, default: \"Find your key at http://other.test/help\"}\n", 1)
+		}
+		s := namedSite(t, y, map[string]string{"apikey": hostKey}, c)
+		_, _ = s.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"})
+		if strings.Contains(other.all(), hostKey) {
+			t.Fatalf("%s: a host the definition mentions got the key:\n%s", add, other.all())
+		}
 	}
 }
 

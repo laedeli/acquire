@@ -132,29 +132,45 @@ func mentions(n *yaml.Node, text string) bool {
 	return false
 }
 
-var absoluteURL = regexp.MustCompile(`(?i)\bhttps?://([a-z0-9.-]+)`)
+var absoluteURL = regexp.MustCompile(`(?i)^\s*https?://([a-z0-9.-]+)`)
 
-// namedHosts are the hosts the definition's values name in an absolute
-// address, in lower case without www.; a host a template builds is none.
-func namedHosts(n *yaml.Node) []string {
-	seen := map[string]bool{}
-	var out []string
-	var walk func(*yaml.Node)
-	walk = func(n *yaml.Node) {
-		if n.Kind == yaml.ScalarNode {
-			for _, m := range absoluteURL.FindAllStringSubmatch(n.Value, -1) {
-				h := strings.TrimPrefix(strings.Trim(strings.ToLower(m[1]), "."), "www.")
-				if h != "" && strings.Contains(h, ".") && !seen[h] {
-					seen[h] = true
-					out = append(out, h)
-				}
-			}
-		}
-		for _, c := range n.Content {
-			walk(c)
+// requestHosts are the hosts the definition writes out as the absolute
+// address of a request it builds itself — a search path, the login's path,
+// submit path or test page, the request before a file —, in lower case
+// without www.; a host a template builds is none. Nothing else the
+// definition's text names (its legacy links, an info text, a description, a
+// filter's argument) is the site.
+func requestHosts(d *Definition) []string {
+	var texts []string
+	for _, p := range d.paths() {
+		texts = append(texts, p.Path)
+	}
+	if l := d.Login; l != nil {
+		texts = append(texts, l.Path, l.SubmitPath)
+		if l.Test != nil {
+			texts = append(texts, l.Test.Path)
 		}
 	}
-	walk(n)
+	if dl := d.Download; dl != nil && dl.Before != nil {
+		texts = append(texts, dl.Before.Path)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range texts {
+		m := absoluteURL.FindStringSubmatch(t)
+		if m == nil {
+			continue
+		}
+		rest := t[len(m[0]):]
+		if strings.HasPrefix(rest, "{{") {
+			continue // the host goes on in a template: it builds it
+		}
+		h := strings.TrimPrefix(strings.Trim(strings.ToLower(m[1]), "."), "www.")
+		if h != "" && strings.Contains(h, ".") && !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
 	return out
 }
 
