@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.6/acquire-0.6.6.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.7/acquire-0.6.7.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -692,6 +692,12 @@ versions brought is left empty and is not shown; an admin can delete it in
 the portal's settings. The portal should run design system 0.6.0 too: the
 console's stylesheet carries the design system's tokens, which a portal on
 an older version would otherwise take on.
+
+**To 0.6.7.** Nothing to set, and no migration. The console draws no frame
+around itself any more: a portal that gives an app in the app layout the
+whole area under its top bar has it reach the window's edges. In a portal
+that keeps a column around hosted apps it stands in that column without a
+line around it.
 
 ### Moving an existing deployment to the chart
 
