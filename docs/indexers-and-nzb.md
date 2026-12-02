@@ -120,7 +120,7 @@ default.
 | filters: `replace`, `re_replace`, `regexp`, `split`, `trim`, `append`, `prepend`, `tolower`, `toupper`, `urlencode`, `urldecode`, `htmlencode`, `htmldecode`, `querystring`, `dateparse`/`timeparse`, `timeago`/`reltime`, `fuzzytime`, `diacritics`, `validfilename`, `jsonjoinarray`, `validate`; `hexdump` and `strdump` do nothing | yes |
 | templates: Go's `text/template` with `.Config.<setting>` (and `.Config.sitelink`), `.Keywords`, `.Query.Keywords` · `Q` · `Type` · `Season` · `Ep` · `IMDBID` · `IMDBIDShort` · `TVDBID` · `Limit` · `Offset`, `.Categories`, `.Today.Year`, `.True`, `.False`, `.Result.<field>`, `.DownloadUri.*`, and `re_replace`, `join`, `and`, `or`, `eq`, `ne`, `if`, `range` | yes |
 | `download`: `selectors`, `before` (`path`, `pathselector`, `method`, `inputs`), `infohash` (a magnet from a page's hash and title), `method`, `headers` | yes |
-| regular expressions | in the format's own syntax (look-arounds, back references, named groups, `\p{IsCyrillic}`), each match limited to two seconds |
+| regular expressions | in the format's own syntax (look-arounds, back references, named groups, `\p{IsCyrillic}`), each match limited to one second and all of a search's together to three |
 | dates | in the format's date format (`yyyy-MM-dd HH:mm zzz`); a JSON time is read as the format's own reader printed it (`MM/dd/yyyy HH:mm:ss`, UTC) |
 
 A search sends the definition's requests through the source's session and
@@ -135,50 +135,109 @@ file that turns out to be an NZB goes to a usenet client.
 acquire does not solve a **captcha**, does not pass a **bot challenge**
 (Cloudflare and the like) that needs a browser, runs no browser, and does not
 imitate a browser's user agent beyond the headers a definition sets itself. A
-definition that needs one of these — a `login.captcha`, an
-`info_flaresolverr` setting (the site sits behind such a challenge), an
-`info_useragent` one (the site ties its session to a browser's user agent) —
-or that uses a part of the format the engine does not know (a key, a setting
+definition that needs one of these — a `login.captcha`, the format's
+bot-challenge setting type (the site sits behind such a challenge), its
+user-agent setting type (the site ties its session to a browser's user agent)
+— or that uses a part of the format the engine does not know (a key, a setting
 type, a login method such as `oneurl`, a filter, a field that is not
 optional, a template, expression, date format or selector that does not
-compile) is **added, but kept off** and listed as **cannot run here** with the
-reason; turning it on is refused with that reason. Nothing is ever asked of
-such a site. A newer version of the definition, or of acquire, may run it.
+compile, a template that ranges over anything but a list) is **added, but kept
+off** and listed as **cannot run here** with the reason; turning it on is
+refused with that reason. Nothing is ever asked of such a site. A newer
+version of the definition, or of acquire, may run it.
 
-When a site answers a request with a bot challenge, the source **backs off** as
-for an outage, and its last error says the site answered with a bot challenge.
-A definition's `certificates` are not honoured: a site's TLS certificate is
-checked as every other address's is.
+When a site answers a request with a bot challenge, or with a waiting or
+maintenance page, the source **backs off** as for an outage, and its last error
+says so. A definition's `certificates` are not honoured: a site's TLS
+certificate is checked as every other address's is.
+
+### What a site can make acquire reach
+
+A definition's requests go where the site's answers say as much as where the
+definition says — a row's link, a redirect, a form's action — so they are held
+to more than an address an admin types: they reach **public addresses
+alone**. Never a loopback, private, unique local, shared (`100.64.0.0/10`),
+link-local, multicast or reserved address, nor a name without a dot or one only
+a cluster or a local network answers (`.svc`, `.cluster.local`, `.local`,
+`.internal`, the cluster's own domain). A name is checked again on the address
+it resolves to when the connection is made, and the connection goes to that
+very address. `ACQUIRE_ENDPOINT_DENY` applies on top. A row that links inside
+is not fetched: its grab fails as a bad release, and the source stays on. A
+source's link must be public when it is saved.
+
+What the site is asked with goes to **the site alone**: the chosen link's host
+(on its port) and its subdomains, and the hosts the definition's own text
+writes out in an absolute address. A host an answer chooses — a redirect, a
+row's link, a form's action — gets none of the definition's headers (an API
+key among them), no address that carries a secret setting, and no form: a
+redirect there goes without the headers, and one whose address carries a
+secret, or that would send a form again (a 307 or 308 of a POST), is refused;
+a release file there is fetched without the headers, and refused when its link
+carries a secret; a login form whose action is elsewhere, a `download.method:
+post` or a `before` POST elsewhere is not sent.
+
+### Bounds
+
+One site's answer cannot hold a search: an answer is read up to **2 MiB** and
+**1000 rows**; a search's expressions get three seconds together, each match
+one; a template writes at most 64 KiB, and `printf` takes no width past four
+digits; a definition source's search answers by its deadline whatever the
+site's answer still costs — a site that overruns is reported as one that did
+not answer in time, its rows dropped, so it holds no request slot past its
+share; a fault while running a definition is that source's error, never the
+process's.
 
 ### Health
 
-A login that fails — the site's error selector matched, the test page does not
-show a session, a cookie that opens none, an API refusing the key a login
-checks — turns the source **off** with *logging in failed* and what the site
-said, and so does a site that refuses access (HTTP 401 or 403), as a rejected
-API key does: asking again and again only gets an account locked. Fix the
-settings and turn it on again. A search that comes back as the site's login
-page logs in again, once, and searches again. A rate limit, an outage or a bot
-challenge backs the source off (5 minutes, doubling, at most 6 hours). One
-site failing never fails a search across sources: the others answer, and the
-search names the ones that did not.
+Only a login the site **refuses explicitly** is about the settings: the
+definition's error selector matched the site's answer, the login's test page
+shows no session right after logging in, the site answered the login's own
+request with 401, or a cookie or setting the login needs is missing. The first
+two in a row back the source off with *logging in failed (1 of 3 …)* and what
+the site said; the **third in a row** turns it **off** — asking again and again
+only gets an account locked — with *logging in failed 3 times in a row* and the
+settings to check. Fix them and turn it on again.
+
+Nothing else turns a source off. A release file the site refuses (401, 403),
+does not have (404) or answers with a page where the file should be is **that
+release's**: it is rejected and the next one taken, the source left on (a body
+that is a `.torrent`, an NZB or a magnet is taken as such first; a file
+answered with the login page logs in again once). A search the site refuses
+(401, 403), a login page without its form, a waiting or maintenance page, a
+search page that shows no session right after a login that succeeded, a rate
+limit, an outage or a bot challenge **back the source off** (5 minutes,
+doubling, at most 6 hours). A search that comes back as the site's login page
+logs in again, once, and searches again. A request given up on while it waited
+its turn never reached the site and is not held against it. One site failing
+never fails a search across sources: the others answer, and the search names
+the ones that did not.
 
 ### What is stored, and the secrets
 
 The definition is stored as it was supplied, with the source; its settings
-beside it. A **secret** setting — a password field, and a text field named
-like a key, a cookie, a passkey, a token or a password — is sealed on its own
-with `ACQUIRE_CONFIG_KEY` (bound to the source and the setting's name), never
-returned (a read says `{"set": true, "updatedAt": …}`), and never logged. It is
-kept across an edit only while the source keeps the link and the definition it
-was saved with; changing either needs the secret typed again (or cleared), so
-a changed definition or link can never send a stored password somewhere new.
-Every link a definition source hands out is shown and stored without its
-secret settings (a passkey in a download link, say), errors and the source's
-last error carry none, and the definition's own headers (an API key among
-them) only ever go to the site's own address or its subdomains. The session — the cookies of a
-login — lives in acquire's memory only, until the source is changed or acquire
-restarts.
+beside it. A **secret** setting is every password field and every text field
+but the few plainly no credential (a username, an email, a sort order, a
+category, an address, an uploader, a language) — a name that does not say is
+taken for a secret. Each is sealed on its own with `ACQUIRE_CONFIG_KEY` (bound
+to the source and the setting's name), never returned (a read says
+`{"set": true, "updatedAt": …}`), and never logged. It is kept across an edit
+only while the source keeps the link and the definition it was saved with;
+changing either needs the secret typed again (or cleared), so a changed
+definition or link can never send a stored password somewhere new.
+
+A definition source's **download link is never shown**: a search result, a
+grab and its history show the release's page (when the definition reads one)
+or nothing, and a release's guid is that page or a hash of its link, never the
+link. Every link that is shown or stored is cut of the credentials any link
+carries — query parameters named like a key (`apikey`, `api_key`, `r`,
+`passkey`, `token`, `authkey`, `torrent_pass`, `pk`, `key`, `rsskey`, `secret`,
+`auth`, `sid`), a magnet's trackers — and of the source's secret settings,
+read from the source as it is stored. A secret shorter than four characters
+is not cut out of what is shown (it would cut common text); errors and the
+source's last error carry none of the others. The session — the cookies of a
+login, kept as a browser keeps them (a site cannot set one for its whole public
+suffix; one copied from a browser goes over https alone) — lives in acquire's
+memory only, until the source is changed or acquire restarts.
 
 ### Request pacing
 
@@ -188,7 +247,15 @@ definition's `requestDelay` when that is longer. The bounds of every source
 hold too: at most four requests to sources at once across acquire, a search's
 deadline, and the source's daily allowance — a search counts **one query**
 whatever number of requests its definition sends, a release file one
-download.
+download. A request that gives up while it waits its turn leaves no turn
+behind for a later one to wait for.
+
+### Rolling back
+
+A version of acquire before site definitions does not know a source's kind,
+and would ask a definition source as if it were a newznab API. Before rolling
+acquire back to such a version, **disable every source from a site
+definition**.
 
 ## Caps
 
