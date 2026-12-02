@@ -10,15 +10,14 @@
    the console a height is filled instead: height: 100% resolves only against a
    height the host set. The root's own content has no height — the frame is
    laid over it — so the root is as high as these two say, never as high as a
-   long view. The border makes the panel one: the page goes on around it, and
-   it is where a long view is cut. */
+   long view. It has no frame of its own: the portal gives an app in the app
+   layout the whole area under its top bar, whose edges are the window's. */
 .acq {
   --acq-least: 20rem;
   position: relative;
   box-sizing: border-box;
   height: 100%;
   min-height: max(var(--acq-least), var(--acq-fit, 0px));
-  border: 1px solid var(--border);
 }
 
 /* As high as the root's height: 100% resolves; lib/fit.ts reads it. */

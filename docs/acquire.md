@@ -1391,7 +1391,9 @@ The list stays in place while the view scrolls beside it. That takes a
 height, and the portal's page gives an app none, so the console takes the
 height the window has left under what stands above it — never less than
 20rem, below which the page scrolls. A host that gives the console a height
-is filled instead.
+is filled instead. The console draws no frame of its own: a portal that gives
+an app in the app layout the whole area under its top bar has it reach the
+window's edges.
 
 A browser that asks acquire itself for a page — `/`, or any other path the
 standalone console of earlier versions answered — gets a `302` to
