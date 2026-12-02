@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/encoding/htmlindex"
+
 	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/release"
 )
@@ -1001,5 +1003,34 @@ func TestSameSite(t *testing.T) {
 		if got := s.sameSite(link); got != want {
 			t.Errorf("sameSite(%s) = %v", link, got)
 		}
+	}
+}
+
+// A site in another character set: its answers read into UTF-8, the keywords
+// sent in its own.
+func TestSiteInAnotherCharacterSet(t *testing.T) {
+	enc, err := htmlindex.Get("windows-1251")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const word = "\u041f\u0440\u0438\u043c\u0435\u0440" // a Cyrillic word
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.RawQuery
+		page, _ := enc.NewEncoder().String(`<ul><li><a href="t/1">` + word + ` S01E01</a></li></ul>`)
+		w.Header().Set("Content-Type", "text/html; charset=windows-1251")
+		fmt.Fprint(w, page)
+	}))
+	defer srv.Close()
+	y := strings.Replace(publicDefinition, "encoding: UTF-8", "encoding: windows-1251", 1)
+	y = strings.Replace(y, "requestDelay: 0.2\n", "", 1)
+	site := newTestSite(t, defFor(t, y, srv.URL), srv.URL, nil)
+	rows, err := site.Search(context.Background(), indexer.Query{Kind: "search", Term: word})
+	if err != nil || len(rows) != 1 || rows[0].Title != word+" S01E01" {
+		t.Fatalf("rows: %s %v", titles(rows), err)
+	}
+	want, _ := enc.NewEncoder().String(word)
+	if asked != "q="+url.QueryEscape(want) {
+		t.Fatalf("asked %q, want the keyword in windows-1251", asked)
 	}
 }
