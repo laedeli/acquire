@@ -106,7 +106,7 @@ func TestFilterArgsAreTemplatesAndFiltersChain(t *testing.T) {
 
 func TestEveryFilterNameIsKnown(t *testing.T) {
 	for name := range filterNames {
-		if _, err := applyFilter(name, "x", []string{"a", "0"}); err != nil && strings.Contains(err.Error(), "does not know") {
+		if _, err := applyFilter(name, "x", []string{"a", "0"}, nil); err != nil && strings.Contains(err.Error(), "does not know") {
 			t.Errorf("%s is listed but not implemented", name)
 		}
 	}

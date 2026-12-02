@@ -24,7 +24,8 @@ type Payload struct {
 // page names, after the request the block says to send first; or a magnet
 // built from an info hash the page shows. A link answered as if logged out
 // logs in again, once.
-func (s *Site) Download(ctx context.Context, link string) (Payload, error) {
+func (s *Site) Download(ctx context.Context, link string) (_ Payload, err error) {
+	defer s.guard(&err)
 	if why := s.def.CannotRun(); why != "" {
 		return Payload{}, &indexer.Error{Kind: indexer.KindOther, Msg: "cannot run here: " + why}
 	}
@@ -57,6 +58,7 @@ func (s *Site) Download(ctx context.Context, link string) (Payload, error) {
 func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, error) {
 	d := s.def.Download
 	v := newVars(s.config)
+	v.run = newRun(ctx)
 	v.DownloadUri = downloadURI(link)
 	var hdr http.Header
 	if d != nil && len(d.Headers) > 0 {

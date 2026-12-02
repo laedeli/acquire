@@ -27,7 +27,7 @@ import (
 // Response size caps: a page of results is well under a megabyte, a release
 // file at most what acquire takes of one.
 const (
-	maxPageBytes     = 8 << 20
+	maxPageBytes     = 2 << 20
 	maxDownloadBytes = 50 << 20
 )
 

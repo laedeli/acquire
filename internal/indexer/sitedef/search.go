@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -21,7 +22,8 @@ import (
 // and again — once — when an answer comes back logged out. Each of the
 // definition's paths is one request; the rows of all of them are returned,
 // a row found twice once.
-func (s *Site) Search(ctx context.Context, q indexer.Query) ([]Row, error) {
+func (s *Site) Search(ctx context.Context, q indexer.Query) (_ []Row, err error) {
+	defer s.guard(&err)
 	if why := s.def.CannotRun(); why != "" {
 		return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "cannot run here: " + why}
 	}
@@ -104,6 +106,7 @@ func (s *Site) searchOnce(ctx context.Context, q indexer.Query) (rows []Row, out
 	if err != nil {
 		return nil, false, &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact(err.Error())}
 	}
+	v.run = newRun(ctx)
 	seen := map[string]bool{}
 	asked := 0
 	var firstErr error
@@ -272,9 +275,19 @@ func (s *Site) htmlResults(doc *html.Node, v *Vars) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	var headers map[*html.Node]time.Time
+	if rows.DateHeaders != nil {
+		headers = dateHeaders(nodes, rows.DateHeaders, v)
+	}
 	var out []Row
 	var first error
 	for _, n := range nodes {
+		if err := v.run.stopped(); err != nil {
+			if len(out) > 0 {
+				break
+			}
+			return nil, err
+		}
 		rv := v.withResult()
 		r, err := s.def.readRow(func(b *Selector, v *Vars) (string, bool, error) { return htmlValue(n, b, v) }, rv, s.link)
 		if err != nil {
@@ -283,10 +296,8 @@ func (s *Site) htmlResults(doc *html.Node, v *Vars) ([]Row, error) {
 			}
 			continue
 		}
-		if r.Date.IsZero() && rows.DateHeaders != nil {
-			if t, ok := dateHeader(n, rows.DateHeaders, rv); ok {
-				r.Date = t
-			}
+		if t, ok := headers[n]; ok && r.Date.IsZero() {
+			r.Date = t
 		}
 		out = append(out, *r)
 	}
@@ -317,6 +328,12 @@ func (s *Site) jsonResults(body []byte, v *Vars) ([]Row, error) {
 	var out []Row
 	var first error
 	for _, it := range items {
+		if err := v.run.stopped(); err != nil {
+			if len(out) > 0 {
+				break
+			}
+			return nil, err
+		}
 		rv := v.withResult()
 		r, err := s.def.readRow(func(b *Selector, v *Vars) (string, bool, error) { return jsonValue(it.tok, it.parent, b, v) }, rv, s.link)
 		if err != nil {

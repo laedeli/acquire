@@ -193,12 +193,11 @@ func TestRowsAfterAndDateHeaders(t *testing.T) {
 		t.Fatalf("joined row reads %q", got)
 	}
 	hdr := &Selector{Selector: "tr.date td", Filters: []Filter{{Name: "replace", Args: []string{"Torrents added ", ""}}, {Name: "dateparse", Args: []string{"dd.MM.yyyy"}}}}
-	at, ok := dateHeader(rows[1], hdr, testVars())
-	if !ok || !at.Equal(time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)) {
+	dates := dateHeaders(rows, hdr, testVars())
+	if at, ok := dates[rows[1]]; !ok || !at.Equal(time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("date header: %v %v", at, ok)
 	}
-	at, ok = dateHeader(rows[0], hdr, testVars())
-	if !ok || at.Day() != 28 {
+	if at, ok := dates[rows[0]]; !ok || at.Day() != 28 {
 		t.Fatalf("first date header: %v %v", at, ok)
 	}
 }

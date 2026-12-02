@@ -32,8 +32,8 @@ func knownFilter(name string) bool { return filterNames[name] }
 
 // regexTimeout bounds one match: the format's expressions run on a
 // backtracking engine, and one written badly could otherwise take a site's
-// answer hostage.
-const regexTimeout = 2 * time.Second
+// answer hostage. A search's matches together are bounded too (regexBudget).
+const regexTimeout = time.Second
 
 var (
 	regexMu    sync.Mutex
@@ -133,7 +133,11 @@ func applyFilters(value string, filters []Filter, v *Vars) (string, error) {
 			}
 			args[i] = r
 		}
-		out, err := applyFilter(f.Name, value, args)
+		var run *runState
+		if v != nil {
+			run = v.run
+		}
+		out, err := applyFilter(f.Name, value, args, run)
 		if err != nil {
 			return "", fmt.Errorf("filter %s: %w", f.Name, err)
 		}
@@ -149,7 +153,7 @@ func arg(args []string, i int) string {
 	return ""
 }
 
-func applyFilter(name, value string, args []string) (string, error) {
+func applyFilter(name, value string, args []string, run *runState) (string, error) {
 	switch name {
 	case "querystring":
 		u, err := url.Parse(strings.TrimSpace(value))
@@ -180,8 +184,8 @@ func applyFilter(name, value string, args []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		m, err := re.FindStringMatch(value)
-		if err != nil {
+		var m *regexp2.Match
+		if err := run.regex(func() (e error) { m, e = re.FindStringMatch(value); return e }); err != nil {
 			return "", err
 		}
 		if m == nil || len(m.Groups()) < 2 {
@@ -193,7 +197,9 @@ func applyFilter(name, value string, args []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return re.Replace(value, arg(args, 1), -1, -1)
+		var out string
+		err = run.regex(func() (e error) { out, e = re.Replace(value, arg(args, 1), -1, -1); return e })
+		return out, err
 	case "split":
 		sep := arg(args, 0)
 		if sep == "" {

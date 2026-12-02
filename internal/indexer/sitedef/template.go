@@ -26,6 +26,9 @@ type Vars struct {
 	// AbsoluteUri, AbsolutePath, PathAndQuery, Host, Scheme, Query (its
 	// parameters by name).
 	DownloadUri *DownloadURI
+
+	// run is what the search these variables are of may still spend.
+	run *runState
 }
 
 // DownloadURI is a link as the download block's templates read it.
@@ -64,6 +67,22 @@ func render(text string, v *Vars) (string, error) {
 	t, err := compileTemplate(text)
 	if err != nil {
 		return "", err
+	}
+	if v != nil && v.run != nil && strings.Contains(text, "re_replace") {
+		// re_replace in a template spends the search's budget too.
+		if t, err = t.Clone(); err != nil {
+			return "", err
+		}
+		run := v.run
+		t.Funcs(template.FuncMap{"re_replace": func(input, pattern, replacement string) (string, error) {
+			re, err := compileRegex(pattern)
+			if err != nil {
+				return "", err
+			}
+			var out string
+			err = run.regex(func() (e error) { out, e = re.Replace(input, replacement, -1, -1); return e })
+			return out, err
+		}})
 	}
 	var b strings.Builder
 	if err := t.Execute(&b, v); err != nil {

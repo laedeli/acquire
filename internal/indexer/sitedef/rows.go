@@ -185,9 +185,15 @@ func jsonValue(tok, parent any, b *Selector, v *Vars) (string, bool, error) {
 func (d *Definition) readRow(read func(b *Selector, v *Vars) (string, bool, error), v *Vars, base *url.URL) (*Row, error) {
 	r := &Row{DownloadFactor: 1, UploadFactor: 1}
 	for i := range d.Search.Fields {
+		if err := v.run.stopped(); err != nil {
+			return nil, err
+		}
 		f := &d.Search.Fields[i]
 		name := fieldName(f.Name)
 		val, found, err := read(&f.Block, v)
+		if err != nil && stopError(err) {
+			return nil, err
+		}
 		if err != nil && !f.Block.Optional {
 			return nil, fmt.Errorf("field %s: %w", f.Name, err)
 		}
@@ -333,6 +339,9 @@ func htmlRows(doc *html.Node, rows Rows, v *Vars) ([]*html.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(found) > maxRows*(1+max(rows.After, 0)) {
+		found = found[:maxRows*(1+max(rows.After, 0))]
+	}
 	if rows.After <= 0 {
 		return found, nil
 	}
@@ -353,30 +362,55 @@ func htmlRows(doc *html.Node, rows Rows, v *Vars) ([]*html.Node, error) {
 	return out, nil
 }
 
-// dateHeader is the date of the header row above a row (rows.dateheaders): the
-// nearest preceding sibling that is or holds the header selector.
-func dateHeader(row *html.Node, b *Selector, v *Vars) (time.Time, bool) {
-	for s := row.PrevSibling; s != nil; s = s.PrevSibling {
-		if s.Type != html.ElementNode {
-			continue
+// dateHeaders are the dates of the header rows above the rows
+// (rows.dateheaders): for each row, the nearest preceding sibling that is or
+// holds the header selector. One pass over the rows' parents, in document
+// order — not a walk back from every row, which over a long page of rows
+// under one header is quadratic.
+func dateHeaders(rows []*html.Node, b *Selector, v *Vars) map[*html.Node]time.Time {
+	out := map[*html.Node]time.Time{}
+	isRow := map[*html.Node]bool{}
+	var parents []*html.Node
+	seen := map[*html.Node]bool{}
+	for _, r := range rows {
+		isRow[r] = true
+		if p := r.Parent; p != nil && !seen[p] {
+			seen[p] = true
+			parents = append(parents, p)
 		}
-		hit, err := matchesOrHolds(s, b.Selector)
-		if err != nil || !hit {
-			continue
-		}
-		b2 := *b
-		var val string
-		var ok bool
-		if g, _ := compileCSS(b.Selector); g != nil && g.Match(s) {
-			b2.Selector = ""
-		}
-		val, ok, err = htmlValue(s, &b2, v)
-		if err != nil || !ok {
-			return time.Time{}, false
-		}
-		return parseDate(val)
 	}
-	return time.Time{}, false
+	g, err := compileCSS(strings.TrimSpace(b.Selector))
+	if err != nil {
+		return out
+	}
+	for _, p := range parents {
+		var current time.Time
+		var have bool
+		for c := p.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != html.ElementNode {
+				continue
+			}
+			if isRow[c] {
+				if have {
+					out[c] = current
+				}
+				continue
+			}
+			hit, err := matchesOrHolds(c, b.Selector)
+			if err != nil || !hit {
+				continue
+			}
+			b2 := *b
+			if g.Match(c) {
+				b2.Selector = ""
+			}
+			current, have = time.Time{}, false
+			if val, ok, err := htmlValue(c, &b2, v); err == nil && ok {
+				current, have = parseDate(val)
+			}
+		}
+	}
+	return out
 }
 
 // jsonRow is one row of a JSON answer and the row it came from.
@@ -416,6 +450,9 @@ func jsonRows(root any, rows Rows, v *Vars) ([]jsonRow, error) {
 	}
 	var out []jsonRow
 	for _, it := range items {
+		if len(out) >= maxRows {
+			break
+		}
 		if !js.keeps(it, nil) {
 			continue
 		}
@@ -431,6 +468,9 @@ func jsonRows(root any, rows Rows, v *Vars) ([]jsonRow, error) {
 		if rows.Multiple {
 			list, _ := a.([]any)
 			for _, sub := range list {
+				if len(out) >= maxRows {
+					break
+				}
 				out = append(out, jsonRow{tok: sub, parent: it})
 			}
 			continue

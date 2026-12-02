@@ -2,7 +2,9 @@ package sitedef
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/laedeli/acquire/internal/indexer"
 	"github.com/laedeli/acquire/internal/release"
@@ -17,8 +19,35 @@ type Runner struct {
 }
 
 // Search runs a query and returns its releases.
+//
+// It answers by ctx's deadline whatever the site does: a search that runs
+// past it is given up on — reported as a site that did not answer in time,
+// its rows dropped — so no site holds what a search waits on (a request slot,
+// the search's own deadline) longer than its share. What the given-up search
+// still does stops at its next look at ctx.
 func (r Runner) Search(ctx context.Context, q indexer.Query) ([]release.Release, error) {
-	rows, err := r.Site.Search(ctx, q)
+	type result struct {
+		rows []Row
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		rows, err := r.Site.Search(ctx, q)
+		done <- result{rows, err}
+	}()
+	var res result
+	select {
+	case res = <-done:
+	case <-ctx.Done():
+		// A search that was only waiting its turn comes back at once,
+		// saying so; one still reading the answer is given up on.
+		select {
+		case res = <-done:
+		case <-time.After(50 * time.Millisecond):
+			return nil, &indexer.Error{Kind: indexer.KindUnavailable, Msg: "the site did not answer within the search's time"}
+		}
+	}
+	rows, err := res.rows, res.err
 	if err != nil {
 		return nil, err
 	}
@@ -51,8 +80,14 @@ type TestResult struct {
 
 // Test logs in afresh when the definition has a login, then runs one search
 // without keywords — what the site lists newest — and says what happened.
-func (s *Site) Test(ctx context.Context) TestResult {
-	res := TestResult{Login: "not needed", Titles: []string{}}
+func (s *Site) Test(ctx context.Context) (res TestResult) {
+	res = TestResult{Login: "not needed", Titles: []string{}}
+	defer func() {
+		if p := recover(); p != nil {
+			err := s.fault(p)
+			res.Error, res.Message, res.Kind, res.Err = err.Error(), err.Error(), indexer.KindOther, err
+		}
+	}()
 	if why := s.def.CannotRun(); why != "" {
 		res.Error = "cannot run here: " + why
 		res.Message = res.Error
@@ -114,4 +149,17 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// fault is a panic while running a definition, as that call's error: one
+// definition's fault is its source's, never the process's.
+func (s *Site) fault(p any) error {
+	return &indexer.Error{Kind: indexer.KindOther, Msg: s.Redact("the engine failed on this site's definition or answer: " + clip(fmt.Sprint(p), 200))}
+}
+
+// guard turns a panic into err.
+func (s *Site) guard(err *error) {
+	if p := recover(); p != nil {
+		*err = s.fault(p)
+	}
 }
