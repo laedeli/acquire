@@ -1329,7 +1329,8 @@ own data, edited by admins only:
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` · `POST` | `/api/indexers` | list · add search sources |
-| `PUT` · `DELETE` | `/api/indexers/{id}` | replace · remove a source |
+| `POST` | `/api/indexers/definitions` | add a source from a site definition ([site definitions](./indexers-and-nzb.md#site-definitions)) |
+| `GET` · `PUT` · `DELETE` | `/api/indexers/{id}` | read · replace · remove a source |
 | `POST` | `/api/indexers/test` · `/api/indexers/{id}/test` | try an unsaved · a saved source |
 | `GET` · `POST` | `/api/download-clients` | list (with live gateway state) · add download clients |
 | `PUT` · `DELETE` | `/api/download-clients/{id}` | replace · remove a client (`409` while downloads are in flight, and for a managed client) |
@@ -1468,7 +1469,10 @@ The views, in the navigation's groups.
 **setup**, for admins:
 
 - **search sources** — add, edit, test, enable and remove newznab/torznab
-  sources; their caps, today's usage against their limits, and their health.
+  sources, and sources from a site definition (pasted or picked as a `.yml`
+  file, their settings drawn from it); their caps, today's usage against their
+  limits, and their health — of a site definition also whether it cannot run
+  here, and why, or why its login failed.
 - **clients** — the download clients: add, edit, test, enable and remove, with
   the gateway's live state and whether it runs the stored revision. The ones
   the addon runs itself carry a **managed** badge and can only be tested.
@@ -1558,7 +1562,9 @@ normally map back via the `wanted_item_id` the gateway echoes; this table and
 the newest grab handed to the client job is the one.
 
 **`indexers`** and **`indexer_usage`** — the search sources (API key sealed,
-cached caps, health) and what each spent per UTC day. **`rss_cursors`** — what
+cached caps, health; of a source from a site definition its kind, the
+definition, its settings and its secret settings each sealed) and what each
+spent per UTC day. **`rss_cursors`** — what
 was looked at of each source's newest releases, per feed (`tv`, `movie`,
 `search`): the releases looked at, by an id of each, with when acquire first
 saw each, by its own clock (the last thousand it saw), when the feed was read

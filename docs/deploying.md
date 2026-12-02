@@ -1049,8 +1049,8 @@ the manifests yourself, create:
 | `acquire-opensubtitles` | `username`, `password`, `api-key` | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD`, `OPENSUBTITLES_API_KEY` (optional mounts; subtitles are off without them) |
 | `kafka-mtls` | `user.crt`, `user.key`, `ca.crt` | created by the core deploy |
 
-Nothing else: search source keys and download client passwords are **not**
-deployment secrets. They are entered in acquire's console and stored in its
+Nothing else: search source keys (and a site definition's passwords, cookies
+and keys) and download client passwords are **not** deployment secrets. They are entered in acquire's console and stored in its
 database, encrypted. The one exception is the download clients the chart runs:
 their passwords are inputs of the chart (see
 [credentials and access](#credentials-and-access)), and acquire stores them
@@ -1058,8 +1058,9 @@ from there.
 
 ### ACQUIRE_CONFIG_KEY
 
-The key that encrypts every credential acquire stores — search source API keys,
-download client passwords and tokens, and the full release links grabs keep.
+The key that encrypts every credential acquire stores — search source API keys
+and the secret settings of sources from a site definition, download client
+passwords and tokens, and the full release links grabs keep.
 It is 32 random bytes, base64:
 
 ```bash
