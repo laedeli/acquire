@@ -1,0 +1,240 @@
+package sitedef
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"text/template"
+	"time"
+)
+
+// Vars are what a template sees. Every value is a string — the format's
+// values are text — and a value that is not set is "", which is also what
+// .False is: a definition tests "not given" as eq .Query.IMDBID .False.
+type Vars struct {
+	Config     map[string]string
+	Query      map[string]string
+	Result     map[string]string
+	Keywords   string
+	Categories []string
+	Today      map[string]string
+	True       string
+	False      string
+	// DownloadUri is the release's link, for the download block's templates:
+	// AbsoluteUri, AbsolutePath, PathAndQuery, Host, Scheme, Query (its
+	// parameters by name).
+	DownloadUri *DownloadURI
+}
+
+// DownloadURI is a link as the download block's templates read it.
+type DownloadURI struct {
+	AbsoluteUri  string
+	AbsolutePath string
+	PathAndQuery string
+	Host         string
+	Scheme       string
+	Query        map[string]string
+}
+
+// newVars are the variables every template starts from.
+func newVars(config map[string]string) *Vars {
+	return &Vars{
+		Config: config, Query: map[string]string{}, Result: map[string]string{},
+		Today: map[string]string{"Year": strconv.Itoa(time.Now().UTC().Year())},
+		True:  "True", Categories: []string{},
+	}
+}
+
+// withResult is a copy whose Result is fresh: one row's fields.
+func (v *Vars) withResult() *Vars {
+	c := *v
+	c.Result = map[string]string{}
+	return &c
+}
+
+// ── rendering ──────────────────────────────────────────────────────────────
+
+// render runs a template over v; text without an action is returned as is.
+func render(text string, v *Vars) (string, error) {
+	if !strings.Contains(text, "{{") {
+		return text, nil
+	}
+	t, err := compileTemplate(text)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if err := t.Execute(&b, v); err != nil {
+		return "", fmt.Errorf("template %q: %s", clip(text, 80), templateError(err))
+	}
+	return b.String(), nil
+}
+
+var (
+	templateMu    sync.Mutex
+	templateCache = map[string]*template.Template{}
+)
+
+// compileTemplate parses a template once; the same text is the same template
+// for every source.
+func compileTemplate(text string) (*template.Template, error) {
+	templateMu.Lock()
+	defer templateMu.Unlock()
+	if t, ok := templateCache[text]; ok {
+		return t, nil
+	}
+	t, err := template.New("t").Option("missingkey=zero").Funcs(templateFuncs).Parse(rewriteTemplate(text))
+	if err != nil {
+		return nil, fmt.Errorf("template %q does not parse: %s", clip(text, 80), templateError(err))
+	}
+	if len(templateCache) > 4096 {
+		templateCache = map[string]*template.Template{}
+	}
+	templateCache[text] = t
+	return t, nil
+}
+
+func templateError(err error) string {
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i >= 0 && strings.HasPrefix(s, "template: ") {
+		return s[i+2:]
+	}
+	return s
+}
+
+// templateFuncs are the format's functions beyond Go's own. eq and ne compare
+// as text: a definition compares a value with a number written bare
+// (eq .Config.sort 1), which Go's eq refuses across types.
+var templateFuncs = template.FuncMap{
+	"re_replace": func(input, pattern, replacement string) (string, error) {
+		re, err := compileRegex(pattern)
+		if err != nil {
+			return "", err
+		}
+		return re.Replace(input, replacement, -1, -1)
+	},
+	"join": func(list any, sep string) string {
+		switch l := list.(type) {
+		case []string:
+			return strings.Join(l, sep)
+		case string:
+			return l
+		}
+		return fmt.Sprint(list)
+	},
+	"eq": func(a any, bs ...any) bool {
+		for _, b := range bs {
+			if text(a) == text(b) {
+				return true
+			}
+		}
+		return false
+	},
+	"ne": func(a, b any) bool { return text(a) != text(b) },
+}
+
+func text(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case bool:
+		if x {
+			return "True"
+		}
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// rewriteTemplate turns the format's template text into Go's. Two things
+// differ: a string literal is written as the format reads it — backslashes
+// kept, \" an escaped quote — where Go would read \d as an invalid escape; and
+// a setting or field name may hold a hyphen or start with a digit, which Go
+// reads as an expression, so .Config.filter-id becomes (index .Config
+// "filter-id").
+func rewriteTemplate(src string) string {
+	var b strings.Builder
+	for {
+		open := strings.Index(src, "{{")
+		if open < 0 {
+			b.WriteString(src)
+			return b.String()
+		}
+		b.WriteString(src[:open+2])
+		src = src[open+2:]
+		end := actionEnd(src)
+		if end < 0 {
+			b.WriteString(src)
+			return b.String()
+		}
+		b.WriteString(rewriteAction(src[:end]))
+		b.WriteString("}}")
+		src = src[end+2:]
+	}
+}
+
+// actionEnd is where the action's closing }} is, outside its string
+// literals; -1 when there is none.
+func actionEnd(s string) int {
+	inString := false
+	for i := 0; i < len(s); i++ {
+		switch {
+		case inString && s[i] == '\\' && i+1 < len(s) && s[i+1] == '"':
+			i++
+		case s[i] == '"':
+			inString = !inString
+		case !inString && strings.HasPrefix(s[i:], "}}"):
+			return i
+		}
+	}
+	return -1
+}
+
+var oddName = regexp.MustCompile(`\.(Config|Result)\.([A-Za-z0-9_]*[-][A-Za-z0-9_-]*|[0-9][A-Za-z0-9_-]*)`)
+
+func rewriteAction(a string) string {
+	var b strings.Builder
+	for {
+		q := strings.IndexByte(a, '"')
+		if q < 0 {
+			b.WriteString(oddName.ReplaceAllString(a, `(index .$1 "$2")`))
+			return b.String()
+		}
+		b.WriteString(oddName.ReplaceAllString(a[:q], `(index .$1 "$2")`))
+		a = a[q+1:]
+		var lit strings.Builder
+		closed := false
+		for i := 0; i < len(a); i++ {
+			if a[i] == '\\' && i+1 < len(a) && a[i+1] == '"' {
+				lit.WriteByte('"')
+				i++
+				continue
+			}
+			if a[i] == '"' {
+				a = a[i+1:]
+				closed = true
+				break
+			}
+			lit.WriteByte(a[i])
+		}
+		if !closed {
+			a = ""
+		}
+		b.WriteString(strconv.Quote(lit.String()))
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return s[:cut] + "…"
+}
