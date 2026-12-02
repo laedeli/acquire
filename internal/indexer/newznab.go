@@ -77,6 +77,15 @@ type Source struct {
 	APIKey     string
 	Categories Categories
 	Caps       *Caps
+	// Runner, when set, answers the source's searches itself: a site
+	// definition, which builds its own requests rather than speaking newznab.
+	Runner Runner
+}
+
+// Runner is a source that is not a newznab or torznab API: it turns a query
+// into its own requests and its answers into releases tagged with the source.
+type Runner interface {
+	Search(ctx context.Context, q Query) ([]release.Release, error)
 }
 
 // String keeps the key out of any %v or %s formatting of a Source.
@@ -202,6 +211,12 @@ type Client struct {
 // indistinguishable from "no such release exists". Callers must treat a zero
 // count from a typed query as inconclusive and fall back.
 func (c *Client) Search(ctx context.Context, src Source, q Query) ([]release.Release, error) {
+	if src.Runner != nil {
+		if len(q.Cats) == 0 {
+			q.Cats = src.Categories.For(q.Media)
+		}
+		return src.Runner.Search(ctx, q)
+	}
 	limit := q.Limit
 	if src.Caps != nil && src.Caps.Limits.Max > 0 && (limit <= 0 || limit > src.Caps.Limits.Max) {
 		q.Limit = src.Caps.Limits.Max
@@ -221,8 +236,15 @@ func (c *Client) Search(ctx context.Context, src Source, q Query) ([]release.Rel
 	return items, nil
 }
 
-// FetchCaps asks a source what it supports (t=caps).
+// FetchCaps asks a source what it supports (t=caps). A source with a Runner
+// says it without a request: its caps are what it was given.
 func (c *Client) FetchCaps(ctx context.Context, src Source) (*Caps, error) {
+	if src.Runner != nil {
+		if src.Caps == nil {
+			return nil, &Error{Kind: KindOther, Msg: "the source has no caps"}
+		}
+		return src.Caps, nil
+	}
 	v := url.Values{"t": {"caps"}}
 	if src.APIKey != "" {
 		v.Set("apikey", src.APIKey)
