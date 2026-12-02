@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/net/publicsuffix"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/htmlindex"
 
@@ -95,7 +96,10 @@ func NewSite(c Config) (*Site, error) {
 	if !strings.HasSuffix(link.Path, "/") {
 		link.Path += "/"
 	}
-	jar, _ := cookiejar.New(nil)
+	// The public suffix list keeps a site from setting a cookie for every
+	// site under the same suffix (co.uk, say), which another source's site
+	// would then be sent.
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	base := c.HTTP
 	if base == nil {
 		base = &http.Client{Timeout: 60 * time.Second}

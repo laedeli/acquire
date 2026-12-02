@@ -279,3 +279,36 @@ func TestABeforePostGoesToTheSiteAlone(t *testing.T) {
 		t.Fatalf("the POST reached another host: %s", other.all())
 	}
 }
+
+// A session's cookies: one a site sets for its whole public suffix is not
+// kept, and one copied from a browser goes over https alone.
+func TestCookies(t *testing.T) {
+	d := mustParse(t, strings.ReplaceAll(strings.Replace(hostAPIDefinition, "PATH", "api", 1), "LINK", "https://www.site.co.uk/"))
+	s := newTestSite(t, d, "https://www.site.co.uk", nil)
+	jar := s.client.Jar
+	from, _ := url.Parse("https://www.site.co.uk/")
+	jar.SetCookies(from, []*http.Cookie{{Name: "wide", Value: "1", Domain: "co.uk", Path: "/"}, {Name: "own", Value: "2", Domain: "site.co.uk", Path: "/"}})
+	other, _ := url.Parse("https://another.co.uk/")
+	if got := jar.Cookies(other); len(got) != 0 {
+		t.Fatalf("another site under the same suffix is sent %v", got)
+	}
+	if got := jar.Cookies(from); len(got) != 1 || got[0].Name != "own" {
+		t.Fatalf("the site's own: %v", got)
+	}
+	if err := s.setCookies([]string{"sid=copied-1234"}); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := url.Parse("http://www.site.co.uk/")
+	for _, c := range jar.Cookies(plain) {
+		if c.Name == "sid" {
+			t.Fatal("a copied session cookie goes over plain http")
+		}
+	}
+	found := false
+	for _, c := range jar.Cookies(from) {
+		found = found || c.Name == "sid"
+	}
+	if !found {
+		t.Fatal("the copied cookie is not sent over https")
+	}
+}

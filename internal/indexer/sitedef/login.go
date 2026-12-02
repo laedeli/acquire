@@ -256,7 +256,10 @@ func (s *Site) setCookies(pairs []string) error {
 		if !ok || strings.TrimSpace(name) == "" {
 			return fmt.Errorf("the cookie %q is not name=value", clip(s.Redact(p), 40))
 		}
-		cs = append(cs, &http.Cookie{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value), Path: "/"})
+		// Sent over https alone when the site is reached so: a cookie
+		// copied from a browser is a session.
+		cs = append(cs, &http.Cookie{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value), Path: "/",
+			Secure: s.link.Scheme == "https"})
 	}
 	if len(cs) > 0 {
 		s.client.Jar.SetCookies(s.link, cs)
