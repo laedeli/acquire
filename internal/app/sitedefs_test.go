@@ -318,6 +318,8 @@ func definitionService(t *testing.T, gw *fakeGateway) *Service {
 	t.Helper()
 	svc := e2eService(t, gw, testBox(t))
 	svc.siteInterval = time.Millisecond
+	// The synthetic sites run on the loopback.
+	svc.AllowSiteAddresses(func(string) bool { return true })
 	return svc
 }
 
@@ -585,5 +587,99 @@ search:
 	add := gw.added()[0]
 	if src := fmt.Sprint(add["source"]); !strings.HasPrefix(src, "magnet:?") || !strings.Contains(src, hash) || add["payload_b64"] != nil && add["payload_b64"] != "" {
 		t.Fatalf("add: %v", add)
+	}
+}
+
+// A site's answers cannot make acquire reach an address that is not public:
+// a row whose link is a loopback address is not fetched, and its grab fails
+// as a bad release, the source left on.
+func TestDefinitionRowCannotReachInside(t *testing.T) {
+	gw := &fakeGateway{}
+	svc := definitionService(t, gw)
+	ctx := context.Background()
+	inside := &struct {
+		sync.Mutex
+		hits []string
+	}{}
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inside.Lock()
+		inside.hits = append(inside.hits, r.URL.String())
+		inside.Unlock()
+		fmt.Fprint(w, siteTorrent)
+	}))
+	defer internal.Close()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<ul><li><a href="/item/1">Inside Item S01E01</a><a class="dl" href="%s/admin/export?all=1">dl</a></li></ul>`, internal.URL)
+	}))
+	defer site.Close()
+	// Only the site's own address is let through, as a public one would be.
+	allowed := strings.TrimPrefix(site.URL, "http://")
+	svc.AllowSiteAddresses(func(hp string) bool { return hp == allowed })
+	y := `---
+id: synthetic-inside
+name: Synthetic Inside
+description: a made-up site whose rows link inside
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - ` + site.URL + `/
+caps:
+  categories:
+    tv: TV
+  modes:
+    search: [q]
+settings: []
+search:
+  paths:
+    - path: list
+  rows:
+    selector: li
+  fields:
+    title:
+      selector: a
+    details:
+      selector: a
+      attribute: href
+    download:
+      selector: a.dl
+      attribute: href
+    size:
+      text: 1 GB
+    seeders:
+      text: 4
+    category:
+      text: tv
+`
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: y}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := svc.Search(ctx, "Inside Item", nil)
+	if err != nil || len(found.Candidates) != 1 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_inside", Title: "Inside Item", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	err = svc.GrabCandidate(ctx, "w_inside", found.Candidates[0])
+	if err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Fatalf("grab: %v", err)
+	}
+	if len(inside.hits) != 0 || len(gw.added()) != 0 {
+		t.Fatalf("the inside was reached: %v, adds %d", inside.hits, len(gw.added()))
+	}
+	if ix, _ := svc.st.GetIndexer(ctx, created.ID); !ix.Enabled {
+		t.Fatalf("one release turned the source off: %+v", ix)
+	}
+	// A definition source's link must be public itself.
+	other := strings.Replace(y, "id: synthetic-inside", "id: synthetic-inside-2", 1)
+	other = strings.Replace(other, site.URL, internal.URL, -1)
+	var ve *ValidationError
+	if _, err := svc.CreateSource(ctx, SourceInput{Name: "inside two", Definition: other}, "admin"); !errors.As(err, &ve) || ve.Fields[0].Field != "link" {
+		t.Fatalf("a loopback link: %v", err)
 	}
 }

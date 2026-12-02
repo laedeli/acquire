@@ -336,7 +336,7 @@ func (s *Service) fetchFrom(ctx context.Context, indexerID int64, link, protocol
 		return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", err)}
 	}
 	if site != nil {
-		if _, err := s.policy.Check(link); err != nil {
+		if err := s.sitePolicy.Check(link); err != nil {
 			return fetched{}, badRelease{fmt.Errorf("release link refused: %w", err)}
 		}
 		return s.fetchDefinitionRelease(ctx, site, src, link, title)

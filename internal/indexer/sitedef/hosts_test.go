@@ -247,3 +247,35 @@ func TestTrustedHosts(t *testing.T) {
 		t.Fatalf("hosts = %v", tmpl.hosts)
 	}
 }
+
+// The download block's request before the file, a POST, goes to the site
+// alone: one to a host the release's page names is refused.
+func TestABeforePostGoesToTheSiteAlone(t *testing.T) {
+	other, otherURL := elsewhere(t, "thanks")
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<a class="thanks" href="%s/thanks">thanks</a>`, otherURL)
+	}))
+	defer site.Close()
+	y := strings.Replace(publicDefinition, `download:
+  infohash:
+    hash:
+      selector: span.hash
+    title:
+      selector: h1
+`, `download:
+  before:
+    method: post
+    pathselector:
+      selector: a.thanks
+      attribute: href
+    inputs:
+      id: "{{ .DownloadUri.Query.id }}"
+`, 1)
+	s := newTestSite(t, defFor(t, y, site.URL), site.URL, nil)
+	if _, err := s.Download(context.Background(), site.URL+"/details.php?id=9"); err == nil || !strings.Contains(err.Error(), "form would go to another host") {
+		t.Fatalf("before elsewhere: %v", err)
+	}
+	if other.all() != "" {
+		t.Fatalf("the POST reached another host: %s", other.all())
+	}
+}

@@ -73,6 +73,9 @@ type Service struct {
 	// (sitedef.DefaultMinInterval when zero; tests lower it).
 	sites        siteCache
 	siteInterval time.Duration
+	// sitePolicy is what a definition source's requests may reach: public
+	// addresses alone, since a site's answers name them (endpoint.Public).
+	sitePolicy endpoint.Public
 
 	// Copy-on-import (imports.go): a wake-up for the worker, and how free space
 	// is read where a client downloads (storage.Guard by default; tests swap it).
@@ -124,7 +127,7 @@ func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Cli
 		ClusterDomain: cfg.ClusterDomain,
 	}
 	svc := &Service{cfg: cfg, st: st, gw: gw, kc: kc, tm: tm, bus: bus, sched: tvmaze.New(tvmaze.DefaultURL, userAgent(cfg.Version)),
-		box: box, policy: policy, fetch: policy.HTTPClient(90 * time.Second),
+		box: box, policy: policy, fetch: policy.HTTPClient(90 * time.Second), sitePolicy: endpoint.Public{Policy: policy},
 		ixc:   &indexer.Client{HTTP: policy.HTTPClient(2 * typedPerSource)},
 		slots: make(chan struct{}, maxSourceRequests), refs: processKey(), timing: defaultTiming,
 		importWake: make(chan struct{}, 1), freeSpace: freeSpaceAt,

@@ -206,8 +206,8 @@ func (s *Service) openSettings(ix store.Indexer) (map[string]string, error) {
 func (s *Service) newSite(def *sitedef.Definition, settings map[string]string, link string) (*sitedef.Site, error) {
 	return sitedef.NewSite(sitedef.Config{
 		Definition: def, Settings: settings, Link: link,
-		HTTP:        s.ixc.HTTP,
-		Check:       func(raw string) error { _, err := s.policy.Check(raw); return err },
+		HTTP:        s.sitePolicy.HTTPClient(2 * typedPerSource),
+		Check:       s.sitePolicy.Check,
 		UserAgent:   userAgent(s.cfg.Version),
 		MinInterval: s.siteInterval,
 	})
@@ -255,6 +255,12 @@ func (s *Service) redactLink(indexerID int64, link string) string {
 		out = site.Redact(out)
 	}
 	return out
+}
+
+// AllowSiteAddresses lets definition sources reach addresses that are not
+// public, as "host:port" — for tests, whose sites run on the loopback.
+func (s *Service) AllowSiteAddresses(allow func(hostport string) bool) {
+	s.sitePolicy.Allow = allow
 }
 
 // ── views ──────────────────────────────────────────────────────────────────
@@ -491,6 +497,8 @@ func (s *Service) validateDefinitionSource(ctx context.Context, in SourceInput, 
 	}
 	if !oneOfLinks(link, def.Links) {
 		add("link", "one of the definition's links")
+	} else if err := s.sitePolicy.Check(link); err != nil {
+		add("link", err.Error())
 	} else if err := s.policy.CheckResolved(ctx, link); err != nil {
 		add("link", err.Error())
 	}

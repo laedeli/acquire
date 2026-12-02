@@ -56,6 +56,8 @@ func definitionServer(t *testing.T) http.Handler {
 	}
 	cfg := config.Config{AdminRole: "zaentrum-admin", UserRole: "zaentrum-user"}
 	svc := app.New(cfg, st, nil, nil, nil, nil, box)
+	// The synthetic site runs on the loopback.
+	svc.AllowSiteAddresses(func(string) bool { return true })
 	if err := svc.SeedSettings(ctx); err != nil {
 		t.Fatal(err)
 	}
