@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -196,7 +197,13 @@ func (s *Site) searchPath(ctx context.Context, p SearchPath, v *Vars, q indexer.
 	if err != nil {
 		return nil, false, fail(err)
 	}
-	target := s.resolve(path)
+	// A path that renders to nothing — "{{ if .Keywords }}…{{ else }}{{ end }}"
+	// without search words — is the site's own page, as the format's
+	// reference reads it: the link itself.
+	target := s.link.String()
+	if strings.TrimSpace(path) != "" {
+		target = escapeSpaces(s.resolve(path))
+	}
 	var hdr http.Header
 	if s.sameSite(target) {
 		if hdr, err = headers(s.def.Search.Headers, v); err != nil {
@@ -375,4 +382,19 @@ func (s *Site) filterRows(rows []Row, v *Vars, q indexer.Query) []Row {
 		}
 	}
 	return out
+}
+
+// escapeSpaces escapes the spaces a path's template left in an address — in
+// its path and in a query it writes itself ("?q={{ .Keywords }}") — as the
+// format's reference sends them: %20. Anything else stays as written.
+func escapeSpaces(target string) string {
+	if !strings.Contains(target, " ") {
+		return target
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return strings.ReplaceAll(target, " ", "%20")
+	}
+	u.RawQuery = strings.ReplaceAll(u.RawQuery, " ", "%20")
+	return u.String()
 }
