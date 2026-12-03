@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.10/acquire-0.6.10.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.11/acquire-0.6.11.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -720,6 +720,13 @@ search path renders to nothing without search words asks the site's own
 page, and spaces in an address its template builds are sent escaped:
 definitions that failed their test with "an address that is not http or
 https", or answered keyword searches with HTTP 400, now work.
+
+**To 0.6.11.** Nothing to set, and no migration. A title in the discover
+view opens its own page (`#/discover/movie/<id>`, `#/discover/tv/<id>`) with
+TMDB's details, its cast and seasons, and what acquire holds and wants of it;
+the request action is the card's. Two new read routes, `GET
+/api/discover/movie/{tmdbId}` and `GET /api/discover/tv/{tmdbId}`, answer any
+signed-in person; TMDB's answers are kept for six hours.
 
 ### Moving an existing deployment to the chart
 
