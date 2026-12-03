@@ -912,8 +912,15 @@ func TestAReleaseForAnOpenEpisodeMakesNoOtherItHoldsDue(t *testing.T) {
 	r := newFollowRig(t)
 	ctx := context.Background()
 	_, eps := track(t, r.svc, 990715, "Show Name", 2, true)
-	// E01 aired yesterday, within a two days' wait; E02 two days ago, past it.
-	_ = r.svc.st.SetAirWindow(ctx, eps[0].ID, day(-1), 0)
+	// E01 aired half a day ago, within a two days' wait; E02 three days ago,
+	// past it — at any time of day, whatever date the database's time zone
+	// gives each.
+	now := time.Now()
+	for i, aired := range []time.Time{now.Add(-12 * time.Hour), now.Add(-72 * time.Hour)} {
+		if err := r.svc.st.SetAirWindow(ctx, eps[i].ID, &aired, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	name := "Show.Name.S01E01E02.1080p.WEB.h264-GRP"
 	if err := r.svc.st.Block(ctx, name, eps[1].ID, "feed", "failed before", time.Hour); err != nil {
 		t.Fatal(err)
