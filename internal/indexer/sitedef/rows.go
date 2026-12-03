@@ -193,8 +193,13 @@ func jsonValue(tok, parent any, b *Selector, v *Vars) (string, bool, error) {
 
 // readRow reads a row's fields in order into a Row; read reads one block.
 // Each field's value is the variable .Result.<name> for the fields after it.
+// A field that cannot be read — its selector matched nothing, an attribute
+// is not there, a filter failed — is empty, as the format's reference reads
+// it, optional or not: the row stands or falls by what a release cannot do
+// without (essential).
 func (d *Definition) readRow(read func(b *Selector, v *Vars) (string, bool, error), v *Vars, base *url.URL) (*Row, error) {
 	r := &Row{DownloadFactor: 1, UploadFactor: 1}
+	var why map[string]error
 	for i := range d.Search.Fields {
 		if err := v.run.stopped(); err != nil {
 			return nil, err
@@ -205,19 +210,46 @@ func (d *Definition) readRow(read func(b *Selector, v *Vars) (string, bool, erro
 		if err != nil && stopError(err) {
 			return nil, err
 		}
-		if err != nil && !f.Block.Optional {
-			return nil, fmt.Errorf("field %s: %w", f.Name, err)
-		}
-		if !found {
-			if !f.Block.Optional {
-				return nil, fmt.Errorf("field %s: %w", f.Name, errNotFound)
+		if err != nil || !found {
+			if err == nil {
+				err = errNotFound
+			}
+			if why == nil {
+				why = map[string]error{}
+			}
+			if why[name] == nil {
+				why[name] = fmt.Errorf("field %s: %w", f.Name, err)
 			}
 			val = ""
 		}
 		v.Result[name] = val
 		r.set(d, name, fieldModifiers(f.Name), val, base)
 	}
+	if err := r.essential(why); err != nil {
+		return nil, err
+	}
 	return r, nil
+}
+
+// essential says why a row is no release, or nil: it has no title, or
+// nothing to fetch — no file, magnet or info hash. why tells what kept a
+// field empty.
+func (r *Row) essential(why map[string]error) error {
+	lacks := func(what string, fields ...string) error {
+		for _, f := range fields {
+			if why[f] != nil {
+				return fmt.Errorf("%s: %w", what, why[f])
+			}
+		}
+		return errors.New(what)
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return lacks("no title", "title")
+	}
+	if r.Download == "" && r.Magnet == "" && r.InfoHash == "" {
+		return lacks("nothing to fetch (no file, magnet or info hash)", "download", "magnet", "infohash")
+	}
+	return nil
 }
 
 // set gives a field's value its meaning.

@@ -169,11 +169,23 @@ func TestReadRowAndRelease(t *testing.T) {
 		r2.Magnet != "" || r2.Categories[0] != 2040 || r2.Size != 40<<30 {
 		t.Fatalf("row 2: %+v", r2)
 	}
-	// A required field that finds nothing fails the row.
-	broken := *def
-	broken.Search.Fields = append(Fields{{Name: "seeders", Block: Selector{Selector: "td.none"}}}, def.Search.Fields...)
-	if _, err := broken.readRow(func(b *Selector, v *Vars) (string, bool, error) { return htmlValue(rows[0], b, v) }, testVars().withResult(), base); err == nil {
-		t.Fatal("a missing required field read")
+	// A field that finds nothing is empty, optional or not: the row stands.
+	missing := *def
+	missing.Search.Fields = append(append(Fields(nil), def.Search.Fields...), NamedSelector{Name: "grabs", Block: Selector{Selector: "td.none"}})
+	if r, err := missing.readRow(func(b *Selector, v *Vars) (string, bool, error) { return htmlValue(rows[0], b, v) }, testVars().withResult(), base); err != nil || r.Grabs != 0 || r.Seeders != 12 {
+		t.Fatalf("a field that found nothing: %+v %v", r, err)
+	}
+	// A row without its title is no release, and says why.
+	untitled := *def
+	untitled.Search.Fields = append(Fields(nil), def.Search.Fields...)
+	for i := range untitled.Search.Fields {
+		if untitled.Search.Fields[i].Name == "title" {
+			untitled.Search.Fields[i].Block = Selector{Selector: "td.none"}
+		}
+	}
+	_, err = untitled.readRow(func(b *Selector, v *Vars) (string, bool, error) { return htmlValue(rows[0], b, v) }, testVars().withResult(), base)
+	if err == nil || err.Error() != "no title: field title: its selector matched nothing" {
+		t.Fatalf("a row without its title: %v", err)
 	}
 }
 
