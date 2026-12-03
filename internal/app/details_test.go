@@ -27,7 +27,7 @@ func TestDetailsCacheKeepsForAWhile(t *testing.T) {
 	}
 
 	for i := 0; i < detailsKept; i++ {
-		c.put(fmt.Sprintf("movie:%d", i+2), tmdb.Details{}, at.Add(time.Duration(i)*time.Second))
+		c.put(fmt.Sprintf("movie:%d", i+2), tmdb.Details{}, at.Add(time.Duration(i+1)*time.Second))
 	}
 	if len(c.m) != detailsKept {
 		t.Fatalf("%d kept, want %d", len(c.m), detailsKept)

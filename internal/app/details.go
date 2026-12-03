@@ -294,13 +294,13 @@ func (c *detailsCache) put(key string, d tmdb.Details, now time.Time) {
 	}
 	if _, ok := c.m[key]; !ok && len(c.m) >= detailsKept {
 		// Full: the expired go; when none has, the oldest.
-		oldest, at := "", now
+		oldest, at := "", time.Time{}
 		for k, e := range c.m {
 			if now.Sub(e.at) >= detailsTTL {
 				delete(c.m, k)
 				continue
 			}
-			if !e.at.After(at) {
+			if oldest == "" || e.at.Before(at) {
 				oldest, at = k, e.at
 			}
 		}
