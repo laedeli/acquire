@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.7/acquire-0.6.7.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.8/acquire-0.6.8.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -698,6 +698,16 @@ around itself any more: a portal that gives an app in the app layout the
 whole area under its top bar has it reach the window's edges. In a portal
 that keeps a column around hosted apps it stands in that column without a
 line around it.
+
+**To 0.6.8.** Migration 065 runs at start: a search source can be a site
+definition. Nothing else changes until an admin adds one in the console
+(search sources → add from a site definition): what such a source may reach
+(public addresses only), how its settings and secrets are kept, its bounds
+and when it turns itself off are in [site
+definitions](./indexers-and-nzb.md#site-definitions). **Before rolling acquire
+back to an earlier version, turn every definition source off**: an earlier
+version reads them as newznab sources ([rolling
+back](./indexers-and-nzb.md#rolling-back)).
 
 ### Moving an existing deployment to the chart
 
