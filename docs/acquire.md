@@ -1287,6 +1287,7 @@ dev (every caller is treated as admin).
 | `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval) |
 | `POST` | `/api/wanted/{id}/approve` · `/decline` | **admin** | approve a request that follows its title (what it follows is grabbed on its own as the policy allows; one declined before is followed again), or decline it (its follow ends), as it was when the admin decided: `{"from": "awaiting"}` — the default —, `declined` or `approved`; `409` for one that follows nothing, and for one decided otherwise meanwhile, saying what it is now |
 | `GET` | `/api/discover?q=` | any signed-in | TMDB search, flags in-library hits |
+| `GET` | `/api/discover/movie/{tmdbId}` · `/api/discover/tv/{tmdbId}` | any signed-in | a title's page: TMDB's details of a movie or a series (one call each, kept six hours) — `title`, `originalTitle`, `year`, `overview`, `tagline`, `genres`, `runtime`, `releaseDate` or `firstAirDate`/`lastAirDate`, `status`, `certification`, `posterUrl`, `backdropUrl`, `voteAverage`, `cast` (ten: `name`, `character`, `profileUrl`), `directors` or `creators`, `networks`, `seasonCount`, `episodeCount`, `trailerKey`, and a series' `seasons` (`number`, `name`, `episodeCount`, `airDate`, `posterUrl`, `special`, and `acquire`: its targets — `episodes`, `held`, `playable`, `onTheWay`, `missing`, `failed`, `unaired` — or `null`) — with `inLibrary`/`libraryState` as a discovery hit carries them, `canRequest` (the user role or an admin, and a title the library does not hold), `request` (the request there is: `id`, `status`, `detail`, `approval`, `requestedAt`, `mine`; `null` for none) and `acquire` (`tracked`; of a tracked title `monitored`, `followed`, `holdingsKnown`, `heldForApproval`, the totals of its targets, `next` and a movie's `movie` target); `404` for a title TMDB does not know, `502` when TMDB fails, `503` without a TMDB key — see [the console](#the-console) |
 | `GET` | `/api/status?tmdbId=` | any signed-in | the newest request for a TMDB id `{status, state, detail, approval, id}`: `status` in the five words of a request before it could follow a title — `pending` (waiting, awaiting approval, following a series with nothing on the way), `downloading` (a series with episodes on the way too), `packaging`, `fulfilled`, `failed` (declined too) — for a client that knows those alone; `state` as it reads now (`following`, `waiting`, `awaiting`, `declined` …). No client of the platform reads it at present |
 | `POST` | `/api/wanted/{id}/grab` | **admin** | hand a magnet/URL to a client (a request that follows its movie: as a grab of the movie's target) |
 | `POST` | `/api/wanted/{id}/autograb` | **admin** | search the sources + grab the best release (a request that follows its movie: its target's typed search and grab; a series request: refused, its episodes are grabbed one by one) |
@@ -1372,7 +1373,8 @@ its own. **Realm roles come from the ACCESS token** — the ID-token profile
 carries none, so reading it makes every user look like a non-admin.
 
 Each view has a hash route inside the app's route —
-`/portal/app/acquire#/requests`, `#/downloads` and so on. The portal's home
+`/portal/app/acquire#/requests`, `#/downloads` and so on — and a title's
+page in discover one of its own, `#/discover/movie/<tmdb id>`. The portal's home
 page has one tile for the app, which opens the console on its first view,
 **requests**; an address that names no view opens it too.
 
@@ -1464,7 +1466,33 @@ The views, in the navigation's groups.
 
 - **search** — free-text search across the sources, scoped to some of them if
   wanted, with every release scored and grabbable.
-- **discover** — TMDB search + request; in-library titles are marked.
+- **discover** — TMDB search + request; in-library titles are marked. The
+  search is in the view's address (`#/discover?q=…`). A card opens the
+  title's own page — the whole card is its link; its **request** button
+  requests without opening it — at `#/discover/movie/<tmdb id>` or
+  `#/discover/tv/<tmdb id>`, carrying the search it came from; discover stays
+  current in the navigation, and **back** returns to the results as they were
+  (their search, their place; the last search's results are kept while the
+  console is open, so TMDB is not asked again). The page shows, from TMDB, the
+  backdrop dimmed across the top with the poster over it (above the title in
+  a narrow column), the title and year, a line of facts — length (of a series
+  an episode's), seasons and episodes, genres, TMDB's rating, status and the
+  certification of the language's country —, the tagline and overview, the
+  seasons, the cast (ten, a row that scrolls sideways), who directed or
+  created it, and a trailer that opens YouTube in a new tab. **in acquire**
+  says, from acquire's own records, what it holds or wants of the title: the
+  request there is and its state (*awaiting* approval, *following*,
+  *pending*, *fulfilled*, *declined* …), and of a title acquire tracks how
+  many of its episodes the library holds, are on the way, missing (as the
+  missing view says it) and not aired yet, with the next to air — of a movie
+  its one target —, or *not tracked*; each season says the same of itself.
+  Specials are listed only once some of them aired, and only as TMDB's:
+  acquire does not track them. The request action is the card's — the same
+  call, the user role or an admin, and *in library* for a title the catalog
+  holds —, and once a request exists its state stands in the button's place.
+  TMDB is asked once per title in six hours, whoever opens it; acquire's
+  state is read on every visit. TMDB's notice stands under the results and
+  on every page.
 
 **setup**, for admins:
 
@@ -1503,7 +1531,11 @@ and a plain section around the console, none of them with a height. Every
 view opens on invented data, answered where the console fetches it. A grab
 and a find are queued in that data and saved settings answer what was sent;
 any other write is accepted and changes nothing, and the live stream stays
-silent. A view opens by its address (`/shell.html#/missing`). `?admin=0` is someone who is
+silent. A view opens by its address (`/shell.html#/missing`); discover's
+results by their search (`#/discover?q=quiet`), each card opening an invented
+title's page — `#/discover/movie/1020` a movie, `#/discover/tv/1022` a series
+acquire follows, `#/discover/tv/1021` one the library holds, `404` and `502`
+for the errors —, with pictures drawn in the page. `?admin=0` is someone who is
 not an admin; `?config=slow` hands the console its role two seconds late and
 `?config=fail` never; `?subtitles=off` (or `calm`, `unset`, `error`) gives
 the subtitles view another of the libraries below; `?host=height` and
