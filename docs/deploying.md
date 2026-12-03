@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.8/acquire-0.6.8.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.9/acquire-0.6.9.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -708,6 +708,12 @@ definitions](./indexers-and-nzb.md#site-definitions). **Before rolling acquire
 back to an earlier version, turn every definition source off**: an earlier
 version reads them as newznab sources ([rolling
 back](./indexers-and-nzb.md#rolling-back)).
+
+**To 0.6.9.** Nothing to set, and no migration. Site definitions are read
+as the format's reference reads them: a date's zone offset in every form, a
+filter on an empty value, and a field a row cannot fill leave the row in
+place; only a row without a title or without anything to fetch is dropped.
+Definitions that found rows and read none now read them.
 
 ### Moving an existing deployment to the chart
 
