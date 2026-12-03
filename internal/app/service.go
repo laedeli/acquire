@@ -117,6 +117,9 @@ type Service struct {
 	// now is the clock what a request reads as, and the feeds' matches, are
 	// told by.
 	now func() time.Time
+	// details keeps TMDB's details of the titles whose pages were opened
+	// (details.go).
+	details detailsCache
 }
 
 func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Client, tm *tmdb.Client, bus Bus, box *secretbox.Box) *Service {

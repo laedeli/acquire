@@ -68,6 +68,57 @@ func (s *Store) SeriesOverview(ctx context.Context) ([]SeriesRow, error) {
 	return out, rows.Err()
 }
 
+// TitlePart is what acquire tracks of one season of a series, or of a movie
+// (Season nil): its targets TMDB lists — and the held ones it no longer does
+// —, the ones the library holds (and plays), on their way, missing (as the
+// Missing view says it: aired, monitored, of holdings acquire knows, not held
+// for an admin's approval), whose last grab failed, and not aired yet. What is
+// left of Targets is aired and not held, yet not missing: not monitored, or of
+// holdings acquire does not know.
+type TitlePart struct {
+	Season   *int `json:"-"`
+	Targets  int  `json:"episodes"`
+	Held     int  `json:"held"`
+	Playable int  `json:"playable"`
+	OnTheWay int  `json:"onTheWay"`
+	Missing  int  `json:"missing"`
+	Failed   int  `json:"failed"`
+	Unaired  int  `json:"unaired"`
+}
+
+// TitleParts reads what acquire tracks of one title, season by season (a
+// movie: its one target), in one query: what the title's page shows of it.
+// None for a title without targets.
+func (s *Store) TitleParts(ctx context.Context, titleID string) ([]TitlePart, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.season_number,
+		       count(a.id) FILTER (WHERE a.tmdb_gone_at IS NULL OR a.state = 'held'),
+		       count(*) FILTER (WHERE a.state = 'held'),
+		       count(*) FILTER (WHERE a.state = 'held' AND a.held_playable),
+		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('grabbed','downloaded','waiting')),
+		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('wanted','failed')),
+		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
+		       count(*) FILTER (WHERE a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`)
+		  FROM acquisition_targets a
+		  JOIN titles t ON t.id = a.title_id
+		 WHERE a.title_id = $1
+		 GROUP BY a.season_number
+		 ORDER BY a.season_number NULLS FIRST`, titleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TitlePart{}
+	for rows.Next() {
+		var p TitlePart
+		if err := rows.Scan(&p.Season, &p.Targets, &p.Held, &p.Playable, &p.OnTheWay, &p.Missing, &p.Failed, &p.Unaired); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // CalendarRow is one upcoming or recently-aired episode.
 type CalendarRow struct {
 	TargetID string     `json:"targetId"`
