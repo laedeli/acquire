@@ -15,6 +15,14 @@ const dateOut = time.RFC3339
 // now is the clock relative dates count back from; tests set it.
 var now = func() time.Time { return time.Now().UTC() }
 
+// The marks a converted layout holds where a form has variants: a zone offset
+// (z, zz, zzz) and the AM/PM designator (tt). They are never in a layout
+// handed to Go.
+const (
+	zoneMark = "\x01"
+	pmMark   = "\x02"
+)
+
 // dotnetTokens are the parts of a .NET custom date format and Go's layout for
 // each, longest first so yyyy is not read as yy twice.
 var dotnetTokens = []struct{ net, goLayout string }{
@@ -25,20 +33,63 @@ var dotnetTokens = []struct{ net, goLayout string }{
 	{"mm", "04"}, {"m", "4"}, {"ss", "05"}, {"s", "5"},
 	{"fffffff", "0000000"}, {"ffffff", "000000"}, {"fffff", "00000"}, {"ffff", "0000"}, {"fff", "000"}, {"ff", "00"}, {"f", "0"},
 	{"FFFFFFF", "9999999"}, {"FFFFFF", "999999"}, {"FFFFF", "99999"}, {"FFFF", "9999"}, {"FFF", "999"}, {"FF", "99"}, {"F", "9"},
-	{"tt", "PM"}, {"t", "PM"},
-	{"zzz", "-07:00"}, {"zz", "-07"}, {"z", "-07"}, {"K", "Z07:00"},
+	{"tt", pmMark}, {"t", pmMark},
+	{"zzz", zoneMark}, {"zz", zoneMark}, {"z", zoneMark}, {"K", "Z07:00"},
 }
+
+// zoneForms are the ways a zone offset is written that the format reads for
+// z, zz and zzz alike: +08:00, +0800 and a bare hour, +08. pmForms are the
+// designator in either case: the format matches it ignoring case.
+var (
+	zoneForms = []string{"-07:00", "-0700", "-07"}
+	pmForms   = []string{"PM", "pm"}
+)
 
 // goLayoutRE tells a layout already written as Go's (an older form of the
 // format): it holds Go's reference date's numbers.
 var goLayoutRE = regexp.MustCompile(`2006|Jan|15:04|-0700|-07:00|MST`)
 
-// dateLayout turns the format's date format into Go's layout. A format with
-// Go's reference numbers in it is Go's already.
+// dateLayout turns the format's date format into Go's layout, its zone
+// offset written +08:00 and its designator PM. A format with Go's reference
+// numbers in it is Go's already.
 func dateLayout(format string) (string, error) {
-	if goLayoutRE.MatchString(format) {
-		return format, nil
+	l, _, err := convertLayout(format)
+	if err != nil {
+		return "", err
 	}
+	return strings.NewReplacer(zoneMark, zoneForms[0], pmMark, pmForms[0]).Replace(l), nil
+}
+
+// layoutsFor are the Go layouts a value of the format's date format may
+// match: one for each way of writing its zone offset and designator.
+// twoDigitYear tells a format whose year is yy.
+func layoutsFor(format string) (layouts []string, twoDigitYear bool, err error) {
+	l, twoDigitYear, err := convertLayout(format)
+	if err != nil {
+		return nil, false, err
+	}
+	zones, pms := []string{""}, []string{""}
+	if strings.Contains(l, zoneMark) {
+		zones = zoneForms
+	}
+	if strings.Contains(l, pmMark) {
+		pms = pmForms
+	}
+	for _, z := range zones {
+		for _, p := range pms {
+			layouts = append(layouts, strings.NewReplacer(zoneMark, z, pmMark, p).Replace(l))
+		}
+	}
+	return layouts, twoDigitYear, nil
+}
+
+// convertLayout turns the format's date format into Go's layout with the
+// marks of its variants.
+func convertLayout(format string) (string, bool, error) {
+	if goLayoutRE.MatchString(format) {
+		return format, false, nil
+	}
+	twoDigitYear := false
 	var b strings.Builder
 	for i := 0; i < len(format); {
 		c := format[i]
@@ -46,7 +97,7 @@ func dateLayout(format string) (string, error) {
 		case c == '\'' || c == '"':
 			end := strings.IndexByte(format[i+1:], c)
 			if end < 0 {
-				return "", fmt.Errorf("the date format %q has an unclosed quote", format)
+				return "", false, fmt.Errorf("the date format %q has an unclosed quote", format)
 			}
 			b.WriteString(format[i+1 : i+1+end])
 			i += end + 2
@@ -59,6 +110,7 @@ func dateLayout(format string) (string, error) {
 		matched := false
 		for _, t := range dotnetTokens {
 			if strings.HasPrefix(format[i:], t.net) {
+				twoDigitYear = twoDigitYear || t.net == "yy"
 				b.WriteString(t.goLayout)
 				i += len(t.net)
 				matched = true
@@ -70,18 +122,29 @@ func dateLayout(format string) (string, error) {
 			i++
 		}
 	}
-	return b.String(), nil
+	return b.String(), twoDigitYear, nil
 }
 
 // parseWithLayout reads a date by the format's date format (dateparse).
 func parseWithLayout(value, format string) (time.Time, error) {
-	layout, err := dateLayout(format)
+	layouts, twoDigitYear, err := layoutsFor(format)
 	if err != nil {
 		return time.Time{}, err
 	}
-	t, err := time.Parse(layout, strings.TrimSpace(value))
+	var t time.Time
+	layout := ""
+	for _, l := range layouts {
+		if t, err = time.Parse(l, strings.TrimSpace(value)); err == nil {
+			layout = l
+			break
+		}
+	}
 	if err != nil {
 		return time.Time{}, fmt.Errorf("%q is not a date as %q", clip(value, 60), format)
+	}
+	if twoDigitYear && t.Year() >= 2050 {
+		// The format reads a two-digit year from 1950 to 2049; Go, to 2068.
+		t = t.AddDate(-100, 0, 0)
 	}
 	if !strings.ContainsAny(layout, "2") {
 		// A time of day alone: today's.
