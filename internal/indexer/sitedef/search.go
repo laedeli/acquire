@@ -204,9 +204,10 @@ func (s *Site) searchPath(ctx context.Context, p SearchPath, v *Vars, q indexer.
 		}
 	}
 	follow := p.FollowRedirect || s.def.FollowRedirect || !s.def.HasLogin()
-	r := request{method: http.MethodGet, url: withQuery(target, query), headers: hdr, follow: follow}
+	secret := s.secretTemplate(p.Path) || s.secretTemplate(p.Method) || s.secretPairs(inputs)
+	r := request{method: http.MethodGet, url: withQuery(target, query), headers: hdr, follow: follow, secret: secret}
 	if strings.EqualFold(strings.TrimSpace(method), "post") {
-		r = request{method: http.MethodPost, url: target, form: query, headers: hdr, follow: follow}
+		r = request{method: http.MethodPost, url: target, form: query, headers: hdr, follow: follow, secret: secret}
 	}
 	a, err := s.do(ctx, r, maxPageBytes, false)
 	if err != nil {

@@ -72,6 +72,12 @@ type Site struct {
 	interval time.Duration
 	enc      encoding.Encoding
 	secrets  []string
+	// secretNames are the definition's secret settings by name;
+	// secretLinks is set when a release's link is built from one (its
+	// download field), secretBlock when the download block's requests are.
+	secretNames map[string]bool
+	secretLinks bool
+	secretBlock bool
 
 	// loginLock is held by the one login under way: a channel, so a
 	// request that waits for it still watches its context. mu guards the
@@ -120,6 +126,14 @@ func NewSite(c Config) (*Site, error) {
 	s.enc = siteEncoding(c.Definition.Encoding)
 	s.config, s.secrets = settingValues(c.Definition, c.Settings)
 	s.config["sitelink"] = link.String()
+	s.secretNames = map[string]bool{}
+	for _, st := range c.Definition.Settings {
+		if IsSecret(st) {
+			s.secretNames[st.Name] = true
+		}
+	}
+	s.secretLinks = s.secretFields()["download"]
+	s.secretBlock = s.secretDownloadBlock()
 	s.client = &http.Client{
 		Transport: base.Transport,
 		Jar:       jar,
@@ -356,6 +370,9 @@ type request struct {
 	headers http.Header
 	follow  bool
 	purpose purpose
+	// secret: the address or the body was built from a secret setting
+	// (a template that reads one): it goes to the site's hosts alone.
+	secret bool
 }
 
 // purpose is what a request is for, which decides what a refusal of it
@@ -415,7 +432,7 @@ func (s *Site) do(ctx context.Context, r request, max int64, raw bool) (*answer,
 		if method != http.MethodGet && method != http.MethodHead {
 			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "a form would go to another host than the site's (" + u.Hostname() + "); not sent"}
 		}
-		if s.carriesSecret(r.url) {
+		if r.secret || s.carriesSecret(r.url) || s.carriesSecret(r.form) {
 			return nil, &indexer.Error{Kind: indexer.KindOther, Msg: "the address would carry a secret setting to another host than the site's (" + u.Hostname() + "); not sent"}
 		}
 	}

@@ -66,6 +66,8 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	v := newVars(s.config)
 	v.run = newRun(ctx)
 	v.DownloadUri = downloadURI(link)
+	// The release's link: built from a secret setting when its field is.
+	linkSecret := s.secretLinks
 	var hdr http.Header
 	if d != nil && len(d.Headers) > 0 {
 		h, err := headers(d.Headers, v)
@@ -92,7 +94,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	if d != nil && d.InfoHash != nil {
 		page := before
 		if page == nil || !d.InfoHash.UseBeforeResponse {
-			a, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
+			a, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile, secret: s.secretLinks}, maxPageBytes, false)
 			if err != nil {
 				return Payload{}, false, err
 			}
@@ -101,7 +103,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 		return s.magnetFrom(page, v)
 	}
 	if d != nil && len(d.Selectors) > 0 {
-		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
+		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile, secret: s.secretLinks}, maxPageBytes, false)
 		if err != nil {
 			return Payload{}, false, err
 		}
@@ -127,6 +129,9 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 			return Payload{Magnet: found}, false, nil
 		}
 		link = found
+		// A link the page names: built from a secret setting when the
+		// block's selectors are.
+		linkSecret = s.secretBlock
 		if !s.sameSite(link) {
 			hdr = nil
 		}
@@ -135,7 +140,7 @@ func (s *Site) downloadOnce(ctx context.Context, link string) (Payload, bool, er
 	if d != nil && strings.EqualFold(d.Method, "post") {
 		method = http.MethodPost
 	}
-	r := request{method: method, url: link, headers: hdr, follow: true, purpose: forFile}
+	r := request{method: method, url: link, headers: hdr, follow: true, purpose: forFile, secret: linkSecret}
 	if method == http.MethodPost {
 		u, err := url.Parse(link)
 		if err == nil {
@@ -180,7 +185,7 @@ func (s *Site) before(ctx context.Context, link string, v *Vars, hdr http.Header
 	b := s.def.Download.Before
 	path := b.Path
 	if b.PathSelector != nil {
-		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile}, maxPageBytes, false)
+		page, err := s.do(ctx, request{method: http.MethodGet, url: link, headers: hdr, follow: true, purpose: forFile, secret: s.secretLinks}, maxPageBytes, false)
 		if err != nil {
 			return nil, false, err
 		}
@@ -207,9 +212,9 @@ func (s *Site) before(ctx context.Context, link string, v *Vars, hdr http.Header
 	if err != nil {
 		return nil, false, &indexer.Error{Kind: indexer.KindOther, Msg: err.Error()}
 	}
-	r := request{method: http.MethodGet, url: withQuery(path, q), headers: hdr, follow: true}
+	r := request{method: http.MethodGet, url: withQuery(path, q), headers: hdr, follow: true, secret: s.secretBlock}
 	if strings.EqualFold(b.Method, "post") {
-		r = request{method: http.MethodPost, url: path, form: q, headers: hdr, follow: true}
+		r = request{method: http.MethodPost, url: path, form: q, headers: hdr, follow: true, secret: s.secretBlock}
 	}
 	a, err := s.do(ctx, r, maxPageBytes, false)
 	return a, false, err

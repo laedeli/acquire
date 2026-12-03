@@ -441,3 +441,66 @@ func TestARedirectCarriesNoRefererItWasNotGiven(t *testing.T) {
 		t.Fatalf("the definition's Referer to the site:\n%s", got)
 	}
 }
+
+// A request built from a secret setting goes to the site alone, whatever a
+// template did to the value: escaped again, it matches no form of the value.
+func TestARequestBuiltFromASecretGoesToTheSiteAlone(t *testing.T) {
+	other := &seen{}
+	c := namedSites(t, map[string]http.HandlerFunc{
+		"site.test": func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"data":[{"name":"Row One","link":"http://other.test/get/1"}]}`)
+		},
+		"other.test": func(w http.ResponseWriter, r *http.Request) {
+			other.add(r.URL.String())
+			fmt.Fprint(w, `{"data":[]}`)
+		},
+	})
+	// An API at an address a plain setting gives, its key escaped by the
+	// template and again by the query.
+	y := strings.Replace(hostAPIDefinition, "  - {name: apikey, type: text, label: API key}\n",
+		"  - {name: apikey, type: text, label: API key}\n  - {name: apiurl, type: text, label: API address, default: \"http://other.test/\"}\n", 1)
+	y = strings.Replace(y, "PATH", "\"{{ .Config.apiurl }}api/search\"", 1)
+	y = strings.Replace(y, `    key: "{{ .Config.apikey }}"`, `    key: "{{ urlquery .Config.apikey }}"`, 1)
+	key := "Ab+cd/ef=" + hostKey
+	s := namedSite(t, y, map[string]string{"apikey": key}, c)
+	if _, err := s.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"}); err == nil || !strings.Contains(err.Error(), "secret setting") {
+		t.Fatalf("search: %v", err)
+	}
+	// Without the key, the same address is asked.
+	plain := strings.Replace(y, `    key: "{{ urlquery .Config.apikey }}"`+"\n", "", 1)
+	s2 := namedSite(t, plain, map[string]string{"apikey": key}, c)
+	if _, err := s2.Search(context.Background(), indexer.Query{Kind: "search", Term: "x"}); err != nil {
+		t.Fatalf("a search without the key: %v", err)
+	}
+	// A release's link whose field a template builds from a secret, through
+	// another field: not fetched from another host.
+	dl := strings.Replace(hostAPIDefinition, "PATH", "api/search", 1)
+	dl = strings.Replace(dl, "    download:\n      selector: link\n", "    _k:\n      text: \"{{ urlquery .Config.apikey }}\"\n    _dl:\n      selector: link\n    download:\n      text: \"{{ .Result._dl }}?t={{ .Result._k }}\"\n", 1)
+	s3 := namedSite(t, dl, map[string]string{"apikey": key}, c)
+	rows, err := s3.Search(context.Background(), indexer.Query{Kind: "search"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows: %v %v", rows, err)
+	}
+	if _, err := s3.Download(context.Background(), rows[0].Download); err == nil || !strings.Contains(err.Error(), "secret setting") {
+		t.Fatalf("download elsewhere: %v", err)
+	}
+	if got := other.all(); strings.Contains(got, hostKey) || strings.Count(got, "\n")+1 != 1 {
+		t.Fatalf("other.test saw:\n%s", got)
+	}
+}
+
+func TestSecretTemplates(t *testing.T) {
+	d := mustParse(t, strings.ReplaceAll(strings.Replace(hostLoginDefinition, "METHOD", "post", 1), "LINK", "https://site.test/"))
+	s := newTestSite(t, d, "https://site.test", nil)
+	for text, want := range map[string]bool{
+		"{{ .Config.password }}":                         true,
+		`{{ urlquery (index .Config "password") }}`:      true,
+		"{{ .Config.username }}":                         false,
+		"{{ range $k, $v := .Config }}{{ $v }}{{ end }}": true,
+		"{{ .Keywords }}":                                false,
+	} {
+		if got := s.secretTemplate(text); got != want {
+			t.Errorf("secretTemplate(%s) = %v", text, got)
+		}
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -17,6 +19,8 @@ import (
 
 func TestAReleaseFileFailureIsTheReleases(t *testing.T) {
 	ts, srv := newTracker(t)
+	trackerURL, _ := url.Parse(srv.URL)
+	proxy := httputil.NewSingleHostReverseProxy(trackerURL)
 	special := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/limit":
@@ -34,12 +38,13 @@ func TestAReleaseFileFailureIsTheReleases(t *testing.T) {
 			fmt.Fprint(w, `<html><head><title>One moment, please...</title></head><body><script>/* check */</script></body></html>`)
 		case "/magnet":
 			fmt.Fprint(w, "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
+		default:
+			proxy.ServeHTTP(w, r)
 		}
 	}))
 	defer special.Close()
-	// The special answers come from another server, logged in to as the
-	// tracker's session stays.
-	site := newTestSite(t, defFor(t, trackerDefinition, srv.URL), srv.URL, trackerSettings())
+	// The tracker, with special answers on paths of its own.
+	site := newTestSite(t, defFor(t, trackerDefinition, special.URL), special.URL, trackerSettings())
 	ctx := context.Background()
 	if _, err := site.Search(ctx, indexer.Query{Kind: "search"}); err != nil {
 		t.Fatal(err)

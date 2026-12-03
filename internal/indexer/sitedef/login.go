@@ -188,9 +188,10 @@ func (s *Site) login(ctx context.Context) error {
 		if err != nil {
 			return s.definitionFault(err)
 		}
-		r := request{method: http.MethodPost, url: s.resolve(l.Path), form: q, headers: hdr, follow: true, purpose: forLogin}
+		secret := s.secretPairs(l.Inputs) || s.secretTemplate(l.Path)
+		r := request{method: http.MethodPost, url: s.resolve(l.Path), form: q, headers: hdr, follow: true, purpose: forLogin, secret: secret}
 		if strings.EqualFold(l.Method, "get") {
-			r = request{method: http.MethodGet, url: withQuery(s.resolve(l.Path), q), headers: hdr, follow: true, purpose: forLogin}
+			r = request{method: http.MethodGet, url: withQuery(s.resolve(l.Path), q), headers: hdr, follow: true, purpose: forLogin, secret: secret}
 		}
 		landing, err = s.do(ctx, r, maxPageBytes, false)
 		if err != nil {
@@ -327,9 +328,10 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	getQ, _ := s.query(getFields, nil, true, "")
 	target = withQuery(target, getQ)
 	method, _ := attrOf(form, "method")
-	r := request{method: http.MethodPost, url: target, form: body, headers: hdr, follow: true, purpose: forLogin}
+	secret := s.secretPairs(l.Inputs) || len(l.SelectorInputs) > 0 || len(l.GetSelectorInputs) > 0
+	r := request{method: http.MethodPost, url: target, form: body, headers: hdr, follow: true, purpose: forLogin, secret: secret}
 	if strings.EqualFold(strings.TrimSpace(method), "get") {
-		r = request{method: http.MethodGet, url: withQuery(target, body), headers: hdr, follow: true, purpose: forLogin}
+		r = request{method: http.MethodGet, url: withQuery(target, body), headers: hdr, follow: true, purpose: forLogin, secret: secret}
 	}
 	landing, err := s.do(ctx, r, maxPageBytes, false)
 	if err != nil {
