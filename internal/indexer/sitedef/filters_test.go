@@ -60,7 +60,7 @@ func TestFilters(t *testing.T) {
 		{name: "dateparse", args: []string{"MMM d, yyyy h:mm tt"}, in: "Nov 3, 2026 2:30 PM", want: "2026-11-03T14:30:00Z"},
 		{name: "dateparse", args: []string{"MM/dd/yyyy HH:mm:ss zzz"}, in: "10/18/2026 00:34:50 +02:00", want: "2026-10-17T22:34:50Z"},
 		{name: "dateparse", args: []string{"2006-01-02"}, in: "2026-05-04", want: "2026-05-04T00:00:00Z"}, // Go's own layout
-		{name: "dateparse", args: []string{"yyyy-MM-dd"}, in: "yesterday", fails: true},
+		{name: "dateparse", args: []string{"yyyy-MM-dd"}, in: "yesterday", want: "yesterday"},             // passed on as it was
 		{name: "timeparse", args: []string{"yyyy-MM-dd"}, in: "2026-05-04", want: "2026-05-04T00:00:00Z"},
 		{name: "timeago", in: "3 hours ago", want: "2026-11-30T15:00:00Z"},
 		{name: "reltime", in: "1 day, 2 hours", want: "2026-11-29T16:00:00Z"},

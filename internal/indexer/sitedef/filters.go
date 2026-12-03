@@ -154,6 +154,13 @@ func arg(args []string, i int) string {
 }
 
 func applyFilter(name, value string, args []string, run *runState) (string, error) {
+	if value == "" && name != "append" && name != "prepend" && name != "re_replace" {
+		// A filter leaves nothing as nothing — an optional part that was
+		// not there stays empty and fails nothing. Append and prepend add
+		// their text, and an expression may match the empty value, as the
+		// format's reference has them.
+		return "", nil
+	}
 	switch name {
 	case "querystring":
 		u, err := url.Parse(strings.TrimSpace(value))
@@ -162,18 +169,30 @@ func applyFilter(name, value string, args []string, run *runState) (string, erro
 		}
 		return u.Query().Get(arg(args, 0)), nil
 	case "dateparse", "timeparse":
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
 		t, err := parseWithLayout(value, arg(args, 0))
 		if err != nil {
-			return "", err
+			// What the layout does not read goes on as it was, as the
+			// format's reference passes it on: the date field reads it as
+			// any date, or leaves the row without one.
+			return value, nil
 		}
 		return t.Format(dateOut), nil
 	case "timeago", "reltime":
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
 		t, err := timeAgo(value)
 		if err != nil {
 			return "", err
 		}
 		return t.Format(dateOut), nil
 	case "fuzzytime":
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
 		t, err := fuzzyTime(value)
 		if err != nil {
 			return "", err
@@ -252,6 +271,9 @@ func applyFilter(name, value string, args []string, run *runState) (string, erro
 		}
 		return value, nil
 	case "jsonjoinarray":
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
 		return jsonJoinArray(value, arg(args, 0), arg(args, 1))
 	case "validate":
 		return validate(value, arg(args, 0)), nil
