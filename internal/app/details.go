@@ -200,7 +200,8 @@ func (s *Service) titleState(ctx context.Context, kind string, tmdbID int64) (Ti
 	}
 	fail := func(err error) (TitleState, map[int]*store.TitlePart) {
 		log.Printf("acquire: what acquire tracks of %s %d: %v", kind, tmdbID, err)
-		return TitleState{Error: "acquire's own records of it could not be read: " + err.Error()}, nil
+		// The cause is in the log; the page only says that it happened.
+		return TitleState{Error: "acquire's own records of it could not be read"}, nil
 	}
 	if err != nil {
 		return fail(err)
