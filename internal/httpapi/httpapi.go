@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -31,6 +32,7 @@ import (
 	"github.com/laedeli/acquire/internal/release"
 	"github.com/laedeli/acquire/internal/sse"
 	"github.com/laedeli/acquire/internal/store"
+	"github.com/laedeli/acquire/internal/tmdb"
 )
 
 type ctxKey int
@@ -208,6 +210,8 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/api/wanted/{id}/approve", s.decideWanted(true)) // admin
 		r.Post("/api/wanted/{id}/decline", s.decideWanted(false))
 		r.Get("/api/discover", s.discover)
+		r.Get("/api/discover/movie/{tmdbId}", s.discoverMovie) // a title's page
+		r.Get("/api/discover/tv/{tmdbId}", s.discoverSeries)
 		r.Get("/api/status", s.status)
 		r.Get("/api/downloads", s.listDownloads)
 		r.Get("/api/clients", s.listClients)
@@ -716,6 +720,65 @@ func (s *Server) discover(w http.ResponseWriter, r *http.Request) {
 		hits = []app.DiscoverHit{}
 	}
 	writeJSON(w, 200, hits)
+}
+
+// discoverMovie and discoverSeries are a title's page in the console's
+// discover view (app.TitleDetails): TMDB's details of the title — kept for a
+// while, so a page opened again asks TMDB nothing — and what acquire holds or
+// wants of it, with whether this person may request it. Anyone signed in, as
+// discover. A title TMDB does not know answers 404, TMDB not answering 502
+// and no TMDB key 503, each saying so.
+//
+//	GET /api/discover/movie/{tmdbId}
+//	GET /api/discover/tv/{tmdbId}
+func (s *Server) discoverMovie(w http.ResponseWriter, r *http.Request) {
+	s.titlePage(w, r, "movie")
+}
+
+func (s *Server) discoverSeries(w http.ResponseWriter, r *http.Request) {
+	s.titlePage(w, r, "series")
+}
+
+func (s *Server) titlePage(w http.ResponseWriter, r *http.Request, kind string) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "tmdbId"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "a title's TMDB id is a positive number", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	admin := hasRole(ctx, s.cfg.AdminRole)
+	// who may request: the rule POST /api/wanted enforces (createWanted)
+	mayRequest := admin || hasRole(ctx, s.cfg.UserRole)
+	page, err := s.svc.TitleDetails(ctx, kind, id, app.Requester{Sub: subFrom(ctx), Admin: admin}, mayRequest)
+	if err != nil {
+		code, msg := titlePageError(err, kind, id)
+		http.Error(w, msg, code)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// titlePageError is the status and the words of a title's page that could not
+// be made. TMDB's own error is logged, never answered: a failed request's
+// error can carry its address, and with it a v3 key.
+func titlePageError(err error, kind string, id int64) (int, string) {
+	what := kind + " " + strconv.FormatInt(id, 10)
+	var he *tmdb.HTTPError
+	switch {
+	case errors.Is(err, app.ErrUnknownTitle):
+		return http.StatusNotFound, "TMDB does not know " + what
+	case errors.Is(err, app.ErrTMDBOff):
+		return http.StatusServiceUnavailable, err.Error()
+	case errors.As(err, &he):
+		log.Printf("acquire: TMDB's details of %s: http %d", what, he.Status)
+		return http.StatusBadGateway, "TMDB answered HTTP " + strconv.Itoa(he.Status) + " for " + what + "; try again in a while"
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	log.Printf("acquire: TMDB's details of %s: %v", what, err)
+	return http.StatusBadGateway, "TMDB did not answer for " + what + "; try again in a while"
 }
 
 // status returns the newest request for a tmdb id: status in the five words a
