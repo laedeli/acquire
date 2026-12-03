@@ -438,6 +438,9 @@ func TestDefinitionSourceEndToEnd(t *testing.T) {
 func TestDefinitionSourcesFailingOneByOne(t *testing.T) {
 	logs := captureLog(t)
 	svc := definitionService(t, &fakeGateway{})
+	var clockMu sync.Mutex
+	at := time.Now()
+	svc.now = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return at }
 	ctx := context.Background()
 	good := newFakeTracker()
 	goodSrv := good.serve(t)
@@ -498,12 +501,15 @@ func TestDefinitionSourcesFailingOneByOne(t *testing.T) {
 	if s := states["walled"]; s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "bot challenge") || s.Health.BackoffUntil == nil {
 		t.Fatalf("walled: %+v", s.Health)
 	}
-	// One refused login backs it off; three in a row turn it off, naming
-	// the settings to check.
-	if s := states["locked"]; !s.Enabled || s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "logging in failed (1 of 3") {
+	// One refused login backs it off; three in a row over an hour turn it
+	// off, naming the settings to check.
+	if s := states["locked"]; !s.Enabled || s.Health.State != "backoff" || !strings.Contains(s.Health.LastError, "logging in failed (1 in a row;") {
 		t.Fatalf("locked after one login: %+v %+v", s.Enabled, s.Health)
 	}
 	for i := 0; i < 2; i++ {
+		clockMu.Lock()
+		at = at.Add(30 * time.Minute)
+		clockMu.Unlock()
 		if res, err := svc.TestStoredSource(ctx, l.ID); err != nil || res.Login != "failed" {
 			t.Fatalf("test %d: %+v %v", i, res, err)
 		}
@@ -985,4 +991,55 @@ func storedGUID(t *testing.T, wantedID string) string {
 	}
 	noSecrets(t, "the stored guid", guid)
 	return guid
+}
+
+// A source that backs off is not logged in to for a release file: the grab
+// fails as the source backing off, nothing reaches the site, and the source
+// takes no further failure from it.
+func TestADefinitionSourceBackingOffIsNotLoggedInToForAFile(t *testing.T) {
+	gw := &fakeGateway{}
+	svc := definitionService(t, gw)
+	ctx := context.Background()
+	tracker := newFakeTracker()
+	srv := tracker.serve(t)
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: siteYAML(srv.URL), Settings: siteSettings()}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := svc.Search(ctx, "Example Film", nil)
+	if err != nil || len(found.Candidates) != 1 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_wait", Title: "Example Film", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	// The session goes, and the source backs off (a later search found the
+	// site in maintenance, say).
+	tracker.mu.Lock()
+	tracker.sessions = map[string]bool{}
+	logins, downloads := tracker.logins, len(tracker.downloads)
+	tracker.mu.Unlock()
+	if err := svc.st.IndexerFailed(ctx, created.ID, "the site is in maintenance — backing off", true, time.Hour, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.st.GetIndexer(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = svc.GrabCandidate(ctx, "w_wait", found.Candidates[0])
+	if err == nil || !strings.Contains(err.Error(), "the source is backing off until") {
+		t.Fatalf("grab while the source backs off: %v", err)
+	}
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if tracker.logins != logins || len(tracker.downloads) != downloads || len(gw.added()) != 0 {
+		t.Fatalf("the site was asked: logins %d → %d, downloads %d → %d, adds %d", logins, tracker.logins, downloads, len(tracker.downloads), len(gw.added()))
+	}
+	after, err := svc.st.GetIndexer(ctx, created.ID)
+	if err != nil || !after.Enabled || after.Failures != before.Failures {
+		t.Fatalf("the source took the grab as a failure: %+v → %+v %v", before, after, err)
+	}
 }

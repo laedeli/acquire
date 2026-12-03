@@ -58,6 +58,8 @@ type Config struct {
 	// MinInterval is the least time between two requests to one site;
 	// DefaultMinInterval when zero.
 	MinInterval time.Duration
+	// Now is the clock strikes are told by; time.Now when nil.
+	Now func() time.Time
 }
 
 // Site is one source's definition with its session: the cookies of a login
@@ -86,8 +88,11 @@ type Site struct {
 	mu        sync.Mutex
 	loggedIn  bool
 	gen       int // the session's number: one more for every login
-	// loginFails counts the logins in a row the site refused.
-	loginFails int
+	// loginFails counts the logins in a row the site refused, firstStrike
+	// is when the first of them was; now is the clock.
+	loginFails  int
+	firstStrike time.Time
+	now         func() time.Time
 }
 
 // NewSite prepares a source's definition to run. It sends nothing.
@@ -112,7 +117,10 @@ func NewSite(c Config) (*Site, error) {
 	}
 	s := &Site{
 		def: c.Definition, link: link, check: c.Check, ua: c.UserAgent,
-		interval: c.MinInterval, loginLock: make(chan struct{}, 1),
+		interval: c.MinInterval, loginLock: make(chan struct{}, 1), now: c.Now,
+	}
+	if s.now == nil {
+		s.now = time.Now
 	}
 	if s.ua == "" {
 		s.ua = "acquire"
@@ -382,7 +390,7 @@ type purpose int
 const (
 	// forSearch: a refusal backs the source off.
 	forSearch purpose = iota
-	// forLogin: a 401 is a login the site refused.
+	// forLogin: a request of the login (it backs off as a search does).
 	forLogin
 	// forFile: a refusal, or a page where the file should be, is the
 	// release's: that release is rejected, the source left as it is.
@@ -520,9 +528,9 @@ func (s *Site) transportError(err error) *indexer.Error {
 	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact("the site could not be reached: " + clip(err.Error(), 200))}
 }
 
-// statusError says what a status means for what the request was for. Only a
-// 401 to a login's own request is about the credentials; a refusal of a
-// search backs the source off; a refusal of a release file is that release's.
+// statusError says what a status means for what the request was for. None is
+// about the credentials: a refusal of a search or a login backs the source
+// off; a refusal of a release file is that release's.
 func statusError(code int, p purpose) *indexer.Error {
 	switch {
 	case code < 400:
@@ -533,8 +541,6 @@ func statusError(code int, p purpose) *indexer.Error {
 		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: fmt.Sprintf("the site answered HTTP %d", code)}
 	case p == forFile:
 		return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the site refused this release's file (HTTP %d)", code)}
-	case code == 401 && p == forLogin:
-		return &indexer.Error{Kind: indexer.KindCredentials, Msg: "the site refused the login (HTTP 401)"}
 	case code == 401 || code == 403:
 		return &indexer.Error{Kind: indexer.KindUnavailable, Msg: fmt.Sprintf("the site refused access (HTTP %d) — backing off", code)}
 	}

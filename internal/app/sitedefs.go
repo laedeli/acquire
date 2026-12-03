@@ -200,6 +200,7 @@ func (s *Service) newSite(def *sitedef.Definition, settings map[string]string, l
 		Check:       s.sitePolicy.Check,
 		UserAgent:   userAgent(s.cfg.Version),
 		MinInterval: s.siteInterval,
+		Now:         s.now,
 	})
 }
 
@@ -882,6 +883,10 @@ func (s *Service) definitionSite(ctx context.Context, indexerID int64) (*sitedef
 	src := indexer.Source{ID: ix.ID, Name: ix.Name}
 	if why := s.cannotRun(ix); why != "" {
 		return nil, src, errors.New("cannot run here: " + why)
+	}
+	if ix.BackoffUntil != nil && ix.BackoffUntil.After(time.Now()) {
+		// Not asked, not logged in to, while it backs off: the grab waits.
+		return nil, src, fmt.Errorf("the source is backing off until %s", ix.BackoffUntil.UTC().Format("15:04 UTC"))
 	}
 	if err := s.openDefinitionSource(ix, &src); err != nil {
 		return nil, src, err

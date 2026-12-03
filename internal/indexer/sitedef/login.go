@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -17,27 +19,68 @@ import (
 const LoginFailed = "logging in failed"
 
 // loginStrikes is how many logins in a row the site must refuse before the
-// source is turned off: one refusal may be the site's hiccup; several are the
-// settings, and more only get an account locked.
-const loginStrikes = 3
+// source is turned off, and strikeSpan how long they must span: one refusal
+// may be the site's hiccup, and so may three in a few minutes; refusals
+// for an hour are the settings, and more only get an account locked.
+const (
+	loginStrikes = 3
+	strikeSpan   = time.Hour
+)
 
-// loginFailed is a login the site refused, explicitly: the definition's error
-// selector matched its answer, its test page shows no session right after
-// it, it answered the login request 401, or the settings it needs are not
-// there. The first ones back the source off; the third in a row is rejected
-// credentials, which turns it off, saying which settings to check.
+// loginFailed is a strike: a login the site refused explicitly — the
+// definition's error selector matched the answer to a login request that was
+// sent (and does not read as a rate limit or maintenance), or the login's
+// test page, asked right after a login the site took, shows no session.
+// Nothing else is. Strikes back the source off; the third in a row, an hour
+// or more after the first, is rejected credentials, which turns it off,
+// saying which settings to check.
 func (s *Site) loginFailed(format string, args ...any) error {
 	why := fmt.Sprintf(format, args...)
+	at := s.now()
 	s.mu.Lock()
 	s.loginFails++
-	n := s.loginFails
-	s.mu.Unlock()
-	if n >= loginStrikes {
-		return &indexer.Error{Kind: indexer.KindCredentials, Msg: s.Redact(fmt.Sprintf("%s %d times in a row: %s — check the %s",
-			LoginFailed, n, why, s.loginSettingsWords()))}
+	if s.loginFails == 1 {
+		s.firstStrike = at
 	}
-	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact(fmt.Sprintf("%s (%d of %d before the source is turned off): %s — backing off",
+	n, first := s.loginFails, s.firstStrike
+	s.mu.Unlock()
+	if n >= loginStrikes && at.Sub(first) >= strikeSpan {
+		return &indexer.Error{Kind: indexer.KindCredentials, Msg: s.Redact(fmt.Sprintf("%s %d times in a row since %s: %s — check the %s",
+			LoginFailed, n, first.UTC().Format("2006-01-02 15:04 UTC"), why, s.loginSettingsWords()))}
+	}
+	return &indexer.Error{Kind: indexer.KindUnavailable, Msg: s.Redact(fmt.Sprintf("%s (%d in a row; turned off after %d over an hour): %s — backing off",
 		LoginFailed, n, loginStrikes, why))}
+}
+
+// waitingWords are what a login's error message says when the site is
+// limiting attempts or in maintenance rather than refusing the settings — in
+// English and the other languages the definitions' sites write.
+var waitingWords = []string{
+	"too many", "try again", "later", "maintenance", "rate limit", "temporar", "wait", "quota",
+	"zu viele", "später", "erneut", "wartung", "vorübergehend",
+	"trop de", "plus tard", "réessa", "temporairement",
+	"demasiad", "más tarde", "mantenimiento", "temporalmente", "inténtelo",
+	"muitas tentativas", "mais tarde", "manutenção", "temporariamente",
+	"troppi", "più tardi", "manutenzione", "temporaneamente", "riprova",
+	"te veel", "onderhoud", "tijdelijk",
+	"zbyt wiele", "później", "spróbuj ponownie", "tymczasowo",
+	"túl sok", "később", "karbantartás",
+	"çok fazla", "daha sonra", "bakım",
+	"слишком много", "позже", "временно", "технические работы",
+	"πολλές", "αργότερα",
+	"太多", "过多", "频繁", "稍后", "维护", "暂时", "しばらく",
+}
+
+// waiting reports whether a login's error message reads as a rate limit or
+// maintenance.
+func waiting(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, w := range waitingWords {
+		if strings.Contains(m, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // loginTrouble is a login that could not be tried: the login page is not
@@ -178,10 +221,10 @@ func (s *Site) login(ctx context.Context) error {
 			return s.definitionFault(err)
 		}
 		if strings.TrimSpace(cookie) == "" {
-			return s.loginFailed("no cookie is set — copy one from a browser that is logged in to the site")
+			return s.loginTrouble("no cookie is set — copy one from a browser that is logged in to the site")
 		}
 		if err := s.setCookies(strings.Split(cookie, ";")); err != nil {
-			return s.loginFailed("%v", err)
+			return s.loginTrouble("%v", err)
 		}
 	case "post", "get":
 		q, err := s.query(l.Inputs, v, true, "")
@@ -195,7 +238,7 @@ func (s *Site) login(ctx context.Context) error {
 		}
 		landing, err = s.do(ctx, r, maxPageBytes, false)
 		if err != nil {
-			return s.loginAnswerError(err)
+			return err
 		}
 	case "form":
 		landing, err = s.formLogin(ctx, v, hdr)
@@ -205,12 +248,22 @@ func (s *Site) login(ctx context.Context) error {
 	default:
 		return &indexer.Error{Kind: indexer.KindOther, Msg: fmt.Sprintf("the login method %q is not one the engine knows", l.Method)}
 	}
+	elsewhere := ""
 	if landing != nil {
 		if msg, failed := s.errorOn(landing, l.Error, v); failed {
+			if waiting(msg) {
+				return s.loginTrouble("the site says: %s", msg)
+			}
 			return s.loginFailed("the site says: %s", msg)
 		}
+		if landing.moved && !s.landedWell(landing.url) {
+			// Sent on to a page the definition does not name: a
+			// session may be open all the same, but a test that finds
+			// none says nothing of the settings.
+			elsewhere = landing.url.Path
+		}
 	}
-	if err := s.testLogin(ctx, hdr); err != nil {
+	if err := s.testLogin(ctx, hdr, elsewhere); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -221,14 +274,37 @@ func (s *Site) login(ctx context.Context) error {
 	return nil
 }
 
-// loginAnswerError says what a failed login request means: a 401 to it is a
-// login the site refused; a refusal of another kind, an outage or a challenge
-// stays what it is.
-func (s *Site) loginAnswerError(err error) error {
-	if indexer.KindOf(err) == indexer.KindCredentials {
-		return s.loginFailed("%s", err.Error())
+// landedWell reports whether a login led to a page the definition names:
+// the site's top, its test page or the login page again.
+func (s *Site) landedWell(u *url.URL) bool {
+	if u == nil || !s.trusted(u) {
+		return false
 	}
-	return err
+	p := strings.TrimSuffix(u.Path, "/")
+	ok := []string{strings.TrimSuffix(s.link.Path, "/"), ""}
+	l := s.def.Login
+	for _, path := range []string{l.Path, l.SubmitPath} {
+		if path != "" {
+			ok = append(ok, strings.TrimSuffix(urlPath(s.resolve(path)), "/"))
+		}
+	}
+	if l.Test != nil && l.Test.Path != "" {
+		ok = append(ok, strings.TrimSuffix(urlPath(s.resolve(l.Test.Path)), "/"))
+	}
+	for _, o := range ok {
+		if p == o {
+			return true
+		}
+	}
+	return false
+}
+
+func urlPath(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Path
 }
 
 // loginHeaders are the login's own headers, else the search's: an API key the
@@ -273,7 +349,7 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	l := s.def.Login
 	page, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(l.Path), headers: hdr, follow: true, purpose: forLogin}, maxPageBytes, false)
 	if err != nil {
-		return nil, s.loginAnswerError(err)
+		return nil, err
 	}
 	doc, err := parseHTML(page.body)
 	if err != nil {
@@ -335,7 +411,7 @@ func (s *Site) formLogin(ctx context.Context, v *Vars, hdr http.Header) (*answer
 	}
 	landing, err := s.do(ctx, r, maxPageBytes, false)
 	if err != nil {
-		return nil, s.loginAnswerError(err)
+		return nil, err
 	}
 	return landing, nil
 }
@@ -457,21 +533,22 @@ func (s *Site) errorOn(a *answer, blocks []ErrorBlock, v *Vars) (string, bool) {
 }
 
 // testLogin asks the login's test page: a session is open when it comes
-// back where it was asked and shows the test's selector.
-func (s *Site) testLogin(ctx context.Context, hdr http.Header) error {
+// back where it was asked and shows the test's selector. A page without it
+// is a strike when the login led where the definition expects (elsewhere
+// is ""); after a login that led elsewhere — a notice — it backs off.
+func (s *Site) testLogin(ctx context.Context, hdr http.Header, elsewhere string) error {
 	t := s.def.Login.Test
 	if t == nil || t.Path == "" {
 		return nil
 	}
 	a, err := s.do(ctx, request{method: http.MethodGet, url: s.resolve(t.Path), headers: hdr, purpose: forLogin}, maxPageBytes, false)
 	if err != nil {
-		return s.loginAnswerError(err)
+		return err
 	}
 	if a.redirect {
-		if strings.EqualFold(s.def.Login.Method, "cookie") {
-			return s.loginFailed("the cookie does not open a session (the site sends its pages to another) — copy a fresh one from a browser")
-		}
-		return s.loginFailed("the site still sends its pages elsewhere after logging in")
+		// A notice, the login page, maintenance: nothing to tell the
+		// settings by.
+		return s.loginTrouble("the login's test page sends to another page")
 	}
 	if t.Selector == "" {
 		return nil
@@ -485,6 +562,9 @@ func (s *Site) testLogin(ctx context.Context, hdr http.Header) error {
 		return s.definitionFault(err)
 	}
 	if hit == nil {
+		if elsewhere != "" {
+			return s.loginTrouble("the login led to %s, a page the definition does not name, and the test page shows no session", elsewhere)
+		}
 		if strings.EqualFold(s.def.Login.Method, "cookie") {
 			return s.loginFailed("the cookie does not open a session — copy a fresh one from a browser")
 		}

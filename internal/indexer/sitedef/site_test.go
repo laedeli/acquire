@@ -453,10 +453,17 @@ func TestTrackerLoginFailureSaysWhatTheSiteSaidWithoutThePassword(t *testing.T) 
 	ts, srv := newTracker(t)
 	settings := trackerSettings()
 	settings["password"] = "wrong-Password-99"
-	site := newTestSite(t, defFor(t, trackerDefinition, srv.URL), srv.URL, settings)
-	// The first refusals back the source off; the third in a row turns it
-	// off, naming the settings to check.
+	c := newTestClock()
+	site, err := NewSite(Config{Definition: defFor(t, trackerDefinition, srv.URL), Settings: settings, Link: srv.URL + "/", MinInterval: time.Millisecond, Now: c.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first refusals back the source off; the third in a row, an hour
+	// after the first, turns it off, naming the settings to check.
 	for i := 1; i <= 3; i++ {
+		if i > 1 {
+			c.add(30 * time.Minute)
+		}
 		_, err := site.Search(context.Background(), indexer.Query{Kind: "search"})
 		want := indexer.KindUnavailable
 		if i == 3 {
@@ -615,6 +622,10 @@ func newAPI(t *testing.T) (*[]url.Values, *httptest.Server) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		if r.Header.Get("Authorization") == "Bearer disabled-key-1111" {
+			fmt.Fprint(w, `{"message":"account disabled"}`)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer "+testAPIKey {
 			http.Error(w, `{"message":"Unauthenticated."}`, http.StatusUnauthorized)
 			return
@@ -692,14 +703,35 @@ func TestJSONAPIWithAnAPIKey(t *testing.T) {
 	if err != nil || len(none) != 0 {
 		t.Fatalf("nothing: %v %v", none, err)
 	}
-	// A wrong key fails the login, which is the API refusing it.
-	bad := newTestSite(t, defFor(t, apiDefinition, srv.URL), srv.URL, map[string]string{"apikey": "wrong-key-0000"})
-	for i := 0; i < 3; i++ {
-		_, err = bad.Search(ctx, indexer.Query{Kind: "search"})
+	// A key the API answers 401 backs the source off, however long: a
+	// status says nothing the definition spells out.
+	c := newTestClock()
+	keyed := func(key string) *Site {
+		s, err := NewSite(Config{Definition: defFor(t, apiDefinition, srv.URL), Settings: map[string]string{"apikey": key},
+			Link: srv.URL + "/", MinInterval: time.Millisecond, Now: c.now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	if indexer.KindOf(err) != indexer.KindCredentials || !strings.HasPrefix(err.Error(), LoginFailed) || strings.Contains(err.Error(), "wrong-key-0000") ||
+	bad := keyed("wrong-key-0000")
+	for i := 0; i < 4; i++ {
+		_, err = bad.Search(ctx, indexer.Query{Kind: "search"})
+		if indexer.KindOf(err) != indexer.KindUnavailable || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "wrong-key-0000") {
+			t.Fatalf("wrong key, try %d: %v", i+1, err)
+		}
+		c.add(30 * time.Minute)
+	}
+	// A key the API answers with the definition's error fails the login:
+	// three times over an hour turn the source off.
+	off := keyed("disabled-key-1111")
+	for i := 0; i < 3; i++ {
+		_, err = off.Search(ctx, indexer.Query{Kind: "search"})
+		c.add(30 * time.Minute)
+	}
+	if indexer.KindOf(err) != indexer.KindCredentials || !strings.HasPrefix(err.Error(), LoginFailed) || strings.Contains(err.Error(), "disabled-key-1111") ||
 		!strings.Contains(err.Error(), "check the setting apikey") {
-		t.Fatalf("wrong key: %v", err)
+		t.Fatalf("disabled key: %v", err)
 	}
 }
 
