@@ -1,30 +1,48 @@
 // Discover: search TMDB and request what is missing. Titles already in the
-// library are shown but not requestable.
-import { useEffect, useRef, useState } from 'react'
+// library are shown but not requestable. A card opens the title's own page
+// (views/Title.tsx), the whole card its link; its request button requests
+// without opening it. The search is in the view's address (#/discover?q=), and
+// the last one's results are kept while the console is open, so going back
+// from a title's page finds the list as it was.
+import { useEffect, useReducer, useRef, useState, type MouseEvent } from 'react'
 import { Button, Input, Text } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, DiscoverHit } from '../lib/api'
+import { lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
+import { TmdbNotice } from '../components/Bits'
 
 export function Discover({
   api,
   initialQuery,
   refresh,
+  onOpen,
+  onSearched,
 }: {
   api: Api
   initialQuery: string
   refresh: () => void
+  /** Open a hit's page, from the search it was found by. */
+  onOpen: (ref: TitleRef, q: string) => void
+  /** A search ran: the address carries it from now on. */
+  onSearched: (q: string) => void
 }) {
+  const initial = initialQuery.trim()
+  // The results this search had when the view was last open: the list again.
+  const kept = initial !== '' && lastSearch.q === initial ? lastSearch.hits : null
   const [q, setQ] = useState(initialQuery)
-  const [hits, setHits] = useState<DiscoverHit[] | null>(null)
+  const [hits, setHits] = useState<DiscoverHit[] | null>(kept)
+  // the search the results are of, which their pages carry
+  const [searched, setSearched] = useState(kept ? initial : '')
   const [loading, setLoading] = useState(false)
-  const [requested, setRequested] = useState<Set<number>>(new Set())
+  const [, requestedNow] = useReducer((n: number) => n + 1, 0)
   const [error, setError] = useState('')
 
   // Arriving from chino's "Request this" carries the title in ?q= — run that
   // search immediately instead of showing an empty box the user must re-submit.
-  const autoRan = useRef(false)
+  // Results kept from before are shown as they were instead.
+  const autoRan = useRef(kept !== null)
   useEffect(() => {
-    if (autoRan.current || !initialQuery.trim()) return
+    if (autoRan.current || !initial) return
     autoRan.current = true
     void search()
     // search() closes over the initial q, which is exactly what we want here.
@@ -32,11 +50,17 @@ export function Discover({
   }, [initialQuery])
 
   async function search() {
-    if (!q.trim()) return
+    const query = q.trim()
+    if (!query) return
     setLoading(true)
     setError('')
     try {
-      setHits(await api.discover(q.trim()))
+      const found = await api.discover(query)
+      setHits(found)
+      setSearched(query)
+      lastSearch.q = query
+      lastSearch.hits = found
+      onSearched(query)
     } catch (e) {
       setError(String((e as Error).message || e))
     } finally {
@@ -47,12 +71,22 @@ export function Discover({
   async function request(h: DiscoverHit) {
     try {
       await api.request(h)
-      setRequested((s) => new Set(s).add(h.tmdbId))
+      markRequested(refOf(h))
+      requestedNow()
       refresh()
     } catch (e) {
       setError(String((e as Error).message || e))
     }
   }
+
+  // A plain click opens the page in place; one that asks for a new tab or
+  // window goes by the link, which is the page's whole address.
+  function open(e: MouseEvent<HTMLAnchorElement>, h: DiscoverHit) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    onOpen(refOf(h), searched)
+  }
+  const href = (h: DiscoverHit) => window.location.pathname + window.location.search + titleAddress(refOf(h), searched)
 
   return (
     <>
@@ -68,39 +102,37 @@ export function Discover({
         </Button>
       </div>
       {error && <Text variant="muted">{error}</Text>}
-      {hits && !hits.length && <Text variant="muted">nothing found for “{q}”.</Text>}
+      {hits && !hits.length && <Text variant="muted">nothing found for “{searched}”.</Text>}
       <div className="acq__grid">
-        {(hits || []).map((h) => (
-          <div className="acq__card" key={`${h.mediaType}-${h.tmdbId}`}>
-            {h.posterUrl ? (
-              <img src={h.posterUrl} alt="" loading="lazy" />
-            ) : (
-              <div className="acq__poster-blank" />
-            )}
-            <div className="acq__card-body">
-              <div className="acq__mono acq__card-title">{h.title}</div>
-              <Text variant="muted" as="div">
-                {h.year || ''} · {h.mediaType}
-              </Text>
-              {h.inLibrary ? (
-                <Button size="sm" disabled block>
-                  in library
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  block
-                  disabled={requested.has(h.tmdbId)}
-                  onClick={() => void request(h)}
-                >
-                  {requested.has(h.tmdbId) ? 'requested' : 'request'}
-                </Button>
-              )}
+        {(hits || []).map((h) => {
+          const requested = wasRequested(refOf(h))
+          return (
+            <div className="acq__card acq__card--opens" key={`${h.mediaType}-${h.tmdbId}`}>
+              {h.posterUrl ? <img src={h.posterUrl} alt="" loading="lazy" /> : <div className="acq__poster-blank" />}
+              <div className="acq__card-body">
+                <a className="acq__mono acq__card-title acq__card-open" href={href(h)} onClick={(e) => open(e, h)}>
+                  {h.title}
+                </a>
+                <Text variant="muted" as="div">
+                  {h.year || ''} · {h.mediaType}
+                </Text>
+                <div className="acq__card-action">
+                  {h.inLibrary ? (
+                    <Button size="sm" disabled block>
+                      in library
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="primary" block disabled={requested} onClick={() => void request(h)}>
+                      {requested ? 'requested' : 'request'}
+                    </Button>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
+      {hits && hits.length > 0 && <TmdbNotice />}
     </>
   )
 }

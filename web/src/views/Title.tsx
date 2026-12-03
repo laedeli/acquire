@@ -1,0 +1,476 @@
+// A title's page, opened from a discovery card: what TMDB says of a movie or a
+// series — its backdrop, poster, facts, overview, seasons, cast and trailer —
+// and what acquire holds or wants of it: the request there is, and what the
+// library holds of it as acquire's targets say, season by season for a
+// series. The request action is the card's: the same call and the same rule,
+// and once a request exists its state in the button's place. Its address is
+// #/discover/movie/<id> or #/discover/tv/<id>, carrying the search it came
+// from, to which it goes back.
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type BadgeTone } from '@nalet/design-system'
+import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
+import { ApiError, type Api, type PageSeason, type TitlePage, type TitlePart } from '../lib/api'
+import { markRequested, type TitleRef } from '../lib/discover'
+import { ago } from '../lib/format'
+import { ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
+
+export function Title({
+  api,
+  at,
+  query,
+  onBack,
+  onNavigate,
+  refresh,
+}: {
+  api: Api
+  at: TitleRef
+  /** The search the page was opened from, which "back" returns to. */
+  query: string
+  onBack: () => void
+  /** Open another view of the console (the requests). */
+  onNavigate: (view: string) => void
+  /** The lists the side navigation counts, after a request. */
+  refresh: () => void
+}) {
+  const [page, setPage] = useState<TitlePage | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [asking, setAsking] = useState(false)
+  const [requestError, setRequestError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    setPage(null)
+    setError(null)
+    api
+      .title(at.kind, at.id)
+      .then((p) => {
+        if (live) setPage(p)
+      })
+      .catch((e: Error) => {
+        if (live) setError(e)
+      })
+    return () => {
+      live = false
+    }
+  }, [api, at.kind, at.id, attempt])
+
+  // After a request: the page again, as acquire says it now, in place.
+  const reload = useCallback(() => {
+    api
+      .title(at.kind, at.id)
+      .then(setPage)
+      .catch(() => undefined)
+  }, [api, at.kind, at.id])
+
+  async function request(p: TitlePage) {
+    setAsking(true)
+    setRequestError('')
+    try {
+      const w = await api.request({
+        tmdbId: p.tmdbId,
+        mediaType: p.mediaType,
+        title: p.title,
+        year: p.year,
+        posterUrl: p.posterUrl,
+        overview: p.overview,
+        inLibrary: p.inLibrary,
+      })
+      markRequested(at)
+      setPage({
+        ...p,
+        request: { id: w.id, status: w.status, detail: w.detail, approval: w.approval, requestedAt: w.requestedAt, mine: true },
+      })
+      refresh()
+      reload()
+    } catch (e) {
+      setRequestError(String((e as Error).message || e))
+    } finally {
+      setAsking(false)
+    }
+  }
+
+  const back = (
+    <Button className="acq-title__back" variant="ghost" size="sm" leading={<ArrowLeft size={15} />} onClick={onBack}>
+      {query.trim() ? `back to “${query.trim()}”` : 'back to discover'}
+    </Button>
+  )
+
+  if (error) {
+    const status = error instanceof ApiError ? error.status : 0
+    const title =
+      status === 404
+        ? "TMDB doesn't know this title"
+        : status === 503
+          ? "TMDB isn't set up"
+          : status === 502
+            ? "TMDB doesn't answer"
+            : "this title can't be shown"
+    return (
+      <div className="acq-title">
+        {back}
+        <EmptyState
+          illustration="error"
+          title={title}
+          description={error.message}
+          headingLevel={2}
+          actions={
+            status === 404 || status === 503 ? undefined : (
+              <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
+                try again
+              </Button>
+            )
+          }
+        />
+      </div>
+    )
+  }
+  if (!page) {
+    return (
+      <div className="acq-title">
+        {back}
+        <div className="acq-title__loading" role="status">
+          <Spinner />
+          <Text variant="muted">reading it from TMDB…</Text>
+        </div>
+      </div>
+    )
+  }
+
+  const p = page
+  const people = p.mediaType === 'movie' ? p.directors : p.creators
+  return (
+    <article className="acq-title" aria-labelledby="acq-title-name">
+      {back}
+      <header className="acq-title__hero">
+        {p.backdropUrl && <img className="acq-title__backdrop" src={p.backdropUrl} alt="" />}
+        <div className="acq-title__shade" />
+        <div className="acq-title__head">
+          {p.posterUrl ? (
+            <img className="acq-title__poster" src={p.posterUrl} alt={`poster of ${p.title}`} />
+          ) : (
+            <div className="acq-title__poster" />
+          )}
+          <div className="acq-title__intro">
+            <div className="acq-title__kind">{p.mediaType}</div>
+            <Heading level={2} id="acq-title-name">
+              {p.title}
+              {p.year > 0 && <span className="acq-title__year">{p.year}</span>}
+            </Heading>
+            {p.originalTitle && <div className="acq__sub">original title: {p.originalTitle}</div>}
+            <div className="acq-title__facts">
+              <span>{facts(p).join(' · ')}</span>
+              {p.certification && (
+                <Badge>
+                  <KeepCase>{p.certification}</KeepCase>
+                </Badge>
+              )}
+            </div>
+            {p.tagline && <p className="acq-title__tagline">{p.tagline}</p>}
+            <div className="acq-title__actions">
+              <RequestAction p={p} asking={asking} onRequest={() => void request(p)} />
+              {p.trailerKey && (
+                <Button
+                  leading={<Play size={15} />}
+                  trailing={<ExternalLink size={13} />}
+                  onClick={() =>
+                    window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(p.trailerKey!), '_blank', 'noopener,noreferrer')
+                  }
+                >
+                  trailer on youtube
+                </Button>
+              )}
+            </div>
+            {requestError && <Text variant="muted">{requestError}</Text>}
+          </div>
+        </div>
+      </header>
+
+      <p className="acq-title__overview">{p.overview || 'TMDB has no overview of it.'}</p>
+
+      <section className="acq-title__section" aria-labelledby="acq-title-acquire">
+        <h3 className="acq-title__h" id="acq-title-acquire">
+          in acquire
+        </h3>
+        <InAcquire p={p} onNavigate={onNavigate} />
+      </section>
+
+      {p.mediaType === 'series' && (p.seasons?.length ?? 0) > 0 && (
+        <section className="acq-title__section" aria-labelledby="acq-title-seasons">
+          <h3 className="acq-title__h" id="acq-title-seasons">
+            seasons
+          </h3>
+          <ul className="acq-title__seasons">
+            {p.seasons!.map((s) => (
+              <Season key={s.number} s={s} tracked={p.acquire.tracked} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {p.cast.length > 0 && (
+        <section className="acq-title__section" aria-labelledby="acq-title-cast">
+          <h3 className="acq-title__h" id="acq-title-cast">
+            cast
+          </h3>
+          {/* a row that scrolls sideways, by keyboard too */}
+          <ul className="acq-title__cast" tabIndex={0} aria-labelledby="acq-title-cast">
+            {p.cast.map((c, i) => (
+              <li key={i}>
+                {c.profileUrl ? <img src={c.profileUrl} alt="" loading="lazy" /> : <div className="acq-title__face" />}
+                <span className="acq-title__name">{c.name}</span>
+                {c.character && <span className="acq-title__role">{c.character}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="acq-title__section" aria-labelledby="acq-title-about">
+        <h3 className="acq-title__h" id="acq-title-about">
+          about
+        </h3>
+        <dl className="acq-title__about">
+          {people && people.length > 0 && (
+            <>
+              <dt>{p.mediaType === 'movie' ? 'directed by' : 'created by'}</dt>
+              <dd>{people.join(', ')}</dd>
+            </>
+          )}
+          {p.networks && p.networks.length > 0 && (
+            <>
+              <dt>{p.networks.length === 1 ? 'network' : 'networks'}</dt>
+              <dd>{p.networks.join(', ')}</dd>
+            </>
+          )}
+          {p.releaseDate && (
+            <>
+              <dt>released</dt>
+              <dd className="acq__mono">{p.releaseDate}</dd>
+            </>
+          )}
+          {p.firstAirDate && (
+            <>
+              <dt>first aired</dt>
+              <dd className="acq__mono">{p.firstAirDate}</dd>
+            </>
+          )}
+          {p.lastAirDate && (
+            <>
+              <dt>last aired</dt>
+              <dd className="acq__mono">{p.lastAirDate}</dd>
+            </>
+          )}
+          <dt>tmdb</dt>
+          <dd className="acq__mono">
+            {p.mediaType === 'movie' ? 'movie' : 'tv'} {p.tmdbId}
+          </dd>
+        </dl>
+      </section>
+
+      <TmdbNotice />
+    </article>
+  )
+}
+
+/**
+ * The card's request button, and its feedback: a request that exists shows
+ * its state instead; a title the library holds is not requestable; someone
+ * whose role may not request sees why.
+ */
+function RequestAction({ p, asking, onRequest }: { p: TitlePage; asking: boolean; onRequest: () => void }) {
+  if (p.request) {
+    return (
+      <span className="acq-title__requested">
+        <StatusBadge status={p.request.status} />
+        <Text variant="muted">
+          {p.request.mine ? 'you asked for it' : 'asked for'} {ago(p.request.requestedAt)}
+        </Text>
+      </span>
+    )
+  }
+  if (p.inLibrary) {
+    return <Button disabled>in library</Button>
+  }
+  if (!p.canRequest) {
+    return (
+      <span className="acq-title__requested">
+        <Button variant="primary" disabled>
+          request
+        </Button>
+        <Text variant="muted">your account may not request titles</Text>
+      </span>
+    )
+  }
+  return (
+    <Button variant="primary" loading={asking} onClick={onRequest}>
+      request
+    </Button>
+  )
+}
+
+/** The line of facts under the title: a series' years, its length, seasons, genres, TMDB's rating, status. */
+function facts(p: TitlePage): string[] {
+  const out: string[] = []
+  const status = (p.status || '').toLowerCase()
+  if (p.mediaType === 'movie') {
+    if (p.runtime) out.push(duration(p.runtime))
+  } else {
+    const ended = status === 'ended' || status === 'canceled'
+    const last = Number((p.lastAirDate || '').slice(0, 4))
+    if (p.year) out.push(ended && last && last !== p.year ? `${p.year}–${last}` : ended ? String(p.year) : `since ${p.year}`)
+    if (p.seasonCount) out.push(counted(p.seasonCount, 'season', 'seasons'))
+    if (p.episodeCount) out.push(counted(p.episodeCount, 'episode', 'episodes'))
+    if (p.runtime) out.push(`${duration(p.runtime)} an episode`)
+  }
+  if (p.genres.length) out.push(p.genres.join(', ').toLowerCase())
+  if (p.voteCount > 0) out.push(`tmdb ${p.voteAverage.toFixed(1)}`)
+  if (status && status !== 'released') out.push(status)
+  return out
+}
+
+function duration(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`
+}
+
+function counted(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+/** What acquire holds of a title, in a word and its tone: the badge of the "in acquire" section. */
+function holding(p: TitlePage): { tone: BadgeTone; text: string } {
+  const a = p.acquire
+  if (a.error) return { tone: 'amber', text: "can't be read" }
+  if (!a.tracked) return p.inLibrary ? { tone: 'green', text: 'in the library' } : { tone: 'neutral', text: 'not tracked' }
+  if (p.mediaType === 'movie') {
+    const m = a.movie
+    if (!m) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'not read yet' }
+    if (m.state === 'held') return { tone: 'green', text: m.playable ? 'in the library' : 'being packaged' }
+    if (m.state === 'grabbed' || m.state === 'downloaded' || m.state === 'waiting') return { tone: 'blue', text: 'on its way' }
+    if (m.state === 'failed') return { tone: 'amber', text: 'the last grab failed' }
+    if (a.missing > 0) return { tone: 'amber', text: 'missing' }
+    if (a.unaired > 0) return { tone: 'neutral', text: 'not out yet' }
+    if (!a.holdingsKnown) return { tone: 'neutral', text: 'not checked yet' }
+    return { tone: 'neutral', text: a.monitored ? 'wanted' : 'not monitored' }
+  }
+  if (a.episodes === 0) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'no episodes yet' }
+  if (a.held === a.episodes) return { tone: 'green', text: 'in the library' }
+  if (a.missing > 0) return { tone: 'amber', text: `${a.missing} missing` }
+  if (a.onTheWay > 0) return { tone: 'blue', text: 'on its way' }
+  return { tone: 'neutral', text: a.held > 0 ? 'partly in the library' : 'none in the library' }
+}
+
+/** Of a season, or a series: held of all, and the rest in words. */
+function partWords(x: TitlePart): string {
+  const parts = [`${x.held} of ${counted(x.episodes, 'episode', 'episodes')} in the library`]
+  if (x.onTheWay) parts.push(`${x.onTheWay} on the way`)
+  if (x.missing) parts.push(`${x.missing} missing` + (x.failed ? ` (the last grab of ${x.failed} failed)` : ''))
+  if (x.unaired) parts.push(`${x.unaired} not aired yet`)
+  return parts.join(' · ')
+}
+
+/** The "in acquire" section: the request there is, and what the library holds of the title. */
+function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string) => void }) {
+  const a = p.acquire
+  const h = holding(p)
+  const lines: string[] = []
+  if (a.error) {
+    lines.push(a.error)
+  } else if (!a.tracked) {
+    lines.push(
+      'acquire has no record of it' +
+        (p.inLibrary
+          ? '; the library holds a title of this name'
+          : p.libraryState === 'unknown'
+            ? '; whether the library holds it could not be asked'
+            : '; a request makes acquire follow it'),
+    )
+  } else {
+    if (p.mediaType === 'series' && a.episodes > 0) lines.push(partWords(a))
+    if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0)
+      lines.push(
+        a.movie?.releasePending
+          ? 'TMDB dates no release of it to watch at home yet'
+          : a.movie?.airDate
+            ? `comes out on ${a.movie.airDate.slice(0, 10)}`
+            : 'not out yet',
+      )
+    if (a.next) lines.push(`next: S${pad(a.next.season)}E${pad(a.next.episode)} on ${a.next.airDate.slice(0, 10)}`)
+    if (a.heldForApproval) lines.push('nothing of it is searched or grabbed until an admin approves a request for it')
+    else if (!a.monitored) lines.push('acquire tracks it, but does not monitor it')
+    if (!a.holdingsKnown) lines.push('the catalog has not said yet what the library holds of it')
+  }
+  return (
+    <div className="acq-title__state">
+      <div className="acq-title__state-head">
+        <Badge tone={h.tone} dot>
+          {h.text}
+        </Badge>
+        {p.request && (
+          <>
+            <span className="acq__sub">request</span>
+            <StatusBadge status={p.request.status} />
+          </>
+        )}
+      </div>
+      {p.mediaType === 'series' && a.tracked && a.episodes > 0 && <ProgressBar value={(a.held / a.episodes) * 100} />}
+      {lines.map((l) => (
+        <div className="acq__sub" key={l}>
+          {l}
+        </div>
+      ))}
+      {p.request && (
+        <div className="acq-title__request">
+          {/* a series it follows: its detail says the counts above again */}
+          <div className="acq__sub">{p.request.status === 'following' && a.episodes > 0 ? '' : p.request.detail}</div>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('requests')}>
+            open requests
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** One season: TMDB's poster, name and episodes, and what acquire holds of it. */
+function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
+  // TMDB names most seasons "Season 3"; a name of its own is shown beside the number.
+  const named = s.name && !/^season \d+$/i.test(s.name) && !s.special ? s.name : ''
+  const x = s.acquire
+  let state: ReactNode = null
+  if (s.special) state = <div className="acq__sub">acquire does not track specials</div>
+  else if (tracked && !x) state = <div className="acq__sub">acquire has no episodes of it yet</div>
+  else if (x && x.episodes > 0 && x.held === x.episodes)
+    state = (
+      <Badge tone="green" dot>
+        in the library
+      </Badge>
+    )
+  else if (x)
+    state = (
+      <>
+        <ProgressBar value={x.episodes ? (x.held / x.episodes) * 100 : 0} />
+        <div className="acq__sub">{partWords(x)}</div>
+      </>
+    )
+  return (
+    <li className="acq-title__season">
+      {s.posterUrl ? <img src={s.posterUrl} alt="" loading="lazy" /> : <div className="acq-title__season-blank" />}
+      <div className="acq-title__season-body">
+        <div className="acq__mono acq-title__season-name">
+          {s.special ? 'specials' : `season ${s.number}`}
+          {named && <span className="acq__quiet"> · {named}</span>}
+        </div>
+        <div className="acq__sub">
+          {counted(s.episodeCount, 'episode', 'episodes')}
+          {s.airDate ? ` · ${s.airDate.slice(0, 4)}` : ''}
+        </div>
+        {state}
+      </div>
+    </li>
+  )
+}

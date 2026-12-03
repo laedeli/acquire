@@ -123,6 +123,334 @@
   white-space: nowrap;
 }
 
+/* A card opens its title's page: the title is the link, and the link covers
+   the card; the request button stays above it, a click of its own. */
+.acq__card--opens {
+  position: relative;
+  transition: border-color 0.12s;
+}
+
+.acq__card--opens:hover {
+  border-color: var(--cloud-blue);
+}
+
+.acq__card--opens:has(.acq__card-open:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.acq__card-open {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.acq__card-open:focus-visible {
+  outline: none;
+}
+
+.acq__card-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.acq__card-action {
+  position: relative;
+  z-index: 1;
+}
+
+/* A title's page (views/Title.tsx): the backdrop across the top, dimmed, the
+   poster over it beside the title, then the sections one under the other. In
+   a narrow column — a phone — the poster stands above the title. */
+.acq-title {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--s-5);
+  min-width: 0;
+}
+
+.acq-title__back {
+  justify-self: start;
+}
+
+.acq-title__loading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-5) 0;
+}
+
+.acq-title__hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+
+.acq-title__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.acq-title__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bg) 94%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 80%, transparent) 45%,
+    color-mix(in srgb, var(--bg) 55%, transparent) 100%
+  );
+}
+
+.acq-title__head {
+  position: relative;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: end;
+  gap: var(--s-5);
+  min-height: 300px;
+  padding: var(--s-5);
+}
+
+.acq-title__poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border: 1px solid var(--border-2);
+  background: var(--surface-2);
+}
+
+.acq-title__intro {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.acq-title__kind {
+  color: var(--fg-dim);
+  font-family: var(--ff-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.acq-title__year {
+  margin-left: 0.5em;
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+.acq-title__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  color: var(--fg-2);
+  font-family: var(--ff-mono);
+  font-size: 12px;
+}
+
+.acq-title__tagline {
+  margin: 0;
+  color: var(--fg-muted);
+  font-style: italic;
+}
+
+.acq-title__actions,
+.acq-title__requested,
+.acq-title__state-head,
+.acq-title__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.acq-title__actions {
+  margin-top: var(--s-2);
+}
+
+.acq-title__overview {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--ff-ui);
+  line-height: 1.6;
+}
+
+.acq-title__section {
+  min-width: 0;
+}
+
+.acq-title__h {
+  margin: 0 0 var(--s-3);
+  color: var(--fg-muted);
+  font-family: var(--ff-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.acq-title__state {
+  display: grid;
+  gap: var(--s-2);
+  max-width: 72ch;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.acq-title__request {
+  justify-content: space-between;
+}
+
+.acq-title__seasons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acq-title__season {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.acq-title__season > img,
+.acq-title__season-blank {
+  display: block;
+  width: 56px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.acq-title__season-body {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.acq-title__season-body > * {
+  max-width: 100%;
+}
+
+.acq-title__season-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acq-title__season .acq__bar {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.acq-title__cast {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 112px;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0 0 var(--s-2);
+  overflow-x: auto;
+  list-style: none;
+}
+
+.acq-title__cast:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.acq-title__cast img,
+.acq-title__face {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.acq-title__name {
+  display: block;
+  margin-top: var(--s-1);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.acq-title__role {
+  display: block;
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+.acq-title__about {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+}
+
+.acq-title__about dt {
+  color: var(--fg-dim);
+  font-family: var(--ff-mono);
+  font-size: 12px;
+}
+
+.acq-title__about dd {
+  margin: 0;
+  color: var(--fg);
+  font-size: 13px;
+}
+
+@container (max-width: 760px) {
+  .acq-title__head {
+    grid-template-columns: 160px minmax(0, 1fr);
+    min-height: 240px;
+  }
+}
+
+@container (max-width: 560px) {
+  .acq-title__head {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    min-height: 0;
+    padding: var(--s-4);
+  }
+
+  .acq-title__poster {
+    width: 136px;
+  }
+
+  .acq-title__shade {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg) 45%, transparent) 0%,
+      color-mix(in srgb, var(--bg) 92%, transparent) 55%
+    );
+  }
+
+  .acq-title__seasons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Tables take the view's width; one wider than that scrolls inside the layout's
    content, which also keeps a worklist's selection toolbar stuck to its top. */
 .acq__main table {

@@ -31,6 +31,8 @@ import { realmRoles } from './lib/format'
 import { Requests } from './views/Requests'
 import { Downloads } from './views/Downloads'
 import { Discover } from './views/Discover'
+import { Title } from './views/Title'
+import { listAddress, titleAddress, type TitleRef } from './lib/discover'
 import { Indexers } from './views/Indexers'
 import { Clients } from './views/Clients'
 import { SetupBanner } from './components/SetupBanner'
@@ -88,10 +90,33 @@ const SETUP: readonly View[] = GROUPS.filter((g) => g.name === 'setup').flatMap(
 const isView = (id: string): id is View => (VIEWS as readonly string[]).includes(id)
 const address = (view: View) => '#/' + view
 
-/** The view the address names; the first one where it names none. */
-function viewFromHash(): View {
-  const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  return isView(id) ? id : FIRST
+/**
+ * Where the address leads: a view, and in discover a title's page —
+ * #/discover/movie/<tmdb id> or #/discover/tv/<tmdb id> —, which keeps
+ * discover current in the navigation.
+ */
+type Route = { view: View; title?: TitleRef }
+
+/** The route the address names; the first view where it names none. */
+function routeFromHash(): Route {
+  const [id, kind, tmdb] = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/')
+  if (!isView(id)) return { view: FIRST }
+  if (id === 'discover' && (kind === 'movie' || kind === 'tv') && /^[1-9]\d{0,9}$/.test(tmdb ?? '')) {
+    return { view: id, title: { kind, id: Number(tmdb) } }
+  }
+  return { view: id }
+}
+
+/**
+ * The search discover shows: the one its address carries (#/discover?q=, a
+ * title's page's too), else the page's own (?q=, from a search's "Request
+ * this" row).
+ */
+function queryFromAddress(): string {
+  const hash = window.location.hash
+  const at = hash.indexOf('?')
+  const q = at >= 0 ? new URLSearchParams(hash.slice(at + 1)).get('q') : null
+  return q ?? new URLSearchParams(window.location.search).get('q') ?? ''
 }
 
 /**
@@ -114,19 +139,50 @@ export function Console({
   const [config, setConfig] = useState<Config | null>(null)
   // The config could not be read yet: it is asked for again until it is.
   const [configFailed, setConfigFailed] = useState(false)
-  const [view, setView] = useState<View>(viewFromHash)
+  const [route, setRoute] = useState<Route>(routeFromHash)
+  const view = route.view
 
   // Keep the address bar and the view in step, so a link lands on the right
   // view and back/forward behave.
   const open = useCallback((id: string) => {
     if (!isView(id)) return
-    setView(id)
+    setRoute({ view: id })
     if (window.location.hash !== address(id)) window.location.hash = address(id)
   }, [])
   useEffect(() => {
-    const onHash = () => setView(viewFromHash())
+    const onHash = () => setRoute(routeFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // A discovery card opens its title's page, an entry of its own in the
+  // history; the list's place is kept for the way back. Its "back" is the
+  // browser's when the page was opened from the list, so the list comes back
+  // as it was; from a link, it opens the list of the search the address
+  // carries.
+  const fromList = useRef(false)
+  const listTop = useRef<number | null>(null)
+  // the view's root, inside the box the layout scrolls the content in
+  const content = useRef<HTMLDivElement>(null)
+  const openTitle = useCallback((ref: TitleRef, q: string) => {
+    listTop.current = content.current?.parentElement?.scrollTop ?? 0
+    fromList.current = true
+    window.location.hash = titleAddress(ref, q)
+  }, [])
+  const backToList = useCallback(() => {
+    if (fromList.current) {
+      fromList.current = false
+      window.history.back()
+      return
+    }
+    window.location.hash = listAddress(queryFromAddress())
+  }, [])
+  // A search ran: the list's address carries it, in place of the entry it had.
+  const searched = useCallback((q: string) => {
+    const to = listAddress(q)
+    if (window.location.hash !== to) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + to)
+    }
   }, [])
   const [wanted, setWanted] = useState<Wanted[]>([])
   const [downloads, setDownloads] = useState<Download[]>([])
@@ -162,7 +218,7 @@ export function Console({
   useEffect(() => {
     if (role !== false || !setup) return
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + address(FIRST))
-    setView(FIRST)
+    setRoute({ view: FIRST })
   }, [role, setup])
   // Until then, and for someone who may not open it, a setup view is not drawn.
   const shown = setup && !admin ? null : view
@@ -269,12 +325,20 @@ export function Console({
   useWindowFit(root, probe)
 
   // The layout scrolls the content in a box of its own, which stays while the
-  // views change: a view opens at its top, not where the last one was left.
-  const content = useRef<HTMLDivElement>(null)
+  // views change: a view — a title's page too — opens at its top, not where
+  // the last one was left; discover's list, back from a title's page, where it
+  // was left.
+  const titleKey = route.title ? `${route.title.kind}/${route.title.id}` : ''
+  const at = shown ? shown + (titleKey ? '/' + titleKey : '') : ''
+  const lastAt = useRef(at)
   useLayoutEffect(() => {
     const box = content.current?.parentElement
-    if (box) box.scrollTop = 0
-  }, [shown])
+    const backFromTitle = at === 'discover' && lastAt.current.startsWith('discover/')
+    lastAt.current = at
+    if (!box) return
+    box.scrollTop = backFromTitle && listTop.current != null ? listTop.current : 0
+    if (!at.startsWith('discover')) listTop.current = null
+  }, [at])
 
   return (
     <div className="acq" ref={root}>
@@ -326,10 +390,23 @@ export function Console({
                 refresh={() => void loadLists()}
               />
             )}
-            {shown === 'discover' && (
+            {shown === 'discover' && !route.title && (
               <Discover
                 api={api}
-                initialQuery={new URLSearchParams(window.location.search).get('q') || ''}
+                initialQuery={queryFromAddress()}
+                refresh={() => void loadLists()}
+                onOpen={openTitle}
+                onSearched={searched}
+              />
+            )}
+            {shown === 'discover' && route.title && (
+              <Title
+                key={titleKey}
+                api={api}
+                at={route.title}
+                query={queryFromAddress()}
+                onBack={backToList}
+                onNavigate={open}
                 refresh={() => void loadLists()}
               />
             )}

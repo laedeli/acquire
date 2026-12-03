@@ -150,6 +150,104 @@ export interface DiscoverHit {
   inLibrary: boolean
 }
 
+/**
+ * A title's page (GET /api/discover/movie/{id}, /api/discover/tv/{id}): what
+ * TMDB says of it, and what acquire holds or wants of it. Images are TMDB's
+ * at the sizes the page draws them.
+ */
+export interface TitlePage {
+  tmdbId: number
+  mediaType: 'movie' | 'series'
+  title: string
+  originalTitle?: string
+  year: number
+  overview: string
+  tagline?: string
+  genres: string[]
+  /** A movie's minutes, or a series' episode's. */
+  runtime?: number
+  releaseDate?: string
+  firstAirDate?: string
+  lastAirDate?: string
+  /** TMDB's word: Released, In Production …; Returning Series, Ended, Canceled …. */
+  status?: string
+  certification?: string
+  posterUrl: string
+  backdropUrl: string
+  voteAverage: number
+  voteCount: number
+  cast: CastMember[]
+  directors?: string[]
+  creators?: string[]
+  networks?: string[]
+  seasonCount?: number
+  episodeCount?: number
+  /** A series' seasons in order, specials last (and only once some of them aired). */
+  seasons?: PageSeason[]
+  /** The YouTube video of its trailer. */
+  trailerKey?: string
+  /** The catalog's answer, as a discovery hit carries it. */
+  inLibrary: boolean
+  libraryState: string
+  /** The discovery card's rule: a role that may request, and a title the library does not hold. */
+  canRequest: boolean
+  /** The request there is, as the requests view reads it now. */
+  request: PageRequest | null
+  acquire: TitleState
+}
+
+export interface CastMember {
+  name: string
+  character?: string
+  profileUrl?: string
+}
+
+export interface PageSeason {
+  number: number
+  name: string
+  episodeCount: number
+  airDate?: string
+  posterUrl?: string
+  special?: boolean
+  /** What acquire tracks of the season; null: nothing. */
+  acquire: TitlePart | null
+}
+
+/** Of a season, or a title: its targets, held (and playable), on their way, missing, whose last grab failed, not aired yet. */
+export interface TitlePart {
+  episodes: number
+  held: number
+  playable: number
+  onTheWay: number
+  missing: number
+  failed: number
+  unaired: number
+}
+
+export interface PageRequest {
+  id: string
+  status: string
+  detail: string
+  approval?: 'awaiting' | 'approved' | 'declined'
+  requestedAt: string
+  /** This person asked for it. */
+  mine: boolean
+}
+
+/** What acquire tracks of a title; nothing but tracked: false for one it has no record of. */
+export interface TitleState extends TitlePart {
+  tracked: boolean
+  titleId?: string
+  monitored: boolean
+  followed: boolean
+  holdingsKnown: boolean
+  heldForApproval?: boolean
+  next?: { season: number; episode: number; title?: string; airDate: string }
+  movie?: { state: string; playable: boolean; releasePending?: boolean; releaseKind?: string; airDate?: string }
+  /** acquire's own records could not be read. */
+  error?: string
+}
+
 
 export interface QualityProfile {
   id: string
@@ -558,6 +656,8 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
         body: JSON.stringify(c),
       }),
     discover: (q: string) => call<DiscoverHit[]>('discover?q=' + encodeURIComponent(q)),
+    /** A title's page: a movie, or a series (tv, as TMDB says it). */
+    title: (kind: 'movie' | 'tv', tmdbId: number) => call<TitlePage>(`discover/${kind}/${tmdbId}`),
     downloads: () => call<Download[]>('downloads'),
     clients: () => call<ClientStatus[]>('clients'),
     search: (q: string, indexerIds: number[] = []) =>

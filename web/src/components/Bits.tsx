@@ -43,6 +43,15 @@ export function StatusBadge({ status }: { status: string }) {
   )
 }
 
+/** Where discover's titles come from, as TMDB's terms ask wherever its data is shown. */
+export function TmdbNotice() {
+  return (
+    <p className="acq__note">
+      Titles, pictures and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </p>
+  )
+}
+
 /** One line of live numbers under a progress bar. */
 export function TelemetryLine({ d }: { d: Download }) {
   const parts = [
