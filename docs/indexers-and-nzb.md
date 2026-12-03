@@ -121,12 +121,17 @@ default.
 | templates: Go's `text/template` with `.Config.<setting>` (and `.Config.sitelink`), `.Keywords`, `.Query.Keywords` · `Q` · `Type` · `Season` · `Ep` · `IMDBID` · `IMDBIDShort` · `TVDBID` · `Limit` · `Offset`, `.Categories`, `.Today.Year`, `.True`, `.False`, `.Result.<field>`, `.DownloadUri.*`, and `re_replace`, `join`, `and`, `or`, `eq`, `ne`, `if`, `range` | yes |
 | `download`: `selectors`, `before` (`path`, `pathselector`, `method`, `inputs`), `infohash` (a magnet from a page's hash and title), `method`, `headers` | yes |
 | regular expressions | in the format's own syntax (look-arounds, back references, named groups, `\p{IsCyrillic}`), each match limited to one second and all of a search's together to three |
-| dates | in the format's date format (`yyyy-MM-dd HH:mm zzz`); a JSON time is read as the format's own reader printed it (`MM/dd/yyyy HH:mm:ss`, UTC) |
+| dates | in the format's date format (`yyyy-MM-dd HH:mm zzz`): a zone offset with its colon, without it or as a bare hour (`+08:00`, `+0800`, `+08`) for `z`, `zz` and `zzz` alike, the designator in either case, a two-digit year one from 1950 to 2049; a value the format does not read goes on as it was, for the date field to read as any date; a JSON time is read as the format's own reader printed it (`MM/dd/yyyy HH:mm:ss`, UTC) |
 
 A search sends the definition's requests through the source's session and
 asks a later page only where a template reads `.Query.Offset`. Results go
-through the same identity check and ranking as every other source's. A row
-without a title, or without a file, magnet or info hash, is no release. The
+through the same identity check and ranking as every other source's. A field
+that cannot be read — its selector matches nothing, an attribute or a JSON
+path is not there, a filter fails — is empty, `optional` or not, and a filter
+leaves an empty value empty (`append` and `prepend` add their text). A row
+stands by what a release cannot do without: one without a title, or without a
+file, magnet or info hash, is no release, and a search whose rows all lack one
+says which. The
 format describes torrent sites: a definition source is a **torrent** source; a
 file that turns out to be an NZB goes to a usenet client.
 
