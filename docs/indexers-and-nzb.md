@@ -157,7 +157,10 @@ A definition's requests go where the site's answers say as much as where the
 definition says — a row's link, a redirect, a form's action — so they are held
 to more than an address an admin types: they reach **public addresses
 alone**. Never a loopback, private, unique local, shared (`100.64.0.0/10`),
-link-local, multicast or reserved address, nor a name without a dot or one only
+link-local, multicast or reserved address, nor an IPv6 address that reaches
+IPv4 networks acquire cannot see (NAT64 for local use, `64:ff9b:1::/48`;
+Teredo, `2001::/32`) or that carries an IPv4 address that is not public (6to4,
+`2002::/16`; IPv4-compatible, `::a.b.c.d`), nor a name without a dot or one only
 a cluster or a local network answers (`.svc`, `.cluster.local`, `.local`,
 `.internal`, the cluster's own domain). A name is checked again on the address
 it resolves to when the connection is made, and the connection goes to that
@@ -166,15 +169,25 @@ is not fetched: its grab fails as a bad release, and the source stays on. A
 source's link must be public when it is saved.
 
 What the site is asked with goes to **the site alone**: the chosen link's host
-(on its port) and its subdomains, and the hosts the definition's own text
-writes out in an absolute address. A host an answer chooses — a redirect, a
-row's link, a form's action — gets none of the definition's headers (an API
-key among them), no address that carries a secret setting, and no form: a
-redirect there goes without the headers, and one whose address carries a
-secret, or that would send a form again (a 307 or 308 of a POST), is refused;
-a release file there is fetched without the headers, and refused when its link
-carries a secret; a login form whose action is elsewhere, a `download.method:
-post` or a `before` POST elsewhere is not sent.
+(on its port) and its subdomains, and the hosts written out as the absolute
+address of a request the definition builds — a search path, the login's path,
+submit path or test page, the request before a file. A host the definition
+merely mentions (a legacy link, another of its links, an info text, a
+description, a filter's argument) or a template builds is not the site, and
+neither is a host an answer chooses — a redirect, a row's link, a form's
+action. Such a host gets none of the definition's headers (an API key among
+them), no address that carries a secret setting, and no form: a redirect there
+goes without the headers, and one whose address carries a secret, or that
+would send a form again (a 307 or 308 of a POST), is refused; a release file
+there is fetched without the headers, and refused when its link carries a
+secret; a login form whose action is elsewhere, a `download.method: post` or a
+`before` POST elsewhere is not sent. A request built from a secret setting — a
+template that reads one (or the settings whole), or a field built from such a
+template, however it changes the value — is refused to any host but the site's,
+besides any address or body that holds the value as it is or escaped. No
+redirect carries the `Referer` Go would set (the address before it, a key in
+its query as often as not); the definition's own `Referer`, when its headers
+set one, goes to the site alone.
 
 ### Bounds
 
@@ -189,18 +202,33 @@ process's.
 
 ### Health
 
-Only a login the site **refuses explicitly** is about the settings: the
-definition's error selector matched the site's answer, the login's test page
-shows no session right after logging in, the site answered the login's own
-request with 401, or a cookie or setting the login needs is missing. The first
-two in a row back the source off with *logging in failed (1 of 3 …)* and what
-the site said; the **third in a row** turns it **off** — asking again and again
-only gets an account locked — with *logging in failed 3 times in a row* and the
-settings to check. Fix them and turn it on again.
+Only a login the site **refuses explicitly** is about the settings — a
+**strike**: the definition's error selector matched the answer to a login
+request that was sent, and what it says does not read as a rate limit or
+maintenance (*too many*, *try again*, *later*, *maintenance*, *rate limit*,
+*temporarily*, *quota*, *wait*, and their forms in the languages the
+definitions' sites write); or the login's test page, asked right after a login
+that led where the definition expects (the site's top, the login or the test
+page), shows no session. A strike backs the source off with *logging in failed
+(1 in a row; …)* and what the site said. Three strikes in a row turn it
+**off** — asking again and again only gets an account locked — once an hour or
+more lies between the first and the third, with *logging in failed 3 times in
+a row since …* and the settings to check. Fix them and turn it on again. A
+login that works starts the count again.
 
-Nothing else turns a source off. A release file the site refuses (401, 403),
-does not have (404) or answers with a page where the file should be is **that
-release's**: it is rejected and the next one taken, the source left on (a body
+Nothing else in a login is a strike: a 401 or 403 anywhere in it, an error
+that reads as a rate limit or maintenance, a test page that sends to another
+page, a login that led to a page the definition does not name (a notice) and
+whose test then finds no session, a missing cookie, a login page without its
+form — each backs the source off, however often. While a source backs off it
+is not asked, and not logged in to for a release file either: such a grab
+fails as *the source is backing off until …*, which counts nothing against the
+source.
+
+Nothing else turns a source off either. A release file the site refuses
+(401, 403), does not have (404) or answers with a page where the file should
+be is **that release's**: it is rejected and the next one taken, the source
+left on (a body
 that is a `.torrent`, an NZB or a magnet is taken as such first; a file
 answered with the login page logs in again once). A search the site refuses
 (401, 403), a login page without its form, a waiting or maintenance page, a
@@ -228,7 +256,12 @@ definition or link can never send a stored password somewhere new.
 A definition source's **download link is never shown**: a search result, a
 grab and its history show the release's page (when the definition reads one)
 or nothing, and a release's guid is that page or a hash of its link, never the
-link. Every link that is shown or stored is cut of the credentials any link
+link. Whether the source cannot be read at that moment or is gone, nothing of
+the link is shown or stored. The release keeps that a definition offered it,
+and it is fetched by its definition alone, under the rule for what a site can
+make acquire reach: once its source is removed, or is no longer a definition,
+its grab is refused (*its search source was removed or changed*), never
+fetched as a plain link. Every link that is shown or stored is cut of the credentials any link
 carries — query parameters named like a key (`apikey`, `api_key`, `r`,
 `passkey`, `token`, `authkey`, `torrent_pass`, `pk`, `key`, `rsskey`, `secret`,
 `auth`, `sid`), a magnet's trackers — and of the source's secret settings,
