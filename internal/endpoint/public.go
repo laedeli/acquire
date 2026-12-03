@@ -39,13 +39,39 @@ var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64: the IPv4 network behind it
+	netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 for local use
+	netip.MustParsePrefix("2001::/32"),      // Teredo: a tunnel to an IPv4 address
 	netip.MustParsePrefix("2001:db8::/32"),
 }
 
+var (
+	sixToFour      = netip.MustParsePrefix("2002::/16")
+	ipv4Compatible = netip.MustParsePrefix("::/96")
+)
+
+// embeddedIPv4 is the IPv4 address a 6to4 (2002:aabb:ccdd::) or an
+// IPv4-compatible (::a.b.c.d) address carries; ok is false for any other.
+func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
+	b := a.As16()
+	switch {
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true
+	case ipv4Compatible.Contains(a):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
+	}
+	return netip.Addr{}, false
+}
+
 // IsPublic reports whether an address is one a site may make acquire reach.
+// An IPv6 address that carries an IPv4 one (6to4, IPv4-compatible) is as
+// public as that one; one that tunnels or translates to IPv4 networks acquire
+// cannot see (Teredo, NAT64) is not.
 func IsPublic(a netip.Addr) bool {
 	a = a.Unmap().WithZone("")
+	if v4, ok := embeddedIPv4(a); ok && a.Is6() {
+		return IsPublic(v4)
+	}
 	if !a.IsGlobalUnicast() || a.IsPrivate() || Refused(a) {
 		return false
 	}

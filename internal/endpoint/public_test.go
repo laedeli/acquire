@@ -17,6 +17,11 @@ func TestIsPublic(t *testing.T) {
 		"fd12::1": false, "100.64.0.1": false, "169.254.169.254": false, "fe80::1": false, "0.0.0.0": false,
 		"::": false, "224.0.0.1": false, "ff02::1": false, "255.255.255.255": false, "::ffff:10.0.0.1": false,
 		"100.100.100.200": false, "198.18.0.1": false, "240.0.0.1": false,
+		// IPv6 that carries or reaches IPv4: as public as what it carries,
+		// or not at all.
+		"64:ff9b:1::a00:1": false, "64:ff9b::a00:1": false, "2001:0:4136:e378:8000:63bf:3fff:fdd2": false,
+		"2002:7f00:1::1": false, "2002:a00:1::1": false, "2002:5db8:d822::1": true,
+		"::127.0.0.1": false, "::10.0.0.1": false, "::93.184.216.34": true,
 	} {
 		if got := IsPublic(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("IsPublic(%s) = %v", addr, got)
