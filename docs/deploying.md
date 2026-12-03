@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.9/acquire-0.6.9.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.10/acquire-0.6.10.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -714,6 +714,12 @@ as the format's reference reads them: a date's zone offset in every form, a
 filter on an empty value, and a field a row cannot fill leave the row in
 place; only a row without a title or without anything to fetch is dropped.
 Definitions that found rows and read none now read them.
+
+**To 0.6.10.** Nothing to set, and no migration. A site definition whose
+search path renders to nothing without search words asks the site's own
+page, and spaces in an address its template builds are sent escaped:
+definitions that failed their test with "an address that is not http or
+https", or answered keyword searches with HTTP 400, now work.
 
 ### Moving an existing deployment to the chart
 
