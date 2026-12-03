@@ -4,14 +4,16 @@
 // data — the backlog and the library of mock.ts, and the lists below. A grab
 // and a find are queued in that data, and saved settings answer what was sent;
 // any other write is accepted and changes nothing. The event stream stays open
-// and silent. Every name is invented, as in mock.ts.
+// and silent. Discover finds invented titles, and a title's page answers for
+// each of them (titles.ts); a request made there is remembered while the page
+// is open. Every name is invented, as in mock.ts.
 import type {
   Candidate,
   ClientList,
   ClientStatus,
   ClientType,
-  DiscoverHit,
   Download,
+  PageRequest,
   SetupStatus,
   Source,
   SourceList,
@@ -20,6 +22,7 @@ import type {
   Wanted,
 } from '../src/lib/api'
 import { makeBacklog, mockSubtitlesApi, type SubtitleScenario } from './mock'
+import { discoverHits, titlePage } from './titles'
 
 /** The realm role the stub's config names as the admin's. */
 const ADMIN_ROLE = 'acquire-admin'
@@ -206,12 +209,7 @@ const SETUP: SetupStatus = {
   ],
 }
 
-function discover(q: string): DiscoverHit[] {
-  return SERIES.slice(20, 32).map((s, i) => ({
-    tmdbId: s.tmdbId, mediaType: i % 3 === 0 ? 'movie' : 'series', title: s.title, year: s.year, posterUrl: '',
-    overview: `Made up for “${q}”.`, inLibrary: i % 4 === 1,
-  }))
-}
+const discover = (q: string) => discoverHits(SERIES.slice(20, 32), q)
 
 function search(q: string): { candidates: Candidate[]; incomplete: string[] } {
   const name = q.trim().replace(/\s+/g, '.') || 'Example'
@@ -236,6 +234,8 @@ export type StubOptions = {
   config?: 'slow' | 'fail'
   /** The subtitles view's library (mock.ts): off and unset send the person to settings. */
   subtitles?: SubtitleScenario
+  /** Whether the signed-in person is an admin, whose request is approved at once. */
+  admin?: boolean
 }
 
 /**
@@ -267,10 +267,28 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     discover: (q) => discover(q.get('q') ?? ''),
     search: (q) => search(q.get('q') ?? ''),
   }
+  // the requests made from discover, by kind and TMDB id
+  const requests = new Map<string, PageRequest>()
   // the writes whose answer the console reads
   const saved = async (current: Promise<{ revision: number }>, sent: object) => ({ ...(await current), ...sent, revision: (await current).revision + 1 })
   const writes: Record<string, (sent: never) => unknown> = {
     'POST targets/grab': (sent: { targetIds: string[] }) => api.grabTargets(sent.targetIds),
+    // a request from a discovery card or a title's page: approved at once for an admin, else awaiting approval
+    'POST wanted': (sent: { tmdbId: number; mediaType: string; title: string; year: number; posterUrl: string }) => {
+      const series = sent.mediaType !== 'movie'
+      const at = new Date().toISOString()
+      const approval = options.admin === false ? 'awaiting' : 'approved'
+      const status = approval === 'awaiting' ? 'awaiting' : series ? 'following' : 'pending'
+      const detail =
+        approval === 'awaiting'
+          ? 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · reading what TMDB says of it'
+          : series
+            ? 'reading its episodes from TMDB'
+            : 'reading its release dates from TMDB'
+      const id = `request-${sent.tmdbId}`
+      requests.set(`${series ? 'tv' : 'movie'}-${sent.tmdbId}`, { id, status, detail, approval, requestedAt: at, mine: true })
+      return { ...sent, id, mediaType: series ? 'series' : 'movie', requestedBy: 'someone', requestedAt: at, status, detail, itemId: '', updatedAt: at, approval }
+    },
     'POST subtitles/find': (sent: { keys: SubtitleKey[] }) => api.findSubtitles(sent.keys),
     'PUT settings/search': (sent: object) => saved(api.searchSettings(), sent),
     'PUT settings/requests': (sent: object) => saved(api.requestSettings(), sent),
@@ -305,6 +323,16 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       return write ? json(await write(JSON.parse(String(init?.body ?? '{}')) as never)) : new Response(null, { status: 204 })
     }
     if (path === 'config' && options.config === 'fail') return new Response('upstream connect error', { status: 503 })
+    // a title's page; ids 404 and 502 answer as a title TMDB does not know, and TMDB not answering
+    const title = /^discover\/(movie|tv)\/(\d+)$/.exec(path)
+    if (title) {
+      const [, kind, id] = title
+      const what = `${kind === 'movie' ? 'movie' : 'series'} ${id}`
+      if (id === '404') return new Response(`TMDB does not know ${what}\n`, { status: 404 })
+      if (id === '502') return new Response(`TMDB did not answer for ${what}; try again in a while\n`, { status: 502 })
+      await pause(350)
+      return json(titlePage(kind as 'movie' | 'tv', Number(id), discover(''), requests))
+    }
     const read = reads[path]
     return read ? json(await read(url.searchParams)) : new Response('not found', { status: 404 })
   }

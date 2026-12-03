@@ -1,0 +1,222 @@
+// Discover's titles for the stand-in shell (stub.ts): what a search finds and
+// what a title's page says, with pictures drawn here — posters, backdrops,
+// faces — so nothing is fetched and nothing shown is anyone's. Every title,
+// person, network and line is invented.
+import type { DiscoverHit, PageRequest, PageSeason, TitlePage, TitlePart, TitleState } from '../src/lib/api'
+
+const svg = (w: number, h: number, body: string) =>
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** A poster: a field of colour, a shape, the title in words of a line each. */
+export function poster(title: string, hue: number, w = 342, h = 513): string {
+  const words = title.split(' ')
+  const size = Math.round(w / 8)
+  const lines = words
+    .map((word, i) => `<text x="${w * 0.09}" y="${h * 0.62 + i * size * 1.15}" font-family="monospace" font-weight="700" font-size="${size}" fill="hsl(${hue} 40% 92%)">${esc(word.toLowerCase())}</text>`)
+    .join('')
+  return svg(
+    w,
+    h,
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 38%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 50% 12%)"/></linearGradient></defs>` +
+      `<rect width="${w}" height="${h}" fill="url(#g)"/>` +
+      `<circle cx="${w * 0.7}" cy="${h * 0.28}" r="${w * 0.22}" fill="hsl(${(hue + 180) % 360} 70% 70%)" opacity="0.85"/>` +
+      `<rect x="0" y="${h * 0.4}" width="${w}" height="${h * 0.012}" fill="hsl(${hue} 40% 92%)" opacity="0.5"/>` +
+      lines,
+  )
+}
+
+/** A backdrop: a wide horizon of the title's colours. */
+export function backdrop(hue: number, w = 1280, h = 720): string {
+  return svg(
+    w,
+    h,
+    `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 55% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 30) % 360} 50% 18%)"/></linearGradient></defs>` +
+      `<rect width="${w}" height="${h}" fill="url(#s)"/>` +
+      `<circle cx="${w * 0.74}" cy="${h * 0.42}" r="${h * 0.2}" fill="hsl(${(hue + 180) % 360} 80% 78%)" opacity="0.9"/>` +
+      `<path d="M0 ${h * 0.7} L${w * 0.2} ${h * 0.52} L${w * 0.42} ${h * 0.66} L${w * 0.63} ${h * 0.48} L${w} ${h * 0.68} L${w} ${h} L0 ${h} Z" fill="hsl(${(hue + 20) % 360} 45% 12%)"/>` +
+      `<path d="M0 ${h * 0.82} L${w * 0.3} ${h * 0.7} L${w * 0.55} ${h * 0.8} L${w} ${h * 0.74} L${w} ${h} L0 ${h} Z" fill="hsl(${(hue + 20) % 360} 40% 7%)"/>`,
+  )
+}
+
+/** A face: a head and shoulders in a muted colour, with the initials. */
+export function face(name: string, hue: number, w = 185, h = 278): string {
+  const initials = name
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .toLowerCase()
+  return svg(
+    w,
+    h,
+    `<rect width="${w}" height="${h}" fill="hsl(${hue} 18% 22%)"/>` +
+      `<circle cx="${w / 2}" cy="${h * 0.38}" r="${w * 0.24}" fill="hsl(${hue} 22% 48%)"/>` +
+      `<path d="M${w * 0.12} ${h} Q${w / 2} ${h * 0.52} ${w * 0.88} ${h} Z" fill="hsl(${hue} 22% 40%)"/>` +
+      `<text x="${w / 2}" y="${h * 0.42}" text-anchor="middle" font-family="monospace" font-weight="700" font-size="${w * 0.16}" fill="hsl(${hue} 30% 88%)">${esc(initials)}</text>`,
+  )
+}
+
+const FIRST = ['Ada', 'Bruno', 'Carla', 'Dario', 'Elin', 'Fenna', 'Greta', 'Hugo', 'Ines', 'Jarno', 'Kira', 'Lio', 'Mara', 'Nils', 'Orla', 'Pim']
+const LAST = ['Examplar', 'Samplewood', 'Mockridge', 'Inventa', 'Fictorius', 'Draftley', 'Stubbins', 'Placeholm']
+const ROLES = ['the keeper', 'the cartographer', 'the ferryman', 'the archivist', 'the night clerk', 'the surveyor', 'the signal operator', 'the beekeeper', 'the inspector', 'the twin', 'the stranger', 'the mayor']
+const GENRES = ['Drama', 'Mystery', 'Comedy', 'Adventure', 'Science Fiction', 'Thriller']
+
+const person = (i: number) => `${FIRST[(i * 5) % FIRST.length]} ${LAST[(i * 3) % LAST.length]}`
+const hueOf = (id: number) => (id * 47) % 360
+
+/** What a search finds: invented titles, the series of mock.ts among them, with posters drawn here. */
+export function discoverHits(titles: { tmdbId: number; title: string; year: number }[], q: string): DiscoverHit[] {
+  return titles.map((s, i) => ({
+    tmdbId: s.tmdbId,
+    mediaType: i % 3 === 0 ? 'movie' : 'series',
+    title: s.title,
+    year: s.year,
+    posterUrl: i % 7 === 5 ? '' : poster(s.title, hueOf(s.tmdbId)),
+    overview: `Made up for “${q}”.`,
+    inLibrary: i % 4 === 1,
+  }))
+}
+
+const part = (episodes: number, held: number, more: Partial<TitlePart> = {}): TitlePart => ({
+  episodes, held, playable: held, onTheWay: 0, missing: 0, failed: 0, unaired: 0, ...more,
+})
+
+const untracked: TitleState = { tracked: false, monitored: false, followed: false, holdingsKnown: false, ...part(0, 0) }
+
+/** A title acquire tracks because it was just requested: followed once approved, held for the approval until then, its holdings not asked yet. */
+const requestedTitle = (titleId: string, r: PageRequest): TitleState => {
+  const approved = r.approval !== 'awaiting'
+  return { ...untracked, tracked: true, titleId, monitored: approved, followed: approved, heldForApproval: !approved }
+}
+
+/**
+ * A title's page for a search's hit (its place in the results says what
+ * acquire holds of it), or for an id no search found: a title of its own.
+ */
+export function titlePage(
+  kind: 'movie' | 'tv',
+  id: number,
+  hits: DiscoverHit[],
+  requests: Map<string, PageRequest>,
+): TitlePage {
+  const i = hits.findIndex((h) => h.tmdbId === id && (h.mediaType === 'movie') === (kind === 'movie'))
+  const hit = hits[i]
+  const title = hit?.title ?? (kind === 'movie' ? 'The Paper Lantern' : 'Signal Assembly')
+  const year = hit?.year ?? 2024
+  const hue = hueOf(id)
+  const cast = Array.from({ length: kind === 'movie' ? 10 : 8 }, (_, n) => ({
+    name: person(id + n),
+    character: ROLES[(id + n) % ROLES.length],
+    profileUrl: n === 6 ? undefined : face(person(id + n), (hue + n * 30) % 360),
+  }))
+  const base = {
+    tmdbId: id,
+    title,
+    year,
+    genres: [GENRES[id % GENRES.length], GENRES[(id + 2) % GENRES.length]],
+    posterUrl: hit ? hit.posterUrl : poster(title, hue),
+    backdropUrl: i === 4 ? '' : backdrop(hue),
+    voteAverage: 5.8 + ((id % 30) / 10),
+    voteCount: 120 + (id % 900),
+    cast,
+    inLibrary: hit?.inLibrary ?? false,
+    libraryState: hit?.inLibrary ? 'in-library' : 'not-in-library',
+    canRequest: !(hit?.inLibrary ?? false),
+    request: requests.get(`${kind}-${id}`) ?? null,
+  }
+  if (kind === 'movie') {
+    const page: TitlePage = {
+      ...base,
+      mediaType: 'movie',
+      overview:
+        'A keeper of lanterns on a quiet coast finds that the light she tends answers someone across the water. ' +
+        'Over one winter she learns who, and what the old harbour logbooks left out.',
+      tagline: 'Some lights are meant to be answered.',
+      runtime: 96 + (id % 40),
+      releaseDate: `${year}-0${1 + (id % 9)}-1${id % 9}`,
+      status: 'Released',
+      certification: ['PG-13', '12', 'R'][id % 3],
+      directors: [person(id + 20)],
+      trailerKey: i === 6 ? undefined : 'aB3dE5fG7hJ',
+      acquire: untracked,
+    }
+    if (page.request) page.acquire = requestedTitle(`movie:${id}`, page.request)
+    else if (page.inLibrary) {
+      page.acquire = {
+        ...untracked, ...part(1, 1), tracked: true, titleId: `movie:${id}`, monitored: true, holdingsKnown: true,
+        movie: { state: 'held', playable: true },
+      }
+    }
+    return page
+  }
+
+  // A series: its seasons, and — as its place in the results says — what
+  // acquire holds of each.
+  const tmdbSeasons = [
+    { number: 1, episodeCount: 10, airDate: `${year}-09-01` },
+    { number: 2, episodeCount: 8, airDate: `${year + 1}-09-06` },
+    { number: 3, episodeCount: 8, airDate: `${year + 2}-10-02` },
+    { number: 4, episodeCount: 8, airDate: `${year + 3}-11-14` },
+  ]
+  const following = i === 2 || !hit
+  const held = following
+    ? [part(10, 10), part(8, 5, { onTheWay: 1, missing: 2, failed: 1 }), part(8, 0, { missing: 8 }), part(8, 2, { playable: 1, unaired: 6 })]
+    : base.inLibrary
+      ? [part(10, 10), part(8, 8), part(8, 8), part(8, 8)]
+      : null
+  const seasons: PageSeason[] = tmdbSeasons.map((s, n) => ({
+    ...s,
+    name: n === 2 ? 'The Long Night' : `Season ${s.number}`,
+    posterUrl: n === 3 ? undefined : poster(`${title} ${s.number}`, (hue + n * 25) % 360, 185, 278),
+    acquire: held ? held[n] : null,
+  }))
+  seasons.push({ number: 0, name: 'Specials', episodeCount: 2, airDate: `${year + 1}-12-24`, special: true, acquire: null })
+  const total = held?.reduce(
+    (t, x) => ({
+      episodes: t.episodes + x.episodes, held: t.held + x.held, playable: t.playable + x.playable, onTheWay: t.onTheWay + x.onTheWay,
+      missing: t.missing + x.missing, failed: t.failed + x.failed, unaired: t.unaired + x.unaired,
+    }),
+    part(0, 0),
+  )
+  const request: PageRequest | null =
+    base.request ??
+    (following
+      ? {
+          id: `request-${id}`, status: 'following', approval: 'approved', mine: false,
+          detail: '34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ' +
+            new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10),
+          requestedAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+        }
+      : null)
+  return {
+    ...base,
+    request,
+    mediaType: 'series',
+    overview:
+      'In a harbour town where the ferries stopped running, a night clerk keeps the station open for travellers who never ' +
+      'quite arrive. Each season follows one crossing, and what it costs the people who wait for it.',
+    tagline: following ? 'The last ferry is never the last.' : undefined,
+    runtime: 44 + (id % 15),
+    firstAirDate: `${year}-09-01`,
+    lastAirDate: following ? `${year + 3}-11-28` : `${year + 3}-12-19`,
+    status: following ? 'Returning Series' : 'Ended',
+    certification: 'TV-14',
+    creators: [person(id + 30), person(id + 31)],
+    networks: ['Example Network'],
+    seasonCount: 4,
+    episodeCount: 34,
+    seasons,
+    trailerKey: following ? 'kL9mN1pQ3rS' : undefined,
+    acquire:
+      total && held
+        ? {
+            ...total, tracked: true, titleId: `series:${id}`, monitored: true, followed: following, holdingsKnown: true,
+            next: following ? { season: 4, episode: 3, airDate: new Date(Date.now() + 5 * 86_400_000).toISOString() } : undefined,
+          }
+        : base.request
+          ? requestedTitle(`series:${id}`, base.request)
+          : untracked,
+  }
+}

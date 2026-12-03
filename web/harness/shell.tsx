@@ -3,6 +3,8 @@
 // the fetch level (stub.ts). For the frame — the navigation, the addresses, the
 // height — where main.tsx renders one view. `npm run harness` serves it.
 //   /shell.html#/missing          a view by its address
+//   /shell.html#/discover?q=quiet discover's results, each card opening its title's page
+//   /shell.html#/discover/tv/1022 a title's page: a series acquire follows (movie/1020 a movie; 404 and 502 the errors)
 //   /shell.html?admin=0           someone who is not an admin
 //   /shell.html?config=slow       the role arrives two seconds late (config=fail: never)
 //   /shell.html?subtitles=off     the subtitles view on another library of mock.ts (library|calm|off|unset|error)
@@ -20,6 +22,7 @@ const token = stubToken(params.get('admin') !== '0')
 stubFetch(base, {
   config: (params.get('config') ?? undefined) as StubOptions['config'],
   subtitles: (params.get('subtitles') ?? undefined) as StubOptions['subtitles'],
+  admin: params.get('admin') !== '0',
 })
 
 function Shell() {
