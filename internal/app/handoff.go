@@ -53,6 +53,11 @@ type handoff struct {
 	// storage holds its copy and the title's new package while the old
 	// original is kept, until the catalog verifies the new version.
 	Replaces bool
+	// Definition: a site definition source offered the release (its sealed
+	// reference says so). Its link is fetched by that source's definition
+	// alone — never as any other link — and is refused once the source is
+	// gone.
+	Definition bool
 }
 
 // handedOff is where a release went.
@@ -107,7 +112,7 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 				return handedOff{}, err
 			}
 		}
-		f, err := s.fetchFrom(ctx, h.IndexerID, link, protocol, h.Title)
+		f, err := s.fetchFrom(ctx, h.IndexerID, h.Definition, link, protocol, h.Title)
 		if err != nil {
 			return handedOff{}, err
 		}
@@ -175,9 +180,9 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 	red := s.redactor(ctx)
 	g := store.Grab{
 		WantedID: h.WantedID, Adapter: client.ID, ClientJobID: res.ClientJobID,
-		Source: red.shown(h.IndexerID, h.Link, h.ReleaseGUID), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
+		Source: red.shown(h.IndexerID, h.Definition, h.Link, h.ReleaseGUID), ReleaseTitle: h.ReleaseTitle, Indexer: h.Indexer,
 		Protocol: protocol, SizeBytes: h.Size, Seeders: h.Seeders, Reason: h.Reason,
-		ReleaseGUID: red.link(h.IndexerID, h.ReleaseGUID),
+		ReleaseGUID: red.guid(h.IndexerID, h.Definition, h.ReleaseGUID),
 	}
 	if h.IndexerID > 0 {
 		id := h.IndexerID
@@ -330,11 +335,16 @@ type fetched struct {
 
 // fetchFrom fetches a release file from the source that offered it: through a
 // definition source's session, by its definition; from any other link as
-// fetchRelease does.
-func (s *Service) fetchFrom(ctx context.Context, indexerID int64, link, protocol, title string) (fetched, error) {
+// fetchRelease does. A release a definition source offered (definition) is
+// fetched by its definition alone: once its source is gone, or no longer a
+// definition, the grab is refused, never fetched as a plain link.
+func (s *Service) fetchFrom(ctx context.Context, indexerID int64, definition bool, link, protocol, title string) (fetched, error) {
 	site, src, err := s.definitionSite(ctx, indexerID)
 	if err != nil {
 		return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", err)}
+	}
+	if site == nil && definition {
+		return fetched{}, refused{errors.New("its search source was removed or changed — the release cannot be fetched; search again")}
 	}
 	if site != nil {
 		if err := s.sitePolicy.Check(link); err != nil {

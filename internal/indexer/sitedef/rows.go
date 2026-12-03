@@ -57,6 +57,7 @@ func (row Row) Release(id int64, name string) release.Release {
 		r.InfoHash = infoHash(r.Magnet)
 	}
 	r.Details = row.Details
+	r.FromDefinition = true
 	switch {
 	case row.Details != "":
 		r.GUID = row.Details

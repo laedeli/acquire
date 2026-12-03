@@ -858,11 +858,115 @@ func TestRedactionReadsTheStoredSource(t *testing.T) {
 	if got := red.link(created.ID, link); strings.Contains(got, sitePasskey) {
 		t.Fatalf("redacted: %s", got)
 	}
-	if got := red.shown(created.ID, link, ""); got != "" {
+	if got := red.shown(created.ID, true, link, ""); got != "" {
 		t.Fatalf("shown: %q", got)
 	}
-	if got := red.shown(created.ID, link, srv.URL+"/details.php?id=1"); got != srv.URL+"/details.php?id=1" {
+	if got := red.shown(created.ID, true, link, srv.URL+"/details.php?id=1"); got != srv.URL+"/details.php?id=1" {
 		t.Fatalf("shown with details: %q", got)
+	}
+	// The stored source tells a definition's release even when the caller
+	// does not.
+	if got := red.shown(created.ID, false, link, ""); got != "" {
+		t.Fatalf("shown, the kind not given: %q", got)
+	}
+	// It fails closed: with the source unreadable — the store failing here,
+	// gone in life —, nothing of a definition's release is shown, and a guid
+	// only when it is a hash.
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	blind := svc.redactor(cctx)
+	hash := strings.Repeat("ab", 32)
+	if got := blind.shown(created.ID, true, link, srv.URL+"/details.php?id=1"); got != "" {
+		t.Fatalf("shown, the source unreadable: %q", got)
+	}
+	if blind.guid(created.ID, true, srv.URL+"/details.php?id=1") != "" || blind.guid(created.ID, true, hash) != hash {
+		t.Fatal("a guid of a release whose source is unreadable")
+	}
+}
+
+// A release a definition source offered is fetched by that source's
+// definition alone: once the source is deleted, its grab is refused and
+// nothing reaches the release's link — never fetched as a plain link, which
+// the policy for an admin's addresses would let reach inside.
+func TestADeletedDefinitionSourcesReleaseIsRefused(t *testing.T) {
+	gw := &fakeGateway{}
+	svc := definitionService(t, gw)
+	ctx := context.Background()
+	var mu sync.Mutex
+	var hits []string
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.String())
+		mu.Unlock()
+		fmt.Fprint(w, siteTorrent)
+	}))
+	defer internal.Close()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<ul><li><a href="/item/1">Inside Item S01E01</a><a class="dl" href="%s/admin/export?all=1">dl</a></li></ul>`, internal.URL)
+	}))
+	defer site.Close()
+	allowed := strings.TrimPrefix(site.URL, "http://")
+	svc.AllowSiteAddresses(func(hp string) bool { return hp == allowed })
+	y := `---
+id: synthetic-inside
+name: Synthetic Inside
+links:
+  - ` + site.URL + `/
+caps:
+  categories:
+    tv: TV
+  modes:
+    search: [q]
+settings: []
+search:
+  paths:
+    - path: list
+  rows:
+    selector: li
+  fields:
+    title:
+      selector: a
+    details:
+      selector: a
+      attribute: href
+    download:
+      selector: a.dl
+      attribute: href
+    size:
+      text: 1 GB
+    seeders:
+      text: 4
+    category:
+      text: tv
+`
+	created, err := svc.CreateSource(ctx, SourceInput{Definition: y}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := svc.Search(ctx, "Inside Item", nil)
+	if err != nil || len(found.Candidates) != 1 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	if _, err := svc.CreateClient(ctx, ClientInput{Type: "qbittorrent", BaseURL: "http://worker:8080", Auth: "none"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.CreateWanted(ctx, store.Wanted{ID: "w_del", Title: "Inside Item", MediaType: "movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteSource(ctx, created.ID, 0, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	err = svc.GrabCandidate(ctx, "w_del", found.Candidates[0])
+	if err == nil || !strings.Contains(err.Error(), "its search source was removed") {
+		t.Fatalf("grab: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hits) != 0 || len(gw.added()) != 0 {
+		t.Fatalf("the release's link was reached: %v, adds %d", hits, len(gw.added()))
+	}
+	if _, err := svc.st.LatestGrab(ctx, "w_del"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a grab was stored: %v", err)
 	}
 }
 

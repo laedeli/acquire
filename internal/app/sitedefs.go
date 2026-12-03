@@ -249,7 +249,10 @@ type linkRedactor struct {
 
 type redactSource struct {
 	definition bool
-	secrets    []string
+	// unknown: the source could not be read (gone, or the store or the key
+	// failing): nothing of a definition's release is shown then.
+	unknown bool
+	secrets []string
 }
 
 func (s *Service) redactor(ctx context.Context) *linkRedactor {
@@ -263,19 +266,26 @@ func (r *linkRedactor) source(id int64) *redactSource {
 	src := &redactSource{}
 	r.sources[id] = src
 	if id <= 0 || r.s.st == nil {
+		src.unknown = true
 		return src
 	}
 	ix, err := r.s.st.GetIndexer(r.ctx, id)
-	if err != nil || ix.Kind != store.KindDefinition {
+	if err != nil {
+		src.unknown = true
+		return src
+	}
+	if ix.Kind != store.KindDefinition {
 		return src
 	}
 	src.definition = true
 	def, err := r.s.definitionOf(ix)
 	if err != nil {
+		src.unknown = true
 		return src
 	}
 	values, err := r.s.openSettings(ix)
 	if err != nil {
+		src.unknown = true
 		return src
 	}
 	for _, st := range def.Settings {
@@ -303,18 +313,51 @@ func (r *linkRedactor) link(id int64, link string) string {
 	return out
 }
 
+// definitionRelease reports whether a release of source id is a site
+// definition's: its reference says so, or the stored source is one.
+func (r *linkRedactor) definitionRelease(id int64, definition bool) bool {
+	return definition || (r != nil && r.source(id).definition)
+}
+
 // shown is what is shown and stored of where a release comes from: its link
-// without credentials — and of a definition source never the download link,
-// which is the site's to keep, but the release's page (details, or a guid
-// that is one), or nothing.
-func (r *linkRedactor) shown(id int64, link, details string) string {
-	if r != nil && r.source(id).definition {
-		if isHTTP(details) {
-			return r.link(id, details)
+// without credentials — and of a definition source's release never the
+// download link, which is the site's to keep, but the release's page
+// (details, or a guid that is one), or nothing; nothing at all when its
+// source cannot be read, its secrets then unknown.
+func (r *linkRedactor) shown(id int64, definition bool, link, details string) string {
+	if r.definitionRelease(id, definition) {
+		if r == nil || r.source(id).unknown || !isHTTP(details) {
+			return ""
+		}
+		return r.link(id, details)
+	}
+	return r.link(id, link)
+}
+
+// guid is what is shown and stored of a release's guid: without credentials;
+// of a definition source's release whose source cannot be read, only a guid
+// that is a hash (no link at all).
+func (r *linkRedactor) guid(id int64, definition bool, guid string) string {
+	if r.definitionRelease(id, definition) && (r == nil || r.source(id).unknown) {
+		if isHash(guid) {
+			return guid
 		}
 		return ""
 	}
-	return r.link(id, link)
+	return r.link(id, guid)
+}
+
+// isHash reports whether s is a SHA-256 in hex: a guid that holds no link.
+func isHash(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // AllowSiteAddresses lets definition sources reach addresses that are not

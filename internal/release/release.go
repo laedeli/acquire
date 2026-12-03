@@ -30,6 +30,9 @@ type Release struct {
 	// one: what is shown of a release whose download link is the site's to
 	// keep (a site definition's).
 	Details string
+	// FromDefinition: a site definition source offered it. Its link is the
+	// site's to keep and is fetched by its definition alone.
+	FromDefinition bool
 
 	// The identities a feed says the release is of, when it carries them
 	// (newznab and torznab attributes): a series' TVDB id, an IMDb id

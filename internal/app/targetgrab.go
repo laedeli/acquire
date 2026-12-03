@@ -155,7 +155,7 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 	// Without a definition source's secret settings either, nor its
 	// download link.
 	red := s.redactor(ctx)
-	g.Source, g.ReleaseGUID = red.shown(c.IndexerID, c.link, c.GUID), red.link(c.IndexerID, c.GUID)
+	g.Source, g.ReleaseGUID = red.shown(c.IndexerID, c.definition, c.link, c.GUID), red.guid(c.IndexerID, c.definition, c.GUID)
 	// Reserved under the cap on downloads at once, counted and taken in one
 	// step: the sweep, the feeds and the grab queue cannot both take the
 	// last slot.
@@ -200,7 +200,7 @@ func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.T
 	out, err := s.handOff(ctx, handoff{
 		WantedID: g.ID, Title: label, Link: c.link, Protocol: c.Protocol,
 		ReleaseTitle: c.Title, Indexer: c.Indexer, IndexerID: c.IndexerID, ReleaseGUID: c.GUID,
-		Size: c.Size, Seeders: g.Seeders, Reason: c.Reason, Replaces: g.ReplacesItemID != "",
+		Size: c.Size, Seeders: g.Seeders, Reason: c.Reason, Replaces: g.ReplacesItemID != "", Definition: c.definition,
 	})
 	// What follows records what became of the hand-over: the gateway may have
 	// the release, whether or not the caller still waits.

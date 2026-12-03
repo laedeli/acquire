@@ -102,8 +102,10 @@ type Candidate struct {
 	// credentials removed: a source's API key never reaches a browser.
 	Release string `json:"release,omitempty"`
 
-	// link is the real link, server-side only.
-	link string
+	// link is the real link, server-side only; definition is set when a
+	// site definition source offered the release.
+	link       string
+	definition bool
 	// preAired is set on a release rejected for having been published before
 	// its target aired (preAired): an automatic grab skips it, saying so; a
 	// person may still pick it. early is set on one published after the
@@ -975,15 +977,16 @@ func (s *Service) candidate(r release.Release, profile release.Profile, routes m
 	}
 	return Candidate{
 		Title: r.Title, Indexer: r.Indexer, Protocol: r.Protocol, Size: r.Size, Seeders: r.Seeders, PubDate: pub,
-		Adapter: routes[r.Protocol], Source: red.shown(r.IndexerID, link, r.Details),
+		Adapter: routes[r.Protocol], Source: red.shown(r.IndexerID, r.FromDefinition, link, r.Details),
 		Reason: v.Summary(), Score: v.Score, Rejected: v.Rejected,
 		Resolution: info.Resolution, Codec: info.Codec, SourceType: info.Source,
-		IndexerID: r.IndexerID, GUID: red.link(r.IndexerID, r.GUID),
+		IndexerID: r.IndexerID, GUID: red.guid(r.IndexerID, r.FromDefinition, r.GUID),
 		Release: s.sealRef(releaseRef{
 			IndexerID: r.IndexerID, Indexer: r.Indexer, Protocol: r.Protocol, GUID: r.GUID, Link: link,
-			Title: r.Title,
+			Title: r.Title, Kind: kindOf(r),
 		}),
-		link: link,
+		link:       link,
+		definition: r.FromDefinition,
 	}
 }
 
@@ -1017,6 +1020,10 @@ type releaseRef struct {
 	Link      string `json:"l"`
 	Title     string `json:"t,omitempty"`
 	Expires   int64  `json:"e"`
+	// Kind is "definition" for a release a site definition source offered:
+	// its link is fetched by that source's definition alone, and nothing
+	// of it is shown or stored once the source cannot be read.
+	Kind string `json:"k,omitempty"`
 }
 
 func (s *Service) sealRef(ref releaseRef) string {
@@ -1053,7 +1060,7 @@ func (s *Service) openRef(token string) (releaseRef, error) {
 // reference, never from the body; without one, Source is a link the admin
 // supplied and there is no search source to account it to.
 func (s *Service) resolveCandidate(c *Candidate) error {
-	c.link, c.IndexerID, c.GUID = "", 0, ""
+	c.link, c.IndexerID, c.GUID, c.definition = "", 0, "", false
 	if c.Release == "" {
 		c.link = c.Source
 		return nil
@@ -1063,6 +1070,7 @@ func (s *Service) resolveCandidate(c *Candidate) error {
 		return err
 	}
 	c.link, c.Protocol, c.IndexerID, c.Indexer, c.GUID = ref.Link, ref.Protocol, ref.IndexerID, ref.Indexer, ref.GUID
+	c.definition = ref.Kind == store.KindDefinition
 	if ref.Title != "" {
 		c.Title = ref.Title
 	}
@@ -1081,7 +1089,7 @@ func candidateHandoff(w store.Wanted, c Candidate, reason string) handoff {
 	return handoff{
 		WantedID: w.ID, Title: w.Title, Link: c.link, Protocol: c.Protocol,
 		ReleaseTitle: c.Title, Indexer: c.Indexer, IndexerID: c.IndexerID, ReleaseGUID: c.GUID,
-		Size: c.Size, Seeders: seeders, Reason: reason,
+		Size: c.Size, Seeders: seeders, Reason: reason, Definition: c.definition,
 	}
 }
 
@@ -1234,4 +1242,13 @@ func (s *Service) spendGrab(ctx context.Context, indexerID int64) error {
 		return refused{fmt.Errorf("%s has used its %d release downloads for today: %w", ix.Name, *ix.GrabLimitDay, errGrabLimit)}
 	}
 	return nil
+}
+
+// kindOf is the kind of source a release came from, as a release reference
+// keeps it: "definition" for a site definition's, "" for any other.
+func kindOf(r release.Release) string {
+	if r.FromDefinition {
+		return store.KindDefinition
+	}
+	return ""
 }

@@ -145,7 +145,7 @@ func (s *Service) ReplaceTargetCandidate(ctx context.Context, targetID string, c
 	// Without a definition source's secret settings either, nor its
 	// download link.
 	red := s.redactor(ctx)
-	g.Source, g.ReleaseGUID = red.shown(c.IndexerID, c.link, c.GUID), red.link(c.IndexerID, c.GUID)
+	g.Source, g.ReleaseGUID = red.shown(c.IndexerID, c.definition, c.link, c.GUID), red.guid(c.IndexerID, c.definition, c.GUID)
 	g, err = s.st.ReserveReplaceGrab(ctx, g, t.ID, t.HeldItemID, s.grabPolicy(ctx).MaxConcurrentGrabs)
 	var full *store.AtCapacityError
 	if errors.As(err, &full) {
