@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.11/acquire-0.6.11.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.12/acquire-0.6.12.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -727,6 +727,11 @@ TMDB's details, its cast and seasons, and what acquire holds and wants of it;
 the request action is the card's. Two new read routes, `GET
 /api/discover/movie/{tmdbId}` and `GET /api/discover/tv/{tmdbId}`, answer any
 signed-in person; TMDB's answers are kept for six hours.
+
+**To 0.6.12.** Nothing to set, and no migration. In the discover view, a
+title TMDB has no poster of, and a cast member without a photo, show a
+stand-in that says so where an empty box was; a title's page keeps its way
+back at the top while it scrolls.
 
 ### Moving an existing deployment to the chart
 
