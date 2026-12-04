@@ -9,7 +9,7 @@
 // from. A recommended or similar title opens its own page, carrying the same
 // search; each page goes back to where it was opened from — the page before
 // it, or the list.
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type BadgeTone } from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart } from '../lib/api'
@@ -25,6 +25,7 @@ export function Title({
   admin,
   onBack,
   onOpen,
+  onShown,
   onNavigate,
   refresh,
 }: {
@@ -39,6 +40,8 @@ export function Title({
   onBack: () => void
   /** Open the page of a title this one points to, from this one (its name). */
   onOpen: (ref: TitleRef, from: string) => void
+  /** The page's data arrived and is drawn: it may go to where it was left. */
+  onShown: () => void
   /** Open another view of the console (the requests). */
   onNavigate: (view: string) => void
   /** The lists the side navigation counts, after a request. */
@@ -66,6 +69,15 @@ export function Title({
       live = false
     }
   }, [api, at.kind, at.id, attempt])
+
+  // Once, when the page is first drawn with its data — not when a request
+  // reads it again.
+  const shown = useRef(false)
+  useLayoutEffect(() => {
+    if (!page || shown.current) return
+    shown.current = true
+    onShown()
+  }, [page, onShown])
 
   // After a request: the page again, as acquire says it now, in place.
   const reload = useCallback(() => {

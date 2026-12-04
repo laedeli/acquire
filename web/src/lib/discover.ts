@@ -2,7 +2,7 @@
 // it found, so that going back from a title's page finds the list as it was
 // without asking TMDB again; the titles requested since, from a card or a
 // title's page, so a card says so; and, in each title's page's entry of the
-// browser's history, where the page was opened from.
+// browser's history, where the page was opened from and where it was left.
 import type { DiscoverHit } from './api'
 
 /** A title's page: a movie, or a series (tv, as TMDB and the address say it). */
@@ -45,9 +45,16 @@ export function wasRequested(r: TitleRef): boolean {
  */
 export type Origin = { from: 'list' } | { from: 'title'; name: string }
 
-// The key of the origin in a history entry's state, beside whatever the
-// host's router keeps there.
+// The keys of the origin and of the place a page was left at in a history
+// entry's state, beside whatever the host's router keeps there.
 const ORIGIN = 'acquireFrom'
+const TOP = 'acquireTop'
+
+/** Set a key of the current history entry's state, keeping what else it holds. */
+function remember(key: string, value: unknown) {
+  const state = window.history.state
+  window.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [key]: value }, '')
+}
 
 /**
  * The origin a history entry's state records; null for none. It is kept with
@@ -63,8 +70,22 @@ export function originOf(state: unknown): Origin | null {
   return null
 }
 
-/** Record the origin in the current history entry, keeping what else its state holds. */
+/** Record the origin in the current history entry. */
 export function recordOrigin(o: Origin) {
-  const state = window.history.state
-  window.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [ORIGIN]: o }, '')
+  remember(ORIGIN, o)
+}
+
+/**
+ * Where a title's page was left — how far its content was scrolled —, as its
+ * history entry records it; null for a page not left yet, which opens at its
+ * top.
+ */
+export function topOf(state: unknown): number | null {
+  const top = state && typeof state === 'object' ? (state as Record<string, unknown>)[TOP] : null
+  return typeof top === 'number' && Number.isFinite(top) && top >= 0 ? top : null
+}
+
+/** Record in the current history entry where its title's page is left. */
+export function recordTop(top: number) {
+  remember(TOP, Math.round(top))
 }

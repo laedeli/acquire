@@ -32,7 +32,7 @@ import { Requests } from './views/Requests'
 import { Downloads } from './views/Downloads'
 import { Discover } from './views/Discover'
 import { Title } from './views/Title'
-import { listAddress, originOf, recordOrigin, titleAddress, type Origin, type TitleRef } from './lib/discover'
+import { listAddress, originOf, recordOrigin, recordTop, titleAddress, topOf, type Origin, type TitleRef } from './lib/discover'
 import { Indexers } from './views/Indexers'
 import { Clients } from './views/Clients'
 import { SetupBanner } from './components/SetupBanner'
@@ -158,30 +158,45 @@ export function Console({
 
   // A discovery card opens its title's page, and a title's page the pages of
   // the titles it points to: each an entry of its own in the history, which
-  // records where it was opened from (lib/discover.ts); the list's place is
-  // kept for the way back. A page's "back" is the browser's when the page was
-  // opened in the console, so the page or the list before it comes back as
-  // it was; from a link, it opens the list of the search the address carries.
+  // records where it was opened from (lib/discover.ts). The list's place is
+  // kept for the way back, and a title's page's in its own entry when another
+  // is opened from it (or it is left by its "back"). A page's "back" is the
+  // browser's when the page was opened in the console, so the page or the
+  // list before it comes back as it was, where it was left; from a link, it
+  // opens the list of the search the address carries.
   const listTop = useRef<number | null>(null)
   // the view's root, inside the box the layout scrolls the content in
   const content = useRef<HTMLDivElement>(null)
+  const scrolled = () => content.current?.parentElement?.scrollTop ?? 0
   const openTitle = useCallback((ref: TitleRef, q: string) => {
-    listTop.current = content.current?.parentElement?.scrollTop ?? 0
+    listTop.current = scrolled()
     window.location.hash = titleAddress(ref, q)
     recordOrigin({ from: 'list' })
   }, [])
   // From a title's page, the search it carries goes along; the list's place
-  // stays the one it was left at.
+  // stays the one it was left at, and this page's is kept in its own entry
+  // before the new one is made.
   const openFromTitle = useCallback((ref: TitleRef, name: string) => {
+    recordTop(scrolled())
     window.location.hash = titleAddress(ref, queryFromAddress())
     recordOrigin({ from: 'title', name })
   }, [])
   const back = useCallback(() => {
     if (originOf(window.history.state)) {
+      // forward again finds the page where it was left too
+      recordTop(scrolled())
       window.history.back()
       return
     }
     window.location.hash = listAddress(queryFromAddress())
+  }, [])
+  // A title's page whose data arrived goes to where it was left, as its
+  // history entry says: only now has it the height to be scrolled in. A page
+  // not left yet stays at its top.
+  const titleShown = useCallback(() => {
+    const top = topOf(window.history.state)
+    const box = content.current?.parentElement
+    if (top != null && box) box.scrollTop = top
   }, [])
   // A search ran: the list's address carries it, in place of the entry it had.
   const searched = useCallback((q: string) => {
@@ -333,7 +348,8 @@ export function Console({
   // The layout scrolls the content in a box of its own, which stays while the
   // views change: a view — a title's page too — opens at its top, not where
   // the last one was left; discover's list, back from a title's page, where it
-  // was left.
+  // was left; a title's page that was left goes there once its data arrived
+  // (titleShown).
   const titleKey = route.title ? `${route.title.kind}/${route.title.id}` : ''
   const at = shown ? shown + (titleKey ? '/' + titleKey : '') : ''
   const lastAt = useRef(at)
@@ -415,6 +431,7 @@ export function Console({
                 admin={admin}
                 onBack={back}
                 onOpen={openFromTitle}
+                onShown={titleShown}
                 onNavigate={open}
                 refresh={() => void loadLists()}
               />
