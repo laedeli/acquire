@@ -67,7 +67,9 @@ type PageSeason struct {
 // PageRequest is the request there is for a title, as the requests view
 // reads it now: its status (awaiting, following, waiting, pending,
 // downloading, packaging, fulfilled, failed, declined), its detail, the
-// admin's word on it, and whether this person asked for it.
+// admin's word on it, whether this person asked for it, and who asked for it
+// by name and where it came from, as the requests view shows them to this
+// person (RequestView.SeenBy).
 type PageRequest struct {
 	ID          string    `json:"id"`
 	Status      string    `json:"status"`
@@ -75,6 +77,9 @@ type PageRequest struct {
 	Approval    string    `json:"approval,omitempty"`
 	RequestedAt time.Time `json:"requestedAt"`
 	Mine        bool      `json:"mine"`
+	// "" for none, or none this person may see.
+	RequestedByName string `json:"requestedByName,omitempty"`
+	RequestedVia    string `json:"requestedVia,omitempty"`
 }
 
 // TitleState is what acquire tracks of a title. Tracked is false for one it
@@ -187,8 +192,9 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 	if err != nil {
 		log.Printf("acquire: the request %s as it reads now: %v", w.ID, err)
 	}
+	v = v.SeenBy(by)
 	return &PageRequest{ID: v.ID, Status: v.Status, Detail: v.Detail, Approval: v.Approval, RequestedAt: v.RequestedAt,
-		Mine: by.Sub != "" && v.RequestedBy == by.Sub}
+		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia}
 }
 
 // titleState is what acquire tracks of the title, with its targets season by

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -57,17 +59,84 @@ func mediaTypesOf(kind string) []string {
 	return []string{kind}
 }
 
-// Requester is who asks for a title: their subject, and whether they are an
-// admin.
+// Requester is who asks for a title: their subject, whether they are an
+// admin, and their name as their token carries it ("" without one). For is
+// whom an admin asks for on someone's behalf — a request handed over from
+// another request app by an admin script —; it counts for an admin alone.
 type Requester struct {
 	Sub   string
 	Admin bool
+	Name  string
+	For   *OnBehalf
+}
+
+// OnBehalf is whom a request was asked for, by name, and where it came from
+// ("" for here).
+type OnBehalf struct {
+	Name string `json:"name"`
+	Via  string `json:"via"`
+}
+
+// The most a requester's name and where a request came from keep, in
+// characters.
+const (
+	requesterNameMax = 128
+	requesterViaMax  = 64
+)
+
+// CleanName is a requester's name as a request keeps it, and CleanVia where
+// a request came from: whitespace run together into single spaces, other
+// control characters left out, trimmed, and cut to requesterNameMax and
+// requesterViaMax characters. Both come from outside — a token's claims, an
+// admin script — and are shown in the console as they are.
+func CleanName(s string) string { return cleanText(s, requesterNameMax) }
+
+func CleanVia(s string) string { return cleanText(s, requesterViaMax) }
+
+func cleanText(s string, most int) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			space = true
+		case unicode.IsControl(r):
+		default:
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(r)
+		}
+	}
+	out := []rune(b.String())
+	if len(out) > most {
+		out = out[:most]
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// onBehalf is whom an admin asks for, cleaned; nil for anyone who is not an
+// admin, and for an admin who names nobody.
+func (by Requester) onBehalf() *OnBehalf {
+	if !by.Admin || by.For == nil {
+		return nil
+	}
+	f := OnBehalf{Name: CleanName(by.For.Name), Via: CleanVia(by.For.Via)}
+	if f.Name == "" {
+		return nil
+	}
+	return &f
 }
 
 // Request records a new WantedItem. A request for a series or a movie with a
 // TMDB id follows the title (follow); one without stays a request of its own,
 // as before: pending until an admin grabs it. created reports whether the
-// request is new: asking for a title again answers the request there is.
+// request is new: asking for a title again answers the request there is, and
+// leaves who asked for it as it was.
+//
+// A new request keeps who asked for it by name: the token's, or the person's
+// an admin asks for on their behalf (Requester.For), with where it came from.
 //
 // A request that follows a title is approved at once when an admin makes it,
 // or requests.autoApprove is on; otherwise it awaits an admin's approval, and
@@ -83,6 +152,10 @@ func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (ou
 	w.Approval, w.DecidedBy, w.DecidedAt = "", "", nil
 	w.ID = newID()
 	w.RequestedBy = by.Sub
+	w.RequestedByName, w.RequestedVia = CleanName(by.Name), ""
+	if f := by.onBehalf(); f != nil {
+		w.RequestedByName, w.RequestedVia = f.Name, f.Via
+	}
 	if w.MediaType == "" {
 		w.MediaType = "movie"
 	}
@@ -293,6 +366,30 @@ func (s *Service) RemoveRequest(ctx context.Context, id string) error {
 	return nil
 }
 
+// errNoName: who asked for a request set without a name.
+var errNoName = errors.New("a requester needs a name")
+
+// IsNoName reports whether who asked for a request was refused for naming
+// nobody.
+func IsNoName(err error) bool { return errors.Is(err, errNoName) }
+
+// SetRequester sets or corrects who asked for a request, by name, and where
+// it came from — an admin's word, for a request an admin script handed over
+// on someone's behalf. The subject that made the request stays. actor is
+// who changed it, for the log, which never says the name.
+func (s *Service) SetRequester(ctx context.Context, id string, f OnBehalf, actor string) (store.Wanted, error) {
+	name, via := CleanName(f.Name), CleanVia(f.Via)
+	if name == "" {
+		return store.Wanted{}, errNoName
+	}
+	if err := s.st.SetRequester(ctx, id, name, via); err != nil {
+		return store.Wanted{}, err
+	}
+	log.Printf("acquire: %s set who asked for request %s", actor, id)
+	s.notify()
+	return s.st.GetWanted(ctx, id)
+}
+
 // ── what a request shows ───────────────────────────────────────────────────
 
 // RequestView is a request as the console shows it. Of one that follows a
@@ -310,6 +407,16 @@ type RequestView struct {
 	Progress      *store.Progress `json:"progress,omitempty"`
 	AutoGrab      *bool           `json:"autoGrab,omitempty"`
 	AutoGrabAired *bool           `json:"autoGrabAired,omitempty"`
+}
+
+// SeenBy is a request as someone may see it: an admin sees who asked for
+// every request, by name, and where it came from; anyone else only on a
+// request of their own (their subject's), and never another person's name.
+func (v RequestView) SeenBy(by Requester) RequestView {
+	if !by.Admin && (by.Sub == "" || v.RequestedBy != by.Sub) {
+		v.RequestedByName, v.RequestedVia = "", ""
+	}
+	return v
 }
 
 // Requests lists the requests, newest first, each as it reads now.

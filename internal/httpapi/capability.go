@@ -207,6 +207,7 @@ func capabilityDoc(cfg config.Config) capability {
 			{Name: "autograb", Summary: "search the search sources and grab the best release", Method: "POST", Path: "/api/wanted/{id}/autograb", Role: "admin"},
 			{Name: "approve", Summary: "approve a request awaiting approval: what it follows is grabbed on its own as the policy allows", Method: "POST", Path: "/api/wanted/{id}/approve", Role: "admin"},
 			{Name: "decline", Summary: "decline a request: its title is not followed for it", Method: "POST", Path: "/api/wanted/{id}/decline", Role: "admin"},
+			{Name: "requester", Summary: "set who asked for a request, by name, and where it came from: one handed over on someone's behalf", Method: "PUT", Path: "/api/wanted/{id}/requester", Role: "admin"},
 			{Name: "discover", Summary: "search for titles to request", Method: "GET", Path: "/api/discover"},
 			{Name: "movie-details", Summary: "a movie's details from TMDB, and what acquire holds or wants of it", Method: "GET", Path: "/api/discover/movie/{tmdbId}"},
 			{Name: "series-details", Summary: "a series' details from TMDB, and what acquire holds or wants of it, season by season", Method: "GET", Path: "/api/discover/tv/{tmdbId}"},

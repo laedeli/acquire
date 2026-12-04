@@ -40,6 +40,7 @@ type ctxKey int
 const (
 	subKey  ctxKey = iota
 	roleKey        // []string realm roles
+	nameKey        // the person's name, as the token's claims give it (nameOf)
 )
 
 // Verifier does lazy, self-healing OIDC verification + realm-role extraction.
@@ -98,10 +99,37 @@ func (v *Verifier) middleware(next http.Handler) http.Handler {
 			} `json:"realm_access"`
 		}
 		_ = tok.Claims(&claims)
+		// The name a request keeps of who asked for it. Read on their own, so
+		// a claim of an unexpected shape costs the name, never the roles.
+		var person struct {
+			Name              string `json:"name"`
+			PreferredUsername string `json:"preferred_username"`
+			Email             string `json:"email"`
+		}
+		_ = tok.Claims(&person)
 		ctx := context.WithValue(r.Context(), subKey, tok.Subject)
 		ctx = context.WithValue(ctx, roleKey, claims.RealmAccess.Roles)
+		ctx = context.WithValue(ctx, nameKey, nameOf(person.Name, person.PreferredUsername, person.Email))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// nameOf is the name a token's claims give a person, as a request keeps it
+// (app.CleanName): their name, else their preferred username, else their
+// email; "" for none.
+func nameOf(name, preferredUsername, email string) string {
+	for _, s := range []string{name, preferredUsername, email} {
+		if n := app.CleanName(s); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// nameFrom is the signed-in person's name (nameOf); "" without a token.
+func nameFrom(ctx context.Context) string {
+	s, _ := ctx.Value(nameKey).(string)
+	return s
 }
 
 func rolesFrom(ctx context.Context) []string {
@@ -209,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/api/wanted/{id}/autograb", s.autograbWanted)    // admin (search + best)
 		r.Post("/api/wanted/{id}/approve", s.decideWanted(true)) // admin
 		r.Post("/api/wanted/{id}/decline", s.decideWanted(false))
+		r.Put("/api/wanted/{id}/requester", s.setRequester) // admin
 		r.Get("/api/discover", s.discover)
 		r.Get("/api/discover/movie/{tmdbId}", s.discoverMovie) // a title's page
 		r.Get("/api/discover/tv/{tmdbId}", s.discoverSeries)
@@ -547,8 +576,16 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": action})
 }
 
+// requester is who makes a call: their subject, whether they are an admin,
+// and their name as their token gives it.
+func (s *Server) requester(ctx context.Context) app.Requester {
+	return app.Requester{Sub: subFrom(ctx), Admin: hasRole(ctx, s.cfg.AdminRole), Name: nameFrom(ctx)}
+}
+
 // listWanted lists the requests, newest first. One that follows a series or a
-// movie reads as what acquire does with the title now, with its progress.
+// movie reads as what acquire does with the title now, with its progress. Who
+// asked for a request, by name, is an admin's to see, and anyone's own
+// (app.RequestView.SeenBy).
 func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	items, err := s.svc.Requests(r.Context())
 	if err != nil {
@@ -558,22 +595,43 @@ func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []app.RequestView{}
 	}
+	by := s.requester(r.Context())
+	for i := range items {
+		items[i] = items[i].SeenBy(by)
+	}
 	writeJSON(w, 200, items)
 }
 
 // createWanted records a request. One for a series or a movie with a TMDB id
-// follows the title; asking for one again answers the request there is.
+// follows the title; asking for one again answers the request there is, as
+// the caller may see it. A new request keeps who asked for it by the name
+// their token gives; an admin handing a request over on someone's behalf
+// names that person, and where it came from, in requestedFor — 400 when it
+// names nobody —, which is ignored for anyone else.
+//
+//	POST /api/wanted   {"tmdbId": …, "mediaType": …, "title": …, "requestedFor": {"name": "…", "via": "…"}}
 func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 	if !hasRole(r.Context(), s.cfg.UserRole) && !hasRole(r.Context(), s.cfg.AdminRole) {
 		http.Error(w, "forbidden: requires "+s.cfg.UserRole, http.StatusForbidden)
 		return
 	}
-	var in store.Wanted
+	var in struct {
+		store.Wanted
+		RequestedFor *app.OnBehalf `json:"requestedFor"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Title) == "" {
 		http.Error(w, "title is required", http.StatusBadRequest)
 		return
 	}
-	out, created, err := s.svc.Request(r.Context(), in, app.Requester{Sub: subFrom(r.Context()), Admin: hasRole(r.Context(), s.cfg.AdminRole)})
+	by := s.requester(r.Context())
+	if by.Admin && in.RequestedFor != nil {
+		if app.CleanName(in.RequestedFor.Name) == "" {
+			http.Error(w, "requestedFor needs a name", http.StatusBadRequest)
+			return
+		}
+		by.For = in.RequestedFor
+	}
+	out, created, err := s.svc.Request(r.Context(), in.Wanted, by)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -586,7 +644,42 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		code = http.StatusOK
 	}
-	writeJSON(w, code, view)
+	writeJSON(w, code, view.SeenBy(by))
+}
+
+// setRequester sets or corrects who asked for a request, by name, and where
+// it came from (admin): for a request an admin script handed over on
+// someone's behalf. The subject that made the request stays. 400 for a body
+// that names nobody, 404 for no such request; who changed it is logged,
+// never the name.
+//
+//	PUT /api/wanted/{id}/requester   {"name": "…", "via": "…"}
+func (s *Server) setRequester(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	var body app.OnBehalf
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		http.Error(w, "invalid body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	out, err := s.svc.SetRequester(r.Context(), chi.URLParam(r, "id"), body, actorFrom(r.Context()))
+	switch {
+	case app.IsNoName(err):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	view, err := s.svc.RequestView(r.Context(), out)
+	if err != nil {
+		view = app.RequestView{Wanted: out}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // decideWanted approves or declines a request that follows a title (admin),
@@ -746,10 +839,10 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request, kind string) 
 		return
 	}
 	ctx := r.Context()
-	admin := hasRole(ctx, s.cfg.AdminRole)
+	by := s.requester(ctx)
 	// who may request: the rule POST /api/wanted enforces (createWanted)
-	mayRequest := admin || hasRole(ctx, s.cfg.UserRole)
-	page, err := s.svc.TitleDetails(ctx, kind, id, app.Requester{Sub: subFrom(ctx), Admin: admin}, mayRequest)
+	mayRequest := by.Admin || hasRole(ctx, s.cfg.UserRole)
+	page, err := s.svc.TitleDetails(ctx, kind, id, by, mayRequest)
 	if err != nil {
 		code, msg := titlePageError(err, kind, id)
 		http.Error(w, msg, code)
