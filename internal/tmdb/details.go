@@ -12,8 +12,9 @@ import (
 )
 
 // Details is a title as its page in the console shows it: what TMDB says of a
-// movie or a series in one call, with its credits, its videos and its
-// certifications appended. Images are addresses on TMDB's image CDN, at the
+// movie or a series in one call, with its credits, its videos, its
+// certifications and the titles TMDB recommends with it and finds alike
+// appended. Images are addresses on TMDB's image CDN, at the
 // sizes the page draws them, as a discovery hit's poster is.
 type Details struct {
 	TMDBID int64 `json:"tmdbId"`
@@ -56,7 +57,28 @@ type Details struct {
 	// TrailerKey is the YouTube video of its trailer (or teaser), "" when
 	// TMDB lists none.
 	TrailerKey string `json:"trailerKey,omitempty"`
+	// Recommendations and Similar are the titles TMDB recommends to someone
+	// who liked this one, and the titles it finds alike, at most RelatedSize
+	// of each, in TMDB's order.
+	Recommendations []RelatedTitle `json:"recommendations"`
+	Similar         []RelatedTitle `json:"similar"`
 }
+
+// RelatedTitle is a title a title's page points to: what a discovery hit's
+// card shows of it, and what opens its own page.
+type RelatedTitle struct {
+	TMDBID int64 `json:"tmdbId"`
+	// MediaType is movie or series, as a discovery hit says it.
+	MediaType string `json:"mediaType"`
+	Title     string `json:"title"`
+	Year      int    `json:"year"`
+	// PosterURL is at a discovery hit's size; "" when TMDB has none.
+	PosterURL string `json:"posterUrl"`
+}
+
+// RelatedSize is how many recommended and similar titles a title's details
+// carry of each: TMDB's first page.
+const RelatedSize = 20
 
 // CastMember is one of a title's cast.
 type CastMember struct {
@@ -127,14 +149,31 @@ type rawGenre struct {
 	Name string `json:"name"`
 }
 
-// MovieDetails reads a movie's page: one call, with its credits, videos and
-// release dates (which carry its certifications) appended.
+// rawRelated is an appended list of titles, recommendations or similar:
+// movies of a movie, series of a series; media_type is there in some lists
+// and not in others.
+type rawRelated struct {
+	Results []struct {
+		ID           int64  `json:"id"`
+		MediaType    string `json:"media_type"`
+		Title        string `json:"title"`
+		Name         string `json:"name"`
+		ReleaseDate  string `json:"release_date"`
+		FirstAirDate string `json:"first_air_date"`
+		PosterPath   string `json:"poster_path"`
+		Adult        bool   `json:"adult"`
+	} `json:"results"`
+}
+
+// MovieDetails reads a movie's page: one call, with its credits, videos,
+// release dates (which carry its certifications), recommendations and
+// similar movies appended.
 func (c *Client) MovieDetails(ctx context.Context, tmdbID int64) (Details, error) {
 	var out Details
 	if !c.Enabled() {
 		return out, ErrNotConfigured
 	}
-	body, err := c.get(ctx, "/movie/"+strconv.FormatInt(tmdbID, 10), c.detailsQuery("credits,videos,release_dates"))
+	body, err := c.get(ctx, "/movie/"+strconv.FormatInt(tmdbID, 10), c.detailsQuery("credits,videos,release_dates,recommendations,similar"))
 	if err != nil {
 		return out, err
 	}
@@ -163,6 +202,8 @@ func (c *Client) MovieDetails(ctx context.Context, tmdbID int64) (Details, error
 				} `json:"release_dates"`
 			} `json:"results"`
 		} `json:"release_dates"`
+		Recommendations rawRelated `json:"recommendations"`
+		Similar         rawRelated `json:"similar"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return out, fmt.Errorf("tmdb movie/%d: decode: %w", tmdbID, err)
@@ -185,6 +226,8 @@ func (c *Client) MovieDetails(ctx context.Context, tmdbID int64) (Details, error
 		}
 	}
 	out.TrailerKey = trailerOf(raw.Videos)
+	out.Recommendations = relatedOf(raw.Recommendations, "movie", out.TMDBID)
+	out.Similar = relatedOf(raw.Similar, "movie", out.TMDBID)
 	// A movie's certification is its theatrical release's in the country,
 	// else any of its releases' there.
 	certs := map[string]string{}
@@ -207,15 +250,16 @@ func (c *Client) MovieDetails(ctx context.Context, tmdbID int64) (Details, error
 	return out, nil
 }
 
-// SeriesDetails reads a series' page: one call, with its credits, videos and
-// content ratings appended. Its seasons are the ones TMDB lists, specials
-// (season 0) among them: which of them a page shows is its caller's to say.
+// SeriesDetails reads a series' page: one call, with its credits, videos,
+// content ratings, recommendations and similar series appended. Its seasons
+// are the ones TMDB lists, specials (season 0) among them: which of them a
+// page shows is its caller's to say.
 func (c *Client) SeriesDetails(ctx context.Context, tmdbID int64) (Details, error) {
 	var out Details
 	if !c.Enabled() {
 		return out, ErrNotConfigured
 	}
-	body, err := c.get(ctx, "/tv/"+strconv.FormatInt(tmdbID, 10), c.detailsQuery("credits,videos,content_ratings"))
+	body, err := c.get(ctx, "/tv/"+strconv.FormatInt(tmdbID, 10), c.detailsQuery("credits,videos,content_ratings,recommendations,similar"))
 	if err != nil {
 		return out, err
 	}
@@ -260,6 +304,8 @@ func (c *Client) SeriesDetails(ctx context.Context, tmdbID int64) (Details, erro
 				Rating  string `json:"rating"`
 			} `json:"results"`
 		} `json:"content_ratings"`
+		Recommendations rawRelated `json:"recommendations"`
+		Similar         rawRelated `json:"similar"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return out, fmt.Errorf("tmdb tv/%d: decode: %w", tmdbID, err)
@@ -302,6 +348,8 @@ func (c *Client) SeriesDetails(ctx context.Context, tmdbID int64) (Details, erro
 	}
 	out.Cast = castOf(raw.Credits)
 	out.TrailerKey = trailerOf(raw.Videos)
+	out.Recommendations = relatedOf(raw.Recommendations, "tv", out.TMDBID)
+	out.Similar = relatedOf(raw.Similar, "tv", out.TMDBID)
 	certs := map[string]string{}
 	for _, r := range raw.ContentRatings.Results {
 		if rating := strings.TrimSpace(r.Rating); rating != "" {
@@ -349,6 +397,42 @@ func castOf(cr rawCredits) []CastMember {
 			continue
 		}
 		out = append(out, CastMember{Name: name, Character: strings.TrimSpace(p.Character), ProfileURL: imageURL(profileSize, p.ProfilePath)})
+	}
+	return out
+}
+
+// relatedOf is an appended list of titles as a page's cards show them, in
+// TMDB's order, RelatedSize at the most. kind (movie or tv) is the page's
+// own, and an entry's where it does not name its own. An entry without an id
+// or a title, one TMDB marks adult, one of any other kind, the page's own
+// title and one listed twice are left out.
+func relatedOf(in rawRelated, kind string, self int64) []RelatedTitle {
+	out := []RelatedTitle{}
+	seen := map[string]bool{}
+	for _, r := range in.Results {
+		if len(out) == RelatedSize {
+			break
+		}
+		mt := strings.ToLower(strings.TrimSpace(r.MediaType))
+		if mt == "" {
+			mt = kind
+		}
+		title, date, mediaType := r.Title, r.ReleaseDate, "movie"
+		switch mt {
+		case "movie":
+		case "tv":
+			title, date, mediaType = r.Name, r.FirstAirDate, "series"
+		default:
+			continue
+		}
+		title = strings.TrimSpace(title)
+		key := mt + ":" + strconv.FormatInt(r.ID, 10)
+		if r.ID <= 0 || title == "" || r.Adult || seen[key] || (mt == kind && r.ID == self) {
+			continue
+		}
+		seen[key] = true
+		out = append(out, RelatedTitle{TMDBID: r.ID, MediaType: mediaType, Title: title, Year: yearOf(dateText(date)),
+			PosterURL: imageURL(posterSize, r.PosterPath)})
 	}
 	return out
 }

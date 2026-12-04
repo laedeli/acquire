@@ -46,7 +46,10 @@ func newFakeTMDB(t *testing.T) *fakeTMDB {
 			"overview": "A keeper of lanterns walks.", "poster_path": "/poster.jpg", "backdrop_path": "/backdrop.jpg",
 			"genres": []map[string]any{{"name": "Drama"}}, "vote_average": 7.4,
 			"credits": map[string]any{"cast": cast, "crew": []map[string]any{{"name": "Ida Director", "job": "Director"}}},
-			"videos":  map[string]any{"results": []map[string]any{{"site": "YouTube", "type": "Trailer", "key": "officialKey", "official": true}}}},
+			"videos":  map[string]any{"results": []map[string]any{{"site": "YouTube", "type": "Trailer", "key": "officialKey", "official": true}}},
+			"recommendations": map[string]any{"results": []map[string]any{
+				{"id": 990201, "media_type": "movie", "title": "Example Held Film", "release_date": "2021-05-05", "poster_path": "/held.jpg"}}},
+			"similar": map[string]any{"results": []map[string]any{{"id": 990202, "title": "Example Plain Film"}}}},
 		"/tv/990300": {"id": 990300, "name": "Example Harbour Show", "first_air_date": "2023-09-01", "status": "Returning Series",
 			"number_of_seasons": 3, "number_of_episodes": 26, "created_by": []map[string]any{{"name": "Mara Maker"}},
 			"credits": map[string]any{"cast": cast},
@@ -126,6 +129,15 @@ func TestTitlePageOfAMovie(t *testing.T) {
 	if _, ok := got["seasons"]; ok {
 		t.Errorf("a movie with seasons: %v", got["seasons"])
 	}
+	// The titles it points to, as a discovery card shows them.
+	if r, _ := got["recommendations"].([]any); len(r) != 1 || r[0].(map[string]any)["tmdbId"] != float64(990201) ||
+		r[0].(map[string]any)["mediaType"] != "movie" || r[0].(map[string]any)["title"] != "Example Held Film" ||
+		r[0].(map[string]any)["year"] != float64(2021) || r[0].(map[string]any)["posterUrl"] != "https://image.tmdb.org/t/p/w342/held.jpg" {
+		t.Errorf("recommendations: %v", got["recommendations"])
+	}
+	if s, _ := got["similar"].([]any); len(s) != 1 || s[0].(map[string]any)["title"] != "Example Plain Film" || s[0].(map[string]any)["posterUrl"] != "" {
+		t.Errorf("similar: %v", got["similar"])
+	}
 	if got["request"] != nil || got["canRequest"] != true || got["inLibrary"] != false || got["libraryState"] != "unknown" {
 		t.Errorf("acquire's side: %s", w.Body.String())
 	}
@@ -144,6 +156,9 @@ func TestTitlePageOfASeries(t *testing.T) {
 	}
 	if c, _ := got["creators"].([]any); len(c) != 1 || c[0] != "Mara Maker" {
 		t.Errorf("creators: %v", got["creators"])
+	}
+	if r, ok := got["recommendations"].([]any); !ok || len(r) != 0 {
+		t.Errorf("no recommendations: %v, want an empty list", got["recommendations"])
 	}
 	seasons, _ := got["seasons"].([]any)
 	var order []float64

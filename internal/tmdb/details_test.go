@@ -69,7 +69,7 @@ func TestMovieDetailsInOneCall(t *testing.T) {
 				}},
 			}},
 		},
-	}, map[string]string{"/movie/990200": "credits,videos,release_dates"})
+	}, map[string]string{"/movie/990200": "credits,videos,release_dates,recommendations,similar"})
 	c := testClient(srv)
 	d, err := c.MovieDetails(context.Background(), 990200)
 	if err != nil {
@@ -145,7 +145,7 @@ func TestSeriesDetailsInOneCall(t *testing.T) {
 				{"iso_3166_1": "GB", "rating": "15"}, {"iso_3166_1": "US", "rating": "TV-14"},
 			}},
 		},
-	}, map[string]string{"/tv/990300": "credits,videos,content_ratings"})
+	}, map[string]string{"/tv/990300": "credits,videos,content_ratings,recommendations,similar"})
 	d, err := testClient(srv).SeriesDetails(context.Background(), 990300)
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +164,77 @@ func TestSeriesDetailsInOneCall(t *testing.T) {
 	if len(d.Seasons) != 4 || d.Seasons[0].Number != 0 || d.Seasons[0].PosterURL != "" ||
 		d.Seasons[1] != (SeasonInfo{Number: 1, Name: "Season 1", EpisodeCount: 10, AirDate: "2023-09-01", PosterURL: "https://image.tmdb.org/t/p/w185/s1.jpg"}) {
 		t.Errorf("seasons = %+v", d.Seasons)
+	}
+}
+
+// A title's recommended and similar titles come in the same call, as a
+// discovery card shows a title: its kind as the list or the entry says it,
+// its title or name, its year and its poster at a card's size. An entry
+// without an id or a title, an adult one, a person, the title itself and one
+// listed twice are left out, and each list holds twenty at the most.
+func TestRelatedTitlesInTheSameCall(t *testing.T) {
+	var many []map[string]any
+	for i := 0; i < 25; i++ {
+		many = append(many, map[string]any{"id": 990600 + i, "title": fmt.Sprintf("Example Alike %02d", i+1),
+			"release_date": "2020-01-01", "poster_path": fmt.Sprintf("/a%02d.jpg", i+1)})
+	}
+	srv := detailsServer(t, map[string]map[string]any{
+		"/movie/990200": {
+			"id": 990200, "title": "Example Lantern Film",
+			"recommendations": map[string]any{"page": 1, "results": []map[string]any{
+				{"id": 990210, "media_type": "movie", "title": "Example Second Lantern", "release_date": "2026-04-02", "poster_path": "/r1.jpg", "adult": false},
+				{"id": 990211, "media_type": "movie", "title": " Example Film Without A Poster ", "release_date": "", "poster_path": nil},
+				{"id": 0, "media_type": "movie", "title": "Example Film Without An Id"},
+				{"id": 990212, "media_type": "movie", "title": "  "},
+				{"id": 990213, "media_type": "movie", "title": "Example Adult Film", "adult": true},
+				{"id": 990214, "media_type": "person", "name": "Example Person"},
+				{"id": 990210, "media_type": "movie", "title": "Example Second Lantern"},
+				{"id": 990200, "media_type": "movie", "title": "Example Lantern Film"},
+				{"id": 990400, "media_type": "tv", "name": "Example Tide Show", "first_air_date": "2024-02-03", "poster_path": "/t.jpg"},
+			}},
+			"similar": map[string]any{"page": 1, "results": many},
+		},
+		"/tv/990300": {
+			"id": 990300, "name": "Example Harbour Show",
+			"recommendations": map[string]any{"results": []map[string]any{
+				{"id": 990301, "name": "Example Quiet Show", "first_air_date": "2022-01-01", "poster_path": "/q.jpg"},
+				{"id": 990302, "title": "Example Show Named As A Film"},
+			}},
+		},
+	}, map[string]string{
+		"/movie/990200": "credits,videos,release_dates,recommendations,similar",
+		"/tv/990300":    "credits,videos,content_ratings,recommendations,similar",
+	})
+	c := testClient(srv)
+	d, err := c.MovieDetails(context.Background(), 990200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RelatedTitle{
+		{TMDBID: 990210, MediaType: "movie", Title: "Example Second Lantern", Year: 2026, PosterURL: "https://image.tmdb.org/t/p/w342/r1.jpg"},
+		{TMDBID: 990211, MediaType: "movie", Title: "Example Film Without A Poster"},
+		{TMDBID: 990400, MediaType: "series", Title: "Example Tide Show", Year: 2024, PosterURL: "https://image.tmdb.org/t/p/w342/t.jpg"},
+	}
+	if fmt.Sprint(d.Recommendations) != fmt.Sprint(want) {
+		t.Errorf("recommendations = %+v\nwant %+v", d.Recommendations, want)
+	}
+	if len(d.Similar) != RelatedSize || d.Similar[0].Title != "Example Alike 01" || d.Similar[19].Title != "Example Alike 20" ||
+		d.Similar[0].MediaType != "movie" || d.Similar[0].Year != 2020 || d.Similar[0].PosterURL != "https://image.tmdb.org/t/p/w342/a01.jpg" {
+		t.Errorf("similar = %d %+v", len(d.Similar), d.Similar)
+	}
+
+	// A series' lists name no kind: series, by their name.
+	s, err := c.SeriesDetails(context.Background(), 990300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Recommendations) != 1 || s.Recommendations[0] != (RelatedTitle{TMDBID: 990301, MediaType: "series", Title: "Example Quiet Show", Year: 2022,
+		PosterURL: "https://image.tmdb.org/t/p/w342/q.jpg"}) {
+		t.Errorf("a series' recommendations = %+v", s.Recommendations)
+	}
+	// None listed is an empty list, not null.
+	if b, _ := json.Marshal(s); !strings.Contains(string(b), `"similar":[]`) {
+		t.Errorf("no similar series: %s", b)
 	}
 }
 
