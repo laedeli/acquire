@@ -147,29 +147,39 @@ request on, so what that follow added is still what was requested.
 A request keeps who asked for it: `requested_by`, the subject of the token
 that made it, and, by name, `requested_by_name` — the name the token carried
 then: its `name` claim, else `preferred_username`, else `email`, trimmed, its
-whitespace run together, its other control characters left out, 128
-characters at the most. A request made without a token (auth off for
-development) and every request from before this was kept name nobody.
+whitespace run together, its other control characters and its invisible
+format characters (the marks that turn text right to left, zero-width spaces
+and joiners) left out, 128 characters at the most; a name of nothing visible
+is none. The `name` claim comes first, and it is the identity provider's
+display name, which a person may be able to change in their own account: it
+says who a request was made by as the account named itself then, not more.
+A request an admin's grab from the search view makes keeps the admin's
+name. A request made without a token (auth off for development) and every
+request from before this was kept name nobody.
 
 An admin script that hands requests over from another request app makes them
 with an admin's token, on behalf of the people who asked there: it names the
 person, and where the request came from, in `requestedFor` —
 `{"name": "…", "via": "…"}` on `POST /api/wanted`, cleaned as a token's name
 is, `via` 64 characters at the most —, kept as the request's name and
-`requested_via`; the subject stays the admin's. `requestedFor` is an admin's
-alone: anyone else's is ignored, not refused, and an admin's that names
-nobody answers `400`. Asking again for a title that has a request answers
-the request there is, as before, and leaves who asked for it as it was.
+`requested_via`; the subject stays the admin's. Such a request is an admin's
+request in every other way: it is approved at once, as any admin's is
+([approval](#approval)), and handing over a title that already has a request
+awaiting approval approves that request. `requestedFor` is an admin's alone:
+anyone else's is ignored, not refused, and an admin's that names nobody
+answers `400`. Asking again for a title that has a request answers the
+request there is, as before, and leaves who asked for it as it was.
 `PUT /api/wanted/{id}/requester` with the same body sets or corrects it on a
 request that is there — an admin's, `400` for no name, `404` for no such
 request; without `via` it names none. The log says which admin changed which
 request, never the name.
 
 The requests, what a request answers and a title's page carry them as
-`requestedByName` and `requestedVia`. An admin sees them on every request;
-anyone else only on a request of their own subject, never another person's
-name — acquire leaves it out of what it answers. The console shows them to
-an admin: **requested by** the name, when, and **via** where it came from.
+`requestedByName` and `requestedVia`, for an admin alone — on every request.
+Nobody else sees them, not even on a request of their own: an admin may have
+named another person on it, the one it was handed over for. acquire leaves
+them out of what it answers anyone else. The console shows them to an admin:
+**requested by** the name, when, and **via** where it came from.
 
 ## Episodes and movies acquire tracks
 
@@ -1312,8 +1322,8 @@ dev (every caller is treated as admin).
 | `GET` | `/readyz` | public | DB ping (503 when down) |
 | `GET` | `/api/config` | public | what the console reads: the admin role and the `autoGrab` flag — whether **find & grab** has a source and a client to work with, not the sweep's `search.autoGrab` |
 | `GET` | `/api/events` | any signed-in¹ | live stream: change pings + download telemetry |
-| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too); `requestedByName` and `requestedVia` for an admin on every request, for anyone else on their own alone ([who asked](#who-asked-for-a-request)) |
-| `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval), who asked for it left as it was. It keeps the token's name; an admin handing it over on someone's behalf sends `requestedFor: {name, via}` (`400` without a name), which is ignored for anyone else ([who asked](#who-asked-for-a-request)) |
+| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too); `requestedByName` and `requestedVia` for an admin alone ([who asked](#who-asked-for-a-request)) |
+| `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval), who asked for it left as it was. It keeps the token's name; an admin handing it over on someone's behalf sends `requestedFor: {name, via}` (`400` without a name), which is ignored for anyone else ([who asked](#who-asked-for-a-request)); a body of more than 64 KiB answers `413` |
 | `PUT` | `/api/wanted/{id}/requester` | **admin** | set or correct who asked for a request `{name, via}`, the subject staying: `400` for no name, `404` for no such request; answers the request |
 | `POST` | `/api/wanted/{id}/approve` · `/decline` | **admin** | approve a request that follows its title (what it follows is grabbed on its own as the policy allows; one declined before is followed again), or decline it (its follow ends), as it was when the admin decided: `{"from": "awaiting"}` — the default —, `declined` or `approved`; `409` for one that follows nothing, and for one decided otherwise meanwhile, saying what it is now |
 | `GET` | `/api/discover?q=` | any signed-in | TMDB search, flags in-library hits |
@@ -1522,7 +1532,8 @@ The views, in the navigation's groups.
   was opened from in its entry of the browser's history, so the browser's
   back and forward, and a reload, keep it; a page opened from a link or in a
   new tab goes back to the results. A page opened from another starts at its
-  top. **in acquire**
+  top; one gone back to comes back where it was left, once its details are
+  read again. **in acquire**
   says, from acquire's own records, what it holds or wants of the title: the
   request there is and its state (*awaiting* approval, *following*,
   *pending*, *fulfilled*, *declined* …), and of a title acquire tracks how
