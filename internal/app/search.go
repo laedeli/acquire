@@ -1126,7 +1126,9 @@ func (s *Service) GrabCandidate(ctx context.Context, wantedID string, c Candidat
 
 // GrabAdHoc grabs a release found in the manual search that no request covers
 // yet: it records the wanted item first, so the download still lands in the
-// catalog and the console can follow it like any other request.
+// catalog and the console can follow it like any other request. by is the
+// admin who grabs it: the request is theirs, by their subject and the name
+// their token gives, approved as an admin's own.
 //
 // A release that names episodes or seasons is no movie: it is grabbed for the
 // tracked series its name names, bound to the targets it holds, as a pick
@@ -1135,7 +1137,7 @@ func (s *Service) GrabCandidate(ctx context.Context, wantedID string, c Candidat
 // hand an episode to the catalog as a movie named after its show. So is one
 // that names no episode but a tracked series (its year too, when it gives
 // one): what it holds cannot be told.
-func (s *Service) GrabAdHoc(ctx context.Context, c Candidate, title string, sub string) error {
+func (s *Service) GrabAdHoc(ctx context.Context, c Candidate, title string, by Requester) error {
 	// Check the reference before creating a request that could not be grabbed.
 	probe := c
 	if err := s.resolveCandidate(&probe); err != nil {
@@ -1169,7 +1171,7 @@ func (s *Service) GrabAdHoc(ctx context.Context, c Candidate, title string, sub 
 	if title == "" {
 		title = c.Title
 	}
-	w, _, err := s.Request(ctx, store.Wanted{Title: title, MediaType: "movie"}, Requester{Sub: sub, Admin: true})
+	w, _, err := s.Request(ctx, store.Wanted{Title: title, MediaType: "movie"}, Requester{Sub: by.Sub, Name: by.Name, Admin: true})
 	if err != nil {
 		return err
 	}

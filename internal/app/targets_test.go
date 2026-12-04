@@ -793,7 +793,7 @@ func TestAnEpisodeFromTheManualSearchIsNoMovie(t *testing.T) {
 		var back Candidate
 		b, _ := json.Marshal(c)
 		_ = json.Unmarshal(b, &back)
-		err := r.svc.GrabAdHoc(ctx, back, "", "admin")
+		err := r.svc.GrabAdHoc(ctx, back, "", asAdmin("admin"))
 		switch {
 		case strings.HasPrefix(c.Title, "Show.Name"):
 			if err != nil {

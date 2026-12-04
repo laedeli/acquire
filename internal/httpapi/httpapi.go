@@ -482,7 +482,7 @@ func (s *Server) grabFound(w http.ResponseWriter, r *http.Request) {
 	if body.WantedID != "" {
 		err = s.svc.GrabCandidate(r.Context(), body.WantedID, body.Candidate)
 	} else {
-		err = s.svc.GrabAdHoc(r.Context(), body.Candidate, body.Title, subFrom(r.Context()))
+		err = s.svc.GrabAdHoc(r.Context(), body.Candidate, body.Title, s.requester(r.Context()))
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)

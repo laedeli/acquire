@@ -203,7 +203,8 @@ func TestAHandOverWhoseAnswerIsLostWaitsForItsEvents(t *testing.T) {
 }
 
 // A manual-search result of a tracked series that names no episode is
-// refused, not filed as a movie request; one naming another year is a movie.
+// refused, not filed as a movie request; one naming another year is a movie,
+// requested by the admin who grabbed it, by the name their token gives.
 func TestAManualResultOfATrackedSeriesWithoutAnEpisodeIsRefused(t *testing.T) {
 	r := newTargetRig(t, "Show.Name.1080p.WEB-DL.x265-G", "Show.Name.1987.1080p.BluRay.x264-G")
 	ctx := context.Background()
@@ -213,7 +214,7 @@ func TestAManualResultOfATrackedSeriesWithoutAnEpisodeIsRefused(t *testing.T) {
 		t.Fatalf("search: %+v %v", found, err)
 	}
 	for _, c := range found.Candidates {
-		err := r.svc.GrabAdHoc(ctx, c, "", "admin")
+		err := r.svc.GrabAdHoc(ctx, c, "", Requester{Sub: "admin", Name: "Ada Admin"})
 		switch c.Title {
 		case "Show.Name.1080p.WEB-DL.x265-G":
 			if err == nil || !strings.Contains(err.Error(), "names no episode") {
@@ -225,7 +226,7 @@ func TestAManualResultOfATrackedSeriesWithoutAnEpisodeIsRefused(t *testing.T) {
 			}
 		}
 	}
-	if ws, _ := r.svc.st.ListWanted(ctx); len(ws) != 1 || ws[0].MediaType != "movie" {
+	if ws, _ := r.svc.st.ListWanted(ctx); len(ws) != 1 || ws[0].MediaType != "movie" || ws[0].RequestedBy != "admin" || ws[0].RequestedByName != "Ada Admin" {
 		t.Errorf("requests: %+v", ws)
 	}
 }
