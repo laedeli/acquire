@@ -291,7 +291,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.12/acquire-0.6.12.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.13/acquire-0.6.13.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -732,6 +732,16 @@ signed-in person; TMDB's answers are kept for six hours.
 title TMDB has no poster of, and a cast member without a photo, show a
 stand-in that says so where an empty box was; a title's page keeps its way
 back at the top while it scrolls.
+
+**To 0.6.13.** Migration 030 runs at start: a request keeps who asked
+for it — the name the signed-in person's token gives, or the one an admin
+hands it over for (`requestedFor` on `POST /api/wanted`, and `PUT
+/api/wanted/{id}/requester` to set or correct it) — and where an admin handed
+it over from; requests from before name nobody. Only an admin sees these
+names. A request's body is now at most 64 KiB (413 beyond). A title's page
+shows the titles TMDB recommends with it and the ones it finds alike, from
+the same TMDB call, and its way back returns to the page or the results it
+was opened from, where they were left. Nothing to set.
 
 ### Moving an existing deployment to the chart
 
