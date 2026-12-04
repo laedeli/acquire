@@ -88,6 +88,12 @@ type Wanted struct {
 	Detail      string    `json:"detail"`
 	ItemID      string    `json:"itemId"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	// RequestedByName is who asked for it, by the name their token carried
+	// then or the name an admin handed it over for; RequestedVia where one an
+	// admin handed over came from. "" for none: a request from before, or
+	// one made without a token.
+	RequestedByName string `json:"requestedByName,omitempty"`
+	RequestedVia    string `json:"requestedVia,omitempty"`
 	// TitleID is the title the request follows (a series or a movie acquire
 	// tracks because it was asked for); "" when it follows none.
 	TitleID string `json:"titleId,omitempty"`
@@ -108,19 +114,26 @@ const (
 )
 
 const wantedCols = `id, tmdb_id, media_type, title, year, poster_url, requested_by, requested_at, status, detail, item_id, updated_at, title_id,
-	approval, decided_by, decided_at`
+	approval, decided_by, decided_at, requested_by_name, requested_via`
 
 func scanWanted(r interface{ Scan(...any) error }) (Wanted, error) {
 	var w Wanted
 	var tmdb, year *int64
+	var name, via *string
 	err := r.Scan(&w.ID, &tmdb, &w.MediaType, &w.Title, &year, &w.PosterURL,
 		&w.RequestedBy, &w.RequestedAt, &w.Status, &w.Detail, &w.ItemID, &w.UpdatedAt, &w.TitleID,
-		&w.Approval, &w.DecidedBy, &w.DecidedAt)
+		&w.Approval, &w.DecidedBy, &w.DecidedAt, &name, &via)
 	if tmdb != nil {
 		w.TMDBID = *tmdb
 	}
 	if year != nil {
 		w.Year = int(*year)
+	}
+	if name != nil {
+		w.RequestedByName = *name
+	}
+	if via != nil {
+		w.RequestedVia = *via
 	}
 	return w, err
 }
@@ -145,12 +158,12 @@ func (s *Store) CreateWanted(ctx context.Context, w Wanted) error {
 	}
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO wanted_items (id, tmdb_id, media_type, title, year, poster_url, requested_by, status, detail, title_id,
-		                          approval, decided_by, decided_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		                          approval, decided_by, decided_at, requested_by_name, requested_via)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),NULLIF($15,''))
 		ON CONFLICT (tmdb_id, (CASE WHEN media_type IN ('series', 'tv') THEN 'series' ELSE media_type END)) WHERE title_id <> ''
 		DO NOTHING`,
 		w.ID, tmdb, w.MediaType, w.Title, year, w.PosterURL, w.RequestedBy, status, w.Detail, w.TitleID,
-		w.Approval, w.DecidedBy, w.DecidedAt)
+		w.Approval, w.DecidedBy, w.DecidedAt, w.RequestedByName, w.RequestedVia)
 	if err != nil {
 		return err
 	}
@@ -199,6 +212,21 @@ func (s *Store) DecideWanted(ctx context.Context, id, from, approval, by string)
 		return err
 	}
 	return &DecidedError{Approval: w.Approval, By: w.DecidedBy}
+}
+
+// SetRequester records who asked for a request, by name, and where it came
+// from ("" for none), in place of what it said; ErrNotFound for no such
+// request. The subject that made it stays, and so does when it last changed.
+func (s *Store) SetRequester(ctx context.Context, id, name, via string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE wanted_items SET requested_by_name = NULLIF($2,''), requested_via = NULLIF($3,'') WHERE id = $1`, id, name, via)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // FindRequestFor returns the newest request for a TMDB id whose media type is
