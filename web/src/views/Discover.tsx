@@ -9,7 +9,7 @@ import { Button, Input, Text } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, DiscoverHit } from '../lib/api'
 import { lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
-import { TmdbNotice } from '../components/Bits'
+import { NoPicture, TmdbNotice } from '../components/Bits'
 
 export function Discover({
   api,
@@ -108,7 +108,11 @@ export function Discover({
           const requested = wasRequested(refOf(h))
           return (
             <div className="acq__card acq__card--opens" key={`${h.mediaType}-${h.tmdbId}`}>
-              {h.posterUrl ? <img src={h.posterUrl} alt="" loading="lazy" /> : <div className="acq__poster-blank" />}
+              {h.posterUrl ? (
+                <img src={h.posterUrl} alt="" loading="lazy" />
+              ) : (
+                <NoPicture of={h.mediaType === 'series' ? 'series' : 'movie'} className="acq__poster-blank" />
+              )}
               <div className="acq__card-body">
                 <a className="acq__mono acq__card-title acq__card-open" href={href(h)} onClick={(e) => open(e, h)}>
                   {h.title}

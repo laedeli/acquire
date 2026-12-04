@@ -110,6 +110,20 @@
   background: var(--surface-2);
 }
 
+/* In a picture's place when TMDB has none (NoPicture): the kind of picture
+   that is missing, quiet, in the middle of the box. div.: over the boxes' own
+   display: block, whichever comes later. */
+div.acq__no-picture {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  color: var(--fg-dim);
+  font-family: var(--ff-mono);
+  font-size: 12px;
+}
+
 .acq__card-body {
   padding: var(--s-2);
   display: grid;
@@ -168,6 +182,17 @@
   display: grid;
   gap: var(--s-5);
   min-width: 0;
+}
+
+/* The way back, held at the top of the scrolling content while the page
+   scrolls under it. */
+.acq-title__bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-block: calc(-1 * var(--s-2));
+  padding-block: var(--s-2);
+  background: var(--bg);
 }
 
 .acq-title__back {

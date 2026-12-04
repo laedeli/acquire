@@ -12,7 +12,7 @@ import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageSeason, type TitlePage, type TitlePart } from '../lib/api'
 import { markRequested, type TitleRef } from '../lib/discover'
 import { ago } from '../lib/format'
-import { ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
+import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
 
 export function Title({
   api,
@@ -90,10 +90,14 @@ export function Title({
     }
   }
 
+  // The way back stays in reach while the page scrolls: a bar held at the top
+  // of the box the layout scrolls the content in.
   const back = (
-    <Button className="acq-title__back" variant="ghost" size="sm" leading={<ArrowLeft size={15} />} onClick={onBack}>
-      {query.trim() ? `back to “${query.trim()}”` : 'back to discover'}
-    </Button>
+    <div className="acq-title__bar">
+      <Button className="acq-title__back" variant="ghost" size="sm" leading={<ArrowLeft size={15} />} onClick={onBack}>
+        {query.trim() ? `back to “${query.trim()}”` : 'back to discover'}
+      </Button>
+    </div>
   )
 
   if (error) {
@@ -149,7 +153,7 @@ export function Title({
           {p.posterUrl ? (
             <img className="acq-title__poster" src={p.posterUrl} alt={`poster of ${p.title}`} />
           ) : (
-            <div className="acq-title__poster" />
+            <NoPicture of={p.mediaType} className="acq-title__poster" />
           )}
           <div className="acq-title__intro">
             <div className="acq-title__kind">{p.mediaType}</div>
@@ -217,7 +221,7 @@ export function Title({
           <ul className="acq-title__cast" tabIndex={0} aria-labelledby="acq-title-cast">
             {p.cast.map((c, i) => (
               <li key={i}>
-                {c.profileUrl ? <img src={c.profileUrl} alt="" loading="lazy" /> : <div className="acq-title__face" />}
+                {c.profileUrl ? <img src={c.profileUrl} alt="" loading="lazy" /> : <NoPicture of="person" className="acq-title__face" />}
                 <span className="acq-title__name">{c.name}</span>
                 {c.character && <span className="acq-title__role">{c.character}</span>}
               </li>
@@ -459,7 +463,11 @@ function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
     )
   return (
     <li className="acq-title__season">
-      {s.posterUrl ? <img src={s.posterUrl} alt="" loading="lazy" /> : <div className="acq-title__season-blank" />}
+      {s.posterUrl ? (
+        <img src={s.posterUrl} alt="" loading="lazy" />
+      ) : (
+        <NoPicture of="series" className="acq-title__season-blank" words={false} />
+      )}
       <div className="acq-title__season-body">
         <div className="acq__mono acq-title__season-name">
           {s.special ? 'specials' : `season ${s.number}`}

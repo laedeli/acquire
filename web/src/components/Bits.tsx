@@ -1,6 +1,7 @@
-// Small shared pieces: the console's own progress bar, status tones and the
-// per-client health chips.
+// Small shared pieces: the console's own progress bar, status tones, a missing
+// picture's stand-in and the per-client health chips.
 import { Badge } from '@nalet/design-system'
+import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus, Download } from '../lib/api'
 import { bytes, eta, health, pct, speed } from '../lib/format'
 
@@ -40,6 +41,22 @@ export function StatusBadge({ status }: { status: string }) {
     <Badge tone={statusTone(status)} dot>
       {status}
     </Badge>
+  )
+}
+
+/**
+ * In a picture's place when TMDB has none: the box keeps the picture's size
+ * and shows what kind of picture is missing, so a title without a poster does
+ * not look like one that failed to load. The words are left out where the box
+ * is too small for them (a season's).
+ */
+export function NoPicture({ of, className, words = true }: { of: 'movie' | 'series' | 'person'; className: string; words?: boolean }) {
+  const Icon = of === 'person' ? User : of === 'series' ? Tv : Film
+  return (
+    <div className={`${className} acq__no-picture`} aria-hidden="true">
+      <Icon size={words ? 28 : 18} strokeWidth={1.5} />
+      {words && <span>{of === 'person' ? 'no photo' : 'no poster'}</span>}
+    </div>
   )
 }
 
