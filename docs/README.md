@@ -53,6 +53,7 @@ flowchart LR
 | **Understand the request → play lifecycle** and the acquire service | [The acquire service](./acquire.md) |
 | **Fill missing episodes**: grabs bound to episodes, what the library holds, the backlog sweep | [Episodes and movies acquire tracks](./acquire.md#episodes-and-movies-acquire-tracks) |
 | **Have a series' new episodes arrive by themselves**: a request that follows its title, its approval, TMDB read again, exact air times, the sources' newest releases, what is grabbed on its own | [A request that follows its title](./acquire.md#a-request-that-follows-its-title) |
+| **See who asked for a request**, or hand requests over from another request app on behalf of the people who asked there | [Who asked for a request](./acquire.md#who-asked-for-a-request) |
 | **Understand the download plane** (the gateway + its clients) | [Download gateway & clients](./download-gateway.md) |
 | **Add search sources and set up NZB-first auto-grab** | [Search sources & NZB-first](./indexers-and-nzb.md) |
 | **Install the addon on a platform** | [Deploying the addon](./deploying.md) |

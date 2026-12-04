@@ -142,6 +142,35 @@ announced meanwhile, its episodes — are not monitored any more. Followed
 again, they are monitored again, and the title is followed from its first
 request on, so what that follow added is still what was requested.
 
+### Who asked for a request
+
+A request keeps who asked for it: `requested_by`, the subject of the token
+that made it, and, by name, `requested_by_name` — the name the token carried
+then: its `name` claim, else `preferred_username`, else `email`, trimmed, its
+whitespace run together, its other control characters left out, 128
+characters at the most. A request made without a token (auth off for
+development) and every request from before this was kept name nobody.
+
+An admin script that hands requests over from another request app makes them
+with an admin's token, on behalf of the people who asked there: it names the
+person, and where the request came from, in `requestedFor` —
+`{"name": "…", "via": "…"}` on `POST /api/wanted`, cleaned as a token's name
+is, `via` 64 characters at the most —, kept as the request's name and
+`requested_via`; the subject stays the admin's. `requestedFor` is an admin's
+alone: anyone else's is ignored, not refused, and an admin's that names
+nobody answers `400`. Asking again for a title that has a request answers
+the request there is, as before, and leaves who asked for it as it was.
+`PUT /api/wanted/{id}/requester` with the same body sets or corrects it on a
+request that is there — an admin's, `400` for no name, `404` for no such
+request; without `via` it names none. The log says which admin changed which
+request, never the name.
+
+The requests, what a request answers and a title's page carry them as
+`requestedByName` and `requestedVia`. An admin sees them on every request;
+anyone else only on a request of their own subject, never another person's
+name — acquire leaves it out of what it answers. The console shows them to
+an admin: **requested by** the name, when, and **via** where it came from.
+
 ## Episodes and movies acquire tracks
 
 The titles acquire tracks — the series and movies a request follows
@@ -1283,11 +1312,12 @@ dev (every caller is treated as admin).
 | `GET` | `/readyz` | public | DB ping (503 when down) |
 | `GET` | `/api/config` | public | what the console reads: the admin role and the `autoGrab` flag — whether **find & grab** has a source and a client to work with, not the sweep's `search.autoGrab` |
 | `GET` | `/api/events` | any signed-in¹ | live stream: change pings + download telemetry |
-| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too) |
-| `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval) |
+| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too); `requestedByName` and `requestedVia` for an admin on every request, for anyone else on their own alone ([who asked](#who-asked-for-a-request)) |
+| `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval), who asked for it left as it was. It keeps the token's name; an admin handing it over on someone's behalf sends `requestedFor: {name, via}` (`400` without a name), which is ignored for anyone else ([who asked](#who-asked-for-a-request)) |
+| `PUT` | `/api/wanted/{id}/requester` | **admin** | set or correct who asked for a request `{name, via}`, the subject staying: `400` for no name, `404` for no such request; answers the request |
 | `POST` | `/api/wanted/{id}/approve` · `/decline` | **admin** | approve a request that follows its title (what it follows is grabbed on its own as the policy allows; one declined before is followed again), or decline it (its follow ends), as it was when the admin decided: `{"from": "awaiting"}` — the default —, `declined` or `approved`; `409` for one that follows nothing, and for one decided otherwise meanwhile, saying what it is now |
 | `GET` | `/api/discover?q=` | any signed-in | TMDB search, flags in-library hits |
-| `GET` | `/api/discover/movie/{tmdbId}` · `/api/discover/tv/{tmdbId}` | any signed-in | a title's page: TMDB's details of a movie or a series (one call each, kept six hours) — `title`, `originalTitle`, `year`, `overview`, `tagline`, `genres`, `runtime`, `releaseDate` or `firstAirDate`/`lastAirDate`, `status`, `certification`, `posterUrl`, `backdropUrl`, `voteAverage`, `cast` (ten: `name`, `character`, `profileUrl`), `directors` or `creators`, `networks`, `seasonCount`, `episodeCount`, `trailerKey`, and a series' `seasons` (`number`, `name`, `episodeCount`, `airDate`, `posterUrl`, `special`, and `acquire`: its targets — `episodes`, `held`, `playable`, `onTheWay`, `missing`, `failed`, `unaired` — or `null`) — with `inLibrary`/`libraryState` as a discovery hit carries them, `canRequest` (the user role or an admin, and a title the library does not hold), `request` (the request there is: `id`, `status`, `detail`, `approval`, `requestedAt`, `mine`; `null` for none) and `acquire` (`tracked`; of a tracked title `monitored`, `followed`, `holdingsKnown`, `heldForApproval`, the totals of its targets, `next` and a movie's `movie` target); `404` for a title TMDB does not know, `502` when TMDB fails, `503` without a TMDB key — see [the console](#the-console) |
+| `GET` | `/api/discover/movie/{tmdbId}` · `/api/discover/tv/{tmdbId}` | any signed-in | a title's page: TMDB's details of a movie or a series (one call each, kept six hours) — `title`, `originalTitle`, `year`, `overview`, `tagline`, `genres`, `runtime`, `releaseDate` or `firstAirDate`/`lastAirDate`, `status`, `certification`, `posterUrl`, `backdropUrl`, `voteAverage`, `cast` (ten: `name`, `character`, `profileUrl`), `directors` or `creators`, `networks`, `seasonCount`, `episodeCount`, `trailerKey`, `recommendations` and `similar` (TMDB's, in the same call: twenty each at the most — `tmdbId`, `mediaType`, `title`, `year`, `posterUrl`, `""` for none —, an empty list for none), and a series' `seasons` (`number`, `name`, `episodeCount`, `airDate`, `posterUrl`, `special`, and `acquire`: its targets — `episodes`, `held`, `playable`, `onTheWay`, `missing`, `failed`, `unaired` — or `null`) — with `inLibrary`/`libraryState` as a discovery hit carries them, `canRequest` (the user role or an admin, and a title the library does not hold), `request` (the request there is: `id`, `status`, `detail`, `approval`, `requestedAt`, `mine`, and `requestedByName`, `requestedVia` as `GET /api/wanted` has them; `null` for none) and `acquire` (`tracked`; of a tracked title `monitored`, `followed`, `holdingsKnown`, `heldForApproval`, the totals of its targets, `next` and a movie's `movie` target); `404` for a title TMDB does not know, `502` when TMDB fails, `503` without a TMDB key — see [the console](#the-console) |
 | `GET` | `/api/status?tmdbId=` | any signed-in | the newest request for a TMDB id `{status, state, detail, approval, id}`: `status` in the five words of a request before it could follow a title — `pending` (waiting, awaiting approval, following a series with nothing on the way), `downloading` (a series with episodes on the way too), `packaging`, `fulfilled`, `failed` (declined too) — for a client that knows those alone; `state` as it reads now (`following`, `waiting`, `awaiting`, `declined` …). No client of the platform reads it at present |
 | `POST` | `/api/wanted/{id}/grab` | **admin** | hand a magnet/URL to a client (a request that follows its movie: as a grab of the movie's target) |
 | `POST` | `/api/wanted/{id}/autograb` | **admin** | search the sources + grab the best release (a request that follows its movie: its target's typed search and grab; a series request: refused, its episodes are grabbed one by one) |
@@ -1356,7 +1386,7 @@ write is recorded in `settings_audit` without its values. See
 | Role (default) | Env | Can |
 |---|---|---|
 | `zaentrum-user` | `ACQUIRE_USER_ROLE` | request titles — awaiting an admin's approval unless `requests.autoApprove` |
-| `zaentrum-admin` | `ACQUIRE_ADMIN_ROLE` | request (approved at once) **+** approve, decline, grab, auto-grab, remove, search, configure |
+| `zaentrum-admin` | `ACQUIRE_ADMIN_ROLE` | request (approved at once, and on someone's behalf) **+** approve, decline, grab, auto-grab, remove, search, configure, see and set who asked for a request |
 
 ## The console
 
@@ -1423,7 +1453,10 @@ The views, in the navigation's groups.
   until then —; a declined one is *declined*. Under each, a line says how it
   is grabbed: on its own, or by an admin on its row or in the missing view,
   and why — grabbing on its own off in settings, a movie in cinemas only, an
-  anime or a daily show. Admin actions per row:
+  anime or a daily show. Under its title, when it was requested — for an
+  admin, by whom (**requested by** the name) and, of one handed over on
+  someone's behalf, **via** where it came from ([who
+  asked](#who-asked-for-a-request)). Admin actions per row:
   **approve** and **decline** (a request awaiting approval; **approve** a
   declined one), **find & grab** (automatic pick), **releases** (interactive
   search — see below), **magnet** (paste a magnet/`.torrent` URL) — none for
@@ -1478,8 +1511,18 @@ The views, in the navigation's groups.
   a narrow column), the title and year, a line of facts — length (of a series
   an episode's), seasons and episodes, genres, TMDB's rating, status and the
   certification of the language's country —, the tagline and overview, the
-  seasons, the cast (ten, a row that scrolls sideways), who directed or
-  created it, and a trailer that opens YouTube in a new tab. **in acquire**
+  seasons, the cast (ten, a row that scrolls sideways), the titles TMDB
+  recommends with it and the ones it finds alike (**recommended** and
+  **similar**, twenty each at the most, rows that scroll sideways too; a row
+  with none is left out), who directed or created it, and a trailer that
+  opens YouTube in a new tab. A recommended or similar title opens its own
+  page, carrying the same search, and that page's **back** goes to the page
+  it was opened from, saying its name — page by page back to the results,
+  where **back** says the search (or discover). Each page records where it
+  was opened from in its entry of the browser's history, so the browser's
+  back and forward, and a reload, keep it; a page opened from a link or in a
+  new tab goes back to the results. A page opened from another starts at its
+  top. **in acquire**
   says, from acquire's own records, what it holds or wants of the title: the
   request there is and its state (*awaiting* approval, *following*,
   *pending*, *fulfilled*, *declined* …), and of a title acquire tracks how
@@ -1489,10 +1532,12 @@ The views, in the navigation's groups.
   Specials are listed only once some of them aired, and only as TMDB's:
   acquire does not track them. The request action is the card's — the same
   call, the user role or an admin, and *in library* for a title the catalog
-  holds —, and once a request exists its state stands in the button's place.
-  TMDB is asked once per title in six hours, whoever opens it; acquire's
-  state is read on every visit. TMDB's notice stands under the results and
-  on every page.
+  holds —, and once a request exists its state stands in the button's place,
+  with when it was asked for — for an admin, by whom and via where ([who
+  asked](#who-asked-for-a-request)). TMDB is asked once per title in six
+  hours, whoever opens it, its recommended and similar titles in the same
+  call; acquire's state is read on every visit. TMDB's notice stands under
+  the results and on every page.
 
 **setup**, for admins:
 
@@ -1534,8 +1579,12 @@ any other write is accepted and changes nothing, and the live stream stays
 silent. A view opens by its address (`/shell.html#/missing`); discover's
 results by their search (`#/discover?q=quiet`), each card opening an invented
 title's page — `#/discover/movie/1020` a movie, `#/discover/tv/1022` a series
-acquire follows, `#/discover/tv/1021` one the library holds, `404` and `502`
-for the errors —, with pictures drawn in the page. `?admin=0` is someone who is
+acquire follows, handed over for someone by an admin script,
+`#/discover/tv/1021` one the library holds, `404` and `502` for the errors —,
+with pictures drawn in the page; each page recommends the search's other
+titles of its kind and finds the others alike, opening their pages. The
+invented requests name who asked for them, some handed over from another
+request app. `?admin=0` is someone who is
 not an admin; `?config=slow` hands the console its role two seconds late and
 `?config=fail` never; `?subtitles=off` (or `calm`, `unset`, `error`) gives
 the subtitles view another of the libraries below; `?host=height` and
@@ -1582,7 +1631,9 @@ acquire owns a small Postgres schema (applied on boot, idempotent):
 `year`, `poster_url`, `requested_by` (Keycloak sub), `requested_at`, `status`,
 `detail` (last status message), `item_id` (catalog id once created), `updated_at`,
 and `title_id`, the title the request follows (`''` for one that follows none) —
-one per TMDB id and kind of title (`wanted_follow_uq`).
+one per TMDB id and kind of title (`wanted_follow_uq`); `requested_by_name` and
+`requested_via`, who asked for it by name and where one an admin handed over
+came from (NULL for none, [who asked](#who-asked-for-a-request)).
 
 **`grabs`** — `wanted_id` (FK, cascade), `adapter` (the client id),
 `client_job_id`, `source` (the link with its credentials removed), plus the
