@@ -86,9 +86,12 @@ const (
 
 // CleanName is a requester's name as a request keeps it, and CleanVia where
 // a request came from: whitespace run together into single spaces, other
-// control characters left out, trimmed, and cut to requesterNameMax and
-// requesterViaMax characters. Both come from outside — a token's claims, an
-// admin script — and are shown in the console as they are.
+// control characters and the invisible format characters left out — the
+// marks that turn text right to left, zero-width spaces and joiners, a byte
+// order mark —, trimmed, and cut to requesterNameMax and requesterViaMax
+// characters. Both come from outside — a token's claims, an admin script —
+// and are shown in the console as they are: a name of nothing visible is
+// none, and none can turn the text around it.
 func CleanName(s string) string { return cleanText(s, requesterNameMax) }
 
 func CleanVia(s string) string { return cleanText(s, requesterViaMax) }
@@ -100,7 +103,7 @@ func cleanText(s string, most int) string {
 		switch {
 		case unicode.IsSpace(r):
 			space = true
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
 		default:
 			if space && b.Len() > 0 {
 				b.WriteByte(' ')
@@ -409,11 +412,12 @@ type RequestView struct {
 	AutoGrabAired *bool           `json:"autoGrabAired,omitempty"`
 }
 
-// SeenBy is a request as someone may see it: an admin sees who asked for
-// every request, by name, and where it came from; anyone else only on a
-// request of their own (their subject's), and never another person's name.
+// SeenBy is a request as someone may see it: who asked for it, by name, and
+// where it came from are an admin's to see alone. Not even the subject that
+// made a request sees them: an admin may name another person on it — the one
+// it was handed over for (SetRequester) —, whose name is not theirs to see.
 func (v RequestView) SeenBy(by Requester) RequestView {
-	if !by.Admin && (by.Sub == "" || v.RequestedBy != by.Sub) {
+	if !by.Admin {
 		v.RequestedByName, v.RequestedVia = "", ""
 	}
 	return v

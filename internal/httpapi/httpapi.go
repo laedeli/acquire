@@ -576,6 +576,10 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": action})
 }
 
+// maxWantedBody bounds a request's body: a title and a few words of it, at
+// most a poster's address and whom an admin asks for.
+const maxWantedBody = 64 << 10
+
 // requester is who makes a call: their subject, whether they are an admin,
 // and their name as their token gives it.
 func (s *Server) requester(ctx context.Context) app.Requester {
@@ -619,7 +623,13 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 		store.Wanted
 		RequestedFor *app.OnBehalf `json:"requestedFor"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Title) == "" {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWantedBody)).Decode(&in)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		http.Error(w, "a request is larger than 64 KiB", http.StatusRequestEntityTooLarge)
+		return
+	case err != nil || strings.TrimSpace(in.Title) == "":
 		http.Error(w, "title is required", http.StatusBadRequest)
 		return
 	}

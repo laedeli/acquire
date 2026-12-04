@@ -20,7 +20,9 @@ import (
 
 // The name a request keeps is the token's name, else its preferred username,
 // else its email — each trimmed, its whitespace run together, its other
-// control characters left out, and cut to 128 characters; none without any.
+// control characters and the invisible format characters left out, and cut
+// to 128 characters; none without any. A name of nothing visible is none, and
+// a mark that turns text right to left is left out.
 func TestTheNameATokenGives(t *testing.T) {
 	long := strings.Repeat("é", 130)
 	for _, c := range []struct {
@@ -35,6 +37,10 @@ func TestTheNameATokenGives(t *testing.T) {
 		{"\u0000\u0007", "", "ben@example.org", "ben@example.org"},
 		{long, "", "", strings.Repeat("é", 128)},
 		{strings.Repeat("a", 127) + " b", "", "", strings.Repeat("a", 127)},
+		{"\u202e\u200b\ufeff\u2066", "\u200d", "", ""},
+		{"\u200b\u200f", "cleo", "", "cleo"},
+		{"\u202eevil\u202c", "", "", "evil"},
+		{"\u2066Ada\u2069 \u200dExample\u00ad", "", "", "Ada Example"},
 	} {
 		if got := nameOf(c.name, c.username, c.email); got != c.want {
 			t.Errorf("nameOf(%q, %q, %q) = %q, want %q", c.name, c.username, c.email, got, c.want)
@@ -93,9 +99,9 @@ func names(t *testing.T, w *httptest.ResponseRecorder) map[string]string {
 
 // A request keeps who asked for it: the name the token gives, or — an
 // admin's alone — the person's it was handed over for, with where it came
-// from. Asking again keeps the first. An admin sees every name, anyone else
-// their own, never another person's: on the list, on what a request answers
-// and on a title's page.
+// from. Asking again keeps the first. Only an admin sees a name — not even
+// the person whose request it is, on which an admin may have named another
+// —: on the list, on what a request answers and on a title's page.
 func TestWhoAskedForARequestAndWhoSeesIt(t *testing.T) {
 	_, st := testServer(t)
 	s := detailsServer(newFakeTMDB(t), fakeV4, "", st)
@@ -111,20 +117,32 @@ func TestWhoAskedForARequestAndWhoSeesIt(t *testing.T) {
 		handed["requestedBy"] != "sub-admin" {
 		t.Fatalf("handed over -> %d %s", w.Code, w.Body.String())
 	}
-	// requestedFor names nobody: refused, for an admin.
-	if w := asPerson(s.createWanted, http.MethodPost, "/api/wanted", `{"tmdbId":990201,"mediaType":"movie","title":"Example Held Film","requestedFor":{"name":" \u0007","via":"x"}}`,
-		"sub-admin", "Ada Admin", admin); w.Code != http.StatusBadRequest {
-		t.Errorf("requestedFor without a name -> %d %s", w.Code, w.Body.String())
+	// requestedFor names nobody, or nothing visible: refused, for an admin.
+	for _, name := range []string{" \u0007", "\u202e\u200b\ufeff"} {
+		if w := asPerson(s.createWanted, http.MethodPost, "/api/wanted",
+			`{"tmdbId":990201,"mediaType":"movie","title":"Example Held Film","requestedFor":{"name":"`+name+`","via":"x"}}`,
+			"sub-admin", "Ada Admin", admin); w.Code != http.StatusBadRequest {
+			t.Errorf("requestedFor named %q -> %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	// A body larger than a request can be is refused as such.
+	big := `{"title":"Example Held Film","overview":"` + strings.Repeat("x", 70<<10) + `"}`
+	if w := asPerson(s.createWanted, http.MethodPost, "/api/wanted", big, "sub-admin", "Ada Admin", admin); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body of 70 KiB -> %d %s", w.Code, w.Body.String())
 	}
 
-	// A user's request keeps the token's name; requestedFor is not theirs to
-	// send, and is ignored — not refused.
+	// A user's request keeps the token's name — which the user's answer does
+	// not say; requestedFor is not theirs to send, and is ignored — not
+	// refused.
 	w = asPerson(s.createWanted, http.MethodPost, "/api/wanted",
 		`{"tmdbId":990200,"mediaType":"movie","title":"Example Lantern Film","requestedByName":"Someone Else","requestedVia":"forged","requestedFor":{"name":"Someone Else","via":"forged"}}`,
 		"sub-uma", "Uma User", user)
 	own := object(t, w)
-	if w.Code != http.StatusCreated || own["requestedByName"] != "Uma User" || own["requestedVia"] != nil || own["requestedBy"] != "sub-uma" {
+	if w.Code != http.StatusCreated || own["requestedByName"] != nil || own["requestedVia"] != nil || own["requestedBy"] != "sub-uma" {
 		t.Fatalf("a user's request -> %d %s", w.Code, w.Body.String())
+	}
+	if got, _ := st.GetWanted(ctx, own["id"].(string)); got.RequestedByName != "Uma User" || got.RequestedVia != "" {
+		t.Errorf("a user's request, stored: %+v", got)
 	}
 	// No token, no name: auth off for development.
 	if w, plain := call(t, s.Handler(), http.MethodPost, "/api/wanted", `{"mediaType":"movie","title":"Example Plain Film"}`); w.Code != http.StatusCreated ||
@@ -162,11 +180,8 @@ func TestWhoAskedForARequestAndWhoSeesIt(t *testing.T) {
 		"no role at all": list("sub-wes", "", nil),
 	} {
 		want := map[string]string{"Example Harbour Show": "|", "Example Lantern Film": "|", "Example Plain Film": "|"}
-		switch who {
-		case "an admin":
+		if who == "an admin" {
 			want = all
-		case "the user":
-			want["Example Lantern Film"] = "Uma User|"
 		}
 		for title, w := range want {
 			if got[title] != w {
@@ -188,11 +203,27 @@ func TestWhoAskedForARequestAndWhoSeesIt(t *testing.T) {
 	if r := page(s.discoverSeries, "990300", "sub-uma", "Uma User", user); r["requestedByName"] != nil || r["requestedVia"] != nil || r["mine"] != false {
 		t.Errorf("a user's title page of another's request: %v", r)
 	}
-	if r := page(s.discoverMovie, "990200", "sub-uma", "Uma User", user); r["requestedByName"] != "Uma User" || r["mine"] != true {
+	if r := page(s.discoverMovie, "990200", "sub-uma", "Uma User", user); r["requestedByName"] != nil || r["mine"] != true {
 		t.Errorf("a user's title page of their own request: %v", r)
 	}
 	if r := page(s.discoverMovie, "990200", "sub-vic", "Vic User", user); r["requestedByName"] != nil {
 		t.Errorf("another user's title page: %v", r)
+	}
+
+	// An admin names another person on the user's own request: the user does
+	// not see that name, on the list or on the title's page; an admin does.
+	if w := asPerson(s.setRequester, http.MethodPut, "/", `{"name":"Pat Other","via":"an admin script"}`, "sub-admin", "Ada Admin", admin,
+		"id", own["id"].(string)); w.Code != http.StatusOK {
+		t.Fatalf("PUT requester -> %d %s", w.Code, w.Body.String())
+	}
+	if got := list("sub-uma", "Uma User", user)["Example Lantern Film"]; got != "|" {
+		t.Errorf("the user sees %q on their own request", got)
+	}
+	if r := page(s.discoverMovie, "990200", "sub-uma", "Uma User", user); r["requestedByName"] != nil || r["requestedVia"] != nil {
+		t.Errorf("the user's title page after another was named on it: %v", r)
+	}
+	if got := list("sub-admin", "Ada Admin", admin)["Example Lantern Film"]; got != "Pat Other|an admin script" {
+		t.Errorf("an admin sees %q", got)
 	}
 }
 
@@ -212,7 +243,7 @@ func TestSettingWhoAskedForARequest(t *testing.T) {
 	if w := put("w_handed", `{"name":"Eve Example"}`, "sub-uma", "zaentrum-user"); w.Code != http.StatusForbidden {
 		t.Errorf("a user -> %d", w.Code)
 	}
-	for _, body := range []string{`{"name":""}`, `{"name":"  \u0000 "}`, `{"via":"another request app"}`, ``, `{"name":7}`} {
+	for _, body := range []string{`{"name":""}`, `{"name":"  \u0000 "}`, `{"name":"\u202e\u200b\ufeff"}`, `{"via":"another request app"}`, ``, `{"name":7}`} {
 		if w := put("w_handed", body, "sub-admin", "zaentrum-admin"); w.Code != http.StatusBadRequest {
 			t.Errorf("%s -> %d %s, want 400", body, w.Code, w.Body.String())
 		}

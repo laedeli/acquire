@@ -67,9 +67,9 @@ type PageSeason struct {
 // PageRequest is the request there is for a title, as the requests view
 // reads it now: its status (awaiting, following, waiting, pending,
 // downloading, packaging, fulfilled, failed, declined), its detail, the
-// admin's word on it, whether this person asked for it, and who asked for it
-// by name and where it came from, as the requests view shows them to this
-// person (RequestView.SeenBy).
+// admin's word on it, whether this person asked for it, and — for an admin
+// alone (RequestView.SeenBy) — who asked for it by name and where it came
+// from.
 type PageRequest struct {
 	ID          string    `json:"id"`
 	Status      string    `json:"status"`
@@ -77,7 +77,7 @@ type PageRequest struct {
 	Approval    string    `json:"approval,omitempty"`
 	RequestedAt time.Time `json:"requestedAt"`
 	Mine        bool      `json:"mine"`
-	// "" for none, or none this person may see.
+	// "" for none, and for anyone who is not an admin.
 	RequestedByName string `json:"requestedByName,omitempty"`
 	RequestedVia    string `json:"requestedVia,omitempty"`
 }

@@ -8,20 +8,25 @@ import (
 )
 
 // A requester's name and where a request came from are kept as text a row
-// shows: whitespace run together, other control characters left out,
-// trimmed, and cut to 128 and 64 characters, counted as characters.
+// shows: whitespace run together, other control characters and the invisible
+// format characters left out — a name of nothing visible is none, and none
+// turns the text around it —, trimmed, and cut to 128 and 64 characters,
+// counted as characters.
 func TestARequestersNameAsItIsKept(t *testing.T) {
 	for in, want := range map[string]string{
-		"Ada Example":                 "Ada Example",
-		"  Ada \r\n\t  Example  ":     "Ada Example",
-		"Ada\u0000\u0007\u007f\u0085": "Ada",
-		"\u001b[2JAda":                "[2JAda",
-		"Zoë Ünlü 李":                  "Zoë Ünlü 李",
-		"\u2028Ada\u00a0Example":      "Ada Example",
-		"":                            "",
-		" \t\u0000 ":                  "",
-		strings.Repeat("ß", 200):      strings.Repeat("ß", requesterNameMax),
-		"bad \xff byte":               "bad \ufffd byte",
+		"Ada Example":                    "Ada Example",
+		"  Ada \r\n\t  Example  ":        "Ada Example",
+		"Ada\u0000\u0007\u007f\u0085":    "Ada",
+		"\u001b[2JAda":                   "[2JAda",
+		"Zoë Ünlü 李":                     "Zoë Ünlü 李",
+		"\u2028Ada\u00a0Example":         "Ada Example",
+		"":                               "",
+		" \t\u0000 ":                     "",
+		strings.Repeat("ß", 200):         strings.Repeat("ß", requesterNameMax),
+		"bad \xff byte":                  "bad \ufffd byte",
+		"\u202e\u200b\u200c\u200f\ufeff": "",
+		"\u202eevil\u202c":               "evil",
+		"\u2066Ada\u2069 Ex\u00adample":  "Ada Example",
 	} {
 		if got := CleanName(in); got != want {
 			t.Errorf("CleanName(%q) = %q, want %q", in, got, want)
@@ -52,9 +57,9 @@ func TestOnlyAnAdminAsksOnSomeonesBehalf(t *testing.T) {
 	}
 }
 
-// An admin sees who asked for every request; anyone else on their own
-// alone; nobody signed in without a subject sees a name of a request without
-// one.
+// An admin sees who asked for every request; nobody else sees it, not on a
+// request of their own subject either: an admin may name another person on
+// it.
 func TestWhoSeesWhoAskedForARequest(t *testing.T) {
 	v := RequestView{Wanted: store.Wanted{ID: "w1", RequestedBy: "sub-uma", RequestedByName: "Uma User", RequestedVia: "another request app"}}
 	for _, c := range []struct {
@@ -63,7 +68,7 @@ func TestWhoSeesWhoAskedForARequest(t *testing.T) {
 	}{
 		{Requester{Sub: "sub-admin", Admin: true}, true},
 		{Requester{Admin: true}, true},
-		{Requester{Sub: "sub-uma"}, true},
+		{Requester{Sub: "sub-uma"}, false},
 		{Requester{Sub: "sub-vic"}, false},
 		{Requester{}, false},
 	} {
