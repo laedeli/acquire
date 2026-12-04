@@ -2,7 +2,7 @@
 // what a title's page says, with pictures drawn here — posters, backdrops,
 // faces — so nothing is fetched and nothing shown is anyone's. Every title,
 // person, network and line is invented.
-import type { DiscoverHit, PageRequest, PageSeason, TitlePage, TitlePart, TitleState } from '../src/lib/api'
+import type { DiscoverHit, PageRequest, PageSeason, RelatedTitle, TitlePage, TitlePart, TitleState } from '../src/lib/api'
 
 const svg = (w: number, h: number, body: string) =>
   'data:image/svg+xml;charset=utf-8,' +
@@ -91,9 +91,16 @@ const requestedTitle = (titleId: string, r: PageRequest): TitleState => {
   return { ...untracked, tracked: true, titleId, monitored: approved, followed: approved, heldForApproval: !approved }
 }
 
+/** The search's other hits as a title's page points to them, each opening its own page here. */
+const relatedOf = (hits: DiscoverHit[]): RelatedTitle[] =>
+  hits.map((h) => ({ tmdbId: h.tmdbId, mediaType: h.mediaType === 'movie' ? 'movie' : 'series', title: h.title, year: h.year, posterUrl: h.posterUrl }))
+
 /**
  * A title's page for a search's hit (its place in the results says what
  * acquire holds of it), or for an id no search found: a title of its own.
+ * It recommends the search's other titles of its kind, and finds every other
+ * one alike, the last first — one of them without a poster; the hit without
+ * a backdrop finds none alike, so that row is not drawn.
  */
 export function titlePage(
   kind: 'movie' | 'tv',
@@ -106,6 +113,7 @@ export function titlePage(
   const title = hit?.title ?? (kind === 'movie' ? 'The Paper Lantern' : 'Signal Assembly')
   const year = hit?.year ?? 2024
   const hue = hueOf(id)
+  const others = hits.filter((h) => !(h.tmdbId === id && (h.mediaType === 'movie') === (kind === 'movie')))
   const cast = Array.from({ length: kind === 'movie' ? 10 : 8 }, (_, n) => ({
     name: person(id + n),
     character: ROLES[(id + n) % ROLES.length],
@@ -121,6 +129,8 @@ export function titlePage(
     voteAverage: 5.8 + ((id % 30) / 10),
     voteCount: 120 + (id % 900),
     cast,
+    recommendations: relatedOf(others.filter((h) => (h.mediaType === 'movie') === (kind === 'movie'))),
+    similar: i === 4 ? [] : relatedOf(others.slice().reverse()),
     inLibrary: hit?.inLibrary ?? false,
     libraryState: hit?.inLibrary ? 'in-library' : 'not-in-library',
     canRequest: !(hit?.inLibrary ?? false),
