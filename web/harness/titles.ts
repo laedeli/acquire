@@ -195,6 +195,8 @@ export function titlePage(
     (following
       ? {
           id: `request-${id}`, status: 'following', approval: 'approved', mine: false,
+          // handed over by an admin script for someone who asked in another request app
+          requestedByName: 'Orla Stubbins', requestedVia: 'another request app',
           detail: '34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ' +
             new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10),
           requestedAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),

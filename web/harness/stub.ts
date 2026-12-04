@@ -33,6 +33,8 @@ export function stubToken(admin: boolean): string {
 }
 
 const NOW = Math.floor(Date.now() / 3600_000) * 3600_000
+/** The people who asked for the requests, all invented; the signed-in person asks as the first. */
+const ASKERS = ['Pim Placeholm', 'Mira Samplewood', 'Jarno Fictorius', 'Ines Draftley', 'Kira Mockridge', 'Lio Examplar']
 const HOUR = 3600_000
 const DAY = 24 * HOUR
 const iso = (t: number) => new Date(t).toISOString()
@@ -44,7 +46,7 @@ const MOVIES = backlog.rows.filter((r) => r.kind === 'movie').map((r) => r.title
 function wanted(): Wanted[] {
   const base = (i: number, title: string, mediaType: string, status: string, detail: string, more: Partial<Wanted> = {}): Wanted => ({
     id: `request-${i}`, tmdbId: 9000 + i, mediaType, title, year: 2015 + (i % 11), posterUrl: '', requestedBy: 'someone',
-    requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...more,
+    requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...asked(i), ...more,
   })
   const series = (held: number, episodes: number, more: Partial<NonNullable<Wanted['progress']>> = {}): Wanted['progress'] => ({
     kind: 'series', running: true, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes, held, playable: held,
@@ -55,6 +57,9 @@ function wanted(): Wanted[] {
     kind: 'movie', running: false, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes: 0, held: 0, playable: 0,
     onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state, ...more },
   })
+  // who asked: someone signed in here, someone an admin script handed over from another request app, nobody (a request from before)
+  const asked = (i: number): Partial<Wanted> =>
+    i % 5 === 0 ? {} : i % 2 === 0 ? { requestedByName: ASKERS[i % ASKERS.length], requestedVia: 'another request app' } : { requestedByName: ASKERS[i % ASKERS.length] }
   const out: Wanted[] = [
     base(1, SERIES[3].title, 'series', 'awaiting', 'awaits an admin’s approval · nothing of it is searched or grabbed until then', {
       titleId: SERIES[3].titleId, approval: 'awaiting', progress: series(0, 16, { onTheWay: 0, missing: 14 }),
@@ -286,8 +291,11 @@ export function stubFetch(base: string, options: StubOptions = {}) {
             ? 'reading its episodes from TMDB'
             : 'reading its release dates from TMDB'
       const id = `request-${sent.tmdbId}`
-      requests.set(`${series ? 'tv' : 'movie'}-${sent.tmdbId}`, { id, status, detail, approval, requestedAt: at, mine: true })
-      return { ...sent, id, mediaType: series ? 'series' : 'movie', requestedBy: 'someone', requestedAt: at, status, detail, itemId: '', updatedAt: at, approval }
+      requests.set(`${series ? 'tv' : 'movie'}-${sent.tmdbId}`, { id, status, detail, approval, requestedAt: at, mine: true, requestedByName: ASKERS[0] })
+      return {
+        ...sent, id, mediaType: series ? 'series' : 'movie', requestedBy: 'someone', requestedByName: ASKERS[0], requestedAt: at, status, detail,
+        itemId: '', updatedAt: at, approval,
+      }
     },
     'POST subtitles/find': (sent: { keys: SubtitleKey[] }) => api.findSubtitles(sent.keys),
     'PUT settings/search': (sent: object) => saved(api.searchSettings(), sent),
