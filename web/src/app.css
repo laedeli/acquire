@@ -386,7 +386,10 @@ div.acq__no-picture {
   min-width: 0;
 }
 
-.acq-title__cast {
+/* The cast, and the titles a page points to (recommended, similar): rows
+   that scroll sideways. */
+.acq-title__cast,
+.acq-title__related {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 112px;
@@ -397,19 +400,57 @@ div.acq__no-picture {
   list-style: none;
 }
 
-.acq-title__cast:focus-visible {
+.acq-title__cast:focus-visible,
+.acq-title__related:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 .acq-title__cast img,
-.acq-title__face {
+.acq-title__face,
+.acq-title__related img,
+.acq-title__related-blank {
   display: block;
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
   border: 1px solid var(--border);
   background: var(--surface-2);
+}
+
+/* A related title's card is the link to its page: its poster marks the
+   pointer over it as a discovery card's border does, and keyboard focus is
+   drawn inside the card, where the row's scrolling does not cut it off. */
+.acq-title__related-card {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.acq-title__related-card:hover img,
+.acq-title__related-card:hover .acq-title__related-blank {
+  border-color: var(--cloud-blue);
+}
+
+.acq-title__related-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.acq-title__related-name {
+  display: -webkit-box;
+  margin-top: var(--s-1);
+  overflow: hidden;
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.acq-title__related-sub {
+  display: block;
+  color: var(--fg-dim);
+  font-family: var(--ff-mono);
+  font-size: 11px;
 }
 
 .acq-title__name {

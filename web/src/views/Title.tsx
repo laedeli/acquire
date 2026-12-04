@@ -1,16 +1,19 @@
 // A title's page, opened from a discovery card: what TMDB says of a movie or a
-// series — its backdrop, poster, facts, overview, seasons, cast and trailer —
-// and what acquire holds or wants of it: the request there is, and what the
-// library holds of it as acquire's targets say, season by season for a
-// series. The request action is the card's: the same call and the same rule,
-// and once a request exists its state in the button's place. Its address is
+// series — its backdrop, poster, facts, overview, seasons, cast, the titles
+// TMDB recommends with it and finds alike, and its trailer — and what acquire
+// holds or wants of it: the request there is, and what the library holds of
+// it as acquire's targets say, season by season for a series. The request
+// action is the card's: the same call and the same rule, and once a request
+// exists its state in the button's place. Its address is
 // #/discover/movie/<id> or #/discover/tv/<id>, carrying the search it came
-// from, to which it goes back.
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+// from. A recommended or similar title opens its own page, carrying the same
+// search; each page goes back to where it was opened from — the page before
+// it, or the list.
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type BadgeTone } from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
-import { ApiError, type Api, type PageSeason, type TitlePage, type TitlePart } from '../lib/api'
-import { markRequested, type TitleRef } from '../lib/discover'
+import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart } from '../lib/api'
+import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
 import { ago } from '../lib/format'
 import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
 
@@ -18,15 +21,21 @@ export function Title({
   api,
   at,
   query,
+  from,
   onBack,
+  onOpen,
   onNavigate,
   refresh,
 }: {
   api: Api
   at: TitleRef
-  /** The search the page was opened from, which "back" returns to. */
+  /** The search the page was opened from, which the list it goes back to shows. */
   query: string
+  /** Where the page was opened from: "back" goes there, and says so; null goes to the list. */
+  from: Origin | null
   onBack: () => void
+  /** Open the page of a title this one points to, from this one (its name). */
+  onOpen: (ref: TitleRef, from: string) => void
   /** Open another view of the console (the requests). */
   onNavigate: (view: string) => void
   /** The lists the side navigation counts, after a request. */
@@ -91,11 +100,16 @@ export function Title({
   }
 
   // The way back stays in reach while the page scrolls: a bar held at the top
-  // of the box the layout scrolls the content in.
+  // of the box the layout scrolls the content in. It says where it goes: the
+  // title's page this one was opened from, or the list.
   const back = (
     <div className="acq-title__bar">
       <Button className="acq-title__back" variant="ghost" size="sm" leading={<ArrowLeft size={15} />} onClick={onBack}>
-        {query.trim() ? `back to “${query.trim()}”` : 'back to discover'}
+        {from?.from === 'title'
+          ? `back to ${from.name || 'the previous title'}`
+          : query.trim()
+            ? `back to “${query.trim()}”`
+            : 'back to discover'}
       </Button>
     </div>
   )
@@ -230,6 +244,9 @@ export function Title({
         </section>
       )}
 
+      <Related id="acq-title-recommended" heading="recommended" titles={p.recommendations} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
+      <Related id="acq-title-similar" heading="similar" titles={p.similar} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
+
       <section className="acq-title__section" aria-labelledby="acq-title-about">
         <h3 className="acq-title__h" id="acq-title-about">
           about
@@ -310,6 +327,64 @@ function RequestAction({ p, asking, onRequest }: { p: TitlePage; asking: boolean
     <Button variant="primary" loading={asking} onClick={onRequest}>
       request
     </Button>
+  )
+}
+
+/**
+ * A row of the titles a page points to — recommended, or similar —, which
+ * scrolls sideways as the cast does; none is drawn for no titles. A card is
+ * the link to its title's page, carrying the page's search: a plain click
+ * opens it in place, as a discovery card does, and one that asks for a new
+ * tab or window goes by the link. The request action is on the page it opens.
+ */
+function Related({
+  id,
+  heading,
+  titles,
+  query,
+  onOpen,
+}: {
+  id: string
+  heading: string
+  titles: RelatedTitle[] | undefined
+  query: string
+  onOpen: (ref: TitleRef) => void
+}) {
+  if (!titles?.length) return null
+  function open(e: MouseEvent<HTMLAnchorElement>, ref: TitleRef) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    onOpen(ref)
+  }
+  return (
+    <section className="acq-title__section" aria-labelledby={id}>
+      <h3 className="acq-title__h" id={id}>
+        {heading}
+      </h3>
+      {/* a row that scrolls sideways, by keyboard too */}
+      <ul className="acq-title__related" tabIndex={0} aria-labelledby={id}>
+        {titles.map((r) => {
+          const ref = refOf(r)
+          return (
+            <li key={`${ref.kind}-${r.tmdbId}`}>
+              <a
+                className="acq-title__related-card"
+                href={window.location.pathname + window.location.search + titleAddress(ref, query)}
+                onClick={(e) => open(e, ref)}
+              >
+                {r.posterUrl ? (
+                  <img src={r.posterUrl} alt="" loading="lazy" />
+                ) : (
+                  <NoPicture of={r.mediaType === 'movie' ? 'movie' : 'series'} className="acq-title__related-blank" />
+                )}
+                <span className="acq-title__related-name">{r.title}</span>
+                <span className="acq-title__related-sub">{[r.year || '', r.mediaType].filter(Boolean).join(' · ')}</span>
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

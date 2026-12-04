@@ -32,7 +32,7 @@ import { Requests } from './views/Requests'
 import { Downloads } from './views/Downloads'
 import { Discover } from './views/Discover'
 import { Title } from './views/Title'
-import { listAddress, titleAddress, type TitleRef } from './lib/discover'
+import { listAddress, originOf, recordOrigin, titleAddress, type Origin, type TitleRef } from './lib/discover'
 import { Indexers } from './views/Indexers'
 import { Clients } from './views/Clients'
 import { SetupBanner } from './components/SetupBanner'
@@ -93,16 +93,17 @@ const address = (view: View) => '#/' + view
 /**
  * Where the address leads: a view, and in discover a title's page —
  * #/discover/movie/<tmdb id> or #/discover/tv/<tmdb id> —, which keeps
- * discover current in the navigation.
+ * discover current in the navigation, with where the page was opened from
+ * (its history entry's origin; null for none).
  */
-type Route = { view: View; title?: TitleRef }
+type Route = { view: View; title?: TitleRef; from?: Origin | null }
 
 /** The route the address names; the first view where it names none. */
 function routeFromHash(): Route {
   const [id, kind, tmdb] = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/')
   if (!isView(id)) return { view: FIRST }
   if (id === 'discover' && (kind === 'movie' || kind === 'tv') && /^[1-9]\d{0,9}$/.test(tmdb ?? '')) {
-    return { view: id, title: { kind, id: Number(tmdb) } }
+    return { view: id, title: { kind, id: Number(tmdb) }, from: originOf(window.history.state) }
   }
   return { view: id }
 }
@@ -155,23 +156,28 @@ export function Console({
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  // A discovery card opens its title's page, an entry of its own in the
-  // history; the list's place is kept for the way back. Its "back" is the
-  // browser's when the page was opened from the list, so the list comes back
-  // as it was; from a link, it opens the list of the search the address
-  // carries.
-  const fromList = useRef(false)
+  // A discovery card opens its title's page, and a title's page the pages of
+  // the titles it points to: each an entry of its own in the history, which
+  // records where it was opened from (lib/discover.ts); the list's place is
+  // kept for the way back. A page's "back" is the browser's when the page was
+  // opened in the console, so the page or the list before it comes back as
+  // it was; from a link, it opens the list of the search the address carries.
   const listTop = useRef<number | null>(null)
   // the view's root, inside the box the layout scrolls the content in
   const content = useRef<HTMLDivElement>(null)
   const openTitle = useCallback((ref: TitleRef, q: string) => {
     listTop.current = content.current?.parentElement?.scrollTop ?? 0
-    fromList.current = true
     window.location.hash = titleAddress(ref, q)
+    recordOrigin({ from: 'list' })
   }, [])
-  const backToList = useCallback(() => {
-    if (fromList.current) {
-      fromList.current = false
+  // From a title's page, the search it carries goes along; the list's place
+  // stays the one it was left at.
+  const openFromTitle = useCallback((ref: TitleRef, name: string) => {
+    window.location.hash = titleAddress(ref, queryFromAddress())
+    recordOrigin({ from: 'title', name })
+  }, [])
+  const back = useCallback(() => {
+    if (originOf(window.history.state)) {
       window.history.back()
       return
     }
@@ -405,7 +411,9 @@ export function Console({
                 api={api}
                 at={route.title}
                 query={queryFromAddress()}
-                onBack={backToList}
+                from={route.from ?? null}
+                onBack={back}
+                onOpen={openFromTitle}
                 onNavigate={open}
                 refresh={() => void loadLists()}
               />

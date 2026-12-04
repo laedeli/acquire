@@ -186,6 +186,9 @@ export interface TitlePage {
   seasons?: PageSeason[]
   /** The YouTube video of its trailer. */
   trailerKey?: string
+  /** The titles TMDB recommends with it, and the ones it finds alike: twenty of each at the most, in TMDB's order. */
+  recommendations: RelatedTitle[]
+  similar: RelatedTitle[]
   /** The catalog's answer, as a discovery hit carries it. */
   inLibrary: boolean
   libraryState: string
@@ -200,6 +203,15 @@ export interface CastMember {
   name: string
   character?: string
   profileUrl?: string
+}
+
+/** A title a title's page points to, as a discovery card shows it; posterUrl is empty when TMDB has none. */
+export interface RelatedTitle {
+  tmdbId: number
+  mediaType: 'movie' | 'series'
+  title: string
+  year: number
+  posterUrl: string
 }
 
 export interface PageSeason {

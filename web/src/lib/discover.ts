@@ -1,7 +1,8 @@
 // What discover remembers while the console is open: the last search and what
 // it found, so that going back from a title's page finds the list as it was
-// without asking TMDB again; and the titles requested since, from a card or a
-// title's page, so a card says so.
+// without asking TMDB again; the titles requested since, from a card or a
+// title's page, so a card says so; and, in each title's page's entry of the
+// browser's history, where the page was opened from.
 import type { DiscoverHit } from './api'
 
 /** A title's page: a movie, or a series (tv, as TMDB and the address say it). */
@@ -35,4 +36,35 @@ export function markRequested(r: TitleRef) {
 
 export function wasRequested(r: TitleRef): boolean {
   return requested.has(keyOf(r))
+}
+
+/**
+ * Where a title's page was opened from in the console: discover's list, or
+ * another title's page, by its name. A page opened from a link, a new tab or
+ * a fresh load has none: its way back is to the list.
+ */
+export type Origin = { from: 'list' } | { from: 'title'; name: string }
+
+// The key of the origin in a history entry's state, beside whatever the
+// host's router keeps there.
+const ORIGIN = 'acquireFrom'
+
+/**
+ * The origin a history entry's state records; null for none. It is kept with
+ * the entry, so the browser's back and forward bring it along, and a reload
+ * keeps it.
+ */
+export function originOf(state: unknown): Origin | null {
+  const o = state && typeof state === 'object' ? (state as Record<string, unknown>)[ORIGIN] : null
+  if (!o || typeof o !== 'object') return null
+  const { from, name } = o as { from?: unknown; name?: unknown }
+  if (from === 'list') return { from: 'list' }
+  if (from === 'title') return { from: 'title', name: typeof name === 'string' ? name : '' }
+  return null
+}
+
+/** Record the origin in the current history entry, keeping what else its state holds. */
+export function recordOrigin(o: Origin) {
+  const state = window.history.state
+  window.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [ORIGIN]: o }, '')
 }
