@@ -14,7 +14,7 @@ import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type Badge
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart } from '../lib/api'
 import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
-import { ago } from '../lib/format'
+import { ago, requestedLine } from '../lib/format'
 import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
 
 export function Title({
@@ -22,6 +22,7 @@ export function Title({
   at,
   query,
   from,
+  admin,
   onBack,
   onOpen,
   onNavigate,
@@ -29,6 +30,8 @@ export function Title({
 }: {
   api: Api
   at: TitleRef
+  /** An admin sees who asked for the request there is, by name. */
+  admin: boolean
   /** The search the page was opened from, which the list it goes back to shows. */
   query: string
   /** Where the page was opened from: "back" goes there, and says so; null goes to the list. */
@@ -88,7 +91,16 @@ export function Title({
       markRequested(at)
       setPage({
         ...p,
-        request: { id: w.id, status: w.status, detail: w.detail, approval: w.approval, requestedAt: w.requestedAt, mine: true },
+        request: {
+          id: w.id,
+          status: w.status,
+          detail: w.detail,
+          approval: w.approval,
+          requestedAt: w.requestedAt,
+          mine: true,
+          requestedByName: w.requestedByName,
+          requestedVia: w.requestedVia,
+        },
       })
       refresh()
       reload()
@@ -186,7 +198,7 @@ export function Title({
             </div>
             {p.tagline && <p className="acq-title__tagline">{p.tagline}</p>}
             <div className="acq-title__actions">
-              <RequestAction p={p} asking={asking} onRequest={() => void request(p)} />
+              <RequestAction p={p} admin={admin} asking={asking} onRequest={() => void request(p)} />
               {p.trailerKey && (
                 <Button
                   leading={<Play size={15} />}
@@ -296,16 +308,21 @@ export function Title({
 
 /**
  * The card's request button, and its feedback: a request that exists shows
- * its state instead; a title the library holds is not requestable; someone
- * whose role may not request sees why.
+ * its state instead, and when it was asked for — for an admin by whom, where
+ * the server names them, and where it came from, as the requests view says
+ * it; a title the library holds is not requestable; someone whose role may
+ * not request sees why.
  */
-function RequestAction({ p, asking, onRequest }: { p: TitlePage; asking: boolean; onRequest: () => void }) {
+function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: boolean; asking: boolean; onRequest: () => void }) {
   if (p.request) {
+    const r = p.request
     return (
       <span className="acq-title__requested">
-        <StatusBadge status={p.request.status} />
+        <StatusBadge status={r.status} />
         <Text variant="muted">
-          {p.request.mine ? 'you asked for it' : 'asked for'} {ago(p.request.requestedAt)}
+          {admin && r.requestedByName
+            ? requestedLine(r.requestedAt, r.requestedByName, r.requestedVia)
+            : `${r.mine ? 'you asked for it' : 'asked for'} ${ago(r.requestedAt)}`}
         </Text>
       </span>
     )

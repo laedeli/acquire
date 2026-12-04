@@ -8,14 +8,16 @@
 // request for a movie waits for the movie to come out, and its grab is the
 // movie's. A request from someone who is not an admin may await an admin's
 // approval: its title is followed meanwhile, nothing of it searched or
-// grabbed on its own, and an admin approves or declines it here.
+// grabbed on its own, and an admin approves or declines it here. An admin
+// sees who asked for each request, by name, and where one handed over on
+// someone's behalf came from.
 import { useState } from 'react'
 import { Button, Table, Text, type TableColumn } from '@nalet/design-system'
 import { Check, Download as DownloadIcon, Link2, Search, Trash2, X } from 'lucide-react'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ProgressBar, StatusBadge, TelemetryLine } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { ago } from '../lib/format'
+import { ago, requestedLine } from '../lib/format'
 
 /** A request that follows a series: grabbed episode by episode, never as a whole. */
 const followsSeries = (w: Wanted) => w.progress?.kind === 'series'
@@ -108,7 +110,10 @@ export function Requests({
           <Text variant="muted" as="span">
             {w.year || ''}
           </Text>
-          <div className="acq__sub">requested {ago(w.requestedAt)}</div>
+          {/* who asked, by name, is an admin's to see */}
+          <div className="acq__sub">
+            {admin ? requestedLine(w.requestedAt, w.requestedByName, w.requestedVia) : `requested ${ago(w.requestedAt)}`}
+          </div>
         </div>
       ),
     },

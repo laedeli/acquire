@@ -65,6 +65,16 @@ export function ago(iso: string | null | undefined): string {
   return `${Math.round(s / 86400)}d ago`
 }
 
+/**
+ * When a request was made and, where the server names them, who asked for it
+ * and where it came from: "requested by Ada Example 3h ago · via another
+ * request app"; "requested 3h ago" without a name. The names are an admin's
+ * to see: the views pass them for an admin alone.
+ */
+export function requestedLine(at: string, name?: string, via?: string): string {
+  return (name ? `requested by ${name} ${ago(at)}` : `requested ${ago(at)}`) + (via ? ` · via ${via}` : '')
+}
+
 /** until says how far off a moment is: "in 25m", "in 3h", "now" once it passed. */
 export function until(iso: string | null | undefined): string {
   if (!iso) return ''

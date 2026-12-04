@@ -412,6 +412,7 @@ export function Console({
                 at={route.title}
                 query={queryFromAddress()}
                 from={route.from ?? null}
+                admin={admin}
                 onBack={back}
                 onOpen={openFromTitle}
                 onNavigate={open}

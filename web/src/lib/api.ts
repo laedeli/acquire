@@ -17,6 +17,12 @@ export interface Wanted {
   year: number
   posterUrl: string
   requestedBy: string
+  /**
+   * Who asked for it, by name, and where a request an admin handed over came from: an admin's to see on every
+   * request, anyone else's on their own alone; none for a request from before, or made without a token.
+   */
+  requestedByName?: string
+  requestedVia?: string
   requestedAt: string
   /** For a request that follows its title: following, waiting, pending, downloading, packaging, fulfilled, failed, awaiting (an admin's approval), declined. */
   status: string
@@ -244,6 +250,9 @@ export interface PageRequest {
   requestedAt: string
   /** This person asked for it. */
   mine: boolean
+  /** Who asked for it, by name, and where it came from, as the requests view has them (Wanted). */
+  requestedByName?: string
+  requestedVia?: string
 }
 
 /** What acquire tracks of a title; nothing but tracked: false for one it has no record of. */
