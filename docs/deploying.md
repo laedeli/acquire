@@ -33,7 +33,8 @@ flowchart TB
     DL[("acquire-downloads<br/><i>the clients' volume</i>")]
     MEDIA[("media storage")]
 
-    PAPI -.->|"GET /.well-known/zaentrum-capability.json<br/>+ console proxy"| ACQ
+    PAPI -.->|"GET /.well-known/zaentrum-capability.json<br/>+ console proxy<br/>+ the apps' calls, with a pass"| ACQ
+    ACQ -.->|"pass keys, ready notices"| PAPI
     ACQ --> DB
     ACQ -->|"search, fetch release files"| SRC
     ACQ -->|"PUT /api/v1/config/clients<br/>POST /api/v1/downloads"| GW
@@ -196,8 +197,12 @@ The inputs, declared in the chart's `values.schema.json`:
 | `database.url` | **required**, secret | `PG_URL` — acquire's Postgres, `postgres://user:password@host:5432/acquire?sslmode=require` |
 | `oidc.serviceClientSecret` | **required**, secret | `ACQUIRE_SVC_CLIENT_SECRET` |
 | `oidc.serviceClientId` | `laedeli-acquire-svc` | `ACQUIRE_SVC_CLIENT_ID`, and the gateway's `ALLOWED_CLIENTS` |
-| `oidc.adminRole` | `zaentrum-admin` | `ACQUIRE_ADMIN_ROLE` |
-| `oidc.userRole` | `zaentrum-user` | `ACQUIRE_USER_ROLE` |
+| `oidc.noticeClientId` | empty | `ACQUIRE_NOTICE_CLIENT_ID` — the client the "ready" notices are posted with; recommended, `acquire`, a client of their own ([identity](#identity)). Empty: the service client |
+| `oidc.noticeClientSecret` | secret, required with `oidc.noticeClientId` | `ACQUIRE_NOTICE_CLIENT_SECRET` |
+| `oidc.adminRole` | `zaentrum-admin` | `ACQUIRE_ADMIN_ROLE`, in the console alone |
+| `oidc.userRole` | `zaentrum-user` | `ACQUIRE_USER_ROLE`, in the console alone: a request from the apps awaits an admin's approval ([in the apps](./acquire.md#in-the-apps)) |
+| `routing.provisionRoutes` | `false` | as the platform's Zaentrum resource has `spec.routing.provisionRoutes`: with its OpenShift Routes the platform's address is `https` even where its issuer is plain `http` (see `zaentrum.hostname` below) |
+| `platformUrl` | empty | `ACQUIRE_PLATFORM_URL` as given, scheme and host only (`https://zaentrum.example.org`), in place of the address the chart derives (see `zaentrum.hostname` below). Set it in the two setups the derivation is wrong for: an `https` issuer on a platform served over plain `http` without Routes, and an `http` issuer on a platform that terminates TLS elsewhere. It goes away once the operator hands addons the platform's `publicURL` ([zaentrum-operator#38](https://github.com/zaentrum/zaentrum-operator/issues/38)) |
 | `tmdb.apiKey` | optional, secret | `TMDB_API_KEY` — discovery, and what a request follows (a series' episodes, a movie's release dates); both are off without it |
 | `config.key` | generated, secret | `ACQUIRE_CONFIG_KEY` (see [the config key](#the-config-key)) |
 | `config.previousKey` | optional, secret | `ACQUIRE_CONFIG_KEY_PREVIOUS`, while rotating the key |
@@ -230,6 +235,7 @@ Tuning:
 | `urls.downloadGateway` | `http://download-gateway` |
 | `urls.katalog` | `http://katalog-api` |
 | `urls.katalogManager` | `http://katalog-manager-api` |
+| `urls.portalApi` | `http://portal-api` (`PORTAL_API_URL`: the keys of the apps' pass, and the "ready" notices) |
 
 A published chart's `appVersion` is the git commit of this repository it was
 published from, and acquire's image is tagged with that same commit, so a
@@ -243,7 +249,7 @@ platform from them and nowhere else:
 
 | Platform value | In the chart |
 |---|---|
-| `zaentrum.hostname` | `ACQUIRE_PLATFORM_URL`, the platform's address `https://<hostname>` (`http` when the issuer is plain http on that host): where acquire sends a browser that asks it for a page, to `/portal/app/acquire` there. Empty sends it to `/portal/` on the host it asked |
+| `zaentrum.hostname` | `ACQUIRE_PLATFORM_URL`, the platform's address on that host, derived as the operator derives the one it gives portal-api (`PORTAL_PUBLIC_URL`): `https` where the issuer is `https` or `routing.provisionRoutes` is set, else `http`. A pass of the apps names that address as its issuer, and acquire refuses any other; acquire sends a browser that asks it for a page to `/portal/app/acquire` there. Empty sends it to `/portal/` on the host it asked, and checks no pass's issuer. The zaentrum block names the issuer but not the Routes: set `routing.provisionRoutes` as the platform does. Where the platform names an issuer of its own (`identity.issuer`) whose scheme is not the platform's (`tls.enabled`, `identity.issuerScheme`), the block can't tell: set `platformUrl` to the platform's address — an `http` issuer on an `https` platform, an `https` issuer on a plain-`http` platform without Routes —, or acquire refuses every pass (`401`) |
 | `zaentrum.issuer` | `OIDC_ISSUER` on both; acquire's token endpoint `<issuer>/protocol/openid-connect/token` |
 | `zaentrum.issuerHostAliasIP` | a host alias resolving the issuer's host to that address, on both |
 | `zaentrum.events.brokers`, `zaentrum.events.topicPrefix` | `KAFKA_BROKERS` and `KAFKA_TOPIC_PREFIX` on both; acquire's consumer group is the prefix without its trailing dot, then `-acquire`, and a second group, that id followed by `-catalog`, reads the catalog's `catalog.item.discovered` and `catalog.item.removed` |
@@ -743,6 +749,31 @@ shows the titles TMDB recommends with it and the ones it finds alike, from
 the same TMDB call, and its way back returns to the page or the results it
 was opened from, where they were left. Nothing to set.
 
+**To the release after 0.6.13.** Migration 031 runs at start: a request keeps
+everyone who asked for it, and where its title's name came from, and the
+"ready" notices are kept. acquire adds six contributions to the apps
+(descriptor version 2) and tells each person who asked for a title when it
+comes into the library ([in the apps](./acquire.md#in-the-apps)). Before the
+upgrade, or right after it:
+
+- **The realm.** Make the notice client `acquire` with the `zaentrum-addon`
+  role, and give its id and secret to the install (`oidc.noticeClientId`,
+  `oidc.noticeClientSecret`), or give the service client the role and the
+  `zaentrum_addon` claim ([identity](#identity)). Until then each notice
+  waits, no try counted, and one that waits seven days is given up on.
+- **portal-api.** A notice that opens acquire's page of a title (`open`: a
+  series whose catalog id isn't known yet) needs a portal-api with 19.C6. One
+  from before (v0.6.5 and earlier) refuses it (`400`); acquire posts it once
+  more naming nothing to open, and logs that once.
+- **The platform's address.** A pass of the apps names the platform's
+  address as its issuer, which the chart derives from `zaentrum.issuer` and
+  `routing.provisionRoutes`; where that is wrong, set `platformUrl` (see the
+  inputs above), or acquire refuses every call of the apps (`401`).
+
+A request made before keeps the words it was made with: the apps show them
+to its writer and to the admins, and anyone else who asked for it reads
+neutral words until TMDB names the title.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the
@@ -1022,14 +1053,18 @@ still on it.
 
 | Client | Type | Used for |
 |---|---|---|
-| `laedeli-acquire-svc` | confidential (client credentials) | acquire's own calls: the gateway (downloads and client configuration), ingest, and what the library holds (katalog-api's holdings) |
+| `laedeli-acquire-svc` | confidential (client credentials) | acquire's own calls: the gateway (downloads and client configuration), ingest, what the library holds (katalog-api's holdings), and the "ready" notices to portal-api where no notice client is set |
+| `acquire` (recommended) | confidential (client credentials) | the "ready" notices to portal-api alone (`oidc.noticeClientId`) |
 
-That is the only client acquire has. The console signs in through the portal
-and calls acquire with the token of the portal's user, which acquire takes
-from any client of the realm's issuer and judges by its realm roles:
-`zaentrum-user` may request, `zaentrum-admin` may grab, remove and
-**configure** — every configuration route is admin-only. With the chart, the
-service client's id and the roles are inputs (`oidc.*`).
+The console signs in through the portal and calls acquire with the token of
+the portal's user, which acquire takes from any client of the realm's issuer
+and judges by its realm roles: `zaentrum-user` may request, `zaentrum-admin`
+may grab, remove and **configure** — every configuration route is
+admin-only. With the chart, the clients' ids and the roles are inputs
+(`oidc.*`). The roles are the console's alone: the apps' calls carry
+portal-api's pass, which names the platform's role, not the person's token,
+and a request from the apps by anyone but an admin awaits an admin's
+approval ([in the apps](./acquire.md#in-the-apps)).
 
 katalog-api takes the service client's token like any other bearer of the
 realm, when it carries the **audience katalog-api accepts**: give the client
@@ -1038,6 +1073,28 @@ without it is refused (`401`), and acquire then keeps what it knew of the
 holdings and says on each title why it could not ask. katalog-api never serves
 holdings to a request capped at an age (`403`); the service client carries no
 cap.
+
+portal-api takes a token for the "ready" notices
+([in the apps](./acquire.md#in-the-apps)) when it is an addon's service
+account: the realm role **`zaentrum-addon`**, and a client id that is the
+addon's key — `acquire` — or a **`zaentrum_addon`** claim that names it. That
+role lets the bearer post notices to anyone on the platform, and rewrite
+acquire's rows of the platform's slots, as acquire. So give it to a client of
+its own: a confidential client `acquire` with service accounts on, the realm
+role `zaentrum-addon` and nothing else, its id and secret in
+`oidc.noticeClientId` and `oidc.noticeClientSecret`. Its tokens go to
+portal-api alone, never to the gateway or the catalog, which take
+the service client's. Without a notice client the service client posts them:
+give `laedeli-acquire-svc` the role, and a *hardcoded claim* mapper for its
+access token — claim name `zaentrum_addon`, value `acquire`, type String —;
+then every token acquire hands the gateway and the catalog is one portal-api
+takes as acquire's too. Without the role portal-api refuses each notice
+(`403`), and without the client the token endpoint refuses it: acquire puts
+the notice off — no try counted, as long as it is old, an hour at the most —
+and posts it once the realm is fixed, or gives it up seven days after it was
+made; the log says so, and nothing else is affected. The apps' calls to
+acquire need nothing of the realm: portal-api signs a pass for each, which
+acquire checks against the keys portal-api publishes (`urls.portalApi`).
 
 The gateway validates acquire's service token. Set on the gateway:
 
@@ -1207,6 +1264,7 @@ portal-api reads acquire's manifest and records:
 | `components` | `acquire` (primary) and `download-gateway` (required), matched by workload name — **check** shows a gateway you forgot to deploy as *not deployed* |
 | `setup` | the checklist from `GET /api/setup`: **search sources** and **download clients** (required), **search and grab** (optional), each with a **configure** link into acquire's console |
 | `ui` | the `acquire` app with a console, for which the platform makes one tile in the space the addon is installed into, and the **Request this** row in the `search.empty` slot |
+| `extends.chino` | read from the descriptor of version 2 (`/.well-known/zaentrum-capability-v2.json`) on a platform that knows it: six contributions to the apps — a group in search, two sections on a title's page, the pages **discover** and **requests**, and a page for one title with the action **request** ([in the apps](./acquire.md#in-the-apps)). The install's check lists them, and none is shown until an admin approves it; a platform that knows only version 1 reads that descriptor, and adds nothing to the apps |
 
 acquire writes nothing to the portal and needs no credential for this. The
 portal never sees a configuration value — it shows the checklist states and

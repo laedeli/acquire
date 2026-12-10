@@ -123,10 +123,16 @@ type Service struct {
 
 	// What acquire adds to the apps (apps.go): what the library holds, by
 	// TMDB id (library.go), TMDB's lists of the discover page and the
-	// posters passed on (pictures.go).
-	library  libraryIndex
-	lists    listsCache
-	pictures pictureCache
+	// posters passed on (pictures.go). The "ready" notices (notices.go): who
+	// posts them, and the wake-up of the worker that does.
+	library    libraryIndex
+	lists      listsCache
+	pictures   pictureCache
+	notices    NoticePoster
+	noticeWake chan struct{}
+	// openRefused logs once that portal-api takes no notice that opens a
+	// page of acquire's own (notices.go).
+	openRefused sync.Once
 }
 
 func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Client, tm *tmdb.Client, bus Bus, box *secretbox.Box) *Service {
@@ -143,7 +149,8 @@ func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Cli
 		importWake: make(chan struct{}, 1), freeSpace: freeSpaceAt,
 		grabWake: make(chan struct{}, 1), holdingsWake: make(chan struct{}, 1), holdingsIDs: map[string]bool{},
 		inventoryWake: make(chan struct{}, 1), inventoryIDs: map[string]bool{}, rssWake: make(chan struct{}, 1),
-		inventoryBudget: inventoryBudget, inventoryStart: inventoryAtStart, repairStart: repairAtStart, now: time.Now}
+		inventoryBudget: inventoryBudget, inventoryStart: inventoryAtStart, repairStart: repairAtStart, now: time.Now,
+		noticeWake: make(chan struct{}, 1)}
 	svc.subs = newSubtitleWork(opensubtitles.New(opensubtitles.Config{APIKey: cfg.OpenSubtitlesAPIKey,
 		Username: cfg.OpenSubtitlesUsername, Password: cfg.OpenSubtitlesPassword, UserAgent: userAgent(cfg.Version)}))
 	if st != nil {
@@ -488,14 +495,17 @@ func (s *Service) OnFailed(ctx context.Context, ev events.DownloadEvent) error {
 }
 
 // OnPackaged: the pipeline finished packaging the item → the request is
-// served, the targets it holds are held and playable (holdings.go), and its
-// subtitles are looked for first (subtitles.go).
+// served, the targets it holds are held and playable (holdings.go), those
+// who asked for it are told (notices.go), and its subtitles are looked for
+// first (subtitles.go).
 func (s *Service) OnPackaged(ctx context.Context, ev events.ItemEvent) error {
 	if ev.ItemID == "" {
 		return nil
 	}
 	s.holdingFromEvent(ctx, ev, true)
 	s.libraryFromEvent(ev)
+	// each who asked for what it serves is told it is ready (notices.go)
+	s.readyFromEvent(ctx, ev)
 	// a new arrival: its subtitles in the instance's languages, first in line
 	s.subtitleArrival(ctx, ev)
 	w, err := s.st.FindWantedByItemID(ctx, ev.ItemID)

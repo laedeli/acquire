@@ -168,7 +168,8 @@ request in every other way: it is approved at once, as any admin's is
 awaiting approval approves that request. `requestedFor` is an admin's alone:
 anyone else's is ignored, not refused, and an admin's that names nobody
 answers `400`. Asking again for a title that has a request answers the
-request there is, as before, and leaves who asked for it as it was.
+request there is, as before, and leaves `requested_by` and its name as they
+were; the person who asked again is one more of its askers (below).
 `PUT /api/wanted/{id}/requester` with the same body sets or corrects it on a
 request that is there — an admin's, `400` for no name, `404` for no such
 request; without `via` it names none. The log says which admin changed which
@@ -180,6 +181,17 @@ Nobody else sees them, not even on a request of their own: an admin may have
 named another person on it, the one it was handed over for. acquire leaves
 them out of what it answers anyone else. The console shows them to an admin:
 **requested by** the name, when, and **via** where it came from.
+
+One request is made per title, so a request also keeps **everyone who asked
+for it** (`wanted_askers`): the first, as it is made, and each person who
+asks for the title after, once, by the subject of their token, the name it
+carried then and when they asked. The apps list a person's own requests by it,
+and tell each of them when the title comes into the library
+([in the apps](#in-the-apps)). A request an admin hands over on someone's
+behalf has no asker: whom it was asked for is a name, not a person of the
+platform. A request from before this was kept (`askers_kept` false) keeps its
+first asker in `requested_by` alone, which stands for them where it was not
+handed over; nothing is backfilled.
 
 ## Episodes and movies acquire tracks
 
@@ -1341,6 +1353,9 @@ dev (every caller is treated as admin).
 | `POST` | `/api/downloads/{adapter}/{id}/{action}` | **admin** | `pause` \| `resume` \| `cancel` (a target grab's download: the grab is given up at once, its targets wanted again) |
 | `GET` | `/api/setup` | **admin** | the setup checklist: sources, clients, grab policy |
 | `GET` | `/api/health/system` | public | diagnostic checks (database, outbox, storage, sources, clients, clock); always 200 |
+| `GET` | `/.well-known/zaentrum-capability.json` · `/.well-known/zaentrum-capability-v2.json` | public | the descriptor of version 1, and of version 2 with what acquire adds to the apps ([in the apps](#in-the-apps)) |
+| `GET` | `/api/apps/find?q=` · `/api/apps/library/{kind}/{tmdb}` · `/api/apps/discover/{list}` · `/api/apps/requests` · `/api/apps/titles/{kind}/{tmdb}` · `/api/apps/pictures/{name}` | **a pass** | the reads behind the apps' contributions, for the person the pass names; a kind is `movie` or `series` (`404` otherwise), a TMDB id a whole number written plainly (`400` otherwise) |
+| `POST` | `/api/apps/requests` | **a pass** | the apps' action **request** `{kind, tmdb}`: `201` new, `200` asked before, `409` for a title the library holds or one declined, `400` for any other body |
 | `GET` | `/embed/…` | public | the console's bundle: `assets/remoteEntry.js`, its chunks and `assets/console.css` |
 | `GET` | `/` and any other page | public | `302` to acquire's app in the portal (see [the console](#the-console)) |
 
@@ -1397,6 +1412,10 @@ write is recorded in `settings_audit` without its values. See
 |---|---|---|
 | `zaentrum-user` | `ACQUIRE_USER_ROLE` | request titles — awaiting an admin's approval unless `requests.autoApprove` |
 | `zaentrum-admin` | `ACQUIRE_ADMIN_ROLE` | request (approved at once, and on someone's behalf) **+** approve, decline, grab, auto-grab, remove, search, configure, see and set who asked for a request |
+
+These are the console's roles, read from the person's token. The apps' routes
+take portal-api's pass instead, whose role is the platform's: there anyone
+but an admin asks for an admin's approval ([in the apps](#in-the-apps)).
 
 ## The console
 
@@ -1634,6 +1653,157 @@ such releases like any other.
 - **Live updates** — the console reads `/api/events` with fetch-streaming, applying
   `download` rows in place and refetching on a `changed` ping (30s fallback poll).
 
+## In the apps
+
+acquire adds to the apps people watch in — chino on the web, the phones and
+the TV — through the platform's [chapter 19](https://github.com/zaentrum/zaentrum/blob/main/spec/chino/addons.md):
+a descriptor of version 2 at `/.well-known/zaentrum-capability-v2.json`, the
+descriptor of version 1 with an `extends.chino` section of schema 1. It is
+data: each contribution names a slot, the read at acquire behind it and how
+an app draws the answer. portal-api holds it to schema 1's rules at install,
+an admin approves what it adds, and portal-api makes every read and the
+action for the person who asks. The descriptor of version 1 stays at its own
+path, as it was, for a platform that knows no other; both declare the same
+commands, checks and console.
+
+| Key | Slot | Template | Read | What it shows |
+|---|---|---|---|---|
+| `find` | `search.group` | `cards` | `GET /api/apps/find?q=` | **not in the library**: the titles TMDB finds for the words typed, from the second character, each with its state; what the library holds is left out |
+| `this-title` | `title.section` | `facts` | `GET /api/apps/library/{kind}/{tmdb}` | **this title**, on a library title's page: the request there is for it — its state, **asked by** for an admin alone, and when; nothing for a title nobody asked for |
+| `similar` | `title.section` | `cards` | the same read | **similar, not in the library**: what TMDB recommends with the title, and finds alike |
+| `discover` | `page`, icon `globe` | `rows` | `GET /api/apps/discover/trending` · `/new` · `/soon` | **discover**: trending this week, new releases (movies in cinemas now) and coming soon (movies out from today on) |
+| `requests` | `page`, icon `list-video` | `list` | `GET /api/apps/requests` | **requests**, in the avatar's menu: the person's own requests, newest first, each with its state and when they asked; an admin's are everyone's, with who asked |
+| `title` | `detail` | `detail` | `GET /api/apps/titles/{kind}/{tmdb}` | one title: its year, kind, length and genres, what TMDB says of it, its state, the request there is, the titles alike, and the action **request** |
+
+The action **request** is `POST /api/apps/requests` `{"kind": "movie" or
+"series", "tmdb": …}`: it asks for the title for the person, as the console's
+request does — what it is called is TMDB's, never the call's —, and the app
+says *Asked for* the title. It is offered for a title the library does not
+hold that the person did not ask for yet, and not for one an admin declined;
+an admin is offered it on a request awaiting approval, or declined, and
+asking approves it. Asking for a title someone asked for already makes the
+person one more of its askers — an admin who approves a request by asking for
+it too: they are told when it is ready, and named among who asked. A title
+the library holds, or one declined, is refused `409`, which the app shows as
+the addon's refusal. A request acquire's database does not keep is a `500`
+that says so.
+
+A request from the apps by anyone but an admin **awaits an admin's
+approval**, whatever `requests.autoApprove` says; an admin's is approved at
+once, as in the console. `ACQUIRE_USER_ROLE` and `ACQUIRE_ADMIN_ROLE`
+(`oidc.userRole`, `oidc.adminRole`) are the console's alone: a call from the
+apps carries portal-api's pass, not the person's token, so acquire can't see
+the person's realm roles. The pass says `admin` for a person who holds the
+platform's admin role and `user` for anyone else portal-api lets see the
+contributions; where the console's roles are narrower than the platform's,
+the apps don't follow them, so their requests wait for an admin.
+
+**Held series.** A series the library holds any episode of reads as *in
+library*: search and the titles alike leave it out, its page offers no
+**request**, and asking for it is refused `409`. The next season of a series
+the library partly holds can't be asked for in the apps yet; the console
+asks for it.
+
+A title reads in one of five **states**, on a card's badge, a page's status
+and a row's: **in library** (green; *in the library*, success), **asked
+for** — awaiting an admin's approval (blue; *waiting for approval*, neutral)
+or approved (blue; *asked for*, information) —, **on its way** (blue;
+downloading or packaging, or a series with episodes on the way; information)
+and **declined** (amber; warning). A card or a row of a title the library
+holds opens the app's own title page, by the catalog's id of it; any other
+opens acquire's page of the title. acquire knows the catalog's ids from its
+list of what the library holds (`katalog-api` holdings, read at the start and
+every ten minutes, and kept up to date by the catalog's events), and from the
+titles it tracks.
+
+**Who it is for.** Only portal-api calls these routes, for one person, with
+the **pass** it signs for the call (19.C5): an ES256 token whose `aud` is
+`acquire`, checked against the keys portal-api publishes at
+`/api/portal/pass/keys` (`PORTAL_API_URL`) and, where `ACQUIRE_PLATFORM_URL`
+is set, whose `iss` is the platform's. The chart derives that address as the
+operator derives the one it gives portal-api: `https` where the issuer is
+`https` or the platform's OpenShift Routes terminate TLS
+(`routing.provisionRoutes`, [deploying](./deploying.md#identity)), else
+`http`; `platformUrl` sets it where that is wrong. A pass names the person's
+subject and
+their role, `user` or `admin`; acquire takes nothing else on these routes —
+not a person's token, which the console's routes take — and refuses anything
+else `401`, with one fixed sentence. Who asked for a request, by name, goes
+to an admin alone, as in the console: a pass names nobody, so the name is the
+one acquire last saw that person's token carry, and otherwise a count (*1
+person*, *3 people*).
+
+**Words.** What a title is called in the apps, and in the "ready" notice,
+is TMDB's name of it — never the words a request was made with, which are
+its writer's, while the apps show the title to everyone who asked and to the
+admins. A request that names a TMDB id keeps TMDB's name, year and poster of
+the title, read as it is made, from the console too (five seconds at the
+most). Only where TMDB can't say then — off, failing, slower, not knowing
+the id, or naming it with nothing to show — are the caller's words kept,
+as theirs (`title_source`). Such a request is called by TMDB's name once
+TMDB gives one (read through acquire's cache of TMDB's details, three
+seconds at the most on the requests page); until then its row shows the
+words to their writer alone, and anyone else — one who asked after, an
+admin — reads *A title you asked for* or *A title someone asked for*, with
+no year and no poster. A request from before acquire kept where its words
+came from shows them to its writer (`requested_by`) and to the admins, as
+the console does.
+
+Every text an answer or a notice gives is plain text: whitespace run
+together, control characters and the bidirectional formatting characters
+left out, and cut with "…" to the field's limit in schema 1 — a card's or a
+row's title 80 characters, a line 40, a fact 80, on a title's page the title
+120, a fact 40 and the text 600, a notice's title 80. A search looks for its
+first 200 characters.
+
+**Pictures.** The answers name posters as paths under `/api/apps/pictures/`;
+portal-api seals each and fetches it with a pass. acquire reads the poster
+from TMDB at a discovery hit's size, by its file name alone, and passes it on
+only as a JPEG, PNG or WebP of 2 MiB at the most, kept a day.
+
+**The "ready" notice.** When the catalog packages what a request asks for —
+a movie, or a series' first episode —, acquire tells each person who asked
+for it, once: a notice from acquire's service account to
+`POST /api/portal/notices` (19.C6), *{title} is ready*. It names the library
+title (`itemId`) where the catalog's id of it is known — always for a movie —,
+and otherwise opens acquire's page of the title (`open`: `title` with its kind
+and TMDB id); a series waits up to fifteen minutes for its id. A declined
+request tells nobody, and neither does one an admin handed over on someone's
+behalf. The notices are queued in `request_notices` a minute after the event
+and posted from there. A notice is called by the name its request kept from
+TMDB; of a request that kept its writer's words, by TMDB's name read as it is
+posted. Where TMDB has none (off, not knowing the id, a name with nothing to
+show), the writer is told with their words and anyone else with *A title you
+asked for*. Where TMDB fails or is slow, the notice waits for it — no try
+counted — for seven days after it was made at the most, and is posted so
+then.
+
+Posting is at least once: a post whose answer is lost on the way (acquire
+stopped, the call timed out) is posted again. A replica claims a batch for
+five minutes under a claim of its own, holds each notice again just before it
+posts it, and records what became of it only while its claim still holds the
+notice: a replica whose lease ran out, and another claimed the batch since,
+posts and records nothing. The leases are read on each replica's clock, so
+one replica at a time posts a notice while their clocks agree within the
+lease. portal-api's `429` is tried again when its `Retry-After` says, an hour
+at the most (a wait that is no whole number of seconds is none), and is no
+try; any other failure is tried up to eight times with a growing pause and
+given up on then; a refusal (`400`, `409`) is logged with portal-api's reason
+and not tried again — but a `400` for a notice that opens acquire's page
+(`open`) is what a portal-api from before 19.C6 answers: the notice is posted
+once more naming nothing to open, and the log says so once.
+
+The notices are posted with a client of their own where
+`ACQUIRE_NOTICE_CLIENT_ID` is set — one that holds the platform's
+`zaentrum-addon` realm role and nothing else —, else with the service
+account, which then needs that role; either must name acquire
+([deploying](./deploying.md#identity)). Until they do, portal-api refuses
+acquire's token (`401`, `403`), or the token endpoint the client: no try of a
+notice is used up, and it waits as long as it is old — a minute at the
+least, an hour at the most — and is posted once the realm is fixed. What
+waits for TMDB or for the realm, and what portal-api keeps asking to wait,
+is given up on seven days after it was made, and the log says so.
+
 ## Storage
 
 acquire owns a small Postgres schema (applied on boot, idempotent):
@@ -1644,7 +1814,22 @@ acquire owns a small Postgres schema (applied on boot, idempotent):
 and `title_id`, the title the request follows (`''` for one that follows none) —
 one per TMDB id and kind of title (`wanted_follow_uq`); `requested_by_name` and
 `requested_via`, who asked for it by name and where one an admin handed over
-came from (NULL for none, [who asked](#who-asked-for-a-request)).
+came from (NULL for none, [who asked](#who-asked-for-a-request)); and
+`askers_kept`, true for a request whose askers are kept in `wanted_askers`;
+and `title_source`, where its `title`, `year` and `poster_url` came from:
+`tmdb`, TMDB's as the request was made, `writer`, the words it was made with
+where TMDB couldn't say, `''` for a request from before
+([in the apps](#in-the-apps)).
+
+**`wanted_askers`** — everyone who asked for a request: `wanted_id`, `sub`,
+`name` (NULL for none) and `asked_at`; PK `(wanted_id, sub)`.
+
+**`request_notices`** — the "ready" notices ([in the apps](#in-the-apps)):
+one per request and person who asked, with the title it names (`kind`,
+`tmdb_id`, the request's `title` and `title_source` as the notice was made,
+the catalog's `item` where known), `created_at`, `next_try_at`, `tries`, the
+`claim` of the replica that holds it, and `posted_at`, or `gave_up_at` and
+`error`; PK `(wanted_id, sub)`.
 
 **`grabs`** — `wanted_id` (FK, cascade), `adapter` (the client id),
 `client_job_id`, `source` (the link with its credentials removed), plus the
@@ -1766,15 +1951,17 @@ new download the client gave that job id: it replaces the row.
 |---|---|---|
 | `ADDR` | `:8080` | listen address |
 | `OIDC_ISSUER` | — | realm issuer (blank ⇒ auth disabled, dev only) |
-| `ACQUIRE_ADMIN_ROLE` | `zaentrum-admin` | admin role |
-| `ACQUIRE_USER_ROLE` | `zaentrum-user` | request role |
-| `ACQUIRE_PLATFORM_URL` | unset | the platform's address, scheme and host (`https://zaentrum.example.org`; a bare host means https): a browser that asks acquire for a page is sent to `/portal/app/acquire` there; unset sends it to `/portal/` on the host it asked |
+| `ACQUIRE_ADMIN_ROLE` | `zaentrum-admin` | admin role, in the console |
+| `ACQUIRE_USER_ROLE` | `zaentrum-user` | request role, in the console |
+| `ACQUIRE_PLATFORM_URL` | unset | the platform's address, scheme and host (`https://zaentrum.example.org`; a bare host means https): a browser that asks acquire for a page is sent to `/portal/app/acquire` there; unset sends it to `/portal/` on the host it asked. Set, a pass of the apps must name it as its issuer |
 | `PG_URL` (`DATABASE_URL`) | — | Postgres URL |
 | `DOWNLOAD_GATEWAY_URL` | — | the gateway base URL |
 | `KATALOG_URL` | — | catalog read API: what the library holds (holdings by identity), and the in-library check |
 | `KATALOG_MANAGER_URL` | — | ingest target |
 | `OIDC_TOKEN_URL` | — | token endpoint for the service account |
 | `ACQUIRE_SVC_CLIENT_ID` / `ACQUIRE_SVC_CLIENT_SECRET` | — | client-credentials for gateway + ingest calls |
+| `PORTAL_API_URL` | `http://portal-api` | the platform's portal-api: the keys of the pass the apps' calls carry, and where the "ready" notices are posted ([in the apps](#in-the-apps)) |
+| `ACQUIRE_NOTICE_CLIENT_ID` / `ACQUIRE_NOTICE_CLIENT_SECRET` | the service client | client-credentials the "ready" notices are posted with: recommended, a client of their own that holds the `zaentrum-addon` role alone |
 | `TMDB_API_KEY` | — | discovery, and what a request follows: a series' episodes and a movie's release dates, read again on the clock (optional; without it neither) |
 | `ACQUIRE_CONFIG_KEY` | — | base64 32-byte key sealing stored credentials; without it none can be stored |
 | `ACQUIRE_CONFIG_KEY_PREVIOUS` | — | the key before a rotation, still used to open values |
@@ -1814,6 +2001,8 @@ acquire calls the gateway, katalog-manager (ingest, and the subtitle API of
 holdings with a **service-account** token (client-credentials), refreshed
 shortly before expiry, so those calls are authenticated independently of any
 user. katalog-api takes it when it carries the audience katalog-api accepts.
+portal-api takes it for the "ready" notices when it carries the
+`zaentrum-addon` role and names acquire ([in the apps](#in-the-apps)).
 
 ## Next
 

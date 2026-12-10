@@ -134,14 +134,15 @@ func TestChartInputs(t *testing.T) {
 	stored := secretData(t, objs)
 
 	for env, path := range map[string]string{
-		"PG_URL":                      "database.url",
-		"ACQUIRE_SVC_CLIENT_SECRET":   "oidc.serviceClientSecret",
-		"TMDB_API_KEY":                "tmdb.apiKey",
-		"ACQUIRE_CONFIG_KEY":          "config.key",
-		"ACQUIRE_CONFIG_KEY_PREVIOUS": "config.previousKey",
-		"OPENSUBTITLES_USERNAME":      "subtitles.opensubtitles.username",
-		"OPENSUBTITLES_PASSWORD":      "subtitles.opensubtitles.password",
-		"OPENSUBTITLES_API_KEY":       "subtitles.opensubtitles.apiKey",
+		"PG_URL":                       "database.url",
+		"ACQUIRE_SVC_CLIENT_SECRET":    "oidc.serviceClientSecret",
+		"ACQUIRE_NOTICE_CLIENT_SECRET": "oidc.noticeClientSecret",
+		"TMDB_API_KEY":                 "tmdb.apiKey",
+		"ACQUIRE_CONFIG_KEY":           "config.key",
+		"ACQUIRE_CONFIG_KEY_PREVIOUS":  "config.previousKey",
+		"OPENSUBTITLES_USERNAME":       "subtitles.opensubtitles.username",
+		"OPENSUBTITLES_PASSWORD":       "subtitles.opensubtitles.password",
+		"OPENSUBTITLES_API_KEY":        "subtitles.opensubtitles.apiKey",
 	} {
 		e := envOf(acquire, env)
 		if e == nil || e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
@@ -155,6 +156,7 @@ func TestChartInputs(t *testing.T) {
 	}
 	wantEnv(t, "acquire", acquire, map[string]string{
 		"ACQUIRE_SVC_CLIENT_ID":           "laedeli-acquire-svc",
+		"ACQUIRE_NOTICE_CLIENT_ID":        "acquire",
 		"ACQUIRE_ADMIN_ROLE":              "zaentrum-admin",
 		"ACQUIRE_USER_ROLE":               "zaentrum-user",
 		"ACQUIRE_ENDPOINT_DENY":           str(t, vals, "endpoints.deny"),
@@ -331,6 +333,37 @@ func TestChartPlatformURL(t *testing.T) {
 			!strings.Contains(err.Error(), "platformUrl") {
 			t.Errorf("platformUrl=%s: want a schema error naming it, got %v", bad, err)
 		}
+	}
+}
+
+// TestChartNoticeClient: the "ready" notices are posted with the service
+// client unless a client of their own is set, whose secret comes through the
+// chart's Secret; one set without its secret is refused, naming it.
+func TestChartNoticeClient(t *testing.T) {
+	without := mustRender(t, "--set", "oidc.noticeClientId=")
+	acquire := containerOf(t, mustFind(t, without, "Deployment", "acquire"))
+	for _, name := range []string{"ACQUIRE_NOTICE_CLIENT_ID", "ACQUIRE_NOTICE_CLIENT_SECRET"} {
+		if envOf(acquire, name) != nil {
+			t.Errorf("without a notice client: %s is set", name)
+		}
+	}
+	if _, ok := secretData(t, without)["acquire-secrets"]["oidc-notice-client-secret"]; ok {
+		t.Error("without a notice client, the Secret holds its secret")
+	}
+	objs := mustRender(t)
+	acquire = containerOf(t, mustFind(t, objs, "Deployment", "acquire"))
+	wantEnv(t, "acquire", acquire, map[string]string{"ACQUIRE_NOTICE_CLIENT_ID": "acquire"})
+	e := envOf(acquire, "ACQUIRE_NOTICE_CLIENT_SECRET")
+	if e == nil || e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
+		t.Fatal("ACQUIRE_NOTICE_CLIENT_SECRET must come from a secretKeyRef")
+	}
+	if ref := e.ValueFrom.SecretKeyRef; secretData(t, objs)[ref.Name][ref.Key] != "ci-notice-client-secret" {
+		t.Errorf("the notice client's secret: Secret %s key %s", ref.Name, ref.Key)
+	}
+	checkSecretRefs(t, objs)
+	if _, err := helmTemplateOutput(t, release, testValues, "--set", "oidc.noticeClientSecret="); err == nil ||
+		!strings.Contains(err.Error(), "oidc.noticeClientSecret") {
+		t.Errorf("a notice client without its secret: %v", err)
 	}
 }
 

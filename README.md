@@ -40,6 +40,12 @@ builds on are documented canonically in the platform docs:
   the old file kept until the new version has been complete for the
   catalog's delay (a week by default) and verifies. See
   [replacing a held title's file](./docs/acquire.md#replacing-a-held-titles-file).
+- **In the apps** — on a platform that reads it, acquire adds to the apps
+  people watch in: titles to ask for in search, the request on a library
+  title's page and the titles alike, a discover page, each person's own
+  requests, and a page for one title with **request**; each who asked is told
+  when their title is in the library. Who asked, by name, is an admin's to
+  see alone. See [in the apps](./docs/acquire.md#in-the-apps).
 - **Subtitles from OpenSubtitles.com** — in the configured languages (by
   default the platform's), for the movies and episodes the library holds that
   lack one: new arrivals first,

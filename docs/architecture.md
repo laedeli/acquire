@@ -16,8 +16,8 @@ acquisition capability something you can add or remove cleanly.
 
 The core exposes extension points in its own vocabulary; the addon uses
 them, and the core depends on none of them. Besides the two below, acquire
-asks the catalog what the library holds by identity (holdings), and attaches
-subtitles to titles (seam 3).
+asks the catalog what the library holds by identity (holdings), attaches
+subtitles to titles (seam 3), and adds to the apps people watch in (seam 4).
 
 ### Seam 1 — the UI extension registry (a native button, zero coupling)
 
@@ -90,6 +90,26 @@ acquire uses it for [subtitles](./acquire.md#subtitles): it searches
 OpenSubtitles.com for the languages a title lacks and adds the best match of
 each, up to a daily limit. Without the seam, or without an account, it adds
 nothing and says so.
+
+### Seam 4 — the apps' contributions (data the apps draw natively)
+
+An addon's descriptor of version 2 may carry an `extends.chino` section
+(chapter 19 of the platform's specification): contributions to fixed slots
+of the apps — a group in search, a section on a title's page, a page, a page
+for one thing —, each a read at the addon and a template the apps draw in
+their own parts. The apps never call the addon: portal-api holds the section
+to its rules at install, an admin approves it, and portal-api makes each read
+and action for the person who asks, with a short-lived **pass** it signs for
+that call alone, and seals the pictures. A notice from the addon's service
+account (`POST /api/portal/notices`) tells one person something, and opens a
+library title or a page of the addon's own.
+
+acquire adds six: titles to ask for in search, the request on a library
+title's page and the titles alike, discover, a person's requests, and a page
+for one title with **request** — and tells each person who asked when their
+title is in the library. See [in the apps](./acquire.md#in-the-apps). On a
+platform that reads only the descriptor of version 1, the apps show nothing
+of acquire's.
 
 ## Event-driven by design
 

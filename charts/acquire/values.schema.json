@@ -38,17 +38,29 @@
           "writeOnly": true,
           "minLength": 1
         },
+        "noticeClientId": {
+          "type": "string",
+          "title": "Notice client id",
+          "description": "Confidential client (client credentials) acquire posts its \"ready\" notices to portal-api with. Recommended: one of its own, named acquire, holding the realm role zaentrum-addon and nothing else. Empty: the service client posts them, and needs that role itself.",
+          "default": ""
+        },
+        "noticeClientSecret": {
+          "type": "string",
+          "title": "Notice client secret",
+          "description": "Secret of the notice client; required with its id.",
+          "writeOnly": true
+        },
         "adminRole": {
           "type": "string",
           "title": "Admin role",
-          "description": "Realm role that may grab, remove and configure.",
+          "description": "Realm role that may grab, remove and configure in the console. The apps take portal-api's pass, whose role is the platform's.",
           "default": "zaentrum-admin",
           "minLength": 1
         },
         "userRole": {
           "type": "string",
           "title": "User role",
-          "description": "Realm role that may request.",
+          "description": "Realm role that may request in the console. A request from the apps awaits an admin's approval.",
           "default": "zaentrum-user",
           "minLength": 1
         }

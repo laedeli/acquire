@@ -43,6 +43,16 @@ type Config struct {
 	// the "ready" notices are posted there (/api/portal/notices).
 	PortalAPIURL string
 
+	// NoticeClientID and NoticeSecret (ACQUIRE_NOTICE_CLIENT_ID,
+	// ACQUIRE_NOTICE_CLIENT_SECRET) are the confidential client acquire
+	// posts its "ready" notices to portal-api with (client credentials). One
+	// of its own that holds the zaentrum-addon role and nothing else keeps
+	// what portal-api takes from acquire apart from the tokens acquire hands
+	// the gateway and the catalog. Unset: the service client
+	// (NoticeClient).
+	NoticeClientID string
+	NoticeSecret   string
+
 	// TMDB discovery (server-side key).
 	TMDBAPIKey   string // TMDB_API_KEY
 	TMDBLanguage string // TMDB_LANGUAGE (default en-US)
@@ -154,7 +164,9 @@ func Load() Config {
 		SvcClientID: env("ACQUIRE_SVC_CLIENT_ID"),
 		SvcSecret:   env("ACQUIRE_SVC_CLIENT_SECRET"),
 
-		PortalAPIURL: strings.TrimRight(def("http://portal-api", "PORTAL_API_URL"), "/"),
+		PortalAPIURL:   strings.TrimRight(def("http://portal-api", "PORTAL_API_URL"), "/"),
+		NoticeClientID: env("ACQUIRE_NOTICE_CLIENT_ID"),
+		NoticeSecret:   env("ACQUIRE_NOTICE_CLIENT_SECRET"),
 
 		TMDBAPIKey:   env("TMDB_API_KEY"),
 		TMDBLanguage: def("en-US", "TMDB_LANGUAGE"),
@@ -189,6 +201,15 @@ func Load() Config {
 		OpenSubtitlesAPIKey:   env("OPENSUBTITLES_API_KEY"),
 		Version:               def("dev", "ACQUIRE_VERSION"),
 	}
+}
+
+// NoticeClient is the client acquire posts its "ready" notices with: the
+// notice client where one is set, else the service client.
+func (c Config) NoticeClient() (id, secret string) {
+	if c.NoticeClientID != "" {
+		return c.NoticeClientID, c.NoticeSecret
+	}
+	return c.SvcClientID, c.SvcSecret
 }
 
 // budgetOf reads the daily download budget: a whole number from 0 up (0 lets

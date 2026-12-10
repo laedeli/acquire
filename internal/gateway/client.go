@@ -45,6 +45,15 @@ func (t *TokenSource) Enabled() bool {
 	return t != nil && t.TokenURL != "" && t.ClientID != ""
 }
 
+// TokenError is the token endpoint's answer to a token it did not give: its
+// status and what it said.
+type TokenError struct {
+	Status int
+	Said   string
+}
+
+func (e *TokenError) Error() string { return fmt.Sprintf("token endpoint %d: %s", e.Status, e.Said) }
+
 func (t *TokenSource) Token(ctx context.Context) (string, error) {
 	if !t.Enabled() {
 		return "", nil
@@ -67,7 +76,7 @@ func (t *TokenSource) Token(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("token endpoint %d: %s", resp.StatusCode, string(b))
+		return "", &TokenError{Status: resp.StatusCode, Said: string(b)}
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`

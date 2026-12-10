@@ -111,3 +111,20 @@ func TestPlatformURL(t *testing.T) {
 		}
 	}
 }
+
+// The "ready" notices are posted with a client of their own where one is
+// set, and with the service client otherwise.
+func TestNoticeClient(t *testing.T) {
+	t.Setenv("ACQUIRE_SVC_CLIENT_ID", "example-svc")
+	t.Setenv("ACQUIRE_SVC_CLIENT_SECRET", "svc-secret")
+	t.Setenv("ACQUIRE_NOTICE_CLIENT_ID", "")
+	t.Setenv("ACQUIRE_NOTICE_CLIENT_SECRET", "")
+	if id, secret := Load().NoticeClient(); id != "example-svc" || secret != "svc-secret" {
+		t.Errorf("without a notice client: %q %q", id, secret)
+	}
+	t.Setenv("ACQUIRE_NOTICE_CLIENT_ID", "example-notices")
+	t.Setenv("ACQUIRE_NOTICE_CLIENT_SECRET", "notice-secret")
+	if id, secret := Load().NoticeClient(); id != "example-notices" || secret != "notice-secret" {
+		t.Errorf("with a notice client: %q %q", id, secret)
+	}
+}

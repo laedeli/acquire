@@ -19,6 +19,7 @@ import (
 	"github.com/laedeli/acquire/internal/gateway"
 	"github.com/laedeli/acquire/internal/httpapi"
 	"github.com/laedeli/acquire/internal/katalog"
+	"github.com/laedeli/acquire/internal/portal"
 	"github.com/laedeli/acquire/internal/relay"
 	"github.com/laedeli/acquire/internal/secretbox"
 	"github.com/laedeli/acquire/internal/sse"
@@ -60,6 +61,9 @@ func main() {
 	}
 
 	svc := app.New(cfg, st, gw, kc, tm, br, box)
+	// The "ready" notices go to the platform's portal-api, posted with a
+	// client of their own where one is set, else the service account.
+	svc.UseNotices(portal.New(cfg.PortalAPIURL, app.NoticeTokens(cfg, tokens)))
 
 	// The search and grab policy used to be environment only; the environment
 	// now seeds the stored row once, and the console edits it from there.
@@ -107,6 +111,8 @@ func main() {
 	// What the library holds, by TMDB id, for the apps' cards: the catalog's
 	// list, read at the start and every few minutes.
 	go svc.RunLibraryIndex(ctx)
+	// Each who asked for a title is told when it comes into the library.
+	go svc.RunReadyNotices(ctx)
 
 	// The consumer starts at the latest offset, so downloads that began while
 	// acquire was down would be invisible. Ask the gateway what is in flight.

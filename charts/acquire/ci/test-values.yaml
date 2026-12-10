@@ -24,6 +24,8 @@ database:
   url: postgres://acquire:ci-database-password@postgres.example.org:5432/acquire?sslmode=require
 oidc:
   serviceClientSecret: ci-service-client-secret
+  noticeClientId: acquire
+  noticeClientSecret: ci-notice-client-secret
 tmdb:
   apiKey: ci-tmdb-api-key
 config:

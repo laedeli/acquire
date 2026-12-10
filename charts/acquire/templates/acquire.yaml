@@ -104,6 +104,16 @@ spec:
                 secretKeyRef:
                   name: {{ $secret }}
                   key: oidc-service-client-secret
+            {{- with .Values.oidc.noticeClientId }}
+            # The "ready" notices' own client: the zaentrum-addon role alone.
+            - name: ACQUIRE_NOTICE_CLIENT_ID
+              value: {{ . | quote }}
+            - name: ACQUIRE_NOTICE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: oidc-notice-client-secret
+            {{- end }}
             # Discovery, and what a request follows; unset turns both off.
             - name: TMDB_API_KEY
               valueFrom:

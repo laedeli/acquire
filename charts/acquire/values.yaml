@@ -56,8 +56,17 @@ oidc:
   # accepts tokens from this client only.
   serviceClientId: laedeli-acquire-svc
   # serviceClientSecret: secret, required.
+  # The confidential client acquire posts its "ready" notices to portal-api
+  # with. Recommended: one of its own, named acquire, that holds the realm
+  # role zaentrum-addon and nothing else (docs/deploying.md), so the tokens
+  # acquire hands the gateway and the catalog are no notice's. Empty:
+  # the service client posts them, and needs that role itself.
+  noticeClientId: ""
+  # noticeClientSecret: secret, required with noticeClientId.
   # The console has no client of its own: it opens in the portal, on the
-  # portal's sign-in, and calls acquire with the portal user's token.
+  # portal's sign-in, and calls acquire with the portal user's token. The
+  # roles below are the console's: the apps' routes take the pass portal-api
+  # signs, whose role is the platform's (docs/acquire.md, In the apps).
   adminRole: zaentrum-admin
   userRole: zaentrum-user
 
