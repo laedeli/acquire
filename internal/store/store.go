@@ -104,7 +104,19 @@ type Wanted struct {
 	Approval  string     `json:"approval,omitempty"`
 	DecidedBy string     `json:"decidedBy,omitempty"`
 	DecidedAt *time.Time `json:"decidedAt,omitempty"`
+	// TitleSource is where Title, Year and PosterURL came from: TMDB's
+	// (TitleSourceTMDB), or the words of whoever made the request
+	// (TitleSourceWriter); "" for a request from before acquire kept it,
+	// whose words are its writer's too. acquire sets it as it makes a
+	// request: no caller does.
+	TitleSource string `json:"-"`
 }
+
+// Where a request's title came from (Wanted.TitleSource).
+const (
+	TitleSourceTMDB   = "tmdb"
+	TitleSourceWriter = "writer"
+)
 
 // What an admin says of a request that follows a title.
 const (
@@ -114,7 +126,7 @@ const (
 )
 
 const wantedCols = `id, tmdb_id, media_type, title, year, poster_url, requested_by, requested_at, status, detail, item_id, updated_at, title_id,
-	approval, decided_by, decided_at, requested_by_name, requested_via`
+	approval, decided_by, decided_at, requested_by_name, requested_via, title_source`
 
 func scanWanted(r interface{ Scan(...any) error }) (Wanted, error) {
 	var w Wanted
@@ -122,7 +134,7 @@ func scanWanted(r interface{ Scan(...any) error }) (Wanted, error) {
 	var name, via *string
 	err := r.Scan(&w.ID, &tmdb, &w.MediaType, &w.Title, &year, &w.PosterURL,
 		&w.RequestedBy, &w.RequestedAt, &w.Status, &w.Detail, &w.ItemID, &w.UpdatedAt, &w.TitleID,
-		&w.Approval, &w.DecidedBy, &w.DecidedAt, &name, &via)
+		&w.Approval, &w.DecidedBy, &w.DecidedAt, &name, &via, &w.TitleSource)
 	if tmdb != nil {
 		w.TMDBID = *tmdb
 	}
@@ -158,12 +170,12 @@ func (s *Store) CreateWanted(ctx context.Context, w Wanted) error {
 	}
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO wanted_items (id, tmdb_id, media_type, title, year, poster_url, requested_by, status, detail, title_id,
-		                          approval, decided_by, decided_at, requested_by_name, requested_via)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),NULLIF($15,''))
+		                          approval, decided_by, decided_at, requested_by_name, requested_via, title_source)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),NULLIF($15,''),$16)
 		ON CONFLICT (tmdb_id, (CASE WHEN media_type IN ('series', 'tv') THEN 'series' ELSE media_type END)) WHERE title_id <> ''
 		DO NOTHING`,
 		w.ID, tmdb, w.MediaType, w.Title, year, w.PosterURL, w.RequestedBy, status, w.Detail, w.TitleID,
-		w.Approval, w.DecidedBy, w.DecidedAt, w.RequestedByName, w.RequestedVia)
+		w.Approval, w.DecidedBy, w.DecidedAt, w.RequestedByName, w.RequestedVia, w.TitleSource)
 	if err != nil {
 		return err
 	}
@@ -301,12 +313,19 @@ func (s *Store) FindWantedByItemID(ctx context.Context, itemID string) (Wanted, 
 	return w, err
 }
 
+// DeleteWanted removes a request, with who asked for it and the "ready"
+// notices not posted yet.
 func (s *Store) DeleteWanted(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM wanted_items WHERE id=$1`, id)
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		WITH gone AS (DELETE FROM wanted_items WHERE id = $1 RETURNING id),
+		     askers AS (DELETE FROM wanted_askers WHERE wanted_id IN (SELECT id FROM gone)),
+		     notices AS (DELETE FROM request_notices WHERE wanted_id IN (SELECT id FROM gone) AND posted_at IS NULL)
+		SELECT count(*) FROM gone`, id).Scan(&n)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil

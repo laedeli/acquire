@@ -148,7 +148,35 @@ func (by Requester) onBehalf() *OnBehalf {
 // what it says of it, its episodes made once it is approved — and nothing of
 // it is searched or grabbed (store.Title.HeldForApproval). An admin asking
 // again for a title that awaits approval approves its request.
+//
+// Everyone who asks for a request is kept with it (store.AddAsker): the apps
+// list a person's own requests by it, and each of them is told when its
+// title comes into the library (notices.go). One an admin asks for on
+// someone's behalf keeps no asker: whom it was asked for is a name, not a
+// person of the platform.
 func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (out store.Wanted, created bool, err error) {
+	out, created, err = s.request(ctx, w, by)
+	if err != nil || s.st == nil || out.ID == "" {
+		return out, created, err
+	}
+	var asker *store.Asker
+	if by.onBehalf() == nil && by.Sub != "" {
+		asker = &store.Asker{Sub: by.Sub, Name: CleanName(by.Name)}
+	}
+	switch {
+	case created:
+		err = s.st.KeepAskers(ctx, out.ID, asker)
+	case asker != nil:
+		err = s.st.AddAsker(ctx, out.ID, asker.Sub, asker.Name)
+	}
+	if err != nil {
+		// The request stands; who asked for it is only not kept.
+		log.Printf("acquire: who asked for request %s was not kept: %v", out.ID, err)
+	}
+	return out, created, nil
+}
+
+func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (out store.Wanted, created bool, err error) {
 	// What a request says of itself is what was asked for; what it is now,
 	// acquire says.
 	w.Status, w.Detail, w.ItemID, w.TitleID = "", "", "", ""
