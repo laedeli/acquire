@@ -186,10 +186,12 @@ type Server struct {
 	st  *store.Store
 	br  *sse.Broker
 	ver *Verifier
+	// pass checks the pass portal-api signs for a call of the apps (pass.go).
+	pass *passChecker
 }
 
 func NewServer(cfg config.Config, svc *app.Service, st *store.Store, br *sse.Broker) *Server {
-	return &Server{cfg: cfg, svc: svc, st: st, br: br, ver: NewVerifier(cfg.OIDCIssuer)}
+	return &Server{cfg: cfg, svc: svc, st: st, br: br, ver: NewVerifier(cfg.OIDCIssuer), pass: newPassChecker(cfg)}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -205,6 +207,9 @@ func (s *Server) Handler() http.Handler {
 	// Capability descriptor for the zae CLI — metadata, aggregated by the
 	// platform's portal. See capability.go.
 	r.Get("/.well-known/zaentrum-capability.json", s.capabilityHandler)
+	// Beside it, the descriptor of version 2: the same, and what acquire adds
+	// to the apps people watch in (contributions.go).
+	r.Get("/.well-known/zaentrum-capability-v2.json", s.capabilityV2Handler)
 	// What the console reads before it renders, unauthenticated like the
 	// health routes since neither value is a secret: the realm role that makes
 	// a user an admin, and whether it shows "Find & grab" — true when a source
@@ -307,6 +312,20 @@ func (s *Server) Handler() http.Handler {
 		r.Put("/api/settings/subtitles", s.putSubtitleSettings)
 		r.Get("/api/settings/requests", s.getRequestSettings)
 		r.Put("/api/settings/requests", s.putRequestSettings)
+	})
+
+	// What acquire adds to the apps (apps.go): called by portal-api alone,
+	// for one person, with a pass it signs for the call (pass.go) — never a
+	// person's token, which these routes do not take.
+	r.Group(func(r chi.Router) {
+		r.Use(s.requirePass)
+		r.Get("/api/apps/find", s.appsFind)
+		r.Get("/api/apps/library/{kind}/{tmdb}", s.appsLibrary)
+		r.Get("/api/apps/discover/{list}", s.appsDiscover)
+		r.Get("/api/apps/requests", s.appsRequests)
+		r.Post("/api/apps/requests", s.appsAsk)
+		r.Get("/api/apps/titles/{kind}/{tmdb}", s.appsTitle)
+		r.Get("/api/apps/pictures/{name}", s.appsPicture)
 	})
 
 	// The console, as the portal loads it through its app proxy: the federated

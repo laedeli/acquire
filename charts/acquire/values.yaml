@@ -186,6 +186,24 @@ clients:
       requests: { cpu: 50m, memory: 128Mi }
       limits: { cpu: "2", memory: 1Gi }
 
+# The platform's routing, as its Zaentrum resource has it (spec.routing). The
+# operator gives portal-api the platform's public origin, which a pass of the
+# apps names as its issuer: https where the issuer is https or the operator's
+# OpenShift Routes terminate TLS. The zaentrum block names the issuer but not
+# the Routes: set provisionRoutes as the platform does, or every call of the
+# apps is refused where the platform's issuer is plain http behind Routes.
+routing:
+  provisionRoutes: false
+
+# The platform's public address, scheme and host only
+# (https://zaentrum.example.org). Empty: derived from the issuer and the
+# Routes above, as the operator derives the one it gives portal-api. Set it
+# where that derivation is wrong: an https issuer on a platform served over
+# plain http without Routes, or an http issuer on a platform that terminates
+# TLS elsewhere. It goes away once the operator hands an addon the platform's
+# public address itself (zaentrum/zaentrum-operator#38).
+platformUrl: ""
+
 # ── tuning ──────────────────────────────────────────────────────────────────
 acquire:
   image:
@@ -223,3 +241,6 @@ urls:
   downloadGateway: http://download-gateway
   katalog: http://katalog-api
   katalogManager: http://katalog-manager-api
+  # The platform's portal-api: the keys of the pass the apps' routes check
+  # (/api/portal/pass/keys) and where the "ready" notices go.
+  portalApi: http://portal-api

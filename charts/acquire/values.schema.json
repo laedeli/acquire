@@ -54,6 +54,25 @@
         }
       }
     },
+    "routing": {
+      "type": "object",
+      "title": "The platform's routing",
+      "properties": {
+        "provisionRoutes": {
+          "type": "boolean",
+          "title": "The platform's OpenShift Routes",
+          "description": "As the platform's Zaentrum resource has it (spec.routing.provisionRoutes): its Routes terminate TLS, so the platform's public address is https even where its issuer is plain http. acquire checks the issuer of the apps' pass against that address.",
+          "default": false
+        }
+      }
+    },
+    "platformUrl": {
+      "type": "string",
+      "title": "The platform's public address",
+      "description": "Scheme and host only (https://zaentrum.example.org). Empty: derived from the issuer and the Routes, as the operator derives portal-api's. Set it where that derivation is wrong: an https issuer on a plain-http platform without Routes, an http issuer on a TLS platform. acquire checks the issuer of the apps' pass against it.",
+      "default": "",
+      "pattern": "^$|^https?://[^/@?#\\s]+/?$"
+    },
     "tmdb": {
       "type": "object",
       "title": "Discovery and requests",

@@ -74,6 +74,7 @@ spec:
               value: {{ .Values.oidc.userRole | quote }}
             # The console is the portal's to show: a browser that asks acquire
             # for a page is sent to acquire's app in the portal on this address.
+            # A pass of the apps names its origin as its issuer.
             - name: ACQUIRE_PLATFORM_URL
               value: {{ include "acquire.platformURL" . | quote }}
             # acquire's own database.
@@ -89,6 +90,10 @@ spec:
               value: {{ .Values.urls.katalog | quote }}
             - name: KATALOG_MANAGER_URL
               value: {{ .Values.urls.katalogManager | quote }}
+            # The platform's portal-api: the keys of the pass the apps' routes
+            # check, and where the "ready" notices are posted.
+            - name: PORTAL_API_URL
+              value: {{ .Values.urls.portalApi | default "http://portal-api" | quote }}
             # The service account (client credentials) for gateway and ingest calls.
             - name: OIDC_TOKEN_URL
               value: {{ include "acquire.tokenURL" . | quote }}

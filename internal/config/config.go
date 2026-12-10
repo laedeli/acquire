@@ -37,6 +37,12 @@ type Config struct {
 	SvcClientID string // ACQUIRE_SVC_CLIENT_ID
 	SvcSecret   string // ACQUIRE_SVC_CLIENT_SECRET
 
+	// PortalAPIURL (PORTAL_API_URL, default http://portal-api) is the
+	// platform's portal-api inside the cluster: the keys a pass of the apps'
+	// routes is checked against are read there (/api/portal/pass/keys), and
+	// the "ready" notices are posted there (/api/portal/notices).
+	PortalAPIURL string
+
 	// TMDB discovery (server-side key).
 	TMDBAPIKey   string // TMDB_API_KEY
 	TMDBLanguage string // TMDB_LANGUAGE (default en-US)
@@ -147,6 +153,8 @@ func Load() Config {
 		SvcTokenURL: env("OIDC_TOKEN_URL"),
 		SvcClientID: env("ACQUIRE_SVC_CLIENT_ID"),
 		SvcSecret:   env("ACQUIRE_SVC_CLIENT_SECRET"),
+
+		PortalAPIURL: strings.TrimRight(def("http://portal-api", "PORTAL_API_URL"), "/"),
 
 		TMDBAPIKey:   env("TMDB_API_KEY"),
 		TMDBLanguage: def("en-US", "TMDB_LANGUAGE"),

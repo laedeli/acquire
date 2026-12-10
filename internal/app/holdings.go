@@ -565,6 +565,7 @@ func (s *Service) holdingFromEvent(ctx context.Context, ev events.ItemEvent, pla
 // OnDiscovered: the catalog took in an item — the library holds it.
 func (s *Service) OnDiscovered(ctx context.Context, ev events.ItemEvent) error {
 	s.holdingFromEvent(ctx, ev, false)
+	s.libraryFromEvent(ev)
 	return nil
 }
 
@@ -580,6 +581,7 @@ func (s *Service) OnRemoved(ctx context.Context, ev events.ItemEvent) error {
 // more.
 func (s *Service) OnItemRemoved(ctx context.Context, itemID string) error {
 	s.subtitleRemoved(ctx, itemID) // nothing to look subtitles for any more
+	s.library.forget(itemID)
 	n, err := s.st.ClearHolding(ctx, itemID)
 	if err != nil {
 		return err

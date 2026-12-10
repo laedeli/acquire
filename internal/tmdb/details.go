@@ -115,7 +115,7 @@ func imageURL(size, path string) string {
 	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#\\ ") {
 		return ""
 	}
-	return "https://image.tmdb.org/t/p/" + size + path
+	return imageRoot + size + path
 }
 
 // youTubeKey is what a YouTube video's id looks like: nothing else becomes a
@@ -408,6 +408,15 @@ func castOf(cr rawCredits) []CastMember {
 // title and one listed twice are left out.
 func relatedOf(in rawRelated, kind string, self int64) []RelatedTitle {
 	out := []RelatedTitle{}
+	for _, t := range listedOf(in, kind, self) {
+		out = append(out, t.RelatedTitle)
+	}
+	return out
+}
+
+// listedOf is relatedOf with the day each title comes out or came out.
+func listedOf(in rawRelated, kind string, self int64) []ListTitle {
+	out := []ListTitle{}
 	seen := map[string]bool{}
 	for _, r := range in.Results {
 		if len(out) == RelatedSize {
@@ -431,8 +440,8 @@ func relatedOf(in rawRelated, kind string, self int64) []RelatedTitle {
 			continue
 		}
 		seen[key] = true
-		out = append(out, RelatedTitle{TMDBID: r.ID, MediaType: mediaType, Title: title, Year: yearOf(dateText(date)),
-			PosterURL: imageURL(posterSize, r.PosterPath)})
+		out = append(out, ListTitle{RelatedTitle: RelatedTitle{TMDBID: r.ID, MediaType: mediaType, Title: title,
+			Year: yearOf(dateText(date)), PosterURL: imageURL(posterSize, r.PosterPath)}, Date: dateText(date)})
 	}
 	return out
 }

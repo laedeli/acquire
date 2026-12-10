@@ -163,6 +163,7 @@ func TestChartInputs(t *testing.T) {
 		"DOWNLOAD_GATEWAY_URL":            "http://download-gateway",
 		"KATALOG_URL":                     "http://katalog-api",
 		"KATALOG_MANAGER_URL":             "http://katalog-manager-api",
+		"PORTAL_API_URL":                  "http://portal-api",
 		"ACQUIRE_SUBTITLES":               "true",
 		"ACQUIRE_SUBTITLE_LANGUAGES":      "en,de,zh-Hans",
 		"ACQUIRE_SUBTITLE_DAILY_BUDGET":   "12",
@@ -279,29 +280,57 @@ func TestChartPlatformFacts(t *testing.T) {
 	}
 }
 
-// TestChartPlatformURL: acquire sends a browser that asks it for a page to the
-// portal on the platform's host (zaentrum.hostname): over https, unless the
-// issuer is plain http on that very host, and to the portal's root on the host
-// it asked when the platform names no host.
+// TestChartPlatformURL: ACQUIRE_PLATFORM_URL is the platform's public origin
+// on its host (zaentrum.hostname) as the operator derives the one it gives
+// portal-api (PORTAL_PUBLIC_URL, z.publicURL), which a pass of the apps names
+// as its issuer: https where the issuer is https or the operator's Routes
+// terminate TLS (routing.provisionRoutes), else http. The two plain-http
+// setups the review of the apps' contributions found the chart and the
+// operator disagreeing on are pinned: an http issuer on another host without
+// Routes, and an http issuer on the platform's host behind Routes. A browser
+// that asks acquire for a page is sent to the portal there, and to the
+// portal's root on the host it asked when the platform names no host.
+// platformUrl, where set, is it as given, for the setups the derivation is
+// wrong for: an https issuer on a plain-http platform without Routes, an
+// http issuer on a TLS platform.
 func TestChartPlatformURL(t *testing.T) {
+	routes := []string{"--set", "routing.provisionRoutes=true"}
 	for _, tc := range []struct {
 		name string
 		set  []string
 		want string
 	}{
-		{"an issuer on another host", nil, "https://zaentrum.example.org"},
+		{"an https issuer on another host", nil, "https://zaentrum.example.org"},
 		{"an https issuer on the platform's host",
 			[]string{"--set", "zaentrum.issuer=https://zaentrum.example.org/auth/realms/zaentrum"}, "https://zaentrum.example.org"},
 		{"a plain http platform",
 			[]string{"--set", "zaentrum.issuer=http://zaentrum.example.org/auth/realms/zaentrum"}, "http://zaentrum.example.org"},
-		{"an http issuer elsewhere",
-			[]string{"--set", "zaentrum.issuer=http://sso.example.org/realms/example"}, "https://zaentrum.example.org"},
+		{"an http issuer on another host, without Routes",
+			[]string{"--set", "zaentrum.issuer=http://sso.example.org/realms/example"}, "http://zaentrum.example.org"},
+		{"an http issuer on the platform's host, behind Routes",
+			append([]string{"--set", "zaentrum.issuer=http://zaentrum.example.org/auth/realms/zaentrum"}, routes...), "https://zaentrum.example.org"},
+		{"an http issuer on another host, behind Routes",
+			append([]string{"--set", "zaentrum.issuer=http://sso.example.org/realms/example"}, routes...), "https://zaentrum.example.org"},
+		{"an https issuer behind Routes", routes, "https://zaentrum.example.org"},
 		{"no hostname", []string{"--set", "zaentrum.hostname="}, ""},
+		{"an https issuer on a plain http platform without Routes, set",
+			[]string{"--set", "platformUrl=http://zaentrum.example.org"}, "http://zaentrum.example.org"},
+		{"an http issuer on a TLS platform, set", []string{"--set", "zaentrum.issuer=http://sso.example.org/realms/example",
+			"--set", "platformUrl=https://media.example.org:8443"}, "https://media.example.org:8443"},
+		{"set, without a hostname", []string{"--set", "zaentrum.hostname=", "--set", "platformUrl=https://media.example.org"},
+			"https://media.example.org"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acquire := containerOf(t, mustFind(t, mustRender(t, tc.set...), "Deployment", "acquire"))
 			wantEnv(t, "acquire", acquire, map[string]string{"ACQUIRE_PLATFORM_URL": tc.want})
 		})
+	}
+	for _, bad := range []string{"zaentrum.example.org", "https://zaentrum.example.org/portal", "ftp://zaentrum.example.org",
+		"https://user@zaentrum.example.org"} {
+		if _, err := helmTemplateOutput(t, release, testValues, "--set", "platformUrl="+bad); err == nil ||
+			!strings.Contains(err.Error(), "platformUrl") {
+			t.Errorf("platformUrl=%s: want a schema error naming it, got %v", bad, err)
+		}
 	}
 }
 

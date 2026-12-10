@@ -104,6 +104,9 @@ func main() {
 	// Subtitles in the instance's languages: new arrivals first, then the
 	// library, within the day's download budget.
 	go svc.RunSubtitles(ctx)
+	// What the library holds, by TMDB id, for the apps' cards: the catalog's
+	// list, read at the start and every few minutes.
+	go svc.RunLibraryIndex(ctx)
 
 	// The consumer starts at the latest offset, so downloads that began while
 	// acquire was down would be invisible. Ask the gateway what is in flight.

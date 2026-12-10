@@ -19,6 +19,9 @@ type Client struct {
 	// BaseURL overrides the TMDB endpoint. Empty means the real one; tests set
 	// it to a local server so the inventory logic is exercised without network.
 	BaseURL string
+	// ImageBase overrides TMDB's image CDN, where Picture reads a poster.
+	// Empty means the real one; tests set it to a local server.
+	ImageBase string
 }
 
 // base returns the API root, defaulting to TMDB.
@@ -53,7 +56,7 @@ func (c *Client) Search(ctx context.Context, q string) ([]Result, error) {
 	if !c.Enabled() || strings.TrimSpace(q) == "" {
 		return nil, nil
 	}
-	u := "https://api.themoviedb.org/3/search/multi?" + url.Values{
+	u := c.base() + "/search/multi?" + url.Values{
 		"query":         {q},
 		"language":      {c.Language},
 		"include_adult": {"false"},
@@ -99,13 +102,9 @@ func (c *Client) Search(ctx context.Context, q string) ([]Result, error) {
 		if r.MediaType == "tv" {
 			title, date, mt = r.Name, r.FirstAirDate, "series"
 		}
-		poster := ""
-		if r.PosterPath != "" {
-			poster = "https://image.tmdb.org/t/p/w342" + r.PosterPath
-		}
 		out = append(out, Result{
 			TMDBID: r.ID, MediaType: mt, Title: title, Year: yearOf(date),
-			PosterURL: poster, Overview: r.Overview,
+			PosterURL: imageURL(posterSize, r.PosterPath), Overview: r.Overview,
 		})
 	}
 	return out, nil

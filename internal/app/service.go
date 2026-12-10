@@ -120,6 +120,13 @@ type Service struct {
 	// details keeps TMDB's details of the titles whose pages were opened
 	// (details.go).
 	details detailsCache
+
+	// What acquire adds to the apps (apps.go): what the library holds, by
+	// TMDB id (library.go), TMDB's lists of the discover page and the
+	// posters passed on (pictures.go).
+	library  libraryIndex
+	lists    listsCache
+	pictures pictureCache
 }
 
 func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Client, tm *tmdb.Client, bus Bus, box *secretbox.Box) *Service {
@@ -488,6 +495,7 @@ func (s *Service) OnPackaged(ctx context.Context, ev events.ItemEvent) error {
 		return nil
 	}
 	s.holdingFromEvent(ctx, ev, true)
+	s.libraryFromEvent(ev)
 	// a new arrival: its subtitles in the instance's languages, first in line
 	s.subtitleArrival(ctx, ev)
 	w, err := s.st.FindWantedByItemID(ctx, ev.ItemID)

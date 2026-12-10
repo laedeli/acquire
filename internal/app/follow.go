@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/laedeli/acquire/internal/store"
+	"github.com/laedeli/acquire/internal/tmdb"
 )
 
 // Following what was requested.
@@ -63,11 +64,15 @@ func mediaTypesOf(kind string) []string {
 // admin, and their name as their token carries it ("" without one). For is
 // whom an admin asks for on someone's behalf — a request handed over from
 // another request app by an admin script —; it counts for an admin alone.
+// Apps is a request from the apps, made with portal-api's pass (AppsAsk):
+// one by anyone but an admin awaits an admin's approval, whatever
+// requests.autoApprove says.
 type Requester struct {
 	Sub   string
 	Admin bool
 	Name  string
 	For   *OnBehalf
+	Apps  bool
 }
 
 // OnBehalf is whom a request was asked for, by name, and where it came from
@@ -142,7 +147,8 @@ func (by Requester) onBehalf() *OnBehalf {
 // an admin asks for on their behalf (Requester.For), with where it came from.
 //
 // A request that follows a title is approved at once when an admin makes it,
-// or requests.autoApprove is on; otherwise it awaits an admin's approval, and
+// or requests.autoApprove is on and it is not one from the apps
+// (Requester.Apps); otherwise it awaits an admin's approval, and
 // changes nothing meanwhile: a title acquire tracks stays as it is; one it
 // does not is created, followed and monitored by nobody — TMDB is read for
 // what it says of it, its episodes made once it is approved — and nothing of
@@ -154,7 +160,12 @@ func (by Requester) onBehalf() *OnBehalf {
 // title comes into the library (notices.go). One an admin asks for on
 // someone's behalf keeps no asker: whom it was asked for is a name, not a
 // person of the platform.
+//
+// What a new request is called, its year and poster are TMDB's for the TMDB
+// id it names, read as it is made (tmdbWords), never the caller's: the apps
+// and the "ready" notice show them to everyone who asks for the title after.
 func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (out store.Wanted, created bool, err error) {
+	w = s.tmdbWords(ctx, w)
 	out, created, err = s.request(ctx, w, by)
 	if err != nil || s.st == nil || out.ID == "" {
 		return out, created, err
@@ -205,8 +216,10 @@ func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (ou
 		if decidedBy == "" {
 			decidedBy = "acquire"
 		}
-	case s.RequestSettings(ctx).AutoApprove:
-		// Approved by the setting, not by whoever asked.
+	case !by.Apps && s.RequestSettings(ctx).AutoApprove:
+		// Approved by the setting, not by whoever asked. A request from the
+		// apps is not: whom portal-api gives a pass is not whom acquire's
+		// user role lets ask (ACQUIRE_USER_ROLE), so an admin decides.
 		approval, decidedBy = store.ApprovalApproved, decidedByAutoApprove
 	}
 	// One request per title: asking again finds the request there is — an
@@ -266,6 +279,37 @@ func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (ou
 // decidedByAutoApprove is who approved a request requests.autoApprove
 // approved.
 const decidedByAutoApprove = "autoApprove"
+
+// requestTMDBWait is how long making a request waits for TMDB's name of the
+// title it asks for. A test shortens it.
+var requestTMDBWait = 5 * time.Second
+
+// tmdbWords is request w as it is kept: TMDB's name, year and poster of the
+// title its TMDB id names, in place of what the caller said (TitleSourceTMDB).
+// Where TMDB can't say — off, failing, slower than requestTMDBWait, not
+// knowing the id, or naming it with nothing to show — the caller's words are
+// kept as their own (TitleSourceWriter), which the apps show nobody else.
+func (s *Service) tmdbWords(ctx context.Context, w store.Wanted) store.Wanted {
+	w.TitleSource = store.TitleSourceWriter
+	kind := followKind(w.MediaType)
+	if w.MediaType == "" {
+		kind = "movie"
+	}
+	if kind == "" || w.TMDBID <= 0 {
+		return w
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTMDBWait)
+	defer cancel()
+	d, err := s.tmdbNamed(ctx, kind, w.TMDBID)
+	switch {
+	case err == nil:
+		w.Title, w.Year, w.PosterURL = plainText(d.Title, 0), d.Year, d.PosterURL
+		w.TitleSource = store.TitleSourceTMDB
+	case !errors.Is(err, ErrTMDBOff) && !errors.Is(err, ErrUnknownTitle) && !errors.Is(err, ErrTMDBNoName):
+		log.Printf("acquire: TMDB's name of %s %d, for a request of it: %v", kind, w.TMDBID, tmdb.Quiet(err))
+	}
+	return w
+}
 
 // requested is the title a request asks for: followed when the request is
 // approved (follow), else only asked for (store.RequestTitle) — read from

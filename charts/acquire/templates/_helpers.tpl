@@ -142,14 +142,23 @@ app.kubernetes.io/part-of: {{ . | quote }}
 {{- required "zaentrum.issuer is required: the platform operator sets it" .Values.zaentrum.issuer -}}
 {{- end -}}
 
-{{/* acquire.platformURL — ACQUIRE_PLATFORM_URL: the platform's address, scheme
-     and host, from zaentrum.hostname. Its portal hosts the console, at
-     /portal/app/acquire. https, unless the issuer is plain http on that same
-     host (a platform without TLS); "" without a hostname. */}}
+{{/* acquire.platformURL — ACQUIRE_PLATFORM_URL: the platform's public origin,
+     derived as the operator derives the one it gives portal-api
+     (PORTAL_PUBLIC_URL, its z.publicURL), whose origin a pass of the apps
+     names as its issuer: https where the issuer is https or the operator's
+     OpenShift Routes terminate TLS (routing.provisionRoutes, as the
+     platform's Zaentrum resource has it), else http; on zaentrum.hostname.
+     Its portal hosts the console, at /portal/app/acquire. "" without a
+     hostname. platformUrl, where set, is it as given: for the setups the
+     derivation is wrong for, until the operator hands addons its publicURL. */}}
 {{- define "acquire.platformURL" -}}
+{{- if .Values.platformUrl -}}
+{{- .Values.platformUrl -}}
+{{- else -}}
 {{- with .Values.zaentrum.hostname -}}
 {{- $issuer := urlParse (include "acquire.issuer" $) -}}
-{{- if and (eq $issuer.scheme "http") (eq $issuer.host .) -}}http{{- else -}}https{{- end -}}://{{ . }}
+{{- if or (eq $issuer.scheme "https") ($.Values.routing).provisionRoutes -}}https{{- else -}}http{{- end -}}://{{ . }}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
