@@ -297,7 +297,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.13/acquire-0.6.13.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.14/acquire-0.6.14.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -749,7 +749,7 @@ shows the titles TMDB recommends with it and the ones it finds alike, from
 the same TMDB call, and its way back returns to the page or the results it
 was opened from, where they were left. Nothing to set.
 
-**To the release after 0.6.13.** Migration 031 runs at start: a request keeps
+**To 0.6.14.** Migration 031 runs at start: a request keeps
 everyone who asked for it, and where its title's name came from, and the
 "ready" notices are kept. acquire adds six contributions to the apps
 (descriptor version 2) and tells each person who asked for a title when it
