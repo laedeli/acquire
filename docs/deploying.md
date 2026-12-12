@@ -796,6 +796,14 @@ may set rules that approve requests without waiting for an admin
 after the upgrade, so every request waits as before, and
 `requests.autoApprove` does what it did.
 
+Going back to an earlier version keeps the new columns and table, unread.
+That version knows no rules: the first time its console saves the request
+settings, the rules are gone, and must be set again after the next upgrade.
+A request a rule approved stays approved, and that version no longer holds it
+to its rule: its automatic grabs take a release of any size and picture
+quality, and a series that grows past the rule's seasons is not handed back
+to an admin.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the

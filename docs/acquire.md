@@ -130,10 +130,11 @@ An admin may set **rules** in the request settings (`rules` on
 settings) that approve requests without waiting for an admin. A rule says
 whose requests it approves — the people it names, by the subject of their
 token, chosen from those who asked for a request before
-(`GET /api/settings/requests/people`), or everybody who can use this
-server's requests: in the console those with acquire's user role, in the apps
-anyone portal-api gives a pass for acquire —, for what — movies, series or
-both —, and its limits:
+(`GET /api/settings/requests/people`), or everybody: anyone the portal gives
+a pass with the role of a user, in the apps and in the console —, for what —
+movies, series or both —, and its limits. A rule a `PUT` names is taken as
+sent: a field it leaves out is that field's zero (switched off, no limit), not
+the value a stored rule had.
 
 - **`perWeek`** (1 to 100, required): how many requests one person may have
   approved by a rule in the last seven days for this rule to approve
@@ -147,15 +148,20 @@ both —, and its limits:
   release, and the highest picture quality (`2160p`, `1080p`, `720p`,
   `480p`), an automatic grab — the sweep's or the sources' newest
   releases' — takes for it. A release whose size or picture quality is not
-  known is over a limit set for it. A grab an admin asks for takes any.
+  known is over a limit set for it. A grab an admin asks for takes any. A
+  size above 0 must be at least 0.001 GB (1 MB): a smaller one is refused,
+  as it would be no limit at all.
 
 No rule — the default, and what an upgrade leaves — approves nothing. A
 request is made as before, and then, where it awaits an admin and was made or
 asked for again by someone who is not an admin with their own token, the
 rules are asked in their order: the first rule switched on that speaks for
 the person and the kind of title, and whose limits the request is within,
-approves it, and its title is followed as an admin's approval follows it. The
-approval is one write: one person's approvals are made one at a time, so two
+approves it, and its title is followed as an admin's approval follows it.
+The request is made, and then approved, in two writes: between them it waits,
+as without a rule. A follow that fails after the approval puts the request
+back to waiting for an admin, saying why, so none reads approved while
+nothing of it is looked for. The approval is one write: one person's approvals are made one at a time, so two
 requests at once cannot both pass a weekly limit only one fits under; it is
 made under the rules as they were read — a rule switched off, changed, or a
 person taken off it meanwhile, and the rules are read again —; and only of a
@@ -172,7 +178,9 @@ It holds what the rule approved: a series that grows past the rule's seasons,
 and a request whose automatic grab finds only releases over the rule's size
 or picture quality, await an admin again, saying why (and an entry "waits for
 an admin" in the history), its title followed no more until an admin approves
-it. An admin's approval is never taken back so. An admin may decline a
+it; from then on nothing more of it is grabbed on its own, in the same pass
+too: each automatic grab reads its title again first. An admin's approval is
+never taken back so. An admin may decline a
 request a rule approved, which stops it, as any decline does.
 
 `requests.autoApprove` stays as it was, and decides first: while it is on,

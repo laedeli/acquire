@@ -41,6 +41,27 @@ func TestRule32OverTheAPI(t *testing.T) {
 	if w, doc := call(t, h, http.MethodPut, "/api/settings/requests", `{"autoApprove":false}`); w.Code != 200 || len(doc["rules"].([]any)) != 1 {
 		t.Errorf("PUT without rules -> %d %s", w.Code, w.Body.String())
 	}
+	// A rule sent without some fields has their zero, not the stored rule's
+	// at its place: switched off, without limits, a rule of its own.
+	limited := `{"rules":[{"name":"shows","enabled":true,"who":"everybody","kinds":["series"],"perWeek":1,` +
+		`"maxSeasons":1,"maxSizeGb":2,"maxResolution":"720p"}]}`
+	w, before := call(t, h, http.MethodPut, "/api/settings/requests", limited)
+	if w.Code != 200 {
+		t.Fatalf("PUT a limited rule -> %d %s", w.Code, w.Body.String())
+	}
+	old := before["rules"].([]any)[0].(map[string]any)
+	w, after := call(t, h, http.MethodPut, "/api/settings/requests",
+		`{"rules":[{"name":"b","who":"people","people":["user-9"],"kinds":["movie"],"perWeek":3}]}`)
+	if w.Code != 200 {
+		t.Fatalf("PUT a rule without its limits -> %d %s", w.Code, w.Body.String())
+	}
+	got := after["rules"].([]any)[0].(map[string]any)
+	if got["enabled"] != false || got["maxSeasons"] != 0.0 || got["maxSizeGb"] != 0.0 || got["maxResolution"] != "" || got["id"] == old["id"] {
+		t.Errorf("a rule sent without its limits took the stored rule's: %v (stored %v)", got, old)
+	}
+	if w, _ := call(t, h, http.MethodPut, "/api/settings/requests", rule); w.Code != 200 {
+		t.Fatalf("PUT the rules again -> %d %s", w.Code, w.Body.String())
+	}
 
 	// Someone the rule does not name sends an approval, a rule's decider and
 	// its name in the body: none of it is taken.

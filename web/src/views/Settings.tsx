@@ -374,13 +374,17 @@ function RuleForm({
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field label="whose requests" error={fields.who}>
+        <Field
+          label="whose requests"
+          error={fields.who}
+          hint="everybody: anyone the portal gives a pass with the role of a user, in the apps and in the console"
+        >
           <Select
             value={rule.who}
             onChange={(e) => onChange({ who: e.currentTarget.value as RequestRule['who'] })}
             options={[
               { label: 'the people named', value: 'people' },
-              { label: "everybody who can use this server's requests", value: 'everybody' },
+              { label: 'everybody with the role of a user', value: 'everybody' },
             ]}
           />
         </Field>

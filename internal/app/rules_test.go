@@ -418,6 +418,170 @@ func TestRule32TheSizeAndPictureQualityOfAGrab(t *testing.T) {
 	}
 }
 
+// The newest releases name three episodes of a series a rule of 720p at the
+// most approved, all above it: the first hands the request back to an admin,
+// and nothing more of it is grabbed in that pass, nor in the next.
+func TestRule32NothingMoreIsGrabbedInThePassThatHeldIt(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	r.tmdb.set(func(f *fakeTMDB) { f.series[993971] = sevenHarbours() })
+	rule := everybodys("shows", "series")
+	rule.MaxResolution = "720p"
+	putRules(t, r, false, rule)
+	w := ask(t, r, 993971, "series", Requester{Sub: "user-1"})
+	if !w.ByRule() {
+		t.Fatalf("by the rule: %+v", w)
+	}
+	r.settle(t, false)
+	addFeed(t, r.svc, "feed", newFeedSource(t, true,
+		tv("Example.Saga.Seven.Harbours.S01E07.1080p.WEB.h264-GRP", ago(time.Hour)),
+		tv("Example.Saga.Seven.Harbours.S01E08.1080p.WEB.h264-GRP", ago(time.Hour)),
+		tv("Example.Saga.Seven.Harbours.S01E09.2160p.WEB.h264-GRP", ago(time.Hour))))
+	if _, err := r.svc.SaveSearchSettings(ctx, SearchSettings{PreferProtocol: "usenet", MaxConcurrentGrabs: 10, AutoGrab: true}, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for pass := 1; pass <= 2; pass++ {
+		run, _ := r.svc.SyncRSS(ctx)
+		if run.Grabbed != 0 || len(r.gw.added()) != 0 {
+			t.Errorf("pass %d grabbed over the rule's limit after the hold: %d, %v", pass, run.Grabbed, r.gw.added())
+		}
+	}
+	if now, _ := r.svc.st.GetWanted(ctx, w.ID); now.Approval != store.ApprovalAwaiting ||
+		now.WaitReason != "the releases found are over what its rule approves (720p at the most)" {
+		t.Errorf("the request: %+v", now)
+	}
+}
+
+// What an automatic grab of a title a rule approved may take: a release
+// whose size is not known is not within a size limit; a grab an admin asks
+// for takes any; a title acquire monitored before the request is no rule's
+// to limit.
+func TestRule32WhatTheLimitsLetThrough(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	r.tmdb.set(func(f *fakeTMDB) { f.series[993981] = sevenHarbours() })
+	rule := everybodys("small shows", "series")
+	rule.MaxSizeGB, rule.MaxResolution = 2, "1080p"
+	putRules(t, r, false, rule)
+	w := ask(t, r, 993981, "series", Requester{Sub: "user-1"})
+	if !w.ByRule() {
+		t.Fatalf("by the rule: %+v", w)
+	}
+	r.settle(t, false)
+	title, err := r.svc.st.TitleByID(ctx, w.TitleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	within := Candidate{Title: "Example.Saga.Seven.Harbours.S01E07.720p.WEB.h264-GRP", Size: 1_000_000_000}
+	unknown := Candidate{Title: "Example.Saga.Seven.Harbours.S01E07.720p.WEB.h264-OTHER"}
+	large := Candidate{Title: "Example.Saga.Seven.Harbours.S01E07.2160p.WEB.h264-GRP", Size: 9_000_000_000}
+	names := func(cs []Candidate) []string {
+		var out []string
+		for _, c := range cs {
+			out = append(out, c.Title)
+		}
+		return out
+	}
+
+	got, err := r.svc.withinRule(ctx, title, []Candidate{unknown, within}, "sweep")
+	if err != nil || len(got) != 1 || got[0].Title != within.Title {
+		t.Errorf("a size not known, on its own: %v %v", names(got), err)
+	}
+	for _, via := range []string{"missing", "pick", "request", "search"} {
+		if got, err := r.svc.withinRule(ctx, title, []Candidate{large, unknown}, via); err != nil || len(got) != 2 {
+			t.Errorf("a grab an admin asks for (%s): %v %v", via, names(got), err)
+		}
+	}
+	if now, _ := r.svc.st.GetWanted(ctx, w.ID); !now.ByRule() {
+		t.Fatalf("an admin's grab handed it back: %+v", now)
+	}
+
+	sqlExec(t, `UPDATE titles SET pre_monitored = true WHERE id = $1`, w.TitleID)
+	if got, err := r.svc.withinRule(ctx, title, []Candidate{large, unknown}, "sweep"); err != nil || len(got) != 2 {
+		t.Errorf("a title monitored before the request: %v %v", names(got), err)
+	}
+	if now, _ := r.svc.st.GetWanted(ctx, w.ID); !now.ByRule() {
+		t.Errorf("a title monitored before, handed back: %+v", now)
+	}
+}
+
+// A series TMDB lists no season of yet is not within a rule's seasons: it
+// waits, saying why. A rule without a seasons limit approves it.
+func TestRule32SeasonsTMDBCantSay(t *testing.T) {
+	r := newFollowRig(t)
+	none := func() *tmdbSeries {
+		s := sevenHarbours()
+		s.seasons = map[int][]tmdbEpisode{}
+		return s
+	}
+	r.tmdb.set(func(f *fakeTMDB) {
+		f.series[993991] = none()
+		f.series[993992] = none()
+	})
+	shows := everybodys("short shows", "series")
+	shows.MaxSeasons = 3
+	putRules(t, r, false, shows)
+	if w := ask(t, r, 993991, "series", Requester{Sub: "user-1"}); w.Approval != store.ApprovalAwaiting ||
+		w.WaitReason != "TMDB can't say yet how many seasons it has, which a rule limits" {
+		t.Errorf("seasons not known, limited: %+v", w)
+	}
+	putRules(t, r, false, everybodys("any show", "series"))
+	if w := ask(t, r, 993992, "series", Requester{Sub: "user-1"}); !w.ByRule() {
+		t.Errorf("seasons not known, no seasons limit: %+v", w)
+	}
+}
+
+// A follow that fails after a rule approved the request puts it back to
+// waiting for an admin, saying why: none reads approved while nothing of it
+// is looked for. An admin's approval then follows it.
+func TestRule32AFollowThatFailsWaitsForAnAdmin(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	ruleMovie(r, 993995, "Example Lighthouse")
+	putRules(t, r, false, everybodys("films", "movie"))
+	sqlExec(t, `CREATE OR REPLACE FUNCTION refuse_follow_993995() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'the follow is refused in this test'; END $$`)
+	sqlExec(t, `CREATE TRIGGER refuse_follow_993995 BEFORE UPDATE ON titles FOR EACH ROW
+		WHEN (NEW.tmdb_id = 993995 AND OLD.followed_at IS NULL AND NEW.followed_at IS NOT NULL)
+		EXECUTE FUNCTION refuse_follow_993995()`)
+	t.Cleanup(func() {
+		sqlExec(t, `DROP TRIGGER IF EXISTS refuse_follow_993995 ON titles`)
+		sqlExec(t, `DROP FUNCTION IF EXISTS refuse_follow_993995()`)
+	})
+	w := ask(t, r, 993995, "movie", Requester{Sub: "user-1"})
+	if w.Approval != store.ApprovalAwaiting || w.ByRule() || w.WaitReason != "acquire could not start looking for it; an admin's approval tries again" {
+		t.Fatalf("a follow that failed: %+v", w)
+	}
+	if title, _ := r.svc.st.TitleByID(ctx, w.TitleID); title.Followed() {
+		t.Errorf("its title: %+v", title)
+	}
+	sqlExec(t, `DROP TRIGGER refuse_follow_993995 ON titles`)
+	if _, err := r.svc.ApproveRequest(ctx, w.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if title, _ := r.svc.st.TitleByID(ctx, w.TitleID); !title.Followed() {
+		t.Errorf("approved by an admin, its title: %+v", title)
+	}
+}
+
+// A size limit above 0 that is less than 1 MB is refused: kept in MB, it
+// would be no limit at all.
+func TestRule32ATinySizeIsRefused(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	tiny := everybodys("tiny", "movie")
+	tiny.MaxSizeGB = 0.0004
+	_, err := r.svc.PutRequestSettings(ctx, RequestSettings{Rules: []RequestRule{tiny}}, 0, "admin")
+	var ve *ValidationError
+	if !errors.As(err, &ve) || ve.Fields[0].Field != "rules[0].maxSizeGb" || !strings.Contains(ve.Fields[0].Message, "0.001 GB") {
+		t.Errorf("0.0004 GB: %v", err)
+	}
+	tiny.MaxSizeGB = 0.001
+	if set := putRules(t, r, false, tiny); set.Rules[0].limits().MaxSizeMb != 1 {
+		t.Errorf("0.001 GB: %+v", set.Rules[0].limits())
+	}
+}
+
 // An admin may decline a request a rule approved, which stops it: its
 // title is followed no more.
 func TestRule32AnAdminDeclinesWhatARuleApproved(t *testing.T) {

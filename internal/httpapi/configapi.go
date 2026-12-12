@@ -262,7 +262,10 @@ func (s *Server) getRequestSettings(w http.ResponseWriter, r *http.Request) {
 
 // putRequestSettings stores them. The document is read over the settings
 // stored: one that names no rules — a console from before them — keeps the
-// rules there are. A rule that breaks a bound answers 422, field by field.
+// rules there are. The rules a document names are read fresh, never over the
+// stored ones: a rule sent without a field has that field's zero, not the
+// value of the stored rule at its place. A rule that breaks a bound answers
+// 422, field by field.
 //
 //	PUT /api/settings/requests   If-Match: <revision>
 func (s *Server) putRequestSettings(w http.ResponseWriter, r *http.Request) {
@@ -275,8 +278,13 @@ func (s *Server) putRequestSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := s.svc.RequestSettings(r.Context())
+	stored := in.Rules
+	in.Rules = nil
 	if !decodeBody(w, r, &in) {
 		return
+	}
+	if in.Rules == nil {
+		in.Rules = stored
 	}
 	doc, err := s.svc.PutRequestSettings(r.Context(), in, rev, actorFrom(r.Context()))
 	if err != nil {

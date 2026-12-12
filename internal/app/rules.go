@@ -201,8 +201,12 @@ func cleanRules(in []RequestRule) ([]RequestRule, []FieldError) {
 		if r.MaxSeasons < 0 || r.MaxSeasons > ruleSeasonsMax {
 			add(i, "maxSeasons", fmt.Sprintf("must be between 0 and %d", ruleSeasonsMax))
 		}
-		if math.IsNaN(r.MaxSizeGB) || r.MaxSizeGB < 0 || r.MaxSizeGB > ruleSizeMaxGB {
+		switch {
+		case math.IsNaN(r.MaxSizeGB) || r.MaxSizeGB < 0 || r.MaxSizeGB > ruleSizeMaxGB:
 			add(i, "maxSizeGb", fmt.Sprintf("must be between 0 and %d", ruleSizeMaxGB))
+		case r.MaxSizeGB > 0 && r.limits().MaxSizeMb < 1:
+			// Kept in MB: a limit below one would read as none.
+			add(i, "maxSizeGb", "is less than 1 MB, which no release fits: set at least 0.001 GB, or 0 for any size")
 		}
 		switch r.MaxResolution {
 		case "", "2160p", "1080p", "720p", "480p":
@@ -329,9 +333,18 @@ attempts:
 
 // ruleApproved follows what a request a rule approved asks for, as an
 // admin's approval does, and records it in the history.
+//
+// The approval and the follow are two steps: a follow that fails puts the
+// request back to waiting for an admin, saying why, rather than leave one
+// that reads approved while nothing of it is looked for.
 func (s *Service) ruleApproved(ctx context.Context, w store.Wanted, rule RequestRule) store.Wanted {
 	if err := s.followApproved(ctx, w.TitleID); err != nil {
 		log.Printf("acquire: follow request %s, approved by the rule %s: %v", w.ID, rule.ID, err)
+		s.holdRuleApproval(ctx, w, "acquire could not start looking for it; an admin's approval tries again")
+		if out, err := s.st.GetWanted(ctx, w.ID); err == nil {
+			return out
+		}
+		return w
 	}
 	title, _ := titleWords(w)
 	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "approved by a rule", Subject: w.ID, Title: title, Reason: rule.Name})
@@ -367,14 +380,33 @@ func (s *Service) holdRuleApproval(ctx context.Context, w store.Wanted, why stri
 // the rule that approved the request: the request waits for an admin.
 var errOverRule = errors.New("the releases found are over the limits of the rule that approved its request: it waits for an admin")
 
+// errNotWantedNow: an automatic grab of a title acquire no longer watches,
+// since its pass began.
+var errNotWantedNow = errors.New("acquire no longer watches it: nothing of it is grabbed on its own")
+
 // withinRule are the ranked releases an automatic grab may take of a title
 // a rule's approval alone has wanted: none larger than the rule's size, nor
 // of a higher picture quality — a release whose size or quality is not
 // known is over a limit set for it. Where none is, the request goes back to
 // an admin (errOverRule). A grab an admin asks for takes any.
+//
+// The title is read again first: a pass works on a copy read before it
+// began, and a request a rule stopped approving in it — an earlier episode
+// of the same pass held it — or a title nobody follows any more is grabbed
+// nothing of on its own (errNotWantedNow).
 func (s *Service) withinRule(ctx context.Context, title store.Title, ranked []Candidate, via string) ([]Candidate, error) {
 	if s.st == nil || (via != "rss" && via != "sweep") {
 		return ranked, nil
+	}
+	now, err := s.st.TitleByID(ctx, title.ID)
+	if err != nil {
+		return nil, err
+	}
+	if now.HeldForApproval() {
+		return nil, errAwaitsApproval
+	}
+	if !now.Monitored {
+		return nil, errNotWantedNow
 	}
 	w, ok, err := s.st.RuleLimitsOf(ctx, title.ID)
 	if err != nil || !ok {
