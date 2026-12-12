@@ -18,12 +18,13 @@ import (
 // out, never guessed: a total size not reported leaves out the share done,
 // a time left not reported is not worked out from the speed.
 //
-// What each download client reports, through the download gateway: qBittorrent
-// the bytes done and the size, the speed and the time left (none where it
-// says it can't tell); NZBGet the bytes done and the size and the speed, and
-// the gateway works out the time left from what remains and that speed while
-// it is above nothing; oDownloader the bytes done, the size and the speed of
-// its links, summed, and no time left; JDownloader nothing yet.
+// What the download clients report, through the download gateway, differs:
+// the client for torrents reports the bytes done and the size, the speed and
+// the time left (none where it says it can't tell); the client for usenet
+// the bytes done, the size and the speed, and the gateway works out the time
+// left from what remains and that speed while it is above nothing; the
+// client for direct links the bytes done, the size and the speed, summed over
+// its links, and no time left; one adapter reports nothing yet.
 
 // howFar is how far one request is, in plain words; "" for what there is
 // nothing to say of.

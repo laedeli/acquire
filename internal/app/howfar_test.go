@@ -33,16 +33,16 @@ func TestHowFarARequestIs(t *testing.T) {
 		done    string // the page's fact of how much is there
 		speed   string // the page's fact of the speed and the time left
 	}{
-		{"a client that reports all three (qBittorrent, NZBGet)", movieOnItsWay(store.TargetGrabbed),
+		{"a client that reports all three", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240)}},
 			StateComing, "62 %, 1.4 of 2.2 GB · 12 MB/s · about 4 minutes left", "62 %, 1.4 of 2.2 GB", "12 MB/s · about 4 minutes left"},
-		{"a client that reports no time left (oDownloader)", movieOnItsWay(store.TargetGrabbed),
+		{"a client that reports no time left", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 850_000_000, BytesTotal: 2_200_000_000, SpeedBps: 850_000}},
 			StateComing, "38 %, 0.9 of 2.2 GB · 850 kB/s", "38 %, 0.9 of 2.2 GB", "850 kB/s"},
 		{"a client that reports no size", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 1_400_000_000, SpeedBps: 3_000_000, EtaSec: eta(5400)}},
 			StateComing, "1.4 GB done · 3 MB/s · about 2 hours left", "1.4 GB done", "3 MB/s · about 2 hours left"},
-		{"a client that reports nothing (JDownloader)", movieOnItsWay(store.TargetGrabbed),
+		{"a client that reports nothing", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "queued"}},
 			StateComing, "waiting in the download queue", "waiting in the download queue", ""},
 		{"a download that stalls", movieOnItsWay(store.TargetGrabbed),

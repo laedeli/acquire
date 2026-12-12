@@ -1734,10 +1734,11 @@ is done (*62 %, 1.4 of 2.2 GB*), the speed (*12 MB/s*, or *stalled* while it
 reports nothing coming in) and the time left (*about 4 minutes left*), or
 *waiting in the download queue*; for one that failed, why, in acquire's own
 words (*the download failed; tried again later*), never a client's message.
-What a client does not report is left out, never worked out: qBittorrent
-reports all three; NZBGet the share and the speed, and the gateway works the
-time left out from what remains while the speed is above nothing; oDownloader
-the share and the speed, no time left; JDownloader nothing yet. Every part is
+What a client does not report is left out, never worked out: the client
+for torrents reports all three; the client for usenet the share and the
+speed, and the gateway works the time left out from what remains while the
+speed is above nothing; the client for direct links the share and the speed,
+no time left; one adapter reports nothing yet. Every part is
 kept whole within the note's 80 characters and a page fact's 40: one that
 does not fit is left out, and an admin's row ends with who asked, as far as
 it fits. The page's first fact (*kind*) says the kind, year and length on
