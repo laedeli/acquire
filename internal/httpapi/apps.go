@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/laedeli/acquire/internal/app"
+	"github.com/laedeli/acquire/internal/store"
 	"github.com/laedeli/acquire/internal/tmdb"
 )
 
@@ -174,6 +175,39 @@ func (s *Server) appsAsk(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusCreated
 	}
 	writeJSON(w, code, out)
+}
+
+// appsWithdraw takes back this person's ask of a title (app.AppsWithdraw):
+// 404 where there is no request for it, 409 where they did not ask for it.
+//
+//	POST /api/apps/requests/withdraw   {"kind": "movie" or "series", "tmdb": …}
+func (s *Server) appsWithdraw(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+		TMDB int64  `json:"tmdb"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, appsAskBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || in.TMDB <= 0 || (in.Kind != "movie" && in.Kind != "series") {
+		http.Error(w, `taking back an ask names a title: {"kind": "movie" or "series", "tmdb": its TMDB id}`, http.StatusBadRequest)
+		return
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		http.Error(w, "a request is one object", http.StatusBadRequest)
+		return
+	}
+	out, err := s.svc.AppsWithdraw(r.Context(), in.Kind, in.TMDB, appsRequester(r.Context()))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "nobody asked for this title", http.StatusNotFound)
+	case errors.Is(err, app.ErrNotAsker):
+		http.Error(w, "you did not ask for this title", http.StatusConflict)
+	case err != nil:
+		log.Printf("acquire: an ask taken back in the apps, of %s %d: %v", in.Kind, in.TMDB, err)
+		http.Error(w, "the request could not be changed; try again in a while", http.StatusInternalServerError)
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
 }
 
 // appsTitle is one title's page: what TMDB says of it, its state, whether

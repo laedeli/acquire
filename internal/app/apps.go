@@ -71,17 +71,20 @@ type AppsDetail struct {
 	AppsTitle
 	// Summary is its kind, year and length on one line: "film · 2010 · 14
 	// min"; HowFar and Speed how far a request of it is (howfar.go).
-	Summary string      `json:"summary,omitempty"`
-	HowFar  string      `json:"howFar,omitempty"`
-	Speed   string      `json:"speed,omitempty"`
-	About   string      `json:"about,omitempty"`
-	Genres  []string    `json:"genres,omitempty"`
-	Length  string      `json:"length,omitempty"`
-	CanAsk  bool        `json:"canAsk"`
-	Mine    bool        `json:"mine"`
-	AskedBy string      `json:"askedBy,omitempty"`
-	AskedAt string      `json:"askedAt,omitempty"`
-	Similar []AppsTitle `json:"similar"`
+	Summary string   `json:"summary,omitempty"`
+	HowFar  string   `json:"howFar,omitempty"`
+	Speed   string   `json:"speed,omitempty"`
+	About   string   `json:"about,omitempty"`
+	Genres  []string `json:"genres,omitempty"`
+	Length  string   `json:"length,omitempty"`
+	CanAsk  bool     `json:"canAsk"`
+	// CanWithdraw: this person asked for it, and may take their ask back
+	// (withdraw.go).
+	CanWithdraw bool        `json:"canWithdraw"`
+	Mine        bool        `json:"mine"`
+	AskedBy     string      `json:"askedBy,omitempty"`
+	AskedAt     string      `json:"askedAt,omitempty"`
+	Similar     []AppsTitle `json:"similar"`
 }
 
 // AppsLibraryTitle is what acquire says on a library title's page: the
@@ -724,6 +727,7 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 		out.AskedAt = rfc3339(v.RequestedAt)
 	}
 	out.CanAsk = mayAsk(by, v, ok, askers, out.Held)
+	out.CanWithdraw = ok && out.Mine && !out.Held
 	return out, nil
 }
 

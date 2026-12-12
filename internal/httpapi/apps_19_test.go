@@ -1015,3 +1015,66 @@ func TestApps19ATitleNamedWithNothingToShowIsNotFound(t *testing.T) {
 		t.Errorf("asking for it: %d %v", code, out)
 	}
 }
+
+// laedeli/acquire#16: the title's page offers withdraw to one who asked,
+// asked first; taking it back answers as the action's toast needs. One who
+// did not ask is refused 409, a title nobody asks for 404. The console
+// takes back the caller's own ask too.
+func TestApps19APersonTakesBackTheirOwnAsk(t *testing.T) {
+	e := newAppsRig(t)
+	e.seed() // A asks for Elephants Dream
+	if code, _ := e.ask(userB, "movie", 9761); code != http.StatusOK {
+		t.Fatalf("B asks too: %d", code)
+	}
+	page := func(sub string) map[string]any {
+		v, _ := e.read(sub, "/api/apps/titles/movie/9761")
+		return v.(map[string]any)
+	}
+	if page(userA)["canWithdraw"] != true || page(userC)["canWithdraw"] != false {
+		t.Errorf("withdraw offered: A %v, C %v", page(userA)["canWithdraw"], page(userC)["canWithdraw"])
+	}
+	withdraw := func(sub string) (int, map[string]any) {
+		rec := e.do(sub, http.MethodPost, appsWithdrawPath, `{"kind":"movie","tmdb":9761}`)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	if code, _ := withdraw(userC); code != http.StatusConflict {
+		t.Errorf("one who did not ask: %d", code)
+	}
+	if code, out := withdraw(userA); code != http.StatusOK || out["title"] != "Elephants Dream" || out["ended"] != false {
+		t.Errorf("A takes theirs back: %d %v", code, out)
+	}
+	if page(userA)["canWithdraw"] != false || page(userA)["canAsk"] != true {
+		t.Errorf("A's page after: %v", page(userA))
+	}
+	if code, out := withdraw(userB); code != http.StatusOK || out["ended"] != true {
+		t.Errorf("B, the last: %d %v", code, out)
+	}
+	if code, _ := withdraw(userB); code != http.StatusNotFound {
+		t.Errorf("a title nobody asks for: %d", code)
+	}
+	for _, body := range []string{`{"kind":"tv","tmdb":9761}`, `{"kind":"movie"}`, `{"kind":"movie","tmdb":9761,"x":1}`} {
+		if rec := e.do(userA, http.MethodPost, appsWithdrawPath, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("the body %s: %d", body, rec.Code)
+		}
+	}
+
+	// The console: the caller's own ask, by the request's id.
+	w, _, err := e.svc.Request(context.Background(), store.Wanted{TMDBID: 133701, MediaType: "movie", Title: "Tears of Steel"},
+		app.Requester{Sub: userA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(config.Config{AdminRole: "zaentrum-admin", UserRole: "zaentrum-user"}, e.svc, e.st, nil)
+	if rec := asPerson(s.withdrawWanted, http.MethodPost, "/", "", userB, "", []string{"zaentrum-user"}, "id", w.ID); rec.Code != http.StatusConflict {
+		t.Errorf("the console, one who did not ask: %d", rec.Code)
+	}
+	if rec := asPerson(s.withdrawWanted, http.MethodPost, "/", "", userA, "", []string{"zaentrum-user"}, "id", w.ID); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"ended":true`) {
+		t.Errorf("the console, its asker: %d %s", rec.Code, rec.Body)
+	}
+	if rec := asPerson(s.withdrawWanted, http.MethodPost, "/", "", userA, "", nil, "id", w.ID); rec.Code != http.StatusNotFound {
+		t.Errorf("the console, a request gone: %d", rec.Code)
+	}
+}

@@ -242,7 +242,8 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/api/wanted/{id}/autograb", s.autograbWanted)    // admin (search + best)
 		r.Post("/api/wanted/{id}/approve", s.decideWanted(true)) // admin
 		r.Post("/api/wanted/{id}/decline", s.decideWanted(false))
-		r.Put("/api/wanted/{id}/requester", s.setRequester) // admin
+		r.Put("/api/wanted/{id}/requester", s.setRequester)   // admin
+		r.Post("/api/wanted/{id}/withdraw", s.withdrawWanted) // the caller's own ask
 		r.Get("/api/discover", s.discover)
 		r.Get("/api/discover/movie/{tmdbId}", s.discoverMovie) // a title's page
 		r.Get("/api/discover/tv/{tmdbId}", s.discoverSeries)
@@ -324,6 +325,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/api/apps/discover/{list}", s.appsDiscover)
 		r.Get("/api/apps/requests", s.appsRequests)
 		r.Post("/api/apps/requests", s.appsAsk)
+		r.Post("/api/apps/requests/withdraw", s.appsWithdraw)
 		r.Get("/api/apps/titles/{kind}/{tmdb}", s.appsTitle)
 		r.Get("/api/apps/pictures/{name}", s.appsPicture)
 	})
@@ -673,6 +675,26 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusOK
 	}
 	writeJSON(w, code, s.svc.ConsoleViews(r.Context(), []app.RequestView{view}, by)[0])
+}
+
+// withdrawWanted takes back the caller's own ask of a request: it stays
+// while anyone else still asks for it, and ends once nobody does and nothing
+// was grabbed for it (app.Service.Withdraw). 404 for no such request, 409
+// for one the caller did not ask for.
+//
+//	POST /api/wanted/{id}/withdraw   → {"ended": true|false}
+func (s *Server) withdrawWanted(w http.ResponseWriter, r *http.Request) {
+	out, err := s.svc.Withdraw(r.Context(), chi.URLParam(r, "id"), s.requester(r.Context()))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, app.ErrNotAsker):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
 }
 
 // setRequester sets or corrects who asked for a request, by name, and where

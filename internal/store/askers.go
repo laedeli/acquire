@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"crypto/rand"
 	"encoding/hex"
 	"sort"
@@ -119,15 +120,103 @@ func (s *Store) NamesOf(ctx context.Context, subs []string) (map[string]string, 
 	return out, rows.Err()
 }
 
+// ErrNotAsker: a person took back an ask of a request they are not an
+// asker of.
+var ErrNotAsker = errors.New("you did not ask for this request")
+
+// Withdrawn is what taking back an ask left: how many still ask for the
+// request, and whether the request ended with it.
+type Withdrawn struct {
+	Left  int
+	Ended bool
+}
+
+// WithdrawAsker takes back sub's ask of request wantedID, at once with
+// anyone else's: sub is no longer among its askers (AskersOf), nor told when
+// it is ready. A request from before keeps its first asker in wanted_askers
+// from then on, as one made since does. Where nobody asks for it any more
+// and nothing was grabbed for it — no grab of its own, no target grab of its
+// title since it was made, and it is not fulfilled — the request ends, as
+// DeleteWanted ends it; otherwise it stays. ErrNotFound for no such
+// request, ErrNotAsker where sub does not ask for it.
+func (s *Store) WithdrawAsker(ctx context.Context, wantedID, sub string) (Withdrawn, error) {
+	var out Withdrawn
+	if sub == "" {
+		return out, ErrNotAsker
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var kept bool
+		var first, firstName, via, status, titleID string
+		var at time.Time
+		err := tx.QueryRow(ctx, `SELECT askers_kept, requested_by, coalesce(requested_by_name, ''), coalesce(requested_via, ''),
+		                                status, coalesce(title_id, ''), requested_at
+		                           FROM wanted_items WHERE id = $1 FOR UPDATE`, wantedID).
+			Scan(&kept, &first, &firstName, &via, &status, &titleID, &at)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !kept {
+			// Its first asker, kept from now on as one made since keeps it.
+			if first != "" && via == "" {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO wanted_askers (wanted_id, sub, name, asked_at) VALUES ($1, $2, NULLIF($3, ''), $4)
+					ON CONFLICT (wanted_id, sub) DO NOTHING`, wantedID, first, firstName, at); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE wanted_items SET askers_kept = true WHERE id = $1`, wantedID); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM wanted_askers WHERE wanted_id = $1 AND sub = $2`, wantedID, sub)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotAsker
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM request_notices WHERE wanted_id = $1 AND sub = $2 AND posted_at IS NULL`, wantedID, sub); err != nil {
+			return err
+		}
+		var grabbed bool
+		if err := tx.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM wanted_askers WHERE wanted_id = $1),
+			       EXISTS (SELECT 1 FROM grabs WHERE wanted_id = $1)
+			    OR EXISTS (SELECT 1 FROM downloads WHERE wanted_id = $1)
+			    OR EXISTS (SELECT 1 FROM target_grabs WHERE $2 <> '' AND title_id = $2 AND created_at >= $3)`,
+			wantedID, titleID, at).Scan(&out.Left, &grabbed); err != nil {
+			return err
+		}
+		if out.Left > 0 || grabbed || status == "fulfilled" {
+			return nil
+		}
+		for _, q := range []string{
+			`DELETE FROM request_notices WHERE wanted_id = $1 AND posted_at IS NULL`,
+			`DELETE FROM wanted_items WHERE id = $1`,
+		} {
+			if _, err := tx.Exec(ctx, q, wantedID); err != nil {
+				return err
+			}
+		}
+		out.Ended = true
+		return nil
+	})
+	return out, err
+}
+
 // RequestsAskedBy are the requests sub asked for, newest first, limit at the
-// most: those they are an asker of, and those made with their token.
+// most: those they are an asker of, and of those from before acquire kept
+// every asker, those made with their token.
 func (s *Store) RequestsAskedBy(ctx context.Context, sub string, limit int) ([]Wanted, error) {
 	if sub == "" {
 		return nil, nil
 	}
 	return s.wantedRows(ctx, `
 		SELECT `+wantedCols+` FROM wanted_items
-		 WHERE requested_by = $1 OR id IN (SELECT wanted_id FROM wanted_askers WHERE sub = $1)
+		 WHERE (requested_by = $1 AND NOT askers_kept) OR id IN (SELECT wanted_id FROM wanted_askers WHERE sub = $1)
 		 ORDER BY requested_at DESC LIMIT $2`, sub, limit)
 }
 

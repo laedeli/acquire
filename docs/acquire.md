@@ -1701,6 +1701,19 @@ the library holds, or one declined, is refused `409`, which the app shows as
 the addon's refusal. A request acquire's database does not keep is a `500`
 that says so.
 
+**Withdraw.** A person who asked for a title not in the library is offered
+**withdraw** on its page, asked first (*Take back your request for …? It
+stays while others still ask for it.*); the console takes it as
+`POST /api/wanted/{id}/withdraw`, for the caller's own ask. It takes back
+that person's ask alone: they are no longer among its askers, their requests
+page no longer lists it, and they are not told when it is ready. The request
+stays while anyone else still asks for it, and an admin sees who still does;
+once nobody does and nothing was grabbed for it — no grab of its own, no
+grab of its title since it was made, and not fulfilled — it ends, as an
+admin's removal ends it, and its follow with it. One who did not ask is
+refused `409`, a title nobody asks for `404`. The log says that an ask was
+taken back, never by whom.
+
 A request from the apps by anyone but an admin **awaits an admin's
 approval**, whatever `requests.autoApprove` says; an admin's is approved at
 once, as in the console. `ACQUIRE_USER_ROLE` and `ACQUIRE_ADMIN_ROLE`

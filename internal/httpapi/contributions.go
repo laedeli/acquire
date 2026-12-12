@@ -207,6 +207,7 @@ const (
 	appsDiscoverPath = "/api/apps/discover/"
 	appsRequestsPath = "/api/apps/requests"
 	appsTitlePath    = "/api/apps/titles/{kind}/{tmdb}"
+	appsWithdrawPath = "/api/apps/requests/withdraw"
 )
 
 // appsSectionDoc is extends.chino as acquire declares it.
@@ -239,6 +240,14 @@ func appsSectionDoc() *appsSection {
 		With:   map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
 		Call:   appsCall{Method: "POST", Path: appsRequestsPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
 		Done:   &appsDone{Toast: "Asked for {title}"}}
+	// Taking back one's own ask (app.AppsWithdraw): offered where the person
+	// asked for the title, asked first, as it takes something away.
+	withdraw := appsAction{Key: "withdraw", Label: "withdraw", When: &appsWhen{Path: "canWithdraw", Is: []any{true}}, Danger: true,
+		Params:  []appsValue{{Name: "kind", In: "body", Values: titleKinds}, {Name: "tmdb", In: "body", Type: "int"}},
+		With:    map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
+		Call:    appsCall{Method: "POST", Path: appsWithdrawPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
+		Confirm: &appsConfirm{Text: "Take back your request for {title}? It stays while others still ask for it."},
+		Done:    &appsDone{Toast: app.WithdrawToast}}
 
 	return &appsSection{Schema: 1, Pictures: app.AppsPictures, Contributions: []contribution{
 		{Key: "find", Slot: "search.group", Title: "not in the library",
@@ -279,7 +288,7 @@ func appsSectionDoc() *appsSection {
 					{Label: "speed", Text: "{speed}"},
 					{Label: "asked by", Text: "{askedBy}"},
 					{Label: "asked", Time: "{askedAt}"}},
-				Text: "{about}", Status: status(), Actions: []appsAction{request},
+				Text: "{about}", Status: status(), Actions: []appsAction{request, withdraw},
 				Sections: []appsCardsGroup{{Title: "similar", Items: "similar", Card: card()}}}},
 	}}
 }
