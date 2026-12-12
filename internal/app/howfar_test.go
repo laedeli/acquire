@@ -109,8 +109,8 @@ func TestHowFarKeepsToTheLengths(t *testing.T) {
 		what, text string
 		most       int
 	}{
-		{"a row's note", rowNote(h, plainText(name, noteAskedByMax)), cardNoteMax},
-		{"a row's note, nobody named", rowNote(h, ""), cardNoteMax},
+		{"a row's note", rowNote(h, plainText(name, noteAskedByMax), ""), cardNoteMax},
+		{"a row's note, nobody named", rowNote(h, "", ""), cardNoteMax},
 		{"a section's fact", h.note(factTextMax), factTextMax},
 		{"a page's how far", h.pageDone(detailFactMax), detailFactMax},
 		{"a page's speed", h.pageSpeed(detailFactMax), detailFactMax},
@@ -122,10 +122,10 @@ func TestHowFarKeepsToTheLengths(t *testing.T) {
 			t.Errorf("%s is not plain, or cut: %q", c.what, c.text)
 		}
 	}
-	if got := rowNote(howFar{done: "62 %, 1.4 of 2.2 GB"}, "Ada Example"); got != "62 %, 1.4 of 2.2 GB · asked by Ada Example" {
+	if got := rowNote(howFar{done: "62 %, 1.4 of 2.2 GB"}, "Ada Example", ""); got != "62 %, 1.4 of 2.2 GB · asked by Ada Example" {
 		t.Errorf("a row's note for an admin: %q", got)
 	}
-	if got := rowNote(howFar{}, "Ada Example"); got != "asked by Ada Example" {
+	if got := rowNote(howFar{}, "Ada Example", ""); got != "asked by Ada Example" {
 		t.Errorf("a row's note with nothing of how far: %q", got)
 	}
 }

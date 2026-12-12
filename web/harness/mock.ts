@@ -469,7 +469,10 @@ export function mockSubtitlesApi(scenario: SubtitleScenario, chinese: SubtitleCh
         autoGrabNew: true, newWithinDays: 14, airDelayHours: 30, airTimes: 'tvmaze', airDelayAfterAirstampMinutes: 60, revision: 1,
         airTimesStatus: { on: true, running: 96, read: 88, unknown: 5, pending: 3, earlier: 1, lastError: 'TVmaze did not answer: HTTP 503',
           failingEnded: 1, held: 2, heldMoved: 1 } }),
-    requestSettings: async () => pause<RequestSettings>({ autoApprove: false, revision: 1 }),
+    requestSettings: async () =>
+      pause<RequestSettings>({ autoApprove: false, revision: 1, rules: [{ id: 'r_0123456789ab', name: 'films for the family', enabled: true,
+        who: 'people', people: ['sub-1'], kinds: ['movie'], perWeek: 3, maxSeasons: 0, maxSizeGb: 8, maxResolution: '1080p' }] }),
+    requestPeople: async () => pause([{ sub: 'sub-1', name: 'Ada Example' }, { sub: 'sub-2', name: 'Ben Example' }]),
     saveRequestSettings: async (s: RequestSettings) => pause({ ...s, revision: s.revision + 1 }),
     profiles: async () =>
       pause<QualityProfile[]>([{ id: 'standard', name: 'standard', isDefault: true, config: { preferProtocol: 'usenet',

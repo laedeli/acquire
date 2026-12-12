@@ -177,6 +177,8 @@ func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (ou
 	if err != nil || s.st == nil || out.ID == "" {
 		return out, created, err
 	}
+	// What awaits an admin is the rules' to approve, if one speaks for by.
+	out = s.approveByRule(ctx, out, by)
 	var asker *store.Asker
 	if by.onBehalf() == nil && by.Sub != "" {
 		asker = &store.Asker{Sub: by.Sub, Name: CleanName(by.Name)}
@@ -405,16 +407,25 @@ func (s *Service) DecideRequest(ctx context.Context, id string, approve bool, fr
 		return store.Wanted{}, err
 	}
 	if approve {
-		if title, err := s.st.TitleByID(ctx, w.TitleID); err == nil && !title.Followed() {
-			if _, err := s.follow(ctx, title.Kind, store.Wanted{TMDBID: title.TMDBID, Title: title.Title, Year: title.Year}); err != nil {
-				return store.Wanted{}, err
-			}
+		if err := s.followApproved(ctx, w.TitleID); err != nil {
+			return store.Wanted{}, err
 		}
 	} else if err := s.st.UnfollowTitle(ctx, w.TitleID); err != nil {
 		return store.Wanted{}, err
 	}
 	s.notify()
 	return s.st.GetWanted(ctx, id)
+}
+
+// followApproved follows the title an approved request asks for, where no
+// request follows it now.
+func (s *Service) followApproved(ctx context.Context, titleID string) error {
+	title, err := s.st.TitleByID(ctx, titleID)
+	if err != nil || title.Followed() {
+		return nil
+	}
+	_, err = s.follow(ctx, title.Kind, store.Wanted{TMDBID: title.TMDBID, Title: title.Title, Year: title.Year})
+	return err
 }
 
 // IsDecided reports whether a decision on a request was refused because
@@ -627,7 +638,7 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 			p := p
 			v.Progress = &p
 			status, detail := requestState(p, now, pol)
-			v.Status, v.Detail = approvalState(w.Approval, p, status, detail)
+			v.Status, v.Detail = approvalState(w, p, status, detail)
 			auto := grabs && w.Approval == store.ApprovalApproved && !p.HandsOff && (p.Movie == nil || !guessedWindow(*p.Movie))
 			v.AutoGrab = &auto
 			if p.Kind == "series" {
@@ -641,18 +652,29 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 }
 
 // approvalState is a request's status and detail as an admin's word on it
-// leaves them. One awaiting approval says so first: of a title a request
-// created, that nothing of it is searched or grabbed until then — acquire
-// knows only what TMDB says of it —; of a title acquire tracked before, that
-// it goes on with it as before the request. A declined one says so alone.
-func approvalState(approval string, p store.Progress, status, detail string) (string, string) {
+// leaves them. One awaiting approval says so first, and why where a rule
+// could not approve it: of a title a request created, that nothing of it is
+// searched or grabbed until then — acquire knows only what TMDB says of it
+// —; of a title acquire tracked before, that it goes on with it as before the
+// request. A declined one says so alone; one a rule approved, that a rule
+// did and which.
+func approvalState(w store.Wanted, p store.Progress, status, detail string) (string, string) {
+	waiting := "waiting for an admin's approval"
+	if w.WaitReason != "" {
+		waiting += " (" + w.WaitReason + ")"
+	}
 	switch {
-	case approval == store.ApprovalDeclined:
+	case w.Approval == store.ApprovalDeclined:
 		return "declined", "an admin declined it: acquire does not follow it for this request"
-	case approval != store.ApprovalAwaiting || status == "fulfilled":
+	case w.ByRule() && status != "fulfilled":
+		if detail == "" {
+			return status, ruleWords(w.RuleName, 80)
+		}
+		return status, clip(ruleWords(w.RuleName, 80)+" · "+detail, 300)
+	case w.Approval != store.ApprovalAwaiting || status == "fulfilled":
 		return status, detail
 	case !p.FromRequest:
-		return "awaiting", clip("waiting for an admin's approval; until then acquire goes on with it as before the request · "+detail, 300)
+		return "awaiting", clip(waiting+"; until then acquire goes on with it as before the request · "+detail, 300)
 	}
 	known := ""
 	switch {
@@ -665,7 +687,7 @@ func approvalState(approval string, p store.Progress, status, detail string) (st
 	case p.Movie != nil && p.Movie.AirDate != nil:
 		known = " · " + releaseWords(p.Movie, time.Now())
 	}
-	return "awaiting", clip("waiting for an admin's approval: until then nothing of it is searched or grabbed"+known, 300)
+	return "awaiting", clip(waiting+": until then nothing of it is searched or grabbed"+known, 300)
 }
 
 // ApproveForGrab approves a request for a movie awaiting approval that an

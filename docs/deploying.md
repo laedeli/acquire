@@ -788,6 +788,14 @@ catalog gets the release's name and year as the hint, and the TMDB id as
 before, by which it matches the title first. A library item named so before
 keeps its name until the catalog finds the title's real name.
 
+Migration 032 runs at start and only adds: the columns a request a rule
+approved keeps (`rule_name`, `rule_max_seasons`, `rule_max_size_mb`,
+`rule_max_resolution`, `wait_reason`) and the table `rule_approvals`. An admin
+may set rules that approve requests without waiting for an admin
+([approved by a rule](./acquire.md#approved-by-a-rule)). There is no rule
+after the upgrade, so every request waits as before, and
+`requests.autoApprove` does what it did.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the

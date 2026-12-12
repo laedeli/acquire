@@ -29,7 +29,8 @@ builds on are documented canonically in the platform docs:
   while after a broadcast ends or an episode streams — by TVmaze's public air
   times, asked by the series' TVDB or IMDb id alone — and takes nothing
   published before, and a request from someone who is not an admin changes
-  nothing until an admin approves it, unless requests are approved at once.
+  nothing until an admin approves it, unless requests are approved at once or
+  a rule an admin set approves it, within the rule's limits.
 - **[download-gateway](https://github.com/laedeli/download-gateway)** — the
   download plane: one API + Kafka events (`download.client.*`) in front of the
   actual download clients.

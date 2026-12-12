@@ -332,6 +332,12 @@ func (e notCovered) Unwrap() error { return e.error }
 // source out of release downloads for today, and a release that cannot be had
 // (blocked for its targets now), pass to the next.
 func (s *Service) grabBest(ctx context.Context, title store.Title, t store.Target, ranked []Candidate, via string) (store.TargetGrab, error) {
+	// A title a rule's approval alone wants is grabbed within the rule's
+	// limits, on its own.
+	ranked, err := s.withinRule(ctx, title, ranked, via)
+	if err != nil {
+		return store.TargetGrab{}, err
+	}
 	var lastErr error
 	for _, c := range ranked {
 		g, err := s.grabRelease(ctx, title, t, c, via)

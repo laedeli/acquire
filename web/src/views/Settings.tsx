@@ -13,6 +13,8 @@ import {
   type AirTimesStatus,
   type Api,
   type QualityProfile,
+  type RequestPerson,
+  type RequestRule,
   type RequestSettings,
   type SearchSettings,
   type SubtitleOverview,
@@ -216,12 +218,14 @@ function SearchAndGrab({ api }: { api: Api }) {
 }
 
 /**
- * How requests are taken: approved at once whoever makes them, or — the
- * default — awaiting an admin's approval when someone who is not an admin
- * makes one.
+ * How requests are taken: approved at once whoever makes them in the
+ * console, by rules within their limits, or — the default — awaiting an
+ * admin's approval when someone who is not an admin makes one.
  */
 function Requests({ api }: { api: Api }) {
   const [draft, setDraft] = useState<RequestSettings | null>(null)
+  const [people, setPeople] = useState<RequestPerson[]>([])
+  const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -231,6 +235,10 @@ function Requests({ api }: { api: Api }) {
       .requestSettings()
       .then(setDraft)
       .catch((e) => setError(String(e.message || e)))
+    api
+      .requestPeople()
+      .then(setPeople)
+      .catch(() => undefined)
   }, [api])
 
   if (error && !draft) return <Text variant="muted">{error}</Text>
@@ -240,16 +248,23 @@ function Requests({ api }: { api: Api }) {
     if (!draft) return
     setSaving(true)
     setError('')
+    setFields({})
     try {
       setDraft(await api.saveRequestSettings(draft))
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     } catch (e) {
+      if (e instanceof ApiError && e.status === 422) setFields(e.fields)
       setError(String((e as Error).message || e))
     } finally {
       setSaving(false)
     }
   }
+
+  const setRule = (i: number, patch: Partial<RequestRule>) =>
+    setDraft({ ...draft, rules: draft.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
+  const addRule = () => setDraft({ ...draft, rules: [...draft.rules, newRule()] })
+  const removeRule = (i: number) => setDraft({ ...draft, rules: draft.rules.filter((_, j) => j !== i) })
 
   return (
     <div className="acq__settings">
@@ -257,7 +272,7 @@ function Requests({ api }: { api: Api }) {
         <div>
           <span className="acq__mono">requests</span>
           <Text variant="muted" as="div">
-            whether a request from someone who is not an admin is approved at once.
+            whether a request from someone who is not an admin is approved at once, by a rule, or by an admin.
           </Text>
         </div>
         <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={() => void save()}>
@@ -267,7 +282,7 @@ function Requests({ api }: { api: Api }) {
       {error && <Text variant="muted">{error}</Text>}
       <Field
         label="approve requests"
-        hint="on: anyone's request is approved at once, and what it asks for is grabbed as the search and grab settings say. off: a request from someone who is not an admin awaits an admin's approval in the requests view, and changes nothing until then — a title acquire tracks goes on as before, one it does not is only read from TMDB, nothing of it searched or grabbed. An admin's own request is always approved at once; turning this on does not approve the requests already waiting."
+        hint="on: anyone's request made in the console is approved at once, with no limit, and what it asks for is grabbed as the search and grab settings say. off: a request from someone who is not an admin awaits an admin's approval in the requests view, unless a rule below approves it, and changes nothing until then — a title acquire tracks goes on as before, one it does not is only read from TMDB, nothing of it searched or grabbed. An admin's own request is always approved at once; turning this on does not approve the requests already waiting."
       >
         <Switch
           checked={draft.autoApprove}
@@ -275,7 +290,166 @@ function Requests({ api }: { api: Api }) {
           label={draft.autoApprove ? 'approved at once' : 'an admin approves each'}
         />
       </Field>
+      <Text variant="muted" as="div">
+        rules approve a request within their limits; what is over a limit waits for an admin and says why. While
+        approve requests is on, it decides for every request made in the console, and the rules decide only for the
+        requests made in the apps. An admin can still decline a request a rule approved.
+      </Text>
+      {draft.rules.map((rule, i) => (
+        <RuleForm
+          key={rule.id || 'new-' + i}
+          rule={rule}
+          people={people}
+          fields={fieldsOf(fields, i)}
+          onChange={(patch) => setRule(i, patch)}
+          onRemove={() => removeRule(i)}
+        />
+      ))}
+      <div>
+        <Button variant="default" onClick={addRule}>
+          add a rule
+        </Button>
+      </div>
       <Divider />
+    </div>
+  )
+}
+
+function newRule(): RequestRule {
+  return {
+    id: '',
+    name: '',
+    enabled: true,
+    who: 'people',
+    people: [],
+    kinds: ['movie'],
+    perWeek: 3,
+    maxSeasons: 0,
+    maxSizeGb: 0,
+    maxResolution: '',
+  }
+}
+
+/** The faults of the rule at i, by its field's name. */
+function fieldsOf(fields: Record<string, string>, i: number): Record<string, string> {
+  const out: Record<string, string> = {}
+  const prefix = `rules[${i}].`
+  for (const [k, v] of Object.entries(fields)) if (k.startsWith(prefix)) out[k.slice(prefix.length)] = v
+  return out
+}
+
+/** One rule: whose requests it approves, for what, and its limits. */
+function RuleForm({
+  rule,
+  people,
+  fields,
+  onChange,
+  onRemove,
+}: {
+  rule: RequestRule
+  people: RequestPerson[]
+  fields: Record<string, string>
+  onChange: (patch: Partial<RequestRule>) => void
+  onRemove: () => void
+}) {
+  const named = new Set(rule.people)
+  // Someone the rule names whom acquire no longer lists is still shown, by subject.
+  const listed = [...people, ...rule.people.filter((p) => !people.some((q) => q.sub === p)).map((sub) => ({ sub, name: '' }))]
+  const toggleKind = (k: 'movie' | 'series') =>
+    onChange({ kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] })
+  const togglePerson = (sub: string) =>
+    onChange({ people: named.has(sub) ? rule.people.filter((p) => p !== sub) : [...rule.people, sub] })
+  return (
+    <div className="acq__settings">
+      <div className="acq__settings-row">
+        <Field label="rule" error={fields.name} hint="its name, shown on each request it approves">
+          <Input value={rule.name} onChange={(e) => onChange({ name: e.currentTarget.value })} />
+        </Field>
+        <Field label="on" error={fields.enabled}>
+          <Switch
+            checked={rule.enabled}
+            onChange={(e) => onChange({ enabled: e.currentTarget.checked })}
+            label={rule.enabled ? 'approves' : 'approves nothing'}
+          />
+        </Field>
+      </div>
+      <div className="acq__settings-row">
+        <Field label="whose requests" error={fields.who}>
+          <Select
+            value={rule.who}
+            onChange={(e) => onChange({ who: e.currentTarget.value as RequestRule['who'] })}
+            options={[
+              { label: 'the people named', value: 'people' },
+              { label: "everybody who can use this server's requests", value: 'everybody' },
+            ]}
+          />
+        </Field>
+        <Field label="for" error={fields.kinds}>
+          <div className="acq__reslist">
+            <Checkbox checked={rule.kinds.includes('movie')} onChange={() => toggleKind('movie')} label="movies" />
+            <Checkbox checked={rule.kinds.includes('series')} onChange={() => toggleKind('series')} label="series" />
+          </div>
+        </Field>
+      </div>
+      {rule.who === 'people' && (
+        <Field label="people" error={fields.people} hint="the people who asked for a request before">
+          <div className="acq__reslist">
+            {listed.length === 0 && <Text variant="muted">nobody asked for a request yet</Text>}
+            {listed.map((p) => (
+              <Checkbox key={p.sub} checked={named.has(p.sub)} onChange={() => togglePerson(p.sub)} label={p.name || p.sub} />
+            ))}
+          </div>
+        </Field>
+      )}
+      <div className="acq__settings-row">
+        <Field
+          label="a week, for one person"
+          error={fields.perWeek}
+          hint="how many requests one person may have approved by a rule in seven days, counted over every rule"
+        >
+          <Input
+            type="number"
+            value={String(rule.perWeek)}
+            onChange={(e) => onChange({ perWeek: Number(e.currentTarget.value) || 0 })}
+          />
+        </Field>
+        <Field label="seasons of a series" error={fields.maxSeasons} hint="at the most; 0 for any">
+          <Input
+            type="number"
+            value={String(rule.maxSeasons)}
+            onChange={(e) => onChange({ maxSeasons: Number(e.currentTarget.value) || 0 })}
+          />
+        </Field>
+      </div>
+      <div className="acq__settings-row">
+        <Field
+          label="size of a release, GB"
+          error={fields.maxSizeGb}
+          hint="at the most, for a grab on its own; 0 for any. Where only larger releases are found, the request waits for an admin."
+        >
+          <Input
+            type="number"
+            value={String(rule.maxSizeGb)}
+            onChange={(e) => onChange({ maxSizeGb: Number(e.currentTarget.value) || 0 })}
+          />
+        </Field>
+        <Field
+          label="picture quality"
+          error={fields.maxResolution}
+          hint="at the most, for a grab on its own. Where only releases above it are found, the request waits for an admin."
+        >
+          <Select
+            value={rule.maxResolution}
+            onChange={(e) => onChange({ maxResolution: e.currentTarget.value as RequestRule['maxResolution'] })}
+            options={[{ label: 'any', value: '' }, ...RESOLUTIONS.map((r) => ({ label: r, value: r }))]}
+          />
+        </Field>
+      </div>
+      <div>
+        <Button variant="ghost" onClick={onRemove}>
+          remove this rule
+        </Button>
+      </div>
     </div>
   )
 }

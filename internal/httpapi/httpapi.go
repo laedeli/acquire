@@ -313,6 +313,7 @@ func (s *Server) Handler() http.Handler {
 		r.Put("/api/settings/subtitles", s.putSubtitleSettings)
 		r.Get("/api/settings/requests", s.getRequestSettings)
 		r.Put("/api/settings/requests", s.putRequestSettings)
+		r.Get("/api/settings/requests/people", s.requestPeople)
 	})
 
 	// What acquire adds to the apps (apps.go): called by portal-api alone,

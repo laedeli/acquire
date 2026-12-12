@@ -504,6 +504,19 @@ func (s *Service) readTitle(ctx context.Context, t store.Title, full bool, spend
 			Genres: head.Genres, Type: head.Type, Seasons: listed,
 		})
 	}
+	var numbers []int
+	for n := range listed {
+		numbers = append(numbers, n)
+	}
+	if s.outgrewRule(ctx, t, seasonsOf(numbers, 0)) {
+		// More seasons than the rule that approved its request: it waits
+		// for an admin, and is read as one that awaits approval is.
+		return ch, false, s.st.ApplySeriesHead(ctx, t.ID, store.SeriesRead{
+			TVDBID: head.TVDBID, IMDBID: head.IMDBID, Name: head.Name, Year: head.Year(),
+			Status: head.Status, Running: tmdb.Running(head.Status), Aliases: head.Aliases, Countries: head.Countries,
+			Genres: head.Genres, Type: head.Type, Seasons: listed,
+		})
+	}
 	toRead, err := s.st.SeasonsToRead(ctx, t.ID, listed, full || t.InventoryAt == nil)
 	if err != nil {
 		return ch, false, err

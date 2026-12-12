@@ -123,6 +123,62 @@ saying so, and a user asking for its title again gets it back; its title's
 follow, if it was approved before, ends. Turning `requests.autoApprove` on
 approves the requests made from then on, not the ones waiting.
 
+#### Approved by a rule
+
+An admin may set **rules** in the request settings (`rules` on
+`/api/settings/requests`, and the form under requests in the console's
+settings) that approve requests without waiting for an admin. A rule says
+whose requests it approves — the people it names, by the subject of their
+token, chosen from those who asked for a request before
+(`GET /api/settings/requests/people`), or everybody who can use this
+server's requests: in the console those with acquire's user role, in the apps
+anyone portal-api gives a pass for acquire —, for what — movies, series or
+both —, and its limits:
+
+- **`perWeek`** (1 to 100, required): how many requests one person may have
+  approved by a rule in the last seven days for this rule to approve
+  another. It counts the person's approvals by **every** rule — two rules do
+  not add up to twice the limit — and every approval made, whatever became
+  of the request since: taken back, declined or removed, it still counts.
+- **`maxSeasons`** (0: any): how many seasons, specials not counted, a series
+  it approves may have, as TMDB lists them when it is asked for. Where TMDB
+  can't say, the request waits.
+- **`maxSizeGb`** and **`maxResolution`** (0 and `""`: any): the largest
+  release, and the highest picture quality (`2160p`, `1080p`, `720p`,
+  `480p`), an automatic grab — the sweep's or the sources' newest
+  releases' — takes for it. A release whose size or picture quality is not
+  known is over a limit set for it. A grab an admin asks for takes any.
+
+No rule — the default, and what an upgrade leaves — approves nothing. A
+request is made as before, and then, where it awaits an admin and was made or
+asked for again by someone who is not an admin with their own token, the
+rules are asked in their order: the first rule switched on that speaks for
+the person and the kind of title, and whose limits the request is within,
+approves it, and its title is followed as an admin's approval follows it. The
+approval is one write: one person's approvals are made one at a time, so two
+requests at once cannot both pass a weekly limit only one fits under; it is
+made under the rules as they were read — a rule switched off, changed, or a
+person taken off it meanwhile, and the rules are read again —; and only of a
+request that still awaits. What is over a limit waits for an admin, as any
+request does, and says why (`waitReason`, in the request's detail too). A
+request an admin makes, or hands over on someone's behalf (`requestedFor`), is
+an admin's, never a rule's, and counts against no one's week.
+
+A request a rule approved says so: `decidedBy` is `rule:` and the rule's id,
+`ruleName` its name as it was then, its detail begins "approved by a rule:"
+and the name, the history has an entry "approved by a rule", and in the apps
+its row's note and its page say it, the request reading "being looked for".
+It holds what the rule approved: a series that grows past the rule's seasons,
+and a request whose automatic grab finds only releases over the rule's size
+or picture quality, await an admin again, saying why (and an entry "waits for
+an admin" in the history), its title followed no more until an admin approves
+it. An admin's approval is never taken back so. An admin may decline a
+request a rule approved, which stops it, as any decline does.
+
+`requests.autoApprove` stays as it was, and decides first: while it is on,
+every request made in the console is approved at once, with no limit, and
+the rules decide only for the requests made in the apps.
+
 A title acquire tracks already is not made twice: an approved request follows
 it, and it is monitored while the follow lasts, with its seasons to come. Its
 episodes from before — the import's — stay the old backlog ([what is grabbed
@@ -1406,7 +1462,8 @@ own data, edited by admins only:
 | `GET` | `/api/download-clients/types` | the client types the gateway runs |
 | `POST` | `/api/download-clients/test` | reach a client through the gateway without saving it |
 | `GET` · `PUT` | `/api/settings/search` | the search and grab policy: `preferProtocol`, `storageFloorGb`, `maxConcurrentGrabs`, `autoGrab` (everything missing is grabbed on its own; `false` by default), `autoGrabNew` (the new things are; `false`), `newWithinDays` (how recently an episode aired to be new; `14`, 1 to 365), `airDelayHours` (how long an automatic grab waits after an air date when the air time is not known — but of an episode a service of the United States streams, dated to the day alone, which opens `airDelayAfterAirstampMinutes` after 03:00 in New York on its day; `30`, 0 to 168), `airTimes` (where exact air times come from: `tvmaze`, the default, or `off`) and `airDelayAfterAirstampMinutes` (how long it waits after a broadcast ends or an episode streams; `60`, 0 to 1440) — see [what is grabbed on its own](#what-is-grabbed-on-its-own) —, and, read only, `airTimesStatus` `{on, running, read, unknown, pending, earlier, lastError, failingEnded, held, heldMoved, warning}`: how far TVmaze's air times are of the series that run, how many episodes of any series are held (after TMDB moved them, too), for how many series that ended TVmaze did not answer, and a warning when more than a third of the series that run are not known to TVmaze. A `PUT` is read over the policy stored: a field it does not name keeps its value; one switching `autoGrab` or `autoGrabNew` on while a series that runs is not read yet answers `409` `{message, confirm: "airTimes", airTimesStatus}`, until it is sent again with `?confirm=airTimes` |
-| `GET` · `PUT` | `/api/settings/requests` | how requests are taken: `autoApprove` (a request from someone who is not an admin is approved at once, by `autoApprove`; `false` by default — it awaits an admin's approval, and changes nothing until then) — see [approval](#approval) |
+| `GET` · `PUT` | `/api/settings/requests` | how requests are taken: `autoApprove` (a request made in the console by someone who is not an admin is approved at once, by `autoApprove`; `false` by default — it awaits an admin's approval, and changes nothing until then) — see [approval](#approval) —, and `rules`, each `{id, name, enabled, who: "everybody"\|"people", people: [subjects], kinds: ["movie", "series"], perWeek, maxSeasons, maxSizeGb, maxResolution}` — see [approved by a rule](#approved-by-a-rule); a new rule is sent without an id and given one; a `PUT` that names no `rules` keeps them; a rule that breaks a bound answers `422`, its fields named `rules[i].field` |
+| `GET` | `/api/settings/requests/people` | the people who asked for a request with their own token, `[{sub, name}]`, whom a rule can name |
 
 Writes send the revision they were based on in `If-Match` and get `409` when it
 is stale; invalid content gets `422 {"fieldErrors":[…]}`. A **managed** client
@@ -1895,7 +1952,16 @@ came from (NULL for none, [who asked](#who-asked-for-a-request)); and
 and `title_source`, where its `title`, `year` and `poster_url` came from:
 `tmdb`, TMDB's as the request was made, `writer`, the words it was made with
 where TMDB couldn't say, `''` for a request from before
-([in the apps](#in-the-apps)).
+([in the apps](#in-the-apps)); and, of a request a rule approved
+([approved by a rule](#approved-by-a-rule)), `rule_name` and the limits it
+approved it under (`rule_max_seasons`, `rule_max_size_mb`,
+`rule_max_resolution`; `0` and `''` for none), and `wait_reason`, why a
+request awaiting approval waits where a rule could not approve it.
+
+**`rule_approvals`** — every approval a rule made: `wanted_id`, `sub` (whom
+it was made for), `rule_id`, `rule_name` and `at`; what a rule's weekly limit
+counts. No foreign key: a request taken back, declined or removed still
+counts.
 
 **`wanted_askers`** — everyone who asked for a request: `wanted_id`, `sub`,
 `name` (NULL for none) and `asked_at`; PK `(wanted_id, sub)`.

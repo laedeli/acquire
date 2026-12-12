@@ -350,16 +350,26 @@ func (s *Service) appsTitles(ctx context.Context, refs []titleRef) []AppsTitle {
 // rowNote is a requests row's note, cardNoteMax characters at the most: how
 // far it is, then who asked for it, where both fit; asked by "" for anyone
 // but an admin.
-func rowNote(h howFar, askedBy string) string {
+func rowNote(h howFar, askedBy, rule string) string {
 	by := ""
 	if askedBy != "" {
 		by = "asked by " + askedBy
 	}
 	far := h.note(cardNoteMax)
-	if out := fitParts(cardNoteMax, far, by); out != "" {
+	if out := fitParts(cardNoteMax, far, rule, by); out != "" {
 		return out
 	}
 	return plainText(by, cardNoteMax)
+}
+
+// ruleNote is what a row or a fact says of a request a rule approved, most
+// characters at the most: that a rule did, with its name where it fits; ""
+// for any other request.
+func ruleNote(v RequestView, most int) string {
+	if !v.ByRule() || stateOf(v) == StateHeld {
+		return ""
+	}
+	return ruleWords(v.RuleName, most)
 }
 
 // yearWord is a year as a fact says it; "" for none.
@@ -722,6 +732,9 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 		}
 		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now())
 		out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
+		if out.HowFar == "" {
+			out.HowFar = ruleNote(v, detailFactMax)
+		}
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), detailFactMax)
 		out.AskedAt = rfc3339(v.RequestedAt)
@@ -741,7 +754,7 @@ func (s *Service) AppsLibrary(ctx context.Context, kind string, tmdbID int64, by
 	out := AppsLibraryTitle{Kind: kind, TMDB: tmdbID, Similar: []AppsTitle{}}
 	if v, askers, ok := s.requestFor(ctx, kind, tmdbID); ok {
 		out.Requested = stateOf(v)
-		out.HowFar = howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now()).note(factTextMax)
+		out.HowFar = fitParts(factTextMax, howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now()).note(factTextMax), ruleNote(v, 40))
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), factTextMax)
 		out.AskedAt = rfc3339(v.RequestedAt)
@@ -874,7 +887,7 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 			}
 		}
 		r.AskedBy = plainText(s.askedBy(ctx, by, v, askers[v.ID]), noteAskedByMax)
-		r.Note = rowNote(howFarOf(v, running[v.TitleID], s.now()), r.AskedBy)
+		r.Note = rowNote(howFarOf(v, running[v.TitleID], s.now()), r.AskedBy, ruleNote(v, 60))
 		out = append(out, r)
 	}
 	return out, nil

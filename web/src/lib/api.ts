@@ -564,10 +564,40 @@ export interface AirTimesStatus {
   warning?: string
 }
 
-/** How requests are taken: autoApprove approves anyone's request at once; off, one from someone who is not an admin awaits an admin's approval. */
+/**
+ * How requests are taken: autoApprove approves at once a request made in the
+ * console, whoever makes it; the rules approve the requests of the people
+ * they name, or of everybody, within their limits. Neither: a request from
+ * someone who is not an admin awaits an admin's approval.
+ */
 export interface RequestSettings {
   autoApprove: boolean
+  rules: RequestRule[]
   revision: number
+}
+
+/** One rule that approves requests; id is "" for a new one, the server gives it one. */
+export interface RequestRule {
+  id: string
+  name: string
+  enabled: boolean
+  who: 'everybody' | 'people'
+  /** The subjects of the people it names. */
+  people: string[]
+  kinds: ('movie' | 'series')[]
+  perWeek: number
+  /** 0: any. */
+  maxSeasons: number
+  /** In GB; 0: any. */
+  maxSizeGb: number
+  /** '' for any. */
+  maxResolution: '' | '2160p' | '1080p' | '720p' | '480p'
+}
+
+/** Someone who asked for a request, whom a rule can name. */
+export interface RequestPerson {
+  sub: string
+  name: string
 }
 
 export interface SetupSection {
@@ -773,13 +803,15 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
           airDelayAfterAirstampMinutes: s.airDelayAfterAirstampMinutes,
         }),
       }),
-    requestSettings: () => call<RequestSettings>('settings/requests'),
+    requestSettings: () =>
+      call<RequestSettings>('settings/requests').then((r) => ({ ...r, rules: r.rules ?? [] })),
     saveRequestSettings: (s: RequestSettings) =>
       call<RequestSettings>('settings/requests', {
         method: 'PUT',
         headers: ifMatch(s.revision),
-        body: JSON.stringify({ autoApprove: s.autoApprove }),
+        body: JSON.stringify({ autoApprove: s.autoApprove, rules: s.rules }),
       }),
+    requestPeople: () => call<RequestPerson[]>('settings/requests/people'),
     // The WANT model's read side. `missing` is the backlog: monitored, aired,
     // not held, of titles whose holdings are known — including rows in search
     // backoff, flagged rather than hidden, because a backlog view that omits

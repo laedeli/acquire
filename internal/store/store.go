@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -110,6 +111,33 @@ type Wanted struct {
 	// whose words are its writer's too. acquire sets it as it makes a
 	// request: no caller does.
 	TitleSource string `json:"-"`
+	// RuleName is the name of the rule that approved the request, as it was
+	// named then, while a rule's approval stands (DecidedBy RuleDecider);
+	// "" otherwise. RuleLimits are the limits it approved it under.
+	// WaitReason is why a request awaiting approval waits for an admin where
+	// a rule could not approve it; "" for none. acquire sets them: no caller
+	// does.
+	RuleName   string     `json:"ruleName,omitempty"`
+	RuleLimits RuleLimits `json:"-"`
+	WaitReason string     `json:"waitReason,omitempty"`
+}
+
+// RuleLimits are what a rule's approval of a request allows: a series of
+// MaxSeasons seasons at the most, and an automatic grab of a release of
+// MaxSizeMb and MaxResolution at the most (0 and "": no limit).
+type RuleLimits struct {
+	MaxSeasons    int
+	MaxSizeMb     int64
+	MaxResolution string
+}
+
+// RuleDecider is what DecidedBy begins with on a request a rule approved:
+// "rule:" and the rule's id.
+const RuleDecider = "rule:"
+
+// ByRule reports whether a rule's approval of the request stands.
+func (w Wanted) ByRule() bool {
+	return w.Approval == ApprovalApproved && strings.HasPrefix(w.DecidedBy, RuleDecider)
 }
 
 // Where a request's title came from (Wanted.TitleSource).
@@ -126,7 +154,8 @@ const (
 )
 
 const wantedCols = `id, tmdb_id, media_type, title, year, poster_url, requested_by, requested_at, status, detail, item_id, updated_at, title_id,
-	approval, decided_by, decided_at, requested_by_name, requested_via, title_source`
+	approval, decided_by, decided_at, requested_by_name, requested_via, title_source,
+	rule_name, rule_max_seasons, rule_max_size_mb, rule_max_resolution, wait_reason`
 
 func scanWanted(r interface{ Scan(...any) error }) (Wanted, error) {
 	var w Wanted
@@ -134,7 +163,8 @@ func scanWanted(r interface{ Scan(...any) error }) (Wanted, error) {
 	var name, via *string
 	err := r.Scan(&w.ID, &tmdb, &w.MediaType, &w.Title, &year, &w.PosterURL,
 		&w.RequestedBy, &w.RequestedAt, &w.Status, &w.Detail, &w.ItemID, &w.UpdatedAt, &w.TitleID,
-		&w.Approval, &w.DecidedBy, &w.DecidedAt, &name, &via, &w.TitleSource)
+		&w.Approval, &w.DecidedBy, &w.DecidedAt, &name, &via, &w.TitleSource,
+		&w.RuleName, &w.RuleLimits.MaxSeasons, &w.RuleLimits.MaxSizeMb, &w.RuleLimits.MaxResolution, &w.WaitReason)
 	if tmdb != nil {
 		w.TMDBID = *tmdb
 	}
@@ -210,7 +240,7 @@ func (e *DecidedError) Is(target error) bool { return target == ErrDecided }
 // saying what the request is now.
 func (s *Store) DecideWanted(ctx context.Context, id, from, approval, by string) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE wanted_items SET approval = $2, decided_by = $3, decided_at = now(), updated_at = now()
+		UPDATE wanted_items SET approval = $2, decided_by = $3, decided_at = now(), updated_at = now(), wait_reason = ''
 		 WHERE id = $1 AND approval = $4 AND approval <> $2`,
 		id, approval, by, from)
 	if err != nil {

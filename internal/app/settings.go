@@ -406,21 +406,26 @@ func validateSearchSettings(in SearchSettings) []FieldError {
 
 // requestSettingsKey is the acquire_settings row holding how requests are
 // taken.
-const requestSettingsKey = "requests"
+const requestSettingsKey = store.RequestSettingsKey
 
-// RequestSettings say how requests are taken: AutoApprove approves a request
-// at once whoever makes it; off — the default — a request from someone who
-// is not an admin awaits an admin's approval, its title followed but nothing
-// of it grabbed on its own until then.
+// RequestSettings say how requests are taken. AutoApprove approves at once a
+// request made in the console, whoever makes it, with no limit; a request
+// from the apps is not approved by it. Rules approve the requests of the
+// people they name, or of everybody, within their limits (rules.go): in the
+// apps, and in the console while AutoApprove is off. Off and without a rule
+// — the default — a request from someone who is not an admin awaits an
+// admin's approval, its title followed but nothing of it grabbed on its own
+// until then.
 type RequestSettings struct {
-	AutoApprove bool  `json:"autoApprove"`
-	Revision    int64 `json:"revision"`
+	AutoApprove bool          `json:"autoApprove"`
+	Rules       []RequestRule `json:"rules"`
+	Revision    int64         `json:"revision"`
 }
 
 // RequestSettings reads the stored settings; nothing approved on its own when
 // none are stored.
 func (s *Service) RequestSettings(ctx context.Context) RequestSettings {
-	var out RequestSettings
+	out := RequestSettings{Rules: []RequestRule{}}
 	if s.st == nil {
 		return out
 	}
@@ -429,20 +434,34 @@ func (s *Service) RequestSettings(ctx context.Context) RequestSettings {
 		return out
 	}
 	_ = json.Unmarshal(row.Value, &out)
+	if out.Rules == nil {
+		out.Rules = []RequestRule{}
+	}
 	out.Revision = row.Revision
 	return out
 }
 
 // PutRequestSettings replaces them (ifRevision > 0: only over that revision,
-// store.ErrStale otherwise). A request awaiting approval stays so: turning
-// autoApprove on approves the requests made from then on.
+// store.ErrStale otherwise); rules that break a bound are refused, field by
+// field (ValidationError). A request awaiting approval stays so: turning
+// autoApprove on, or a rule, approves the requests made from then on.
 func (s *Service) PutRequestSettings(ctx context.Context, in RequestSettings, ifRevision int64, actor string) (RequestSettings, error) {
-	row, err := s.st.PutSetting(ctx, requestSettingsKey, map[string]bool{"autoApprove": in.AutoApprove}, ifRevision, actor)
+	rules, fe := cleanRules(in.Rules)
+	if len(fe) > 0 {
+		return RequestSettings{}, &ValidationError{Fields: fe}
+	}
+	row, err := s.st.PutSetting(ctx, requestSettingsKey, struct {
+		AutoApprove bool          `json:"autoApprove"`
+		Rules       []RequestRule `json:"rules"`
+	}{in.AutoApprove, rules}, ifRevision, actor)
 	if err != nil {
 		return RequestSettings{}, err
 	}
 	out := RequestSettings{Revision: row.Revision}
 	_ = json.Unmarshal(row.Value, &out)
+	if out.Rules == nil {
+		out.Rules = []RequestRule{}
+	}
 	return out, nil
 }
 

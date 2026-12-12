@@ -247,8 +247,10 @@ func (s *Server) getSearchSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.searchSettingsAnswer(r, doc))
 }
 
-// getRequestSettings returns how requests are taken: whether a request from
-// someone who is not an admin is approved at once (autoApprove).
+// getRequestSettings returns how requests are taken: whether a request made
+// in the console by someone who is not an admin is approved at once
+// (autoApprove), and the rules that approve requests within their limits
+// (rules).
 //
 //	GET /api/settings/requests
 func (s *Server) getRequestSettings(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +260,9 @@ func (s *Server) getRequestSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.svc.RequestSettings(r.Context()))
 }
 
-// putRequestSettings stores them.
+// putRequestSettings stores them. The document is read over the settings
+// stored: one that names no rules — a console from before them — keeps the
+// rules there are. A rule that breaks a bound answers 422, field by field.
 //
 //	PUT /api/settings/requests   If-Match: <revision>
 func (s *Server) putRequestSettings(w http.ResponseWriter, r *http.Request) {
@@ -280,6 +284,22 @@ func (s *Server) putRequestSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
+}
+
+// requestPeople are the people acquire saw ask for a request, by subject and
+// the name last seen, whom a rule can name (admin).
+//
+//	GET /api/settings/requests/people   → [{"sub": "…", "name": "…"}]
+func (s *Server) requestPeople(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	people, err := s.svc.PeopleWhoAsked(r.Context())
+	if err != nil {
+		writeConfigError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, people)
 }
 
 // putSearchSettings stores the search and grab policy. The document is read
