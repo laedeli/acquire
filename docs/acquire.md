@@ -1747,8 +1747,16 @@ seconds at the most on the requests page); until then its row shows the
 words to their writer alone, and anyone else — one who asked after, an
 admin — reads *A title you asked for* or *A title someone asked for*, with
 no year and no poster. A request from before acquire kept where its words
-came from shows them to its writer (`requested_by`) and to the admins, as
-the console does.
+came from shows them to its writer (`requested_by`) and to the admins.
+
+The console follows the same rule: its list of requests (`GET /api/wanted`)
+and what asking again answers (`POST /api/wanted`) show such a request's
+words, year and poster to its writer and to the admins; anyone else reads
+TMDB's name of the title once TMDB gives one (three seconds at the most),
+else *A title you asked for* or *A title someone asked for*, with no year
+and no poster. A title such a request makes acquire track is called *A
+title someone asked for* until TMDB is read for it, so the series, missing
+and calendar views never show the words either.
 
 Every text an answer or a notice gives is plain text: whitespace run
 together, control characters and the bidirectional formatting characters

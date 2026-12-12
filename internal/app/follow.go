@@ -335,6 +335,18 @@ func (s *Service) tmdbWords(ctx context.Context, w store.Wanted) store.Wanted {
 	return w
 }
 
+// titleWords is what a title a request makes is called until TMDB is read
+// for it, and its year: the request's — TMDB's, or a title's own —, but
+// never the words a person made it with (TitleSourceWriter), which the
+// console's series, missing and calendar views would show everyone signed
+// in: those read neutral words, with no year, until TMDB names it.
+func titleWords(w store.Wanted) (string, int) {
+	if w.TitleSource == store.TitleSourceWriter {
+		return neutralTitleTheirs, 0
+	}
+	return strings.TrimSpace(w.Title), w.Year
+}
+
 // requested is the title a request asks for: followed when the request is
 // approved (follow), else only asked for (store.RequestTitle) — read from
 // TMDB for what it says of it, nothing of anyone's monitoring changed.
@@ -342,7 +354,8 @@ func (s *Service) requested(ctx context.Context, kind string, w store.Wanted, ap
 	if approval == store.ApprovalApproved {
 		return s.follow(ctx, kind, w)
 	}
-	title, _, err := s.st.RequestTitle(ctx, store.Title{TMDBID: w.TMDBID, Kind: kind, Title: strings.TrimSpace(w.Title), Year: w.Year})
+	name, year := titleWords(w)
+	title, _, err := s.st.RequestTitle(ctx, store.Title{TMDBID: w.TMDBID, Kind: kind, Title: name, Year: year})
 	if err != nil {
 		return store.Title{}, fmt.Errorf("request %s: %w", w.Title, err)
 	}
@@ -435,7 +448,8 @@ func followStarted(kind string) (status, detail string) {
 // follow makes acquire follow the title a request names, and asks for it to
 // be read from TMDB first.
 func (s *Service) follow(ctx context.Context, kind string, w store.Wanted) (store.Title, error) {
-	title, _, err := s.st.FollowTitle(ctx, store.Title{TMDBID: w.TMDBID, Kind: kind, Title: strings.TrimSpace(w.Title), Year: w.Year})
+	name, year := titleWords(w)
+	title, _, err := s.st.FollowTitle(ctx, store.Title{TMDBID: w.TMDBID, Kind: kind, Title: name, Year: year})
 	if err != nil {
 		return store.Title{}, fmt.Errorf("follow %s: %w", w.Title, err)
 	}
@@ -517,6 +531,61 @@ func (v RequestView) SeenBy(by Requester) RequestView {
 		v.RequestedByName, v.RequestedVia = "", ""
 	}
 	return v
+}
+
+// ConsoleViews are requests as by may see them in the console: each as
+// SeenBy leaves it, and called as the apps call it. TMDB's name, year and
+// poster, kept with the request as it was made, are everyone's; without
+// them, the words the request was made with, with its year and poster, are
+// its writer's and an admin's to see alone. Anyone else reads TMDB's name
+// of the title now, read within the requests page's wait (tmdbNames), else
+// the apps' neutral words — "A title you asked for" to one who asked for it
+// too, "A title someone asked for" to anyone else —, with no year and no
+// poster. TMDB is read only for a request the caller would read neutral
+// words of.
+func (s *Service) ConsoleViews(ctx context.Context, views []RequestView, by Requester) []RequestView {
+	var hidden []RequestView
+	var ids []string
+	for i := range views {
+		views[i] = views[i].SeenBy(by)
+		if !wordsSeenBy(by, views[i]) {
+			hidden = append(hidden, views[i])
+			ids = append(ids, views[i].ID)
+		}
+	}
+	if len(hidden) == 0 {
+		return views
+	}
+	askers := map[string][]store.Asker{}
+	if s.st != nil {
+		var err error
+		if askers, err = s.st.AskersOf(ctx, ids); err != nil {
+			// Without them, nobody reads "you asked for": no words shown.
+			log.Printf("acquire: who asked for the requests the console lists: %v", err)
+		}
+	}
+	named := s.tmdbNames(ctx, hidden)
+	for i, v := range views {
+		if wordsSeenBy(by, v) {
+			continue
+		}
+		if d, ok := named[libraryKey(followKind(v.MediaType), v.TMDBID)]; ok {
+			v.Title, v.Year, v.PosterURL = plainText(d.Title, 0), d.Year, d.PosterURL
+		} else {
+			v.Title, v.Year, v.PosterURL = neutralTitleTheirs, 0, ""
+			if asked(askers[v.ID], by.Sub) {
+				v.Title = neutralTitleYours
+			}
+		}
+		views[i] = v
+	}
+	return views
+}
+
+// wordsSeenBy reports whether by sees the words request v was kept with:
+// TMDB's are anyone's, a writer's their own and an admin's.
+func wordsSeenBy(by Requester, v RequestView) bool {
+	return v.TitleSource == store.TitleSourceTMDB || by.Admin || (by.Sub != "" && by.Sub == v.RequestedBy)
 }
 
 // Requests lists the requests, newest first, each as it reads now.

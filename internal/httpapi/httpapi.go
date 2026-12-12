@@ -608,7 +608,9 @@ func (s *Server) requester(ctx context.Context) app.Requester {
 // listWanted lists the requests, newest first. One that follows a series or a
 // movie reads as what acquire does with the title now, with its progress. Who
 // asked for a request, by name, is an admin's to see, and anyone's own
-// (app.RequestView.SeenBy).
+// (app.RequestView.SeenBy); the words a request TMDB never named was made
+// with are its writer's and an admin's, anyone else reading the apps'
+// neutral words (app.Service.ConsoleViews).
 func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	items, err := s.svc.Requests(r.Context())
 	if err != nil {
@@ -618,16 +620,13 @@ func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []app.RequestView{}
 	}
-	by := s.requester(r.Context())
-	for i := range items {
-		items[i] = items[i].SeenBy(by)
-	}
-	writeJSON(w, 200, items)
+	writeJSON(w, 200, s.svc.ConsoleViews(r.Context(), items, s.requester(r.Context())))
 }
 
 // createWanted records a request. One for a series or a movie with a TMDB id
 // follows the title; asking for one again answers the request there is, as
-// the caller may see it. A new request keeps who asked for it by the name
+// the caller may see it (app.Service.ConsoleViews): not the words another
+// made it with where TMDB never named it. A new request keeps who asked for it by the name
 // their token gives; an admin handing a request over on someone's behalf
 // names that person, and where it came from, in requestedFor — 400 when it
 // names nobody —, which is ignored for anyone else.
@@ -673,7 +672,7 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		code = http.StatusOK
 	}
-	writeJSON(w, code, view.SeenBy(by))
+	writeJSON(w, code, s.svc.ConsoleViews(r.Context(), []app.RequestView{view}, by)[0])
 }
 
 // setRequester sets or corrects who asked for a request, by name, and where

@@ -179,7 +179,9 @@ func TestWhoAskedForARequestAndWhoSeesIt(t *testing.T) {
 		"another user":   list("sub-vic", "Vic User", user),
 		"no role at all": list("sub-wes", "", nil),
 	} {
-		want := map[string]string{"Example Harbour Show": "|", "Example Lantern Film": "|", "Example Plain Film": "|"}
+		// Example Plain Film names no TMDB id: its words are its writer's,
+		// who is nobody here, and anyone but an admin reads neutral ones.
+		want := map[string]string{"Example Harbour Show": "|", "Example Lantern Film": "|", "A title someone asked for": "|"}
 		if who == "an admin" {
 			want = all
 		}
