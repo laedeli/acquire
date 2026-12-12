@@ -986,3 +986,27 @@ func TestApps19AStoreThatFailsIsNoTMDBError(t *testing.T) {
 		t.Errorf("logged as:\n%s", out)
 	}
 }
+
+// Review of #15, gap 2: a title TMDB names with nothing to show is no title
+// to show or ask for: its page and the action answer 404, as for a title
+// TMDB does not know — never a 502 that says to try again.
+func TestApps19ATitleNamedWithNothingToShowIsNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/movie/990556" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 990556, "title": "⁧⁩ ‎", "release_date": "2010-09-27"})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"status_code":34,"status_message":"The resource you requested could not be found."}`))
+	}))
+	t.Cleanup(srv.Close)
+	tm := tmdb.New("test-key", "en-US")
+	tm.HTTP, tm.BaseURL = srv.Client(), srv.URL
+	e := newAppsRigOver(t, tm)
+	if rec := e.do(userA, http.MethodGet, "/api/apps/titles/movie/990556", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("the title's page: %d %s", rec.Code, rec.Body)
+	}
+	if code, out := e.ask(userA, "movie", 990556); code != http.StatusNotFound {
+		t.Errorf("asking for it: %d %v", code, out)
+	}
+}

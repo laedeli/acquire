@@ -889,6 +889,10 @@ func titlePageError(err error, kind string, id int64) (int, string) {
 	switch {
 	case errors.Is(err, app.ErrUnknownTitle):
 		return http.StatusNotFound, "TMDB does not know " + what
+	case errors.Is(err, app.ErrTMDBNoName):
+		// TMDB answered, with a name that shows nothing: as good as no
+		// title, and no try later changes it.
+		return http.StatusNotFound, "TMDB names " + what + " with nothing to show"
 	case errors.Is(err, app.ErrTMDBOff):
 		return http.StatusServiceUnavailable, err.Error()
 	case errors.As(err, &he):

@@ -1783,7 +1783,8 @@ stopped, the call timed out) is posted again. A replica claims a batch for
 five minutes under a claim of its own, holds each notice again just before it
 posts it, and records what became of it only while its claim still holds the
 notice: a replica whose lease ran out, and another claimed the batch since,
-posts and records nothing. The leases are read on each replica's clock, so
+posts and records nothing. A notice is made, and its age read, by the clock of the replica that
+makes it, never the database's. The leases are read on each replica's clock, so
 one replica at a time posts a notice while their clocks agree within the
 lease. portal-api's `429` is tried again when its `Retry-After` says, an hour
 at the most (a wait that is no whole number of seconds is none), and is no

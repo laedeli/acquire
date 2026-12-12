@@ -165,7 +165,8 @@ func (s *Service) queueReady(ctx context.Context, w store.Wanted, item string) {
 	for _, a := range askers[w.ID] {
 		subs = append(subs, a.Sub)
 	}
-	n, err := s.st.QueueNotices(ctx, w, kind, item, subs, s.now().Add(noticeSettle))
+	now := s.now()
+	n, err := s.st.QueueNotices(ctx, w, kind, item, subs, now.Add(noticeSettle), now)
 	switch {
 	case err != nil:
 		log.Printf("acquire: the ready notices of request %s were not made: %v", w.ID, err)

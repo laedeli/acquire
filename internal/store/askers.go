@@ -207,17 +207,19 @@ type ReadyNotice struct {
 }
 
 // QueueNotices makes a "ready" notice of request w for each person named who
-// asked for it, to be posted from at on: once, so a person told of a request
-// is never told of it again. item is the catalog's id of its title, where
-// known. It answers how many it made.
-func (s *Store) QueueNotices(ctx context.Context, w Wanted, kind, item string, subs []string, at time.Time) (int64, error) {
+// asked for it, made at made and to be posted from at on: once, so a person
+// told of a request is never told of it again. item is the catalog's id of
+// its title, where known. made is the clock of the replica that makes it,
+// which takes its age by the same clock (ReadyNotice.CreatedAt), never the
+// database's. It answers how many it made.
+func (s *Store) QueueNotices(ctx context.Context, w Wanted, kind, item string, subs []string, at, made time.Time) (int64, error) {
 	if len(subs) == 0 {
 		return 0, nil
 	}
 	tag, err := s.pool.Exec(ctx, `
-		INSERT INTO request_notices (wanted_id, sub, kind, tmdb_id, title, title_source, item, next_try_at)
-		SELECT $1, sub, $2, $3, $4, $5, $6, $7 FROM unnest($8::text[]) AS sub WHERE sub <> ''
-		ON CONFLICT (wanted_id, sub) DO NOTHING`, w.ID, kind, w.TMDBID, w.Title, w.TitleSource, item, at, subs)
+		INSERT INTO request_notices (wanted_id, sub, kind, tmdb_id, title, title_source, item, next_try_at, created_at)
+		SELECT $1, sub, $2, $3, $4, $5, $6, $7, $9 FROM unnest($8::text[]) AS sub WHERE sub <> ''
+		ON CONFLICT (wanted_id, sub) DO NOTHING`, w.ID, kind, w.TMDBID, w.Title, w.TitleSource, item, at, subs, made)
 	if err != nil {
 		return 0, err
 	}

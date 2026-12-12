@@ -686,7 +686,7 @@ func TestApps19C6ATokenRefusedUsesUpNoTry(t *testing.T) {
 	r := newNoticeRig(t)
 	ctx := context.Background()
 	w := r.ask(t, "movie", 45745, "Sintel", Requester{Sub: "sub-a"})
-	for _, sub := range []string{"sub-b", "sub-c", "sub-d"} {
+	for _, sub := range []string{"sub-b", "sub-c", "sub-d", "sub-e", "sub-f"} {
 		r.ask(t, "movie", 45745, "Sintel", Requester{Sub: sub})
 	}
 	r.poster.always = map[string]error{
@@ -694,6 +694,10 @@ func TestApps19C6ATokenRefusedUsesUpNoTry(t *testing.T) {
 		"sub-b": &portal.Refused{Status: http.StatusForbidden, Said: "the token names no addon"},
 		"sub-c": fmt.Errorf("acquire's service account: %w", &gateway.TokenError{Status: http.StatusUnauthorized, Said: "invalid_client"}),
 		"sub-d": &portal.Refused{Status: http.StatusForbidden},
+		// The token endpoint refusing the client: 400 while the realm step
+		// isn't done (unauthorized_client), and 403.
+		"sub-e": fmt.Errorf("acquire's service account: %w", &gateway.TokenError{Status: http.StatusBadRequest, Said: "unauthorized_client"}),
+		"sub-f": fmt.Errorf("acquire's service account: %w", &gateway.TokenError{Status: http.StatusForbidden, Said: "access_denied"}),
 	}
 	if err := r.svc.OnPackaged(ctx, movieEvent("item-sintel", "45745")); err != nil {
 		t.Fatal(err)
@@ -723,7 +727,7 @@ func TestApps19C6ATokenRefusedUsesUpNoTry(t *testing.T) {
 	if d := st["sub-d"]; d.PostedAt == nil || d.Tries != 0 {
 		t.Errorf("posted once the realm was fixed: %+v", d)
 	}
-	for _, sub := range []string{"sub-a", "sub-b", "sub-c"} {
+	for _, sub := range []string{"sub-a", "sub-b", "sub-c", "sub-e", "sub-f"} {
 		if n := st[sub]; n.Tries != 0 || n.GaveUpAt != nil || n.PostedAt != nil || r.poster.triesOf(sub) <= noticeTries {
 			t.Errorf("%s's notice, %d posts tried: %+v", sub, r.poster.triesOf(sub), n)
 		}
@@ -732,7 +736,7 @@ func TestApps19C6ATokenRefusedUsesUpNoTry(t *testing.T) {
 		r.later(time.Hour)
 	}
 	st, _ = r.st.NoticesOf(ctx, w.ID)
-	for _, sub := range []string{"sub-a", "sub-b", "sub-c"} {
+	for _, sub := range []string{"sub-a", "sub-b", "sub-c", "sub-e", "sub-f"} {
 		if n := st[sub]; n.GaveUpAt != nil {
 			t.Errorf("%s's notice, given up on before %s: %+v", sub, noticeMaxAge, n)
 		}
@@ -741,7 +745,7 @@ func TestApps19C6ATokenRefusedUsesUpNoTry(t *testing.T) {
 		r.later(time.Hour)
 	}
 	st, _ = r.st.NoticesOf(ctx, w.ID)
-	for _, sub := range []string{"sub-a", "sub-b", "sub-c"} {
+	for _, sub := range []string{"sub-a", "sub-b", "sub-c", "sub-e", "sub-f"} {
 		if n := st[sub]; n.GaveUpAt == nil || n.PostedAt != nil || n.Error == "" {
 			t.Errorf("%s's notice, given up on after %s: %+v", sub, noticeMaxAge, n)
 		}
@@ -850,5 +854,31 @@ func TestApps19C6NoticeTokens(t *testing.T) {
 				t.Errorf("asked for a token as %v, want %s", asked, tc.want)
 			}
 		})
+	}
+}
+
+// Review of #15, gap 3: a notice's age is taken by the clock it was made
+// with. A replica whose clock is a month ahead of the database's still lets
+// a series' notice wait its quarter of an hour for the catalog's id.
+func TestApps19C6ANoticesAgeIsTheReplicasClock(t *testing.T) {
+	r := newNoticeRig(t)
+	r.now = time.Now().Add(30 * 24 * time.Hour)
+	ctx := context.Background()
+	w := r.ask(t, "series", 33050, "Pioneer One", Requester{Sub: "sub-a"})
+	one := 1
+	if err := r.svc.OnPackaged(ctx, events.ItemEvent{ItemID: "ep-p1", Type: "episode", SeriesExternalIDs: identity.IDs{"tmdb": "33050"},
+		SeasonNumber: &one, EpisodeNumber: &one}); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.later(2 * time.Minute); n != 0 {
+		st, _ := r.st.NoticesOf(ctx, w.ID)
+		t.Fatalf("%d posted before the series' quarter of an hour: %+v", n, st["sub-a"])
+	}
+	r.svc.library.set("series", 33050, "series-p1")
+	if n := r.later(2 * time.Minute); n != 1 {
+		t.Fatalf("%d posted once the series is known", n)
+	}
+	if got := r.poster.to("sub-a"); len(got) != 1 || got[0].ItemID != "series-p1" {
+		t.Errorf("told of the series: %+v", got)
 	}
 }

@@ -165,7 +165,7 @@ func TestARequestKeepsWhereItsTitleCameFrom(t *testing.T) {
 		if err != nil || got.TitleSource != w.TitleSource || got.Title != w.Title {
 			t.Errorf("%s as kept: %+v %v", w.ID, got, err)
 		}
-		if _, err := s.QueueNotices(ctx, got, "movie", "", []string{"sub-1"}, time.Now()); err != nil {
+		if _, err := s.QueueNotices(ctx, got, "movie", "", []string{"sub-1"}, time.Now(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,7 +230,7 @@ func TestARequestKeepsEveryoneWhoAsked(t *testing.T) {
 		t.Errorf("names: %v", names)
 	}
 
-	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "lib-1", []string{"sub-1", "sub-2"}, time.Now()); err != nil || n != 2 {
+	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "lib-1", []string{"sub-1", "sub-2"}, time.Now(), time.Now()); err != nil || n != 2 {
 		t.Fatalf("queue: %d %v", n, err)
 	}
 	due, err := s.ClaimNotices(ctx, time.Now(), 1, time.Minute)
@@ -261,10 +261,10 @@ func TestReadyNoticesAreQueuedOnceAndClaimedOnce(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2"}, now); err != nil || n != 2 {
+	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2"}, now, now); err != nil || n != 2 {
 		t.Fatalf("queue: %d %v", n, err)
 	}
-	if n, _ := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2", "sub-3"}, now); n != 1 {
+	if n, _ := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2", "sub-3"}, now, now); n != 1 {
 		t.Errorf("queued again: %d new, want sub-3 alone", n)
 	}
 	if due, _ := s.ClaimNotices(ctx, now.Add(-time.Second), 10, time.Minute); len(due) != 0 {
@@ -307,7 +307,7 @@ func TestClaimsPassOverWhatAnotherReplicaHolds(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2", "sub-3"}, now); err != nil || n != 3 {
+	if n, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1", "sub-2", "sub-3"}, now, now); err != nil || n != 3 {
 		t.Fatalf("queue: %d %v", n, err)
 	}
 	other, err := s.pool.Begin(ctx)
@@ -343,7 +343,7 @@ func TestClaimsPassOverWhatAnotherReplicaHolds(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		subs = append(subs, "sub-many-"+strconv.Itoa(i))
 	}
-	if _, err := s.QueueNotices(ctx, Wanted{ID: "w2", TMDBID: 990912, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", subs, now); err != nil {
+	if _, err := s.QueueNotices(ctx, Wanted{ID: "w2", TMDBID: 990912, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", subs, now, now); err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
@@ -386,7 +386,7 @@ func TestALeaseThatRanOutIsAnotherReplicasNow(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	lease := 5 * time.Minute
-	if _, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1"}, now); err != nil {
+	if _, err := s.QueueNotices(ctx, Wanted{ID: "w1", TMDBID: 990911, Title: "Example", TitleSource: TitleSourceTMDB}, "movie", "", []string{"sub-1"}, now, now); err != nil {
 		t.Fatal(err)
 	}
 	a, err := s.ClaimNotices(ctx, now, 20, lease)
