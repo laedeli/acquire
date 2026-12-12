@@ -1854,8 +1854,9 @@ answer's `progress`: `{step, share?, done?, total?, episodes?, of?, speed?,
 left?, words?}`). Only what acquire knows is given, every other number left
 out, never guessed: of a movie the bytes done and in all and the share done
 where every download reports its size, the bytes a second, and the seconds
-left where every download reports them; of a series the episodes the library
-holds of those asked for, and the share they make, and the speed and time
+left where every download runs and reports them — none while one still sits
+in a queue —; of a series the episodes the library holds of those asked for,
+never more than those, and the share they make, and the speed and time
 left of its downloads under way. The step is `coming` (the bar's state
 *active*); `waiting` where the download sits in a client's queue, stalls, or
 its reports stopped, with acquire's words why and no speed or time left; and

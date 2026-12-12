@@ -215,8 +215,9 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 	p := v.Progress
 	series := p != nil && p.Kind == "series"
 	if series && p.Episodes > 0 && (p.Held > 0 || p.OnTheWay > 0) {
+		// The count as the share is: never more than those asked for.
 		held := min(p.Held, p.Episodes)
-		out.Episodes, out.Of = refTo(p.Held), refTo(p.Episodes)
+		out.Episodes, out.Of = refTo(held), refTo(p.Episodes)
 		out.Share = refTo(math.Floor(float64(held) * 100 / float64(p.Episodes)))
 	}
 	var done, total, speed int64
@@ -263,7 +264,9 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 		out.Step, out.Words = ProgressWaiting, plainText(h.speed, progressWordsMax)
 	default:
 		out.Speed = refTo(speed)
-		if timed {
+		if timed && downloading == len(running) {
+			// A download still queued has a time of its own to come: the
+			// running ones' time left would be a guess of the whole.
 			out.Left = refTo(int64(eta))
 		}
 	}
