@@ -583,7 +583,12 @@ var inText = regexp.MustCompile(`\{([^{}|]+)(?:\|[^{}]*)?\}`)
 // optional are the values a title has only where it is so: its state, the
 // catalog's id, the request there is, who asked for it, for an admin, and
 // when.
-var optional = map[string]bool{"state": true, "libraryId": true, "requested": true, "askedBy": true, "askedAt": true}
+var optional = map[string]bool{"state": true, "libraryId": true, "requested": true, "askedBy": true, "askedAt": true,
+	"note": true, "howFar": true, "speed": true}
+
+// howFarValues are the values of how far a request is, which only a request
+// on its way, failed or of a series partly there has (TestApps19HowFarARequestIs).
+var howFarValues = map[string]bool{"note": true, "howFar": true, "speed": true}
 
 // texts are the declared texts of a card.
 func (c *appsCard) texts() []string {
@@ -672,7 +677,7 @@ func TestApps19EachReadAnswersWhatItsTemplateNeeds(t *testing.T) {
 			asked, _ := e.read(admin1, "/api/apps/library/movie/9761")
 			for _, f := range s.Facts {
 				for _, m := range inText.FindAllStringSubmatch(f.Text+f.Time, -1) {
-					if at(asked, m[1]) == nil {
+					if at(asked, m[1]) == nil && !howFarValues[m[1]] {
 						t.Errorf("%s, a title asked for, to an admin: the fact %q has no %q: %v", c.Key, f.Label, m[1], asked)
 					}
 				}

@@ -24,9 +24,12 @@ import (
 // answer as the contribution's template says. So each read answers acquire's
 // own words, and the descriptor says where they go.
 //
-// A title reads in one of five states, on a card's badge, a page's status
+// A title reads in one of seven states, on a card's badge, a page's status
 // and a row's: the library holds it; a request for it waits for an admin's
-// approval; it was asked for; it is on its way; an admin declined it. A
+// approval; it was asked for, and is looked for; it is on its way; it is
+// being prepared — downloaded, and handed to the library —; it failed; an
+// admin declined it. How far a request on its way is, the row's note and
+// the page's facts say (howfar.go). A
 // title the library holds opens the app's own title page by the catalog's
 // id of it (libraryID).
 
@@ -36,11 +39,13 @@ const AppsPictures = "/api/apps/pictures/"
 
 // The states a title reads in, in the apps.
 const (
-	StateHeld     = "held"
-	StateAwaiting = "awaiting"
-	StateAsked    = "asked"
-	StateComing   = "coming"
-	StateDeclined = "declined"
+	StateHeld      = "held"
+	StateAwaiting  = "awaiting"
+	StateAsked     = "asked"
+	StateComing    = "coming"
+	StatePreparing = "preparing"
+	StateFailed    = "failed"
+	StateDeclined  = "declined"
 )
 
 // AppsTitle is a title as the apps' cards and rows show it: its kind (movie
@@ -64,6 +69,11 @@ type AppsTitle struct {
 // who asked for it, for an admin alone, and when —, and the titles alike.
 type AppsDetail struct {
 	AppsTitle
+	// Summary is its kind, year and length on one line: "film · 2010 · 14
+	// min"; HowFar and Speed how far a request of it is (howfar.go).
+	Summary string      `json:"summary,omitempty"`
+	HowFar  string      `json:"howFar,omitempty"`
+	Speed   string      `json:"speed,omitempty"`
 	About   string      `json:"about,omitempty"`
 	Genres  []string    `json:"genres,omitempty"`
 	Length  string      `json:"length,omitempty"`
@@ -82,6 +92,7 @@ type AppsLibraryTitle struct {
 	Kind      string      `json:"kind"`
 	TMDB      int64       `json:"tmdb"`
 	Requested string      `json:"requested,omitempty"`
+	HowFar    string      `json:"howFar,omitempty"`
 	Mine      bool        `json:"mine"`
 	AskedBy   string      `json:"askedBy,omitempty"`
 	AskedAt   string      `json:"askedAt,omitempty"`
@@ -92,6 +103,9 @@ type AppsLibraryTitle struct {
 // title's card, who asked for it — for an admin alone — and when.
 type AppsRequest struct {
 	AppsTitle
+	// Note is the row's note: how far it is (howfar.go), and who asked for
+	// it, for an admin alone, as far as both fit.
+	Note    string `json:"note,omitempty"`
 	AskedBy string `json:"askedBy,omitempty"`
 	AskedAt string `json:"askedAt,omitempty"`
 }
@@ -117,6 +131,7 @@ const (
 const (
 	cardTitleMax   = 80 // a card's title, a list row's
 	cardLineMax    = 40 // a card's line, a list row's
+	cardNoteMax    = 80 // a list row's note
 	factTextMax    = 80 // a fact of a section
 	detailTitleMax = 120
 	detailFactMax  = 40 // a fact of a page for one thing
@@ -248,8 +263,24 @@ func stateOf(v RequestView) string {
 		return StateHeld
 	case v.Approval == store.ApprovalAwaiting || v.Status == "awaiting":
 		return StateAwaiting
-	case v.Status == "downloading" || v.Status == "packaging", v.Progress != nil && v.Progress.OnTheWay > 0:
+	}
+	if p := v.Progress; p != nil && p.Movie != nil {
+		switch t := p.Movie; {
+		case t.State == store.TargetGrabbed:
+			return StateComing
+		case t.State == store.TargetDownloaded, t.State == store.TargetWaiting, t.State == store.TargetHeld && !t.HeldPlayable:
+			return StatePreparing
+		case t.State == store.TargetFailed:
+			return StateFailed
+		}
+	}
+	switch {
+	case v.Status == "downloading", v.Progress != nil && v.Progress.OnTheWay > 0:
 		return StateComing
+	case v.Status == "packaging":
+		return StatePreparing
+	case v.Status == "failed":
+		return StateFailed
 	}
 	return StateAsked
 }
@@ -311,6 +342,29 @@ func (s *Service) appsTitles(ctx context.Context, refs []titleRef) []AppsTitle {
 		out = append(out, t)
 	}
 	return out
+}
+
+// rowNote is a requests row's note, cardNoteMax characters at the most: how
+// far it is, then who asked for it, where both fit; asked by "" for anyone
+// but an admin.
+func rowNote(h howFar, askedBy string) string {
+	by := ""
+	if askedBy != "" {
+		by = "asked by " + askedBy
+	}
+	far := h.note(cardNoteMax)
+	if out := fitParts(cardNoteMax, far, by); out != "" {
+		return out
+	}
+	return plainText(by, cardNoteMax)
+}
+
+// yearWord is a year as a fact says it; "" for none.
+func yearWord(year int) string {
+	if year <= 0 {
+		return ""
+	}
+	return strconv.Itoa(year)
 }
 
 // lineOf is a card's line: the year and the kind.
@@ -657,11 +711,14 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 	case kind == "series" && d.SeasonCount > 1:
 		out.Length = strconv.Itoa(d.SeasonCount) + " seasons"
 	}
+	out.Summary = fitParts(detailFactMax, kindWord(kind), yearWord(d.Year), out.Length)
 	v, askers, ok := s.requestFor(ctx, kind, tmdbID)
 	if ok {
 		if !out.Held {
 			out.State = stateOf(v)
 		}
+		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID])
+		out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), detailFactMax)
 		out.AskedAt = rfc3339(v.RequestedAt)
@@ -680,6 +737,7 @@ func (s *Service) AppsLibrary(ctx context.Context, kind string, tmdbID int64, by
 	out := AppsLibraryTitle{Kind: kind, TMDB: tmdbID, Similar: []AppsTitle{}}
 	if v, askers, ok := s.requestFor(ctx, kind, tmdbID); ok {
 		out.Requested = stateOf(v)
+		out.HowFar = howFarOf(v, s.runningOf(ctx, v)[v.TitleID]).note(factTextMax)
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), factTextMax)
 		out.AskedAt = rfc3339(v.RequestedAt)
@@ -787,6 +845,7 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 		return nil, err
 	}
 	held := s.heldIDs(ctx, tmdbIDs)
+	running := s.runningOf(ctx, views...)
 	var unnamed []RequestView
 	for _, v := range views {
 		if v.TitleSource != store.TitleSourceTMDB {
@@ -811,6 +870,7 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 			}
 		}
 		r.AskedBy = plainText(s.askedBy(ctx, by, v, askers[v.ID]), noteAskedByMax)
+		r.Note = rowNote(howFarOf(v, running[v.TitleID]), r.AskedBy)
 		out = append(out, r)
 	}
 	return out, nil

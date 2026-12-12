@@ -818,3 +818,34 @@ func (s *Store) GrabsInFlight(ctx context.Context) (int, error) {
 func (g TargetGrab) String() string {
 	return fmt.Sprintf("%s (%s)", g.ID, g.ReleaseTitle)
 }
+
+// RunningDownloadsOf are the downloads under way for the titles named, by
+// title id: queued or downloading in a client, of a target grab of the title
+// still grabbed — as each client last reported it (UpsertDownload). A row
+// whose grab ended runs on only because no event ended it, and is left out.
+func (s *Store) RunningDownloadsOf(ctx context.Context, titleIDs []string) (map[string][]Download, error) {
+	out := map[string][]Download{}
+	if len(titleIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT g.title_id, d.adapter, d.client_job_id, d.state, d.progress_pct, d.bytes_done, d.bytes_total, d.speed_bps, d.eta_sec,
+		       d.updated_at
+		  FROM downloads d JOIN target_grabs g ON g.id = d.wanted_id
+		 WHERE g.title_id = ANY($1) AND g.state = 'grabbed' AND d.state IN ('queued','downloading')
+		 ORDER BY g.title_id, d.started_at`, titleIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var title string
+		var d Download
+		if err := rows.Scan(&title, &d.Adapter, &d.ClientJobID, &d.State, &d.ProgressPct, &d.BytesDone, &d.BytesTotal,
+			&d.SpeedBps, &d.EtaSec, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out[title] = append(out[title], d)
+	}
+	return out, rows.Err()
+}

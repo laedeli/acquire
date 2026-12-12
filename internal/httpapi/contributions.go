@@ -180,19 +180,20 @@ type appsDone struct {
 var (
 	stateBadges = map[string]string{
 		app.StateHeld: "in library", app.StateAwaiting: "asked for", app.StateAsked: "asked for",
-		app.StateComing: "on its way", app.StateDeclined: "declined",
+		app.StateComing: "on its way", app.StatePreparing: "preparing", app.StateFailed: "failed", app.StateDeclined: "declined",
 	}
 	stateTones = map[string]string{
 		app.StateHeld: "green", app.StateAwaiting: "blue", app.StateAsked: "blue",
-		app.StateComing: "blue", app.StateDeclined: "amber",
+		app.StateComing: "blue", app.StatePreparing: "blue", app.StateFailed: "amber", app.StateDeclined: "amber",
 	}
 	stateWords = map[string]string{
-		app.StateHeld: "in the library", app.StateAwaiting: "waiting for approval", app.StateAsked: "asked for",
-		app.StateComing: "on its way", app.StateDeclined: "declined",
+		app.StateHeld: "in the library", app.StateAwaiting: "waiting for approval", app.StateAsked: "being looked for",
+		app.StateComing: "on its way", app.StatePreparing: "being prepared", app.StateFailed: "failed",
+		app.StateDeclined: "declined",
 	}
 	stateStates = map[string]string{
 		app.StateHeld: "success", app.StateAwaiting: "neutral", app.StateAsked: "information",
-		app.StateComing: "information", app.StateDeclined: "warning",
+		app.StateComing: "information", app.StatePreparing: "information", app.StateFailed: "error", app.StateDeclined: "warning",
 	}
 	// titleKinds are the kinds a title's page takes, each sent as it is
 	// given: no other opens it.
@@ -248,6 +249,7 @@ func appsSectionDoc() *appsSection {
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
 			Show: appsShow{Template: "facts", Facts: []appsFact{
 				{Label: "request", Text: "{requested}", Values: stateWords},
+				{Label: "how far", Text: "{howFar}"},
 				{Label: "asked by", Text: "{askedBy}"},
 				{Label: "asked", Time: "{askedAt}"}}}},
 		{Key: "similar", Slot: "title.section", Title: "similar, not in the library", Ord: 20,
@@ -262,7 +264,7 @@ func appsSectionDoc() *appsSection {
 			Read: &appsRead{Path: appsRequestsPath},
 			Show: appsShow{Template: "list", Items: "requests",
 				Empty: "Ask for a title on its page, and it is listed here with how far it is.",
-				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "asked by {askedBy}",
+				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "{note}",
 					Status: status(), Time: "{askedAt}", Open: opens()}}},
 		{Key: "title", Slot: "detail",
 			Params: []appsValue{
@@ -271,10 +273,10 @@ func appsSectionDoc() *appsSection {
 			Read: &appsRead{Path: appsTitlePath},
 			Show: appsShow{Template: "detail", Title: "{title}", Picture: "{poster}",
 				Facts: []appsFact{
-					{Label: "year", Text: "{year}"},
-					{Label: "kind", Text: "{kind}", Values: map[string]string{"movie": "film", "series": "series"}},
-					{Label: "length", Text: "{length}"},
+					{Label: "kind", Text: "{summary}"},
 					{Label: "genres", Text: "{genres}"},
+					{Label: "how far", Text: "{howFar}"},
+					{Label: "speed", Text: "{speed}"},
 					{Label: "asked by", Text: "{askedBy}"},
 					{Label: "asked", Time: "{askedAt}"}},
 				Text: "{about}", Status: status(), Actions: []appsAction{request},

@@ -1717,12 +1717,33 @@ library*: search and the titles alike leave it out, its page offers no
 the library partly holds can't be asked for in the apps yet; the console
 asks for it.
 
-A title reads in one of five **states**, on a card's badge, a page's status
+A title reads in one of seven **states**, on a card's badge, a page's status
 and a row's: **in library** (green; *in the library*, success), **asked
 for** — awaiting an admin's approval (blue; *waiting for approval*, neutral)
-or approved (blue; *asked for*, information) —, **on its way** (blue;
-downloading or packaging, or a series with episodes on the way; information)
-and **declined** (amber; warning). A card or a row of a title the library
+or approved (blue; *being looked for*, information) —, **on its way** (blue;
+its movie grabbed, downloading, or a series with episodes on the way;
+information), **preparing** (blue; *being prepared*, information: its movie
+downloaded and handed to the library, not yet playable), **failed** (amber;
+error: its movie's download failed) and **declined** (amber; warning).
+
+**How far.** A request says how far it is in a requests row's note, in the
+library title's section (*how far*) and on its page (*how far*, *speed*): for
+a series, how many of its episodes the library holds (*3 of 10 episodes
+there*); for a download under way, as its client last reported it, how much
+is done (*62 %, 1.4 of 2.2 GB*), the speed (*12 MB/s*, or *stalled* while it
+reports nothing coming in) and the time left (*about 4 minutes left*), or
+*waiting in the download queue*; for one that failed, why, in acquire's own
+words (*the download failed; tried again later*), never a client's message.
+What a client does not report is left out, never worked out: qBittorrent
+reports all three; NZBGet the share and the speed, and the gateway works the
+time left out from what remains while the speed is above nothing; oDownloader
+the share and the speed, no time left; JDownloader nothing yet. Every part is
+kept whole within the note's 80 characters and a page fact's 40: one that
+does not fit is left out, and an admin's row ends with who asked, as far as
+it fits. The page's first fact (*kind*) says the kind, year and length on
+one line (*film · 2010 · 14 min*).
+
+A card or a row of a title the library
 holds opens the app's own title page, by the catalog's id of it; any other
 opens acquire's page of the title. acquire knows the catalog's ids from its
 list of what the library holds (`katalog-api` holdings, read at the start and
