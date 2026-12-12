@@ -692,6 +692,14 @@ func (s *Store) ActiveDownloadFor(ctx context.Context, wantedID string) (Downloa
 	return d, err
 }
 
+// SetDownloadError says why on a client job's row, while it is still the
+// download of wantedID: what an admin reads in the console's downloads.
+func (s *Store) SetDownloadError(ctx context.Context, adapter, clientJobID, wantedID, why string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE downloads SET error = $4, updated_at = now()
+		 WHERE adapter = $1 AND client_job_id = $2 AND wanted_id = $3`, adapter, clientJobID, wantedID, why)
+	return err
+}
+
 // DeleteDownload drops a job row (used when a download is cancelled). The row
 // under the id is the newest download's, the one the client holds under it
 // now: the one cancelled.

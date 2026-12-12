@@ -737,10 +737,14 @@ its data. acquire never moves or deletes a client's files itself. The client
 for torrents signs acquire in as its version answers: before 5.2.0 with 200
 and a word, from 5.2.0 on with 204 and no body; a wrong user name or password
 (200 "Fails." before, 401 since) and a banned address (403) are said as
-refusals. A release the client keeps refusing is asked for 24 times — a
-minute apart at first, then up to an hour —, and then given up on: the
-import's record and the console's history (*not released*) say so, and the
-download is the admin's to remove in its client by hand. A torrent still
+refusals. A release the client keeps refusing — its sign-in, or another
+answer of 4xx — is asked for 24 times, a minute apart at first, then up to an
+hour, and then given up on: the download's row in the console's downloads
+says *not released* and why, as do the import's record and the history, and
+the download is the admin's to remove in its client by hand. A client that
+can't be reached, or answers 5xx, counts no try: it is asked again for as
+long as it takes, a quarter of the import's age apart (six hours at the
+most). A torrent still
 fetching its metadata an hour after it started reads *stuck* in the
 console's downloads, with what to do: cancel it and grab another release.
 

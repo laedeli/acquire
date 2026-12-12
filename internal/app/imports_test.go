@@ -478,4 +478,26 @@ func TestImportReleasesWithTheNewSignInAndGivesUpOnARefusal(t *testing.T) {
 	if !found {
 		t.Errorf("the history says nothing of it: %+v", hist)
 	}
+	if d, err := refused.svc.st.GetDownload(ctx, "qbittorrent", "dlg-2"); err != nil || !strings.Contains(d.Error, "not released") {
+		t.Errorf("the console's downloads row: %+v %v", d, err)
+	}
+
+	// A client that can't be reached, or answers 5xx, counts no try: it is
+	// asked again for as long as it takes, the gaps growing.
+	down := newImportRig(t)
+	down.clients.login, down.clients.state = http.StatusBadGateway, "stoppedUP"
+	down.finished(t, "qbittorrent", "dlg-3", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	down.svc.importNext(ctx) // copied and handed over
+	appSQL(t, `UPDATE imports SET created_at = now() - interval '2 days' WHERE client_job_id = 'dlg-3'`)
+	for i := 0; i < 3*releaseTries; i++ {
+		down.due(t, "qbittorrent", "dlg-3")
+		down.svc.importNext(ctx)
+	}
+	im = down.importOf(t, "qbittorrent", "dlg-3")
+	if im.State != store.ImportImported || im.Attempts != 0 || time.Until(im.NextAt) < 5*time.Hour {
+		t.Errorf("a client that can't be reached, asked %d times: %+v", 3*releaseTries, im)
+	}
+	if got := releasePause(time.Minute); got != time.Minute {
+		t.Errorf("the first gap: %s", got)
+	}
 }

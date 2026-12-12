@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -56,10 +57,35 @@ const (
 	leftoverSweep = time.Hour
 )
 
-// releaseTries is how often acquire asks a client to release an imported
-// download before it gives up and leaves the download to an admin: about a
-// day, the first tries a minute apart and doubling to an hour.
+// releaseTries is how often a client may refuse to release an imported
+// download before acquire gives up and leaves the download to an admin:
+// about a day, the first tries a minute apart and doubling to an hour. A
+// client that can't be reached counts no try (releasePause).
 const releaseTries = 24
+
+// releasePauseMax is the longest gap between two asks of a client that
+// can't be reached.
+const releasePauseMax = 6 * time.Hour
+
+// releasePause is the gap before a client that can't be reached is asked
+// again to release an import of age: as long as a quarter of its age, a
+// minute at the least and releasePauseMax at the most.
+func releasePause(age time.Duration) time.Duration {
+	return min(max(age/4, time.Minute), releasePauseMax)
+}
+
+// releaseRefused reports whether err is a client refusing what acquire
+// asks — its sign-in (clientapi.LoginRefused), or another answer of 4xx but
+// for a time-out or a rate limit —, which asking again won't change.
+func releaseRefused(err error) bool {
+	var refused *clientapi.LoginRefused
+	if errors.As(err, &refused) {
+		return true
+	}
+	var status *clientapi.StatusError
+	return errors.As(err, &status) && status.Code >= 400 && status.Code < 500 &&
+		status.Code != http.StatusRequestTimeout && status.Code != http.StatusTooManyRequests
+}
 
 // importBackoff is the wait before another attempt after n failed ones.
 func importBackoff(n int) time.Duration {
@@ -321,16 +347,32 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 			log.Printf("acquire: save import %s/%s: %v", im.Adapter, im.ClientJobID, err)
 		}
 	}
-	later := func(what string, err error) {
+	// later puts the release off. What won't get better by asking again —
+	// the client refusing acquire (releaseRefused), a secret that can't be
+	// opened — counts a try (Attempts), and the releaseTries-th ends it.
+	// Anything else — a client that can't be reached, a store that fails —
+	// counts none, and is asked again for as long as it takes, the gaps
+	// growing with the import's age (releasePause).
+	later := func(what string, err error, refused bool) {
+		if !refused {
+			pause := releasePause(time.Since(im.CreatedAt))
+			save(store.ImportImported, fmt.Sprintf("%s: %v; asked again in %s", what, err, pause.Round(time.Second)), pause)
+			return
+		}
 		im.Attempts++
 		if im.Attempts >= releaseTries {
-			// Asked often enough: what fails now an admin fixes, and the
-			// download is theirs to remove in its client by hand.
-			why := clip(fmt.Sprintf("copied and handed over; %s %d times, so acquire stopped asking: remove the download "+
-				"in its client by hand (%v)", what, im.Attempts, err), 300)
+			// Refused often enough: what an admin fixes, and the download is
+			// theirs to remove in its client by hand.
+			why := clip(fmt.Sprintf("copied and handed over, not released: %s %d times, so acquire stopped asking; remove "+
+				"the download in its client by hand (%v)", what, im.Attempts, err), 300)
 			log.Printf("acquire: import %s/%s given up: %s", im.Adapter, im.ClientJobID, why)
 			_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "not released", Subject: im.WantedID,
 				Title: im.Adapter + "/" + im.ClientJobID, Reason: why})
+			// Where an admin looks for a download: its row in the console's
+			// downloads says so.
+			if err := s.st.SetDownloadError(ctx, im.Adapter, im.ClientJobID, im.WantedID, why); err != nil {
+				log.Printf("acquire: the download %s/%s, to say it was not released: %v", im.Adapter, im.ClientJobID, err)
+			}
 			save(store.ImportDone, why, 0)
 			return
 		}
@@ -342,12 +384,12 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 		return
 	}
 	if err != nil {
-		later("the download client could not be read", err)
+		later("the download client could not be read", err, false)
 		return
 	}
 	secret, err := s.openClientSecret(c)
 	if err != nil {
-		later("the client's secret cannot be opened", err)
+		later("the client's secret cannot be opened", err, true)
 		return
 	}
 	hc := s.policy.HTTPClient(30 * time.Second)
@@ -367,7 +409,7 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 		rec, found, err := nzb.Record(ctx, id)
 		switch {
 		case err != nil:
-			later("asking nzbget failed", err)
+			later("asking nzbget failed", err, releaseRefused(err))
 			return
 		case !found:
 			save(store.ImportDone, "copied and handed over; nzbget keeps no record of it any more, so nothing was released", 0)
@@ -378,7 +420,7 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 			return
 		}
 		if err := nzb.Release(ctx, id); err != nil {
-			later("releasing it in nzbget failed", err)
+			later("releasing it in nzbget failed", err, releaseRefused(err))
 			return
 		}
 		save(store.ImportDone, "copied, handed over and released in nzbget, which removes it with its files", 0)
@@ -389,7 +431,7 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 		t, found, err := qb.Torrent(ctx, im.ClientJobID)
 		switch {
 		case err != nil:
-			later("asking qbittorrent failed", err)
+			later("asking qbittorrent failed", err, releaseRefused(err))
 		case !found:
 			save(store.ImportDone, "copied and handed over; qbittorrent no longer holds the torrent", 0)
 		case !t.SeedingDone():
@@ -397,7 +439,7 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 			save(store.ImportImported, "copied and handed over; seeding until its goal ("+t.State+")", seedingCheck)
 		default:
 			if err := qb.DeleteWithData(ctx, t.Hash); err != nil {
-				later("removing it from qbittorrent failed", err)
+				later("removing it from qbittorrent failed", err, releaseRefused(err))
 				return
 			}
 			save(store.ImportDone, "copied, handed over, seeded to its goal and removed with its data", 0)
