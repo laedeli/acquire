@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -176,6 +177,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		return
 	}
 	videos := listVideos(files)
+	if len(videos) == 0 && len(files) > 0 && placeGone(downloadsPlace(c.LocalPath, files[0])) {
+		// Nothing found where the place it lies in is not there — a volume
+		// not mounted —: tried again, no try counted, as runImport does.
+		retry("the download's folder is not there", fs.ErrNotExist, false)
+		return
+	}
 	if len(videos) == 0 {
 		const why = "no video file in the completed download"
 		var answer []store.Target

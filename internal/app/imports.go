@@ -432,6 +432,12 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	}
 	files := mapClientPaths(im.Files, c.RemotePath, c.LocalPath)
 	video := katalog.ResolveVideo(files)
+	if video == "" && len(files) > 0 && placeGone(downloadsPlace(c.LocalPath, files[0])) {
+		// Nothing found where the place it lies in is not there — a volume
+		// not mounted —: tried again, no try counted.
+		retry("the download's folder is not there", fs.ErrNotExist, false)
+		return
+	}
 	if video == "" {
 		finish(store.ImportFailed, "no video file in the completed download")
 		s.setStatus(ctx, w.ID, "failed", "no video file in the completed download")

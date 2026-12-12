@@ -463,8 +463,9 @@ func movieIngest(path string, w store.Wanted) katalog.IngestRequest {
 
 // releaseHint is the title and the year a release's file names: as the
 // release's name reads them — the title in the name's own letters —, else
-// the file's name without its extension. A name that holds no title reads
-// as all of itself (release.Parse), which is that.
+// the file's name without its extension. Most names that hold no title read
+// as all of themselves (release.Parse); one the parser finds no title in at
+// all, such as "(2010)" or "-", gives its own words.
 func releaseHint(path string) (string, int) {
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	words := strings.Fields(strings.NewReplacer(".", " ", "_", " ").Replace(name))
@@ -472,6 +473,9 @@ func releaseHint(path string) (string, int) {
 	title := plainText(in.Title, 0)
 	if n := len(strings.Fields(title)); n > 0 && n <= len(words) && strings.EqualFold(strings.Join(words[:n], " "), title) {
 		title = strings.Join(words[:n], " ")
+	}
+	if title == "" {
+		title = strings.Join(words, " ")
 	}
 	return plainText(title, 0), in.Year
 }

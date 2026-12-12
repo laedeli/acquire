@@ -796,8 +796,8 @@ renamed into place), and hands the copy over through the same
 and is tried again, by the rule a release keeps. What won't get better by
 trying again — a file gone or not to be read, a copy that differs from the
 download, the catalog failing in itself (a 5xx but 502, 503 and 504) — is
-tried again a minute after the first failure, then up to an hour apart, and
-stops at the 24th try: the import's record, the history, the request and the
+tried again a minute after the first failure, the gap doubling to an hour
+from the 7th try on, and stops at the 24th try: the import's record, the history, the request and the
 download's row in the console's downloads say why, and the row offers an
 admin *start again* (`POST /api/downloads/{adapter}/{id}/import`), which makes
 it due now with its tries counted from none. The storage not answering or full
@@ -809,7 +809,9 @@ most). A file not there counts a try only where the folder the client's
 downloads lie in as acquire sees them — the client's local path, or the top
 folder of the file's path where it names none — is there and holds something;
 that folder missing or empty, as a mount point with nothing mounted on it
-reads, counts none.
+reads, counts none. So does a download reported as a folder found holding no
+video while that folder is not there: it is tried again rather than failed as
+holding no video.
 For the clients the deployment runs, acquire then releases the download in
 the client, through the client's own API — an NZB right after its verified
 copy, a torrent once qBittorrent stopped it at its seeding goal, removed with

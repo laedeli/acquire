@@ -33,7 +33,8 @@ type identityCatalog struct {
 	// mode: "" takes ingest by identity; "old" is the catalog from before the
 	// contract (unknown fields ignored, an episode needs a parentId);
 	// "strict" refuses the new fields with 422; "conflict" answers 409 naming
-	// holder; "down" answers 503.
+	// holder; "down" answers 503; "fail" answers 500, the catalog failing in
+	// itself.
 	mode   string
 	holder string
 	// held are episodes (S01E06) the library holds already with a file of
@@ -83,6 +84,9 @@ func (f *identityCatalog) server(t *testing.T) *httptest.Server {
 			return
 		case "down":
 			refuse(503, "busy")
+			return
+		case "fail":
+			refuse(500, "broken")
 			return
 		case "conflict":
 			refuse(409, `{"error":"the library holds it as another item","itemId":"`+f.holder+`"}`)
@@ -870,6 +874,7 @@ func TestTheCatalogNeverGetsAPersonsWords34(t *testing.T) {
 	for path, want := range map[string]string{
 		"/arrivals/w_4/1080p.WEB.h264-GRP.mkv": "1080p WEB h264-GRP",
 		"/arrivals/w_4/a1b2c3d4.mkv":           "a1b2c3d4",
+		"/arrivals/w_4/(2010).mkv":             "(2010)",
 	} {
 		before := len(r.cat.bodies())
 		if _, err := r.svc.ingestMovie(ctx, movieIngest(path, store.Wanted{ID: "w_4", TMDBID: 45745, Title: typed,

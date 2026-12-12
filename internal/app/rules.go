@@ -398,22 +398,18 @@ func (s *Service) withinRule(ctx context.Context, title store.Title, ranked []Ca
 	if s.st == nil || (via != "rss" && via != "sweep") {
 		return ranked, nil
 	}
-	now, err := s.st.TitleByID(ctx, title.ID)
+	gate, err := s.st.GrabGateOf(ctx, title.ID)
 	if err != nil {
 		return nil, err
 	}
-	if now.HeldForApproval() {
+	if gate.Held {
 		return nil, errAwaitsApproval
 	}
-	if !now.Monitored {
+	if !gate.Monitored {
 		return nil, errNotWantedNow
 	}
-	w, ok, err := s.st.RuleLimitsOf(ctx, title.ID)
-	if err != nil || !ok {
-		return ranked, err
-	}
-	l := w.RuleLimits
-	if l.MaxSizeMb <= 0 && l.MaxResolution == "" {
+	l := gate.Limits
+	if gate.WantedID == "" || (l.MaxSizeMb <= 0 && l.MaxResolution == "") {
 		return ranked, nil
 	}
 	var out []Candidate
@@ -434,6 +430,12 @@ func (s *Service) withinRule(ctx context.Context, title store.Title, ranked []Ca
 	}
 	if len(out) > 0 || len(ranked) == 0 {
 		return out, nil
+	}
+	// The hold's own write takes back a rule's approval alone: read now,
+	// the request is only what it names.
+	w, err := s.st.GetWanted(ctx, gate.WantedID)
+	if err != nil {
+		return nil, err
 	}
 	s.holdRuleApproval(ctx, w, "the releases found are over what its rule approves ("+limitWords(l)+")")
 	return nil, errOverRule

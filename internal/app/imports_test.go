@@ -681,6 +681,16 @@ func TestWhatAnAdminMendsCountsNoTry35(t *testing.T) {
 			t.Errorf("mounted again: %+v %v", im, rig.catalog.paths)
 		}
 	})
+	t.Run("a folder reported, its mount gone", func(t *testing.T) {
+		rig := newImportRig(t)
+		rig.finished(t, "nzbget", "7", map[string]string{"Film/Film.2020.mkv": "the film"}, "Film")
+		if err := os.RemoveAll(filepath.Join(rig.downloads, "nzbget")); err != nil {
+			t.Fatal(err)
+		}
+		if im := rounds(t, rig, "7"); im.State != store.ImportPending || im.Attempts != 0 || !strings.Contains(im.Detail, "folder is not there") {
+			t.Errorf("a folder reported, its mount gone: %+v", im)
+		}
+	})
 	t.Run("the arrivals not set", func(t *testing.T) {
 		rig := newImportRig(t)
 		rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
@@ -716,14 +726,120 @@ func TestACountedFailureWaitsAMinuteDoubling35(t *testing.T) {
 		}
 		rig.due(t, "nzbget", "7")
 	}
+	// The 6th try waits 32 minutes, the 7th and every one after an hour.
 	im := rig.importOf(t, "nzbget", "7")
-	im.Attempts = 10
+	im.Attempts = 5
 	if err := rig.svc.st.SaveImport(ctx, im); err != nil {
 		t.Fatal(err)
 	}
-	rig.svc.importNext(ctx)
-	if gap := time.Until(rig.importOf(t, "nzbget", "7").NextAt); gap > time.Hour || gap < time.Hour-10*time.Second {
-		t.Errorf("the 11th try's gap: %s, want an hour", gap.Round(time.Second))
+	for _, step := range []struct {
+		try  int
+		want time.Duration
+	}{{6, 32 * time.Minute}, {7, time.Hour}, {8, time.Hour}} {
+		rig.due(t, "nzbget", "7")
+		rig.svc.importNext(ctx)
+		im := rig.importOf(t, "nzbget", "7")
+		if gap := time.Until(im.NextAt); im.Attempts != step.try || gap > step.want || gap < step.want-10*time.Second {
+			t.Errorf("try %d: the gap %s, want %s (%+v)", step.try, gap.Round(time.Second), step.want, im)
+		}
+	}
+}
+
+// An episode's hand-over to the catalog keeps the rule too: the catalog
+// failing in itself (500) counts, and stops at the stepTries-th try, its
+// target saying why; the catalog not answering (503) counts none. Started
+// again once the catalog takes it, it goes over.
+func TestAnEpisodesHandOverKeepsTheRule(t *testing.T) {
+	const rel = "Show.Name.S01E02.1080p.WEB-DL.x265-G"
+	ctx := context.Background()
+	for _, tc := range []struct {
+		mode    string
+		counted bool
+	}{{"fail", true}, {"down", false}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r := newManagedRig(t, rel)
+			_, eps := track(t, r.svc, 4711, "Show Name", 2, true)
+			g, err := r.svc.GrabTarget(ctx, eps[1].ID, "missing")
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.done(t, g, map[string]string{rel + "/" + rel + ".mkv": "the episode"}, rel)
+			r.cat.set(tc.mode)
+			for i := 1; i < stepTries+2; i++ {
+				r.svc.importNext(ctx)
+				r.due(t, g.Adapter, g.ClientJobID)
+			}
+			im := r.importOf(t, g.Adapter, g.ClientJobID)
+			if !tc.counted {
+				if im.State != store.ImportPending || im.Attempts != 0 || !strings.Contains(im.Detail, "hand-over") {
+					t.Fatalf("the catalog not answering: %+v", im)
+				}
+				return
+			}
+			if im.State != store.ImportFailed || !strings.Contains(im.Detail, fmt.Sprintf("the hand-over to the catalog failed %d times", stepTries)) {
+				t.Fatalf("the catalog failing in itself: %+v", im)
+			}
+			if st := target(t, r.svc, g.TargetIDs[0]); !strings.Contains(st.Detail, "stopped trying") {
+				t.Errorf("the target: %s %q", st.State, st.Detail)
+			}
+			r.cat.set("")
+			if err := r.svc.RestartImport(ctx, g.Adapter, g.ClientJobID, "admin"); err != nil {
+				t.Fatal(err)
+			}
+			r.svc.importNext(ctx)
+			if im := r.importOf(t, g.Adapter, g.ClientJobID); im.State == store.ImportFailed || im.State == store.ImportPending {
+				t.Errorf("started again: %+v", im)
+			}
+		})
+	}
+}
+
+// An episode's copy keeps the folder rule: its file gone from a folder that
+// is there counts a try; the client's folder missing — a volume not
+// mounted —, or a folder it reported gone with it, counts none.
+func TestAnEpisodesCopyKeepsTheFolderRule(t *testing.T) {
+	const rel = "Show.Name.S01E02.1080p.WEB-DL.x265-G"
+	file := rel + "/" + rel + ".mkv"
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, reported string
+		gone           func(r *managedRig) error
+		counted        bool
+	}{
+		{"its file gone, the folder there", file, func(r *managedRig) error {
+			if err := os.WriteFile(filepath.Join(r.downloads, "nzbget", "complete", "other.mkv"), []byte("x"), 0o644); err != nil {
+				return err
+			}
+			return os.Remove(filepath.Join(r.downloads, "nzbget", "complete", file))
+		}, true},
+		{"the client's folder missing", file, func(r *managedRig) error {
+			return os.RemoveAll(filepath.Join(r.downloads, "nzbget"))
+		}, false},
+		{"a folder reported, its mount gone", rel, func(r *managedRig) error {
+			return os.RemoveAll(filepath.Join(r.downloads, "nzbget"))
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newManagedRig(t, rel)
+			_, eps := track(t, r.svc, 4711, "Show Name", 2, true)
+			g, err := r.svc.GrabTarget(ctx, eps[1].ID, "missing")
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.done(t, g, map[string]string{file: "the episode"}, tc.reported)
+			if err := tc.gone(r); err != nil {
+				t.Fatal(err)
+			}
+			r.svc.importNext(ctx)
+			im := r.importOf(t, g.Adapter, g.ClientJobID)
+			want := 0
+			if tc.counted {
+				want = 1
+			}
+			if im.State != store.ImportPending || im.Attempts != want {
+				t.Errorf("%s: %+v, want %d tries counted", tc.name, im, want)
+			}
+		})
 	}
 }
 

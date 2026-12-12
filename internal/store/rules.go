@@ -156,6 +156,38 @@ func (s *Store) RuleLimitsOf(ctx context.Context, titleID string) (Wanted, bool,
 	return w, err == nil, err
 }
 
+// GrabGate is what an automatic grab of a title must know first, read at
+// one moment: whether its request awaits an admin (Held), whether acquire
+// watches it (Monitored), and — where a rule's approval alone wants it, as
+// RuleLimitsOf finds it — that request's id and the rule's size and picture
+// limits (WantedID "" for none).
+type GrabGate struct {
+	Held, Monitored bool
+	WantedID        string
+	Limits          RuleLimits
+}
+
+// GrabGateOf reads a title's GrabGate in one statement, so a hold another
+// pass makes is seen in all of it or none. ErrNotFound for no such title.
+func (s *Store) GrabGateOf(ctx context.Context, titleID string) (GrabGate, error) {
+	var g GrabGate
+	err := s.pool.QueryRow(ctx, `
+		SELECT `+heldForApprovalSQL+`, t.monitored,
+		       COALESCE(r.id, ''), COALESCE(r.rule_max_size_mb, 0), COALESCE(r.rule_max_resolution, '')
+		  FROM titles t
+		  LEFT JOIN LATERAL (
+		    SELECT w.id, w.rule_max_size_mb, w.rule_max_resolution FROM wanted_items w
+		     WHERE w.title_id = t.id AND w.approval = 'approved' AND starts_with(w.decided_by, $2)
+		       AND NOT EXISTS (SELECT 1 FROM wanted_items o WHERE o.title_id = t.id AND o.approval = 'approved' AND NOT starts_with(o.decided_by, $2))
+		       AND NOT COALESCE(t.pre_monitored, false)
+		     ORDER BY w.requested_at LIMIT 1) r ON true
+		 WHERE t.id = $1`, titleID, RuleDecider).Scan(&g.Held, &g.Monitored, &g.WantedID, &g.Limits.MaxSizeMb, &g.Limits.MaxResolution)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return GrabGate{}, ErrNotFound
+	}
+	return g, err
+}
+
 // Person is someone who asked for a request, by subject, with the name
 // acquire last saw them by ("" for none).
 type Person struct {
