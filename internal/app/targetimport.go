@@ -234,11 +234,11 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			if arrivals.Verify(path, dst) != nil {
 				// Subtitles first, so the video never lies in the arrivals
 				// without them.
-				for _, side := range append(arrivals.Sidecars(path), path) {
-					if err := arrivals.Copy(ctx, side, filepath.Join(filepath.Dir(dst), filepath.Base(side))); err != nil {
-						retry("copying into the library failed", err)
-						return
-					}
+				if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(path), path), func(side string) string {
+					return filepath.Join(filepath.Dir(dst), filepath.Base(side))
+				}); err != nil {
+					retry("copying into the library failed", err)
+					return
 				}
 			}
 			path, copied = dst, true
@@ -246,11 +246,13 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 
 		var res katalog.IngestResult
 		var err error
+		handing := time.Now()
 		if title.Kind == "movie" {
 			res, err = s.ingestMovie(ctx, movieTargetIngest(title, path))
 		} else {
 			res, err = s.kc.Ingest(ctx, episodeIngest(title, f.Coverage, path))
 		}
+		im.Steps.HandOver = store.Took(time.Since(handing))
 		var ie *katalog.IngestError
 		switch {
 		case err == nil:

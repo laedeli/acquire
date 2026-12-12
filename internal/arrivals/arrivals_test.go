@@ -218,3 +218,43 @@ func TestRemoveLeftovers(t *testing.T) {
 		t.Fatalf("a missing root: %v %v", removed, err)
 	}
 }
+
+// laedeli/acquire#26: a copy says how far it is as it goes, and what it
+// took — the bytes, the writing, the waits for the storage and the check —,
+// and its syncs run beside the write: the copy still arrives whole.
+func TestCopyWithTellsHowFarAndWhatItTook(t *testing.T) {
+	oldSync, oldProgress := syncEvery, progressEvery
+	syncEvery, progressEvery = 4<<20, 8<<20
+	defer func() { syncEvery, progressEvery = oldSync, oldProgress }()
+	dir := t.TempDir()
+	data := make([]byte, 40<<20+4321)
+	if _, err := rand.Read(data); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "downloads", "Sintel.2010.mkv")
+	write(t, src, data)
+	dst := filepath.Join(dir, "arrivals", "acquire", "w_1", "client-1", "Sintel.2010.mkv")
+	var told []int64
+	st, err := CopyWith(context.Background(), src, dst, func(copied, size int64) {
+		if size != int64(len(data)) {
+			t.Errorf("told a size of %d", size)
+		}
+		told = append(told, copied)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("the copy differs: %d bytes, want %d (%v)", len(got), len(data), err)
+	}
+	if st.Bytes != int64(len(data)) || st.Copy <= 0 || st.Check <= 0 || st.Sync < 0 || st.Sync > st.Copy {
+		t.Errorf("what it took: %+v", st)
+	}
+	if len(told) < 4 || told[len(told)-1] != int64(len(data)) || !sort.SliceIsSorted(told, func(i, j int) bool { return told[i] < told[j] }) {
+		t.Errorf("told how far %v", told)
+	}
+	if names := entries(t, filepath.Dir(dst)); !reflect.DeepEqual(names, []string{"Sintel.2010.mkv"}) {
+		t.Fatalf("the folder holds %v", names)
+	}
+}

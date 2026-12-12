@@ -32,14 +32,50 @@ type Import struct {
 	NextAt      time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// BytesTotal is the size of what the import copies, BytesCopied how much
+	// of it is copied (ImportProgress); Steps what each step took.
+	BytesTotal  int64
+	BytesCopied int64
+	Steps       ImportSteps
 }
 
-const importCols = `adapter, client_job_id, wanted_id, files, state, attempts, detail, arrival, next_at, created_at, updated_at`
+// ImportSteps is what each step of an import's last attempt that ran it
+// took (migration 066); nil for a step not run yet. Sync is the part of Copy
+// the copy waited for the storage.
+type ImportSteps struct {
+	Copy, Sync, Check, HandOver, Release *time.Duration
+}
+
+// Took is a step's time, for ImportSteps.
+func Took(d time.Duration) *time.Duration { return &d }
+
+func millis(d *time.Duration) *int64 {
+	if d == nil {
+		return nil
+	}
+	ms := d.Milliseconds()
+	return &ms
+}
+
+func fromMillis(ms *int64) *time.Duration {
+	if ms == nil {
+		return nil
+	}
+	d := time.Duration(*ms) * time.Millisecond
+	return &d
+}
+
+const importCols = `adapter, client_job_id, wanted_id, files, state, attempts, detail, arrival, next_at, created_at, updated_at,
+	bytes_total, bytes_copied, copy_ms, sync_ms, check_ms, handover_ms, release_ms`
 
 func scanImport(r interface{ Scan(...any) error }) (Import, error) {
 	var im Import
+	var copyMs, syncMs, checkMs, handMs, relMs *int64
 	err := r.Scan(&im.Adapter, &im.ClientJobID, &im.WantedID, &im.Files, &im.State, &im.Attempts,
-		&im.Detail, &im.Arrival, &im.NextAt, &im.CreatedAt, &im.UpdatedAt)
+		&im.Detail, &im.Arrival, &im.NextAt, &im.CreatedAt, &im.UpdatedAt,
+		&im.BytesTotal, &im.BytesCopied, &copyMs, &syncMs, &checkMs, &handMs, &relMs)
+	im.Steps = ImportSteps{Copy: fromMillis(copyMs), Sync: fromMillis(syncMs), Check: fromMillis(checkMs),
+		HandOver: fromMillis(handMs), Release: fromMillis(relMs)}
 	if im.Files == nil {
 		im.Files = []string{}
 	}
@@ -78,7 +114,9 @@ func (s *Store) EnqueueImport(ctx context.Context, im Import) (created bool, err
 			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (adapter, client_job_id) DO UPDATE
 			   SET wanted_id = EXCLUDED.wanted_id, files = EXCLUDED.files, state = 'pending', attempts = 0,
-			       detail = '', arrival = '', next_at = now(), created_at = now(), updated_at = now()
+			       detail = '', arrival = '', next_at = now(), created_at = now(), updated_at = now(),
+			       bytes_total = 0, bytes_copied = 0, copy_ms = NULL, sync_ms = NULL, check_ms = NULL,
+			       handover_ms = NULL, release_ms = NULL
 			 WHERE imports.wanted_id <> EXCLUDED.wanted_id AND imports.state IN ('done', 'failed')`,
 			im.Adapter, im.ClientJobID, im.WantedID, nonNil(im.Files))
 		if err != nil {
@@ -140,9 +178,12 @@ func (s *Store) ClaimImport(ctx context.Context, lease time.Duration) (Import, b
 // (EnqueueImport) is ErrNotFound.
 func (s *Store) SaveImport(ctx context.Context, im Import) error {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE imports SET state = $3, attempts = $4, detail = $5, arrival = $6, next_at = $7, updated_at = now()
+		UPDATE imports SET state = $3, attempts = $4, detail = $5, arrival = $6, next_at = $7, updated_at = now(),
+		       bytes_total = $9, bytes_copied = $10, copy_ms = $11, sync_ms = $12, check_ms = $13, handover_ms = $14, release_ms = $15
 		 WHERE adapter = $1 AND client_job_id = $2 AND wanted_id = $8`,
-		im.Adapter, im.ClientJobID, im.State, im.Attempts, im.Detail, im.Arrival, im.NextAt, im.WantedID)
+		im.Adapter, im.ClientJobID, im.State, im.Attempts, im.Detail, im.Arrival, im.NextAt, im.WantedID,
+		im.BytesTotal, im.BytesCopied, millis(im.Steps.Copy), millis(im.Steps.Sync), millis(im.Steps.Check),
+		millis(im.Steps.HandOver), millis(im.Steps.Release))
 	if err != nil {
 		return err
 	}
@@ -150,6 +191,15 @@ func (s *Store) SaveImport(ctx context.Context, im Import) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ImportProgress records how far an import's copy is: copied of total
+// bytes. Like SaveImport, only while the row is still im's.
+func (s *Store) ImportProgress(ctx context.Context, im Import, copied, total int64) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE imports SET bytes_copied = $3, bytes_total = $4, updated_at = now()
+		 WHERE adapter = $1 AND client_job_id = $2 AND wanted_id = $5`, im.Adapter, im.ClientJobID, copied, total, im.WantedID)
+	return err
 }
 
 // GetImport returns the import a client job holds, or ErrNotFound. On a job

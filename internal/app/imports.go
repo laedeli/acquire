@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -279,16 +280,18 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	// rather than write it again.
 	if im.Arrival != dst || arrivals.Verify(video, dst) != nil {
 		// Subtitles first, so the video never lies in the arrivals without them.
-		for _, side := range append(arrivals.Sidecars(video), video) {
-			if err := arrivals.Copy(ctx, side, filepath.Join(dir, filepath.Base(side))); err != nil {
-				retry("copying into the library failed", err)
-				return
-			}
+		if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(video), video), func(side string) string {
+			return filepath.Join(dir, filepath.Base(side))
+		}); err != nil {
+			retry("copying into the library failed", err)
+			return
 		}
 		im.Arrival = dst
 	}
 
+	handing := time.Now()
 	res, err := s.ingestMovie(ctx, movieIngest(dst, w))
+	im.Steps.HandOver = store.Took(time.Since(handing))
 	var refusal *katalog.IngestError
 	switch {
 	case errors.As(err, &refusal) && refusal.Holder() != "":
@@ -329,6 +332,37 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	}
 }
 
+// copyFiles copies each of files to where dst says, one after the other,
+// into im's record: what the copy, its syncs and its check took, the bytes
+// in all and, as the copy goes, how many of them are copied.
+func (s *Service) copyFiles(ctx context.Context, im *store.Import, files []string, dst func(string) string) error {
+	var total int64
+	for _, f := range files {
+		if info, err := os.Stat(f); err == nil {
+			total += info.Size()
+		}
+	}
+	im.BytesTotal, im.BytesCopied = total, 0
+	var all arrivals.Stats
+	defer func() {
+		im.Steps.Copy, im.Steps.Sync, im.Steps.Check = store.Took(all.Copy), store.Took(all.Sync), store.Took(all.Check)
+		im.BytesCopied = all.Bytes
+	}()
+	for _, f := range files {
+		before := all.Bytes
+		st, err := arrivals.CopyWith(ctx, f, dst(f), func(copied, _ int64) {
+			if err := s.st.ImportProgress(ctx, *im, before+copied, total); err != nil {
+				log.Printf("acquire: import %s/%s, how far its copy is: %v", im.Adapter, im.ClientJobID, err)
+			}
+		})
+		all = all.Add(st)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // releases reports whether acquire releases a client's downloads once they are
 // imported: the clients the deployment runs, whose types it knows.
 func releases(c store.DownloadClient) bool {
@@ -339,7 +373,11 @@ func releases(c store.DownloadClient) bool {
 // a torrent once it stopped seeding at its goal. A client that cannot be asked
 // is asked again later.
 func (s *Service) releaseImport(ctx context.Context, im store.Import) {
+	var took func()
 	save := func(state, detail string, next time.Duration) {
+		if took != nil {
+			took()
+		}
 		im.State, im.Detail, im.NextAt = state, detail, time.Now().Add(next)
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -393,6 +431,8 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 		return
 	}
 	hc := s.policy.HTTPClient(30 * time.Second)
+	releasing := time.Now()
+	took = func() { im.Steps.Release = store.Took(time.Since(releasing)) }
 	switch c.Type {
 	case "nzbget":
 		id, err := strconv.Atoi(im.ClientJobID)

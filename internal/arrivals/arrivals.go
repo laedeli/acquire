@@ -14,7 +14,8 @@
 // written to network storage, the pages a copy has not yet written count
 // against the memory of the container that writes them, and a file of
 // several gigabytes copied while the storage is busy would otherwise pile
-// them up until the container is killed for memory.
+// them up until the container is killed for memory. Each sync runs beside
+// the write, not in its way (CopyWith).
 package arrivals
 
 import (
@@ -34,12 +35,15 @@ import (
 )
 
 // syncEvery is how many bytes a copy writes between two syncs: what it may
-// leave unwritten in memory at any time. A variable for the tests.
+// leave unwritten in memory, twice over at the most (Copy). A variable for
+// the tests.
 var syncEvery int64 = 64 << 20
 
 const (
-	// chunk is what one read and one write move.
-	chunk = 4 << 20
+	// chunk is what one read and one write move, and buffers how many chunks
+	// the read is ahead of the write at the most.
+	chunk   = 8 << 20
+	buffers = 4
 	// sample is how much of each end of a file the check hashes.
 	sample = 1 << 20
 	// FileMode and DirMode are what the platform's writers of the share create
@@ -48,30 +52,71 @@ const (
 	DirMode  os.FileMode = 0o775
 )
 
+// Stats is what a copy took: the bytes it copied, the time it wrote them —
+// reading and writing at once —, the part of that it waited for the storage
+// to take what was written (the syncs), and the time the check took.
+type Stats struct {
+	Bytes int64
+	Copy  time.Duration
+	Sync  time.Duration
+	Check time.Duration
+}
+
+// Add is s with o's bytes and times added: what copying both files took.
+func (s Stats) Add(o Stats) Stats {
+	return Stats{Bytes: s.Bytes + o.Bytes, Copy: s.Copy + o.Copy, Sync: s.Sync + o.Sync, Check: s.Check + o.Check}
+}
+
+// Progress is told how far a copy is: the bytes copied of the file's size,
+// every progressEvery bytes and once at the end.
+type Progress func(copied, size int64)
+
+// progressEvery is how often a copy tells its Progress. A variable for the
+// tests.
+var progressEvery int64 = 64 << 20
+
 // Copy copies the file src to dst (whose folder it makes) and returns once the
-// copy is in place: written through a temporary name in one sequential pass,
-// synced, verified against the source (Verify), renamed onto dst and the folder
-// synced. An existing dst is replaced. On any failure the temporary file is
-// removed and dst is left as it was.
+// copy is in place (CopyWith).
 func Copy(ctx context.Context, src, dst string) error {
+	_, err := CopyWith(ctx, src, dst, nil)
+	return err
+}
+
+// CopyWith copies the file src to dst (whose folder it makes) and returns
+// once the copy is in place, with what it took: written through a temporary
+// name in one sequential pass, synced, verified against the source (Verify),
+// renamed onto dst and the folder synced. An existing dst is replaced. On any
+// failure the temporary file is removed and dst is left as it was. progress,
+// if not nil, is told how far it is.
+//
+// The read of the source runs ahead of the write, buffers chunks at the
+// most, so the two disks work at once. A sync runs beside the write once
+// syncEvery bytes are unsynced, and the write waits for it only when another
+// syncEvery bytes are written meanwhile: what is left unwritten in memory
+// stays under twice syncEvery, and the write goes on while the storage takes
+// what came before.
+func CopyWith(ctx context.Context, src, dst string, progress Progress) (Stats, error) {
+	var st Stats
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return st, err
 	}
 	defer in.Close()
-	if info, err := in.Stat(); err != nil {
-		return err
-	} else if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is no regular file", src)
+	info, err := in.Stat()
+	if err != nil {
+		return st, err
+	}
+	if !info.Mode().IsRegular() {
+		return st, fmt.Errorf("%s is no regular file", src)
 	}
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, DirMode); err != nil {
-		return err
+		return st, err
 	}
 	tmp := filepath.Join(dir, "."+filepath.Base(dst)+"."+token()+".copying")
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, FileMode)
 	if err != nil {
-		return err
+		return st, err
 	}
 	done := false
 	defer func() {
@@ -80,48 +125,131 @@ func Copy(ctx context.Context, src, dst string) error {
 			os.Remove(tmp)
 		}
 	}()
-	buf := make([]byte, chunk)
-	var unsynced int64
-	for {
+	start := time.Now()
+	if err := pump(ctx, in, out, info.Size(), progress, &st); err != nil {
+		return st, err
+	}
+	if err := out.Close(); err != nil {
+		return st, err
+	}
+	st.Copy = time.Since(start)
+	if err := os.Chmod(tmp, FileMode); err != nil {
+		return st, err
+	}
+	checked := time.Now()
+	if err := Verify(src, tmp); err != nil {
+		return st, err
+	}
+	st.Check = time.Since(checked)
+	if err := os.Rename(tmp, dst); err != nil {
+		return st, err
+	}
+	done = true
+	return st, syncDir(dir)
+}
+
+// pump writes in to out as CopyWith says, synced at its end, counting into st.
+func pump(ctx context.Context, in io.Reader, out *os.File, size int64, progress Progress, st *Stats) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type block struct {
+		buf []byte
+		n   int
+		err error
+	}
+	free := make(chan []byte, buffers)
+	for range buffers {
+		free <- make([]byte, chunk)
+	}
+	full := make(chan block, buffers)
+	go func() {
+		defer close(full)
+		for {
+			var buf []byte
+			select {
+			case buf = <-free:
+			case <-ctx.Done():
+				return
+			}
+			n, err := io.ReadFull(in, buf)
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				err = io.EOF
+			}
+			select {
+			case full <- block{buf: buf, n: n, err: err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var written, synced, told int64
+	var syncing chan error // the sync running beside the write, if any
+	var syncTo int64       // what it syncs up to
+	wait := func() error {
+		if syncing == nil {
+			return nil
+		}
+		t := time.Now()
+		err := <-syncing
+		st.Sync += time.Since(t)
+		syncing = nil
+		if err == nil {
+			synced = syncTo
+		}
+		return err
+	}
+	for b := range full {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		n, rerr := in.Read(buf)
-		if n > 0 {
-			if _, err := out.Write(buf[:n]); err != nil {
+		if b.n > 0 {
+			if _, err := out.Write(b.buf[:b.n]); err != nil {
 				return err
 			}
-			if unsynced += int64(n); unsynced >= syncEvery {
-				if err := out.Sync(); err != nil {
-					return err
-				}
-				unsynced = 0
+			written += int64(b.n)
+			st.Bytes = written
+		}
+		free <- b.buf
+		if progress != nil && written-told >= progressEvery {
+			progress(written, size)
+			told = written
+		}
+		if written-synced >= 2*syncEvery {
+			if err := wait(); err != nil {
+				return err
 			}
 		}
-		if errors.Is(rerr, io.EOF) {
+		if syncing == nil && written-synced >= syncEvery {
+			syncing, syncTo = make(chan error, 1), written
+			go func(c chan error) { c <- out.Sync() }(syncing)
+		}
+		if errors.Is(b.err, io.EOF) {
 			break
 		}
-		if rerr != nil {
-			return rerr
+		if b.err != nil {
+			_ = wait()
+			return b.err
 		}
 	}
+	if err := wait(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	t := time.Now()
 	if err := out.Sync(); err != nil {
 		return err
 	}
-	if err := out.Close(); err != nil {
-		return err
+	st.Sync += time.Since(t)
+	if progress != nil {
+		progress(written, size)
 	}
-	if err := os.Chmod(tmp, FileMode); err != nil {
-		return err
-	}
-	if err := Verify(src, tmp); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		return err
-	}
-	done = true
-	return syncDir(dir)
+	return nil
 }
 
 // Verify checks that dst holds what src holds, cheaply on any size: the same
