@@ -781,8 +781,12 @@ the storage, `check_ms`, `handover_ms`, `release_ms`) and how far its copy is
 Nothing to set.
 
 A movie a request TMDB never named fetches goes to the catalog named by its
-release, no longer by the words the request was made with. A library item
-named so before keeps its name until the catalog finds the title's real name.
+release, no longer by the words the request was made with. So does a movie of
+a request made before 0.6.14, which does not record where its words came
+from, even where it has a TMDB id: its words may be its writer's, so the
+catalog gets the release's name and year as the hint, and the TMDB id as
+before, by which it matches the title first. A library item named so before
+keeps its name until the catalog finds the title's real name.
 
 ### Moving an existing deployment to the chart
 

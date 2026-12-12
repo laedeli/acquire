@@ -865,6 +865,21 @@ func TestTheCatalogNeverGetsAPersonsWords34(t *testing.T) {
 	if body := r.cat.bodies()[before]; body["title"] != "Sintel" || body["identity"] != nil {
 		t.Errorf("a request without a TMDB id: %v", body)
 	}
+	// A file whose name holds no title: the file's name itself, without its
+	// extension, is the hint — still never the request's words.
+	for path, want := range map[string]string{
+		"/arrivals/w_4/1080p.WEB.h264-GRP.mkv": "1080p WEB h264-GRP",
+		"/arrivals/w_4/a1b2c3d4.mkv":           "a1b2c3d4",
+	} {
+		before := len(r.cat.bodies())
+		if _, err := r.svc.ingestMovie(ctx, movieIngest(path, store.Wanted{ID: "w_4", TMDBID: 45745, Title: typed,
+			TitleSource: store.TitleSourceWriter})); err != nil {
+			t.Fatal(err)
+		}
+		if body := r.cat.bodies()[before]; body["title"] != want {
+			t.Errorf("a file whose name holds no title, %s: %v, want %q", path, body["title"], want)
+		}
+	}
 	for _, b := range r.cat.bodies() {
 		if strings.Contains(fmt.Sprint(b), "secret") && b["title"] != typed {
 			t.Errorf("a person's words went to the catalog: %v", b)
