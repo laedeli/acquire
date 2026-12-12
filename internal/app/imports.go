@@ -56,6 +56,11 @@ const (
 	leftoverSweep = time.Hour
 )
 
+// releaseTries is how often acquire asks a client to release an imported
+// download before it gives up and leaves the download to an admin: about a
+// day, the first tries a minute apart and doubling to an hour.
+const releaseTries = 24
+
 // importBackoff is the wait before another attempt after n failed ones.
 func importBackoff(n int) time.Duration {
 	if n < 1 {
@@ -318,6 +323,17 @@ func (s *Service) releaseImport(ctx context.Context, im store.Import) {
 	}
 	later := func(what string, err error) {
 		im.Attempts++
+		if im.Attempts >= releaseTries {
+			// Asked often enough: what fails now an admin fixes, and the
+			// download is theirs to remove in its client by hand.
+			why := clip(fmt.Sprintf("copied and handed over; %s %d times, so acquire stopped asking: remove the download "+
+				"in its client by hand (%v)", what, im.Attempts, err), 300)
+			log.Printf("acquire: import %s/%s given up: %s", im.Adapter, im.ClientJobID, why)
+			_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "not released", Subject: im.WantedID,
+				Title: im.Adapter + "/" + im.ClientJobID, Reason: why})
+			save(store.ImportDone, why, 0)
+			return
+		}
 		save(store.ImportImported, fmt.Sprintf("%s: %v", what, err), importBackoff(im.Attempts))
 	}
 	c, err := s.st.GetDownloadClient(ctx, im.Adapter)

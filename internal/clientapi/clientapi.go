@@ -93,7 +93,8 @@ func (q *QBittorrent) DeleteWithData(ctx context.Context, hash string) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	// 200 before 5.2.0; any success since.
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return statusError("qbittorrent torrents/delete", resp)
 	}
 	return nil
@@ -133,7 +134,8 @@ func (q *QBittorrent) hasSession() bool {
 		return false
 	}
 	for _, c := range q.http.Jar.Cookies(u) {
-		if c.Name == "SID" && c.Value != "" {
+		// SID, or QBT_SID_<port> where the WebUI names its cookie by port.
+		if (c.Name == "SID" || strings.HasPrefix(c.Name, "QBT_SID_")) && c.Value != "" {
 			return true
 		}
 	}
@@ -154,11 +156,35 @@ func (q *QBittorrent) login(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	// 200 "Ok." on success; 200 "Fails." for a wrong login; 403 when banned.
-	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) == "Fails." {
-		return fmt.Errorf("qbittorrent login refused (HTTP %d)", resp.StatusCode)
+	return loginAnswer(resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+// loginAnswer is what a sign-in's answer says, as the WebUI API answers it
+// before 5.2.0 — 200 "Ok." on success, 200 "Fails." for a wrong user name or
+// password — and from 5.2.0 on — 204 and no body on success, 401 for a wrong
+// one —, and in both 403 while the address is banned for too many failed
+// tries: nil for a sign-in that worked, LoginRefused for one turned down,
+// and an error that says so for any other answer.
+func loginAnswer(status int, body string) error {
+	switch {
+	case status == http.StatusNoContent, status == http.StatusOK && body != "Fails.":
+		return nil
+	case status == http.StatusOK, status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return &LoginRefused{Status: status}
 	}
-	return nil
+	return fmt.Errorf("qbittorrent login: unexpected answer (HTTP %d)", status)
+}
+
+// LoginRefused is a sign-in the client turned down: a wrong user name or
+// password (200 "Fails." before 5.2.0, 401 since), or an address banned for
+// too many failed tries (403).
+type LoginRefused struct{ Status int }
+
+func (e *LoginRefused) Error() string {
+	if e.Status == http.StatusForbidden {
+		return "qbittorrent login refused (HTTP 403): acquire's address is banned for too many failed sign-ins"
+	}
+	return fmt.Sprintf("qbittorrent login refused (HTTP %d): the client does not take acquire's user name and password", e.Status)
 }
 
 // ── NZBGet ──────────────────────────────────────────────────────────────────

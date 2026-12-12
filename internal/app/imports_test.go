@@ -61,6 +61,10 @@ type fakeClients struct {
 	history   map[int]string
 	state     string // the torrent's state
 	deleted   []string
+	// login is how the client for torrents answers a sign-in: 0 as before
+	// 5.2.0 (200 "Ok."), else with that status and no body — 204 as 5.2.0
+	// and later answer one that worked, 401 one turned down.
+	login int
 }
 
 // keeps makes NZBGet keep a record of job id: a finished download, in dir as
@@ -97,7 +101,15 @@ func (f *fakeClients) server(t *testing.T) *httptest.Server {
 			f.editqueue = append(f.editqueue, body.Params)
 			_ = json.NewEncoder(w).Encode(map[string]any{"result": true})
 		case "/api/v2/auth/login":
+			if f.login >= 300 {
+				w.WriteHeader(f.login)
+				return
+			}
 			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "s", Path: "/"})
+			if f.login != 0 {
+				w.WriteHeader(f.login)
+				return
+			}
 			_, _ = w.Write([]byte("Ok."))
 		case "/api/v2/torrents/info":
 			_ = json.NewEncoder(w).Encode([]map[string]string{{"hash": "abc", "state": f.state}})
@@ -412,5 +424,58 @@ func TestARequestSaysWhyItsReleaseWaits(t *testing.T) {
 	}
 	if got := rig.wanted(t, w.ID); got.Status != "pending" || !strings.Contains(got.Detail, "waiting for room") {
 		t.Errorf("the request: %s %q", got.Status, got.Detail)
+	}
+}
+
+// laedeli/acquire#28: the client for torrents from 5.2.0 on answers a
+// sign-in that worked with 204 and no body. The torrent is released at its
+// goal as before. A client that keeps refusing the sign-in is asked
+// releaseTries times, then the import is given up on, saying so in its
+// record and in the history an admin reads.
+func TestImportReleasesWithTheNewSignInAndGivesUpOnARefusal(t *testing.T) {
+	ctx := context.Background()
+	rig := newImportRig(t)
+	rig.clients.login, rig.clients.state = http.StatusNoContent, "stoppedUP"
+	rig.finished(t, "qbittorrent", "dlg-1", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	rig.svc.importNext(ctx) // copied and handed over
+	rig.due(t, "qbittorrent", "dlg-1")
+	rig.svc.importNext(ctx) // released
+	if im := rig.importOf(t, "qbittorrent", "dlg-1"); im.State != store.ImportDone || !reflect.DeepEqual(rig.clients.deleted, []string{"abc deleteFiles=true"}) {
+		t.Fatalf("with the new sign-in: %+v, deleted %v", im, rig.clients.deleted)
+	}
+
+	refused := newImportRig(t)
+	refused.clients.login, refused.clients.state = http.StatusUnauthorized, "stoppedUP"
+	w := refused.finished(t, "qbittorrent", "dlg-2", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	refused.svc.importNext(ctx) // copied and handed over
+	for i := 1; i < releaseTries; i++ {
+		refused.due(t, "qbittorrent", "dlg-2")
+		refused.svc.importNext(ctx)
+		if im := refused.importOf(t, "qbittorrent", "dlg-2"); im.State != store.ImportImported || im.Attempts != i ||
+			!strings.Contains(im.Detail, "login refused (HTTP 401)") {
+			t.Fatalf("try %d: %+v", i, im)
+		}
+	}
+	refused.due(t, "qbittorrent", "dlg-2")
+	refused.svc.importNext(ctx)
+	im := refused.importOf(t, "qbittorrent", "dlg-2")
+	if im.State != store.ImportDone || !strings.Contains(im.Detail, "acquire stopped asking") || !strings.Contains(im.Detail, "by hand") {
+		t.Fatalf("after %d tries: %+v", releaseTries, im)
+	}
+	if !im.NextAt.Before(time.Now().Add(time.Second)) || len(refused.clients.deleted) != 0 {
+		t.Errorf("given up: %+v, deleted %v", im, refused.clients.deleted)
+	}
+	hist, err := refused.svc.st.RecentHistory(ctx, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, h := range hist {
+		if r, _ := h["reason"].(string); h["kind"] == "not released" && h["subject"] == w.ID && strings.Contains(r, "by hand") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the history says nothing of it: %+v", hist)
 	}
 }

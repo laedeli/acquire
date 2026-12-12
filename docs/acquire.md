@@ -733,7 +733,16 @@ and is tried again, a minute after the first failure and up to an hour apart.
 For the clients the deployment runs, acquire then releases the download in
 the client, through the client's own API — an NZB right after its verified
 copy, a torrent once qBittorrent stopped it at its seeding goal, removed with
-its data. acquire never moves or deletes a client's files itself.
+its data. acquire never moves or deletes a client's files itself. The client
+for torrents signs acquire in as its version answers: before 5.2.0 with 200
+and a word, from 5.2.0 on with 204 and no body; a wrong user name or password
+(200 "Fails." before, 401 since) and a banned address (403) are said as
+refusals. A release the client keeps refusing is asked for 24 times — a
+minute apart at first, then up to an hour —, and then given up on: the
+import's record and the console's history (*not released*) say so, and the
+download is the admin's to remove in its client by hand. A torrent still
+fetching its metadata an hour after it started reads *stuck* in the
+console's downloads, with what to do: cancel it and grab another release.
 
 ### TMDB, read again
 

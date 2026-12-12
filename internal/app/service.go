@@ -593,9 +593,40 @@ func (s *Service) saveDownload(ctx context.Context, ev events.DownloadEvent, sta
 	return nil
 }
 
-// Downloads lists current + recently finished downloads.
+// Downloads lists current + recently finished downloads, each one stuck
+// fetching its metadata saying so (stuckWithoutMetadata).
 func (s *Service) Downloads(ctx context.Context, limit int) ([]store.Download, error) {
-	return s.st.ListDownloads(ctx, limit)
+	out, err := s.st.ListDownloads(ctx, limit)
+	now := s.now()
+	for i := range out {
+		if why := stuckWithoutMetadata(out[i], now); why != "" && out[i].Error == "" {
+			out[i].Error = why
+		}
+	}
+	return out, err
+}
+
+// metadataStuckAfter is how long a torrent may fetch its metadata before
+// it is said to be stuck.
+const metadataStuckAfter = time.Hour
+
+// stuckWithoutMetadata is what a download running for metadataStuckAfter
+// while its client still fetches its metadata says — no peer sends it, the
+// torrent may well be dead —, with what an admin can do; "" for any other.
+func stuckWithoutMetadata(d store.Download, now time.Time) string {
+	switch d.NativeState {
+	case "metaDL", "forcedMetaDL":
+	default:
+		return ""
+	}
+	if d.State == "completed" || d.State == "failed" || d.StartedAt.IsZero() || now.Sub(d.StartedAt) < metadataStuckAfter {
+		return ""
+	}
+	since := "an hour"
+	if h := int(now.Sub(d.StartedAt) / time.Hour); h >= 2 {
+		since = fmt.Sprintf("%d hours", h)
+	}
+	return "stuck: no metadata after " + since + ", so no peer sends the torrent; cancel it here and grab another release"
 }
 
 // ClientsStatus proxies the gateway's per-client health/speed.

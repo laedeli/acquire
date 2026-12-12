@@ -3,6 +3,7 @@ package clientapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,24 +20,47 @@ type fakeQBittorrent struct {
 	deleted    []string // "hash deleteFiles=…"
 	torrents   map[string]Torrent
 	expireOnce bool
+	// v52 answers as the WebUI API does from 5.2.0 on: a sign-in that worked
+	// 204 with no body, a wrong one 401, a delete 204; cookie names the
+	// session cookie ("" for SID).
+	v52    bool
+	cookie string
+	// banned answers every sign-in 403.
+	banned bool
 }
 
 func (f *fakeQBittorrent) server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		cookie := f.cookie
+		if cookie == "" {
+			cookie = "SID"
+		}
 		if r.URL.Path == "/api/v2/auth/login" {
 			_ = r.ParseForm()
-			if r.Form.Get("username") != "acquire" || r.Form.Get("password") != "pw" {
+			switch {
+			case f.banned:
+				w.WriteHeader(http.StatusForbidden)
+				return
+			case r.Form.Get("username") != "acquire" || r.Form.Get("password") != "pw":
+				if f.v52 {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
 				_, _ = w.Write([]byte("Fails."))
 				return
 			}
 			f.logins++
-			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "s", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "s", Path: "/"})
+			if f.v52 {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			_, _ = w.Write([]byte("Ok."))
 			return
 		}
-		if c, err := r.Cookie("SID"); err != nil || c.Value == "" {
+		if c, err := r.Cookie(cookie); err != nil || c.Value == "" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -58,6 +82,9 @@ func (f *fakeQBittorrent) server(t *testing.T) *httptest.Server {
 		case "/api/v2/torrents/delete":
 			_ = r.ParseForm()
 			f.deleted = append(f.deleted, r.Form.Get("hashes")+" deleteFiles="+r.Form.Get("deleteFiles"))
+			if f.v52 {
+				w.WriteHeader(http.StatusNoContent)
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -101,6 +128,56 @@ func TestQBittorrent(t *testing.T) {
 	bad := NewQBittorrent(srv.URL, "acquire", "wrong", srv.Client())
 	if _, _, err := bad.Torrent(ctx, "dlg-done"); err == nil || strings.Contains(err.Error(), "wrong") {
 		t.Errorf("a refused login: %v", err)
+	}
+}
+
+// laedeli/acquire#28: the client for torrents answers a sign-in that worked
+// with 200 "Ok." before 5.2.0 and with 204 and no body from 5.2.0 on; a wrong
+// user name or password with 200 "Fails." before and 401 since; and 403
+// while acquire's address is banned. Each is read as it is meant: a sign-in
+// that worked is no refusal, a refusal says so, and neither names the
+// password.
+func TestQBittorrentSignInOldAndNew(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		f    *fakeQBittorrent
+	}{
+		{"before 5.2.0", &fakeQBittorrent{}},
+		{"5.2.0 and later", &fakeQBittorrent{v52: true}},
+		{"5.2.0 and later, a cookie named by port", &fakeQBittorrent{v52: true, cookie: "QBT_SID_8080"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.f.torrents = map[string]Torrent{"dlg-done": {Hash: "bbb", State: "stoppedUP"}}
+			srv := c.f.server(t)
+			q := NewQBittorrent(srv.URL, "acquire", "pw", srv.Client())
+			if tor, found, err := q.Torrent(ctx, "dlg-done"); err != nil || !found || tor.Hash != "bbb" {
+				t.Fatalf("signed in: %+v %v %v", tor, found, err)
+			}
+			if err := q.DeleteWithData(ctx, "bbb"); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+			if c.f.logins != 1 {
+				t.Errorf("%d sign-ins, want one session for both calls", c.f.logins)
+			}
+			_, _, err := NewQBittorrent(srv.URL, "acquire", "not-the-password", srv.Client()).Torrent(ctx, "dlg-done")
+			var refused *LoginRefused
+			if !errors.As(err, &refused) || strings.Contains(err.Error(), "not-the-password") {
+				t.Errorf("a wrong password: %v", err)
+			}
+		})
+	}
+	banned := &fakeQBittorrent{v52: true, banned: true}
+	srv := banned.server(t)
+	_, _, err := NewQBittorrent(srv.URL, "acquire", "pw", srv.Client()).Torrent(ctx, "dlg-done")
+	var refused *LoginRefused
+	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden || !strings.Contains(err.Error(), "banned") {
+		t.Errorf("a banned address: %v", err)
+	}
+	for _, status := range []int{http.StatusInternalServerError, http.StatusNotFound} {
+		if err := loginAnswer(status, ""); err == nil || errors.As(err, &refused) {
+			t.Errorf("HTTP %d: %v, want an unexpected answer, not a refusal", status, err)
+		}
 	}
 }
 
