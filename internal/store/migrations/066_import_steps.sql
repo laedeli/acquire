@@ -2,7 +2,7 @@
 -- copy is (idempotent, additive).
 --
 -- bytes_total is the size of what an import copies, bytes_copied how much of
--- it is copied so far, written as the copy goes (every 64 MiB), so the apps
+-- it is copied so far, written as the copy goes (every 64 MiB copied), so the apps
 -- and the console can say how far a copy is. copy_ms is the time the copy
 -- wrote, sync_ms the part of it the copy waited for the storage to take what
 -- it wrote, check_ms the check of the copy against the download, handover_ms

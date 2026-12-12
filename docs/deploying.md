@@ -932,14 +932,14 @@ says what failed and when acquire tries next. A good copy is not written
 twice. A refusal by the catalog fails the request, as before. The work is kept
 in acquire's database (`imports`), so a restart picks it up where it stopped.
 
-A copy is synced to disk every 64 MiB on its way, not only at its end. Written
+A copy is synced to disk on its way, not only at its end. Written
 to network storage, the pages a copy has not written yet count against the
 memory of acquire's container, and a file of several gigabytes copied while the
 storage is busy would otherwise pile them up until the container is killed for
-memory. Each sync runs beside the write: the copy goes on writing while the
-storage takes what came before, and waits only once another 64 MiB are
-written, so at most 128 MiB are unwritten at a time; the read of the download
-runs up to four chunks of 8 MiB ahead of the write. The import's record says
+memory. Each sync runs beside the write, every 32 MiB: the copy goes on
+writing while the storage takes what came before, and waits only once another
+32 MiB are written, so at most 64 MiB are unwritten at a time, as before; the
+read of the download runs up to two chunks of 2 MiB ahead of the write. The import's record says
 what each step took and how far the copy is (`imports`: `copy_ms`, `sync_ms`,
 `check_ms`, `handover_ms`, `release_ms`, `bytes_copied` of `bytes_total`). A copy killed outright (its pod lost, or killed for memory) leaves its
 temporary dot file behind and is copied again once its claim runs out (an

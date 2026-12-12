@@ -35,15 +35,16 @@ import (
 )
 
 // syncEvery is how many bytes a copy writes between two syncs: what it may
-// leave unwritten in memory, twice over at the most (Copy). A variable for
-// the tests.
-var syncEvery int64 = 64 << 20
+// leave unwritten in memory, twice over at the most (CopyWith) — 64 MiB, as
+// much as a copy left before the syncs ran beside the write, in a container
+// of 256 MiB. A variable for the tests.
+var syncEvery int64 = 32 << 20
 
 const (
 	// chunk is what one read and one write move, and buffers how many chunks
 	// the read is ahead of the write at the most.
-	chunk   = 8 << 20
-	buffers = 4
+	chunk   = 2 << 20
+	buffers = 2
 	// sample is how much of each end of a file the check hashes.
 	sample = 1 << 20
 	// FileMode and DirMode are what the platform's writers of the share create
