@@ -550,7 +550,7 @@ func TestApps19C6TwoReplicasPostANoticeOnce(t *testing.T) {
 	}
 	a.now = b.now
 	for _, n := range stale {
-		if ok, _ := a.svc.postReady(ctx, n); ok {
+		if ok, _ := a.svc.postReady(ctx, n, noticePass{}); ok {
 			t.Errorf("replica A posted %s's notice too", n.Sub)
 		}
 	}

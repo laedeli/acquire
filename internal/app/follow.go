@@ -165,7 +165,14 @@ func (by Requester) onBehalf() *OnBehalf {
 // id it names, read as it is made (tmdbWords), never the caller's: the apps
 // and the "ready" notice show them to everyone who asks for the title after.
 func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (out store.Wanted, created bool, err error) {
-	w = s.tmdbWords(ctx, w)
+	if s.followedRequest(ctx, w) {
+		// Asked again: the request there is answers, as it is kept, and
+		// TMDB is not waited for. Should it go meanwhile, the words a new
+		// one is made with are the caller's.
+		w.TitleSource = store.TitleSourceWriter
+	} else {
+		w = s.tmdbWords(ctx, w)
+	}
 	out, created, err = s.request(ctx, w, by)
 	if err != nil || s.st == nil || out.ID == "" {
 		return out, created, err
@@ -274,6 +281,23 @@ func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (ou
 		return again(prev)
 	}
 	return out, err == nil, err
+}
+
+// followedRequest reports whether a request for w's title is there already
+// and follows the title: asking for it again answers that request, whose
+// title is kept as it was made, so nothing TMDB says changes the answer. An
+// older request that follows no title yet is linked to one, from TMDB's
+// words (request), and is not such a request.
+func (s *Service) followedRequest(ctx context.Context, w store.Wanted) bool {
+	kind := followKind(w.MediaType)
+	if w.MediaType == "" {
+		kind = "movie"
+	}
+	if s.st == nil || kind == "" || w.TMDBID <= 0 {
+		return false
+	}
+	prev, err := s.st.FindRequestFor(ctx, w.TMDBID, mediaTypesOf(kind))
+	return err == nil && prev.TitleID != ""
 }
 
 // decidedByAutoApprove is who approved a request requests.autoApprove

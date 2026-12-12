@@ -1738,7 +1738,8 @@ is TMDB's name of it — never the words a request was made with, which are
 its writer's, while the apps show the title to everyone who asked and to the
 admins. A request that names a TMDB id keeps TMDB's name, year and poster of
 the title, read as it is made, from the console too (five seconds at the
-most). Only where TMDB can't say then — off, failing, slower, not knowing
+most); asking again for a request that follows its title answers it as it
+is kept, without reading TMDB. Only where TMDB can't say then — off, failing, slower, not knowing
 the id, or naming it with nothing to show — are the caller's words kept,
 as theirs (`title_source`). Such a request is called by TMDB's name once
 TMDB gives one (read through acquire's cache of TMDB's details, three
@@ -1776,7 +1777,9 @@ posted. Where TMDB has none (off, not knowing the id, a name with nothing to
 show), the writer is told with their words and anyone else with *A title you
 asked for*. Where TMDB fails or is slow, the notice waits for it — no try
 counted — for seven days after it was made at the most, and is posted so
-then.
+then. A pass reads TMDB once for a title (three seconds at the most): where
+that read fails, the title's other notices in the pass wait without reading
+it again.
 
 Posting is at least once: a post whose answer is lost on the way (acquire
 stopped, the call timed out) is posted again. A replica claims a batch for

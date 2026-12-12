@@ -198,6 +198,7 @@ func (s *Service) RunReadyNotices(ctx context.Context) {
 // off by as long.
 func (s *Service) PostDueNotices(ctx context.Context) int {
 	posted := 0
+	pass := noticePass{tmdbFailed: map[string]error{}}
 	for ctx.Err() == nil {
 		due, err := s.st.ClaimNotices(ctx, s.now(), noticeBatch, noticeLease)
 		if err != nil {
@@ -208,7 +209,7 @@ func (s *Service) PostDueNotices(ctx context.Context) int {
 			return posted
 		}
 		for i, n := range due {
-			ok, wait := s.postReady(ctx, n)
+			ok, wait := s.postReady(ctx, n, pass)
 			if ok {
 				posted++
 			}
@@ -223,9 +224,17 @@ func (s *Service) PostDueNotices(ctx context.Context) int {
 	return posted
 }
 
+// noticePass is what one pass of the notices due remembers: TMDB's read of
+// a title that failed, by "kind:tmdb", so each notice of the title after it
+// waits for TMDB without reading it again — one read for all of a request's
+// askers, not appsTMDBWait for each, while TMDB hangs.
+type noticePass struct {
+	tmdbFailed map[string]error
+}
+
 // postReady posts one notice: ok when portal-api took it; wait, how long
 // portal-api asked to wait before the next.
-func (s *Service) postReady(ctx context.Context, n store.ReadyNotice) (ok bool, wait time.Duration) {
+func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass noticePass) (ok bool, wait time.Duration) {
 	now := s.now()
 	age := now.Sub(n.CreatedAt)
 	item := n.Item
@@ -241,7 +250,7 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice) (ok bool, 
 		s.noticeLater(ctx, n, now.Add(noticeSettle), "waiting for the catalog's id of the series", false)
 		return false, 0
 	}
-	title, named := s.noticeTitle(ctx, n, age)
+	title, named := s.noticeTitle(ctx, n, age, pass)
 	if !named {
 		s.noticeLater(ctx, n, now.Add(noticePause(age)), "waiting for TMDB's name of the title", false)
 		return false, 0
@@ -355,23 +364,34 @@ func (s *Service) noticeGivenUp(ctx context.Context, n store.ReadyNotice, at tim
 // off, not knowing the id, naming it with nothing to show —, the words the
 // request was made with go to their writer alone, and anyone else is told
 // of it with neutral words (""). Where TMDB fails or is slow, the notice
-// waits for it (false), until it is noticeMaxAge old.
-func (s *Service) noticeTitle(ctx context.Context, n store.ReadyNotice, age time.Duration) (string, bool) {
+// waits for it (false), until it is noticeMaxAge old. A read that failed
+// earlier in the pass is not tried again in it (noticePass).
+func (s *Service) noticeTitle(ctx context.Context, n store.ReadyNotice, age time.Duration, pass noticePass) (string, bool) {
 	if n.TitleSource == store.TitleSourceTMDB {
 		return n.Title, true
 	}
-	named, cancel := context.WithTimeout(ctx, appsTMDBWait)
-	d, err := s.tmdbNamed(named, n.Kind, n.TMDBID)
-	cancel()
+	key := libraryKey(n.Kind, n.TMDBID)
+	err, failed := pass.tmdbFailed[key]
+	var d tmdb.Details
+	if !failed {
+		named, cancel := context.WithTimeout(ctx, appsTMDBWait)
+		d, err = s.tmdbNamed(named, n.Kind, n.TMDBID)
+		cancel()
+		if err != nil && pass.tmdbFailed != nil {
+			pass.tmdbFailed[key] = err
+		}
+	}
 	switch {
 	case err == nil:
 		return d.Title, true
 	case errors.Is(err, ErrTMDBOff), errors.Is(err, ErrUnknownTitle), errors.Is(err, ErrTMDBNoName):
 	case age < noticeMaxAge:
-		log.Printf("acquire: TMDB's name of %s %d, for the ready notice of request %s, waited for: %v", n.Kind, n.TMDBID,
-			n.WantedID, tmdb.Quiet(err))
+		if !failed {
+			log.Printf("acquire: TMDB's name of %s %d, for the ready notice of request %s, waited for: %v", n.Kind, n.TMDBID,
+				n.WantedID, tmdb.Quiet(err))
+		}
 		return "", false
-	default:
+	case !failed:
 		log.Printf("acquire: TMDB's name of %s %d, for the ready notice of request %s, not waited for past %s: %v", n.Kind,
 			n.TMDBID, n.WantedID, noticeMaxAge, tmdb.Quiet(err))
 	}
