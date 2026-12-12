@@ -816,11 +816,11 @@ age between tries, up to six hours, where it waited an hour at the most.
 What acquire adds to the apps now gives a request on its way a progress
 (19.C21): its numbers, drawn as a bar under its row and its page's status,
 where the row's note and the page's facts *how far* and *speed* gave them as
-words. A portal from before 19.C21 (v0.6.6 and earlier) still installs
-acquire as before, and leaves the progress out; with it, a request on its way
-shows its step but not its numbers on the requests page and its page, until
-the portal is upgraded. The library title's section says them as before.
-Nothing to set.
+words. Release this acquire only together with or after a platform release
+that has 19.C21. A portal from before 19.C21 (v0.6.6 and earlier) still
+installs acquire as before, but leaves the progress out: with it, a request on
+its way would show its step and not its numbers on the requests page and its
+page. The library title's section says them as before. Nothing to set.
 
 ### Moving an existing deployment to the chart
 
