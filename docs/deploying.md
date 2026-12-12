@@ -813,6 +813,15 @@ that counts, so look at the console's downloads after it; and an import from
 before whose catalog or storage can't be reached now waits a quarter of its
 age between tries, up to six hours, where it waited an hour at the most.
 
+What acquire adds to the apps now gives a request on its way a progress
+(19.C21): its numbers, drawn as a bar under its row and its page's status,
+where the row's note and the page's facts *how far* and *speed* gave them as
+words. A portal from before 19.C21 (v0.6.6 and earlier) still installs
+acquire as before, and leaves the progress out; with it, a request on its way
+shows its step but not its numbers on the requests page and its page, until
+the portal is upgraded. The library title's section says them as before.
+Nothing to set.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the

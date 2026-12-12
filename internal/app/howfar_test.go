@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -103,7 +105,8 @@ func TestHowFarKeepsToTheLengths(t *testing.T) {
 		Progress: &store.Progress{Kind: "series", Episodes: 99999, Held: 99998, OnTheWay: 1, Failed: 99999}}
 	running := []store.Download{{State: "downloading", BytesDone: 999_900_000_000_000, BytesTotal: 999_999_000_000_000,
 		SpeedBps: 999_000_000_000, EtaSec: eta(2_000_000_000)}}
-	h := howFarOf(v, running, time.Now())
+	// The words alone: a row's note with a progress leaves the numbers to it.
+	h := howFarWords(v, running, time.Now())
 	name := strings.Repeat("Ada Example ", 10)
 	for _, c := range []struct {
 		what, text string
@@ -158,12 +161,24 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%v: %v", rows, err)
 	}
-	if rows[0].State != StateComing || rows[0].Note != "62 %, 1.4 of 2.2 GB · 12 MB/s · about 4 minutes left · asked by Ada Admin" {
-		t.Errorf("the row: state %q, note %q", rows[0].State, rows[0].Note)
+	// The numbers go in the row's progress (19.C21); its note says who asked.
+	want := AppsProgress{Step: ProgressComing, Share: refTo(62.0), Done: refTo(int64(1_364_000_000)), Total: refTo(int64(2_200_000_000)),
+		Speed: refTo(int64(12_000_000)), Left: refTo(int64(240))}
+	if rows[0].State != StateComing || rows[0].Note != "asked by Ada Admin" || rows[0].Progress == nil || !reflect.DeepEqual(*rows[0].Progress, want) {
+		t.Errorf("the row: state %q, note %q, progress %s", rows[0].State, rows[0].Note, progressJSON(rows[0].Progress))
 	}
 	mine, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"})
 	if len(mine) != 1 || strings.Contains(mine[0].Note, "Ada") {
 		t.Errorf("a person's own row names who asked: %+v", mine)
+	}
+	// The title's page: the progress under its status, and no fact repeating
+	// its numbers.
+	tm := newFakeTMDB()
+	tm.movies[45745] = map[string]any{"id": 45745, "title": "Sintel", "status": "Released", "release_date": "2010-09-30"}
+	r.svc.tm = tm.client(t)
+	page, err := r.svc.AppsTitleDetail(ctx, "movie", 45745, admin)
+	if err != nil || page.Progress == nil || !reflect.DeepEqual(*page.Progress, want) || page.HowFar != "" || page.Speed != "" {
+		t.Errorf("the title's page: %v, progress %s, how far %q, speed %q", err, progressJSON(page.Progress), page.HowFar, page.Speed)
 	}
 	lib, err := r.svc.AppsLibrary(ctx, "movie", 45745, admin)
 	if err != nil || lib.HowFar != "62 %, 1.4 of 2.2 GB · 12 MB/s · about 4 minutes left" {
@@ -171,14 +186,81 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 	}
 	// The client's reports stopped coming ten minutes ago.
 	appSQL(t, `UPDATE downloads SET updated_at = now() - interval '10 minutes 5 seconds' WHERE client_job_id = 'job-1'`)
-	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"}); len(rows) != 1 || rows[0].Note != "62 %, 1.4 of 2.2 GB · no report for 10 minutes" {
-		t.Errorf("a row whose reports stopped: %+v", rows)
+	stale := AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: refTo(int64(1_364_000_000)), Total: refTo(int64(2_200_000_000)),
+		Words: "no report for 10 minutes"}
+	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"}); len(rows) != 1 || rows[0].Note != "" || rows[0].Progress == nil ||
+		!reflect.DeepEqual(*rows[0].Progress, stale) {
+		t.Errorf("a row whose reports stopped: %+v %s", rows, progressJSON(rows[0].Progress))
 	}
 	// The grab ended without an event ending its download: nothing runs.
 	if err := r.st.SetTargetGrabState(ctx, "tg_sintel", store.GrabFailed, "the download failed"); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := r.svc.AppsRequests(ctx, admin); len(rows) != 1 || strings.Contains(rows[0].Note, "MB/s") {
-		t.Errorf("the row of an ended grab: %+v", rows)
+	if rows, _ := r.svc.AppsRequests(ctx, admin); len(rows) != 1 || strings.Contains(rows[0].Note, "MB/s") ||
+		(rows[0].Progress != nil && rows[0].Progress.Speed != nil) {
+		t.Errorf("the row of an ended grab: %+v %s", rows, progressJSON(rows[0].Progress))
+	}
+}
+
+func progressJSON(p *AppsProgress) string {
+	b, _ := json.Marshal(p)
+	return string(b)
+}
+
+// A request's progress in numbers (19.C21): only what acquire knows, each
+// other number left out, never guessed — a share only where the size, or
+// of a series the episodes, are known; a speed and a time left only while
+// it comes; waiting where the download stalls, sits in a queue or its
+// reports stopped; failed with acquire's own words; none for a request not
+// on its way, nor for one of which nothing is known.
+func TestTheProgressOfARequest(t *testing.T) {
+	now := time.Now()
+	partly := RequestView{Wanted: store.Wanted{Approval: store.ApprovalApproved, TitleID: "series:33050"},
+		Progress: &store.Progress{Kind: "series", Episodes: 3, Held: 2, OnTheWay: 1}}
+	someFailed := RequestView{Wanted: store.Wanted{Approval: store.ApprovalApproved, TitleID: "series:33050"},
+		Progress: &store.Progress{Kind: "series", Episodes: 8, Held: 3, OnTheWay: 2, Failed: 1}}
+	failed := movieOnItsWay(store.TargetFailed)
+	n := func(v int64) *int64 { return &v }
+	for _, c := range []struct {
+		name    string
+		v       RequestView
+		running []store.Download
+		want    *AppsProgress
+	}{
+		{"a client that reports all of it", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240)}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(62.0), Done: n(1_364_000_000), Total: n(2_200_000_000), Speed: n(12_000_000), Left: n(240)}},
+		{"no time left reported", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 850_000_000, BytesTotal: 2_200_000_000, SpeedBps: 850_000}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(38.0), Done: n(850_000_000), Total: n(2_200_000_000), Speed: n(850_000)}},
+		{"no size reported: no share", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_400_000_000, SpeedBps: 3_000_000, EtaSec: eta(5400)}},
+			&AppsProgress{Step: ProgressComing, Done: n(1_400_000_000), Speed: n(3_000_000), Left: n(5400)}},
+		{"in a client's queue", movieOnItsWay(store.TargetGrabbed), []store.Download{{State: "queued"}},
+			&AppsProgress{Step: ProgressWaiting, Words: "waiting in the download queue"}},
+		{"stalled", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_100_000_000, BytesTotal: 2_200_000_000, EtaSec: eta(8000)}},
+			&AppsProgress{Step: ProgressWaiting, Share: refTo(50.0), Done: n(1_100_000_000), Total: n(2_200_000_000), Words: "stalled"}},
+		{"its reports stopped", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240),
+				UpdatedAt: now.Add(-5*time.Minute - 10*time.Second)}},
+			&AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: n(1_364_000_000), Total: n(2_200_000_000), Words: "no report for 5 minutes"}},
+		{"failed", failed, nil, &AppsProgress{Step: ProgressFailed, Words: "the download failed; an admin decides"}},
+		{"a show partly there", partly,
+			[]store.Download{{State: "downloading", BytesDone: 300_000_000, BytesTotal: 900_000_000, SpeedBps: 9_000_000, EtaSec: eta(120)}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(66.0), Episodes: refTo(2), Of: refTo(3), Speed: n(9_000_000), Left: n(120)}},
+		{"a show some of whose grabs failed", someFailed, nil,
+			&AppsProgress{Step: ProgressComing, Share: refTo(37.0), Episodes: refTo(3), Of: refTo(8), Words: "the last grab of 1 episode failed"}},
+		{"on its way, nothing reported yet", movieOnItsWay(store.TargetGrabbed), nil, nil},
+		{"being prepared", movieOnItsWay(store.TargetDownloaded), nil, nil},
+		{"waiting for approval", RequestView{Wanted: store.Wanted{Approval: store.ApprovalAwaiting, TitleID: "movie:1"}}, nil, nil},
+	} {
+		got := howFarOf(c.v, c.running, now).progress
+		if (got == nil) != (c.want == nil) || got != nil && !reflect.DeepEqual(*got, *c.want) {
+			t.Errorf("%s: %s, want %s", c.name, progressJSON(got), progressJSON(c.want))
+		}
+		if got != nil && utf8.RuneCountInString(got.Words) > progressWordsMax {
+			t.Errorf("%s: words of %d characters", c.name, utf8.RuneCountInString(got.Words))
+		}
 	}
 }

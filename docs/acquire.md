@@ -1846,6 +1846,27 @@ does not fit is left out, and an admin's row ends with who asked, as far as
 it fits. The page's first fact (*kind*) says the kind, year and length on
 one line (*film · 2010 · 14 min*).
 
+**A progress** (19.C21). A request on its way, or failed, also gives its
+numbers, which the apps draw as a progress bar with a value line they write
+themselves: on its row of the requests page and under its page's status
+(`progress` on the list's row and on the page, each value a path into the
+answer's `progress`: `{step, share?, done?, total?, episodes?, of?, speed?,
+left?, words?}`). Only what acquire knows is given, every other number left
+out, never guessed: of a movie the bytes done and in all and the share done
+where every download reports its size, the bytes a second, and the seconds
+left where every download reports them; of a series the episodes the library
+holds of those asked for, and the share they make, and the speed and time
+left of its downloads under way. The step is `coming` (the bar's state
+*active*); `waiting` where the download sits in a client's queue, stalls, or
+its reports stopped, with acquire's words why and no speed or time left; and
+`failed` with the words acquire has for it. A request preparing, held,
+waiting for approval or declined gives none, nor one of which nothing is
+reported yet. While a row or a page has a progress, its note and its facts
+*how far* and *speed* leave the numbers to it; the library title's section,
+which has no progress, says them as before. A portal from before 19.C21
+leaves the progress out as a field it doesn't know, and installs acquire as
+before.
+
 A card or a row of a title the library
 holds opens the app's own title page, by the catalog's id of it; any other
 opens acquire's page of the title. acquire knows the catalog's ids from its

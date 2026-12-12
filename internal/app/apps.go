@@ -85,6 +85,10 @@ type AppsDetail struct {
 	AskedBy     string      `json:"askedBy,omitempty"`
 	AskedAt     string      `json:"askedAt,omitempty"`
 	Similar     []AppsTitle `json:"similar"`
+	// Progress is how far a request of it on its way is, in numbers
+	// (howfar.go); while there is one, HowFar and Speed leave the numbers
+	// to it.
+	Progress *AppsProgress `json:"progress,omitempty"`
 }
 
 // AppsLibraryTitle is what acquire says on a library title's page: the
@@ -107,10 +111,12 @@ type AppsLibraryTitle struct {
 type AppsRequest struct {
 	AppsTitle
 	// Note is the row's note: how far it is (howfar.go), and who asked for
-	// it, for an admin alone, as far as both fit.
-	Note    string `json:"note,omitempty"`
-	AskedBy string `json:"askedBy,omitempty"`
-	AskedAt string `json:"askedAt,omitempty"`
+	// it, for an admin alone, as far as both fit. Progress is how far it is
+	// in numbers, while it is on its way; the note then leaves them to it.
+	Note     string        `json:"note,omitempty"`
+	AskedBy  string        `json:"askedBy,omitempty"`
+	AskedAt  string        `json:"askedAt,omitempty"`
+	Progress *AppsProgress `json:"progress,omitempty"`
 }
 
 // The most of each read: the cards of a group or a row an app shows (20),
@@ -356,6 +362,10 @@ func rowNote(h howFar, askedBy, rule string) string {
 		by = "asked by " + askedBy
 	}
 	far := h.note(cardNoteMax)
+	if h.progress != nil {
+		// The progress says how far it is, under the row's lines (19.6).
+		far = ""
+	}
 	if out := fitParts(cardNoteMax, far, rule, by); out != "" {
 		return out
 	}
@@ -731,7 +741,11 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 			out.State = stateOf(v)
 		}
 		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now())
-		out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
+		out.Progress = h.progress
+		if h.progress == nil {
+			// The progress says how far it is, under the status (19.6).
+			out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
+		}
 		if out.HowFar == "" {
 			out.HowFar = ruleNote(v, detailFactMax)
 		}
@@ -887,7 +901,8 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 			}
 		}
 		r.AskedBy = plainText(s.askedBy(ctx, by, v, askers[v.ID]), noteAskedByMax)
-		r.Note = rowNote(howFarOf(v, running[v.TitleID], s.now()), r.AskedBy, ruleNote(v, 60))
+		h := howFarOf(v, running[v.TitleID], s.now())
+		r.Note, r.Progress = rowNote(h, r.AskedBy, ruleNote(v, 60)), h.progress
 		out = append(out, r)
 	}
 	return out, nil

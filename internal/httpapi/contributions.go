@@ -21,8 +21,10 @@ import (
 //	this-title  title.section  facts   the request for a library title: its state, who asked (admins), when
 //	similar     title.section  cards   the titles alike that the library doesn't hold
 //	discover    page           rows    trending this week, new releases, coming soon
-//	requests    page           list    the person's own requests with their state; an admin's are everyone's
-//	title       detail         detail  one title: its facts, its state, the action request, the titles alike
+//	requests    page           list    the person's own requests with their state, and a progress while
+//	                                   one is on its way; an admin's are everyone's
+//	title       detail         detail  one title: its facts, its state, the same progress, the action
+//	                                   request, the titles alike
 //
 // Every word here is acquire's own, and the apps show it as written:
 // headings, badges, statuses, labels and the toast. The descriptor of
@@ -75,6 +77,7 @@ type appsShow struct {
 	Picture  string           `json:"picture,omitempty"`
 	Text     string           `json:"text,omitempty"`
 	Status   *appsStatus      `json:"status,omitempty"`
+	Progress *appsProgress    `json:"progress,omitempty"`
 	Actions  []appsAction     `json:"actions,omitempty"`
 	Sections []appsCardsGroup `json:"sections,omitempty"`
 }
@@ -121,14 +124,48 @@ type appsRow struct {
 }
 
 type appsItem struct {
-	Title   string       `json:"title"`
-	Line    string       `json:"line,omitempty"`
-	Picture string       `json:"picture,omitempty"`
-	Note    string       `json:"note,omitempty"`
-	Status  *appsStatus  `json:"status,omitempty"`
-	Time    string       `json:"time,omitempty"`
-	Open    *appsOpen    `json:"open,omitempty"`
-	Actions []appsAction `json:"actions,omitempty"`
+	Title    string        `json:"title"`
+	Line     string        `json:"line,omitempty"`
+	Picture  string        `json:"picture,omitempty"`
+	Note     string        `json:"note,omitempty"`
+	Status   *appsStatus   `json:"status,omitempty"`
+	Time     string        `json:"time,omitempty"`
+	Progress *appsProgress `json:"progress,omitempty"`
+	Open     *appsOpen     `json:"open,omitempty"`
+	Actions  []appsAction  `json:"actions,omitempty"`
+}
+
+// appsProgress is how far something on its way is, on a list's row or a page
+// for one thing (19.C21, 19.6): the paths in the answer to its numbers,
+// acquire's words after them, its state and where it shows. A portal from
+// before 19.C21 knows no progress, and leaves it out as a field its template
+// doesn't have.
+type appsProgress struct {
+	Share    string             `json:"share,omitempty"`
+	Done     string             `json:"done,omitempty"`
+	Total    string             `json:"total,omitempty"`
+	Episodes *appsEpisodes      `json:"episodes,omitempty"`
+	Speed    string             `json:"speed,omitempty"`
+	Left     string             `json:"left,omitempty"`
+	Text     string             `json:"text,omitempty"`
+	State    *appsProgressState `json:"state,omitempty"`
+	When     *appsWhen          `json:"when,omitempty"`
+}
+
+type appsEpisodes struct {
+	Done string `json:"done"`
+	Of   string `json:"of"`
+}
+
+type appsProgressState struct {
+	Text   string            `json:"text"`
+	States map[string]string `json:"states"`
+}
+
+// progressStates map the steps of a request's progress (app.Progress*) to a
+// progress's states.
+var progressStates = map[string]string{
+	app.ProgressComing: "active", app.ProgressWaiting: "waiting", app.ProgressFailed: "failed",
 }
 
 // appsCardsGroup is a section of cards on a page for one thing.
@@ -230,6 +267,16 @@ func appsSectionDoc() *appsSection {
 		return &appsStatus{Text: "{state}", Values: stateWords, States: stateStates}
 	}
 	notHeld := func() *appsWhen { return &appsWhen{Path: "held", Is: []any{false}} }
+	// How far a request on its way is (app.AppsProgress): shown while the
+	// answer gives one.
+	progress := func() *appsProgress {
+		yes := true
+		return &appsProgress{Share: "progress.share", Done: "progress.done", Total: "progress.total",
+			Episodes: &appsEpisodes{Done: "progress.episodes", Of: "progress.of"},
+			Speed:    "progress.speed", Left: "progress.left", Text: "{progress.words}",
+			State: &appsProgressState{Text: "{progress.step}", States: progressStates},
+			When:  &appsWhen{Path: "progress", Set: &yes}}
+	}
 	ofTitle := func() []appsValue {
 		return []appsValue{
 			{Name: "kind", In: "path", From: "title.kind"},
@@ -274,7 +321,7 @@ func appsSectionDoc() *appsSection {
 			Show: appsShow{Template: "list", Items: "requests",
 				Empty: "Ask for a title on its page, and it is listed here with how far it is.",
 				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "{note}",
-					Status: status(), Time: "{askedAt}", Open: opens()}}},
+					Status: status(), Time: "{askedAt}", Progress: progress(), Open: opens()}}},
 		{Key: "title", Slot: "detail",
 			Params: []appsValue{
 				{Name: "kind", In: "path", Values: titleKinds},
@@ -288,7 +335,7 @@ func appsSectionDoc() *appsSection {
 					{Label: "speed", Text: "{speed}"},
 					{Label: "asked by", Text: "{askedBy}"},
 					{Label: "asked", Time: "{askedAt}"}},
-				Text: "{about}", Status: status(), Actions: []appsAction{request, withdraw},
+				Text: "{about}", Status: status(), Progress: progress(), Actions: []appsAction{request, withdraw},
 				Sections: []appsCardsGroup{{Title: "similar", Items: "similar", Card: card()}}}},
 	}}
 }
