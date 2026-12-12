@@ -2,7 +2,7 @@
 // finished — so a failure stays visible instead of vanishing.
 import { useState } from 'react'
 import { Button, Table, Text, type TableColumn } from '@nalet/design-system'
-import { Pause, Play, X } from 'lucide-react'
+import { Pause, Play, RotateCw, X } from 'lucide-react'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ClientChips, ProgressBar, StatusBadge, TelemetryLine } from '../components/Bits'
 import { ago } from '../lib/format'
@@ -23,7 +23,7 @@ export function Downloads({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
 
-  async function control(d: Download, action: 'pause' | 'resume' | 'cancel') {
+  async function control(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
     if (action === 'cancel' && !window.confirm(`Cancel ${d.title || d.clientJobId}?`)) return
     setBusy(d.adapter + d.clientJobId)
     setError('')
@@ -93,6 +93,17 @@ export function Downloads({
                   resume
                 </Button>
               </>
+            )}
+            {d.importStopped && (
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={busy === key}
+                leading={<RotateCw size={14} />}
+                onClick={() => void control(d, 'import')}
+              >
+                start again
+              </Button>
             )}
             <Button
               size="sm"

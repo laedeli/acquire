@@ -480,6 +480,9 @@ type Download struct {
 	StartedAt   time.Time  `json:"startedAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	FinishedAt  *time.Time `json:"finishedAt"`
+	// ImportStopped is set while the download's import stopped — it failed
+	// too often, or the catalog refused it —: an admin may start it again.
+	ImportStopped bool `json:"importStopped,omitempty"`
 }
 
 // UpsertDownload records the newest telemetry for a client job and returns the
@@ -682,8 +685,10 @@ func (s *Store) ListDownloads(ctx context.Context, limit int) ([]Download, error
 	rows, err := s.pool.Query(ctx,
 		`SELECT adapter, client_job_id, COALESCE(wanted_id,''), title, state, native_state,
 		        progress_pct, bytes_done, bytes_total, speed_bps, eta_sec,
-		        seeders, leechers, health, error, started_at, updated_at, finished_at
-		   FROM downloads
+		        seeders, leechers, health, error, started_at, updated_at, finished_at,
+		        EXISTS (SELECT 1 FROM imports i WHERE i.adapter = d.adapter AND i.client_job_id = d.client_job_id
+		                   AND i.wanted_id = d.wanted_id AND i.state = 'failed')
+		   FROM downloads d
 		  ORDER BY (state IN ('queued','downloading')) DESC, updated_at DESC
 		  LIMIT $1`, limit)
 	if err != nil {
@@ -696,7 +701,7 @@ func (s *Store) ListDownloads(ctx context.Context, limit int) ([]Download, error
 		if err := rows.Scan(&d.Adapter, &d.ClientJobID, &d.WantedID, &d.Title, &d.State,
 			&d.NativeState, &d.ProgressPct, &d.BytesDone, &d.BytesTotal, &d.SpeedBps,
 			&d.EtaSec, &d.Seeders, &d.Leechers, &d.Health, &d.Error,
-			&d.StartedAt, &d.UpdatedAt, &d.FinishedAt); err != nil {
+			&d.StartedAt, &d.UpdatedAt, &d.FinishedAt, &d.ImportStopped); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

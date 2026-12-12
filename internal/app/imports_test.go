@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +32,8 @@ type fakeCatalog struct {
 	mu        sync.Mutex
 	paths     []string
 	failFirst int
+	// failWith is the status the failing hand-overs answer; 503 when 0.
+	failWith int
 }
 
 func (f *fakeCatalog) server(t *testing.T) *httptest.Server {
@@ -42,7 +47,11 @@ func (f *fakeCatalog) server(t *testing.T) *httptest.Server {
 		}
 		if f.failFirst > 0 {
 			f.failFirst--
-			http.Error(w, "busy", http.StatusServiceUnavailable)
+			code := f.failWith
+			if code == 0 {
+				code = http.StatusServiceUnavailable
+			}
+			http.Error(w, "busy", code)
 			return
 		}
 		f.paths = append(f.paths, req.Path)
@@ -317,7 +326,8 @@ func TestImportRetriesAFailedCopyAndHandOver(t *testing.T) {
 	rig.due(t, "nzbget", "7")
 	rig.svc.importNext(ctx)
 	im = rig.importOf(t, "nzbget", "7")
-	if im.State != store.ImportPending || im.Attempts != 2 || !strings.Contains(im.Detail, "hand-over") || im.Arrival == "" {
+	// The catalog not answering (503) may get better: it counts no try.
+	if im.State != store.ImportPending || im.Attempts != 1 || !strings.Contains(im.Detail, "hand-over") || im.Arrival == "" {
 		t.Fatalf("after a failed hand-over: %+v", im)
 	}
 	copied, _ := os.Stat(im.Arrival)
@@ -499,5 +509,154 @@ func TestImportReleasesWithTheNewSignInAndGivesUpOnARefusal(t *testing.T) {
 	}
 	if got := releasePause(time.Minute); got != time.Minute {
 		t.Errorf("the first gap: %s", got)
+	}
+}
+
+// laedeli/acquire#35: a hand-over that keeps failing in a way trying again
+// won't change — the catalog failing in itself — is tried stepTries times,
+// then stopped: the import, the request, the download's row and the history
+// say why. An admin starts it again, and it goes through once the catalog
+// takes it; one not stopped, or no import, is not started.
+func TestAnImportThatKeepsFailingStops35(t *testing.T) {
+	ctx := context.Background()
+	rig := newImportRig(t)
+	rig.catalog.failFirst, rig.catalog.failWith = 1000, http.StatusInternalServerError
+	w := rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	for i := 1; i < stepTries; i++ {
+		rig.svc.importNext(ctx)
+		if im := rig.importOf(t, "nzbget", "7"); im.State != store.ImportPending || im.Attempts != i || !strings.Contains(im.Detail, "ingest 500") {
+			t.Fatalf("try %d: %+v", i, im)
+		}
+		rig.due(t, "nzbget", "7")
+	}
+	rig.svc.importNext(ctx)
+	im := rig.importOf(t, "nzbget", "7")
+	if im.State != store.ImportFailed || !strings.Contains(im.Detail, fmt.Sprintf("the hand-over to the catalog failed %d times, so acquire stopped trying", stepTries)) {
+		t.Fatalf("after %d tries: %+v", stepTries, im)
+	}
+	if rig.svc.importNext(ctx) {
+		t.Error("a stopped import was tried again")
+	}
+	if got := rig.wanted(t, w.ID); got.Status != "failed" || !strings.Contains(got.Detail, "stopped trying") {
+		t.Errorf("the request: %s %q", got.Status, got.Detail)
+	}
+	rows, err := rig.svc.Downloads(ctx, 10)
+	if err != nil || len(rows) != 1 || !rows[0].ImportStopped || !strings.Contains(rows[0].Error, "stopped trying") {
+		t.Errorf("the console's downloads row: %+v %v", rows, err)
+	}
+	hist, _ := rig.svc.st.RecentHistory(ctx, 20)
+	found := false
+	for _, h := range hist {
+		found = found || (h["kind"] == "not imported" && h["subject"] == w.ID)
+	}
+	if !found {
+		t.Errorf("the history says nothing of it: %+v", hist)
+	}
+
+	// Started again once the catalog is fixed: handed over.
+	rig.catalog.mu.Lock()
+	rig.catalog.failFirst = 0
+	rig.catalog.mu.Unlock()
+	if err := rig.svc.RestartImport(ctx, "nzbget", "7", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if im := rig.importOf(t, "nzbget", "7"); im.State != store.ImportPending || im.Attempts != 0 {
+		t.Fatalf("started again: %+v", im)
+	}
+	if d, _ := rig.svc.st.GetDownload(ctx, "nzbget", "7"); d.Error != "" {
+		t.Errorf("the row, started again: %q", d.Error)
+	}
+	rig.svc.importNext(ctx)
+	if got := rig.wanted(t, w.ID); got.Status != "packaging" || len(rig.catalog.paths) != 1 {
+		t.Errorf("handed over once started again: %s %q %v", got.Status, got.Detail, rig.catalog.paths)
+	}
+	if err := rig.svc.RestartImport(ctx, "nzbget", "7", "admin"); !errors.Is(err, ErrNotStopped) {
+		t.Errorf("starting one not stopped: %v", err)
+	}
+	if err := rig.svc.RestartImport(ctx, "nzbget", "none", "admin"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("starting no import: %v", err)
+	}
+}
+
+// An import started again moves its request back only from the failure the
+// stop left: a request declined since stays declined (#35).
+func TestStartedAgainKeepsADecline35(t *testing.T) {
+	ctx := context.Background()
+	rig := newImportRig(t)
+	w := rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	im := rig.importOf(t, "nzbget", "7")
+	im.State, im.Attempts = store.ImportFailed, stepTries
+	if err := rig.svc.st.SaveImport(ctx, im); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.st.SetStatus(ctx, w.ID, "declined", "an admin declined it"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.RestartImport(ctx, "nzbget", "7", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rig.wanted(t, w.ID); got.Status != "declined" {
+		t.Errorf("a declined request, its import started again: %s %q", got.Status, got.Detail)
+	}
+}
+
+// A copy that keeps failing because its file is gone is stopped too; one
+// the storage or the catalog keeps failing to answer is tried on, without a
+// try counted, the gaps growing with the import's age (#35).
+func TestWhatMayGetBetterIsTriedOn35(t *testing.T) {
+	ctx := context.Background()
+	rig := newImportRig(t)
+	rig.catalog.failFirst = 1000 // 503: not answering
+	rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	for i := 0; i < stepTries+3; i++ {
+		rig.svc.importNext(ctx)
+		rig.due(t, "nzbget", "7")
+	}
+	im := rig.importOf(t, "nzbget", "7")
+	if im.State != store.ImportPending || im.Attempts != 0 {
+		t.Fatalf("the catalog not answering: %+v", im)
+	}
+	sqlExec(t, `UPDATE imports SET created_at = now() - interval '8 hours' WHERE client_job_id = '7'`)
+	rig.svc.importNext(ctx)
+	if im := rig.importOf(t, "nzbget", "7"); time.Until(im.NextAt) < 119*time.Minute || im.Attempts != 0 {
+		t.Errorf("eight hours on, the gap: %s, %+v", time.Until(im.NextAt).Round(time.Minute), im)
+	}
+
+	gone := newImportRig(t)
+	gone.finished(t, "nzbget", "8", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	if err := os.Remove(filepath.Join(gone.downloads, "nzbget", "complete", "Film.2020.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= stepTries; i++ {
+		gone.svc.importNext(ctx)
+		gone.due(t, "nzbget", "8")
+	}
+	if im := gone.importOf(t, "nzbget", "8"); im.State != store.ImportFailed || !strings.Contains(im.Detail, "copying into the library failed") {
+		t.Errorf("a file gone: %+v", im)
+	}
+}
+
+// What each failure is: what won't get better by trying again, and what may.
+func TestStepLasting35(t *testing.T) {
+	for _, c := range []struct {
+		err     error
+		lasting bool
+	}{
+		{&katalog.IngestError{Code: 500}, true},
+		{&katalog.IngestError{Code: 503}, false},
+		{&katalog.IngestError{Code: 502}, false},
+		{&katalog.IngestError{Code: 429}, false},
+		{&os.PathError{Op: "open", Path: "/x", Err: syscall.ENOENT}, true},
+		{&os.PathError{Op: "mkdir", Path: "/x", Err: syscall.EACCES}, true},
+		{&os.PathError{Op: "write", Path: "/x", Err: syscall.EIO}, false},
+		{&os.PathError{Op: "write", Path: "/x", Err: syscall.ENOSPC}, false},
+		{&os.PathError{Op: "stat", Path: "/x", Err: syscall.ESTALE}, false},
+		{fmt.Errorf("post: %w", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}), false},
+		{context.DeadlineExceeded, false},
+		{errors.New("the copy of x differs from the download"), true},
+	} {
+		if got := stepLasting(c.err); got != c.lasting {
+			t.Errorf("%v: lasting %v, want %v", c.err, got, c.lasting)
+		}
 	}
 }

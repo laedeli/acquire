@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/laedeli/acquire/internal/arrivals"
@@ -39,8 +41,14 @@ import (
 //     a client's.
 //
 // A copy or hand-over that fails leaves the download where it is and is tried
-// again later, a minute after the first failure and up to an hour apart. A
-// download already inside the arrivals is handed over in place, as before.
+// again later, by the rule every step of an import keeps (stepLasting): what
+// won't get better by trying again counts a try, a minute after the first
+// and doubling to an hour apart, and the stepTries-th stops the import,
+// saying why on the download's row, until an admin starts it again
+// (RestartImport); what may get better — the storage or the catalog not
+// answering — counts none, and is tried again with growing gaps
+// (releasePause). A download already inside the arrivals is handed over in
+// place, as before.
 
 const (
 	// importTick is how often the worker looks for due work when nothing woke it.
@@ -63,6 +71,103 @@ const (
 // about a day, the first tries a minute apart and doubling to an hour. A
 // client that can't be reached counts no try (releasePause).
 const releaseTries = 24
+
+// stepTries is how often an import's copy or hand-over may fail in a way
+// trying again won't change (stepLasting) before acquire stops it: as many
+// as a release is asked, about a day.
+const stepTries = releaseTries
+
+// stepLasting reports whether a copy's or a hand-over's failure won't get
+// better by trying again: a file gone or not to be read, a copy that differs
+// from the download, the catalog failing in itself (a 5xx but 502, 503 and
+// 504). What may get better is not: the storage not answering or full — an
+// I/O error, a stale or a lost mount, no room, a time-out —, the catalog not
+// answering — out of reach, 502, 503, 504, a time-out, 429 —, the work cut
+// short.
+func stepLasting(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ie *katalog.IngestError
+	if errors.As(err, &ie) {
+		switch ie.Code {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable,
+			http.StatusGatewayTimeout:
+			return false
+		}
+		return true
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	for _, e := range []error{syscall.EIO, syscall.ESTALE, syscall.ETIMEDOUT, syscall.ENOSPC, syscall.EDQUOT, syscall.EAGAIN,
+		syscall.EBUSY, syscall.EINTR, syscall.ENOTCONN, syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.EHOSTUNREACH,
+		syscall.ENETUNREACH, syscall.EHOSTDOWN} {
+		if errors.Is(err, e) {
+			return false
+		}
+	}
+	// Out of reach over the network: an address, a connection — not a file's
+	// error, whose number is a net.Error too.
+	var ne net.Error
+	if errors.As(err, &ne) {
+		if _, file := ne.(syscall.Errno); !file {
+			return false
+		}
+	}
+	return true
+}
+
+// stopImport records that an import's step failed stepTries times in a way
+// trying again won't change: in the log, the history and the download's row
+// in the console, where an admin starts it again. It answers why, for the
+// import and what it was for.
+func (s *Service) stopImport(ctx context.Context, im store.Import, what string, err error) string {
+	why := clip(fmt.Sprintf("downloaded, not in the library: %s %d times, so acquire stopped trying; start it again once "+
+		"that is fixed (%v)", what, im.Attempts, err), 300)
+	log.Printf("acquire: import %s/%s stopped: %s", im.Adapter, im.ClientJobID, why)
+	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "not imported", Subject: im.WantedID,
+		Title: im.Adapter + "/" + im.ClientJobID, Reason: why})
+	if err := s.st.SetDownloadError(ctx, im.Adapter, im.ClientJobID, im.WantedID, why); err != nil {
+		log.Printf("acquire: the download %s/%s, to say its import stopped: %v", im.Adapter, im.ClientJobID, err)
+	}
+	return why
+}
+
+// ErrNotStopped: an import an admin starts again is not stopped.
+var ErrNotStopped = errors.New("its import is not stopped: nothing to start again")
+
+// RestartImport starts again an import of a client job that stopped — it
+// failed stepTries times, or the catalog refused it —: due now, its tries
+// counted from none, the download's row and what it was for saying so.
+// store.ErrNotFound for a job without an import, ErrNotStopped for one not
+// stopped.
+func (s *Service) RestartImport(ctx context.Context, adapter, jobID, actor string) error {
+	im, err := s.st.RestartImport(ctx, adapter, jobID)
+	if errors.Is(err, store.ErrImportNotStopped) {
+		return ErrNotStopped
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.st.SetDownloadError(ctx, im.Adapter, im.ClientJobID, im.WantedID, ""); err != nil {
+		log.Printf("acquire: the download %s/%s, started again: %v", im.Adapter, im.ClientJobID, err)
+	}
+	const again = "downloaded; started again by an admin"
+	if store.IsTargetGrab(im.WantedID) {
+		_, _ = s.st.MoveGrabTargets(ctx, im.WantedID, []string{store.TargetDownloaded, store.TargetGrabbed}, store.TargetDownloaded, again)
+	} else if w, err := s.st.GetWanted(ctx, im.WantedID); err == nil && w.Status == "failed" {
+		// Only the failure the stop left: a request declined or taken back
+		// since keeps what it says.
+		s.setStatus(ctx, im.WantedID, "downloading", again+"; copying into the library")
+	}
+	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "import started again", Subject: im.WantedID,
+		Title: im.Adapter + "/" + im.ClientJobID, Reason: "by " + actor})
+	log.Printf("acquire: %s started the import %s/%s again", actor, im.Adapter, im.ClientJobID)
+	s.notify()
+	s.wakeImports()
+	return nil
+}
 
 // releasePauseMax is the longest gap between two asks of a client that
 // can't be reached.
@@ -235,9 +340,20 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		im.State, im.Detail, im.NextAt = state, detail, time.Now()
 		save()
 	}
-	retry := func(what string, err error) {
-		im.Attempts++
-		wait := importBackoff(im.Attempts)
+	// retry puts the import off: what won't get better (lasting) counts a
+	// try, and the stepTries-th stops it; anything else counts none, tried
+	// again with gaps growing with the import's age.
+	retry := func(what string, err error, lasting bool) {
+		wait := releasePause(time.Since(im.CreatedAt))
+		if lasting {
+			if im.Attempts++; im.Attempts >= stepTries {
+				why := s.stopImport(ctx, im, what, err)
+				finish(store.ImportFailed, why)
+				s.setStatus(ctx, im.WantedID, "failed", why)
+				return
+			}
+			wait = importBackoff(im.Attempts)
+		}
 		im.Detail, im.NextAt = fmt.Sprintf("%s: %v", what, err), time.Now().Add(wait)
 		save()
 		s.setStatus(ctx, im.WantedID, "downloading",
@@ -250,18 +366,18 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		return
 	}
 	if err != nil {
-		retry("the request could not be read", err)
+		retry("the request could not be read", err, false)
 		return
 	}
 	if s.cfg.ArrivalsRoot == "" {
 		// Queued for a copy while the arrivals were set; there is nowhere to
 		// copy it to until they are again.
-		retry("the copy waits", errors.New("ACQUIRE_ARRIVALS_ROOT is not set"))
+		retry("the copy waits", errors.New("ACQUIRE_ARRIVALS_ROOT is not set"), true)
 		return
 	}
 	c, err := s.st.GetDownloadClient(ctx, im.Adapter)
 	if err != nil {
-		retry("the download client could not be read", err)
+		retry("the download client could not be read", err, errors.Is(err, store.ErrNotFound))
 		return
 	}
 	files := mapClientPaths(im.Files, c.RemotePath, c.LocalPath)
@@ -283,7 +399,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(video), video), func(side string) string {
 			return filepath.Join(dir, filepath.Base(side))
 		}); err != nil {
-			retry("copying into the library failed", err)
+			retry("copying into the library failed", err, stepLasting(err))
 			return
 		}
 		im.Arrival = dst
@@ -314,7 +430,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		s.setStatus(ctx, w.ID, "failed", "ingest failed: "+err.Error())
 		return
 	case err != nil:
-		retry("the hand-over to the catalog failed", err)
+		retry("the hand-over to the catalog failed", err, stepLasting(err))
 		return
 	}
 	_ = s.st.SetItemID(ctx, w.ID, res.ItemID)

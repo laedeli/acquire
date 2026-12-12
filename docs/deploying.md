@@ -804,6 +804,11 @@ to its rule: its automatic grabs take a release of any size and picture
 quality, and a series that grows past the rule's seasons is not handed back
 to an admin.
 
+A copy or a hand-over that keeps failing in a way trying again won't change
+now stops after 24 tries and says so on the download's row, where an admin
+starts it again; the storage or the catalog not answering counts no try. An
+import already waiting with tries counted keeps them. Nothing to set.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the
@@ -951,8 +956,13 @@ The gateway follows a download until it completes; then acquire takes over:
    qBittorrent's API.
 
 A copy or a hand-over that fails leaves the download where it is and is tried
-again, a minute after the first failure and up to an hour apart; the request
-says what failed and when acquire tries next. A good copy is not written
+again; the request says what failed and when acquire tries next. A failure
+trying again won't change (a file gone or not to be read, a copy that differs,
+the catalog failing in itself) is tried again a minute after the first and up
+to an hour apart, and stops at the 24th try: the download's row in the
+console says why, and an admin starts it again there once it is fixed. The
+storage or the catalog not answering counts no try and is tried for as long as
+it takes, a quarter of the import's age apart (six hours at the most). A good copy is not written
 twice. A refusal by the catalog fails the request, as before. The work is kept
 in acquire's database (`imports`), so a restart picks it up where it stopped.
 

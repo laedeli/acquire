@@ -103,9 +103,21 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		im.State, im.Detail, im.NextAt = state, detail, time.Now()
 		save()
 	}
-	retry := func(what string, err error) {
-		im.Attempts++
-		wait := importBackoff(im.Attempts)
+	// retry puts the import off, as a request's import is (runImport): what
+	// won't get better counts a try, and the stepTries-th stops it, its
+	// targets saying so; anything else counts none.
+	retry := func(what string, err error, lasting bool) {
+		wait := releasePause(time.Since(im.CreatedAt))
+		if lasting {
+			if im.Attempts++; im.Attempts >= stepTries {
+				why := s.stopImport(ctx, im, what, err)
+				finish(store.ImportFailed, why)
+				_, _ = s.st.MoveGrabTargets(ctx, im.WantedID, []string{store.TargetDownloaded, store.TargetGrabbed}, store.TargetDownloaded, why)
+				s.notify()
+				return
+			}
+			wait = importBackoff(im.Attempts)
+		}
 		im.Detail, im.NextAt = fmt.Sprintf("%s: %v", what, err), time.Now().Add(wait)
 		save()
 		_, _ = s.st.MoveGrabTargets(ctx, im.WantedID, []string{store.TargetDownloaded, store.TargetGrabbed}, store.TargetDownloaded,
@@ -119,7 +131,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		return
 	}
 	if err != nil {
-		retry("the grab could not be read", err)
+		retry("the grab could not be read", err, false)
 		return
 	}
 	if g.State == store.GrabFailed {
@@ -140,12 +152,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		return
 	}
 	if err != nil {
-		retry("the title could not be read", err)
+		retry("the title could not be read", err, false)
 		return
 	}
 	targets, err := s.st.TargetsByID(ctx, g.TargetIDs)
 	if err != nil {
-		retry("the targets could not be read", err)
+		retry("the targets could not be read", err, false)
 		return
 	}
 	c, err := s.st.GetDownloadClient(ctx, im.Adapter)
@@ -154,7 +166,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	case err == nil:
 		files = mapClientPaths(files, c.RemotePath, c.LocalPath)
 	case !errors.Is(err, store.ErrNotFound):
-		retry("the download client could not be read", err)
+		retry("the download client could not be read", err, false)
 		return
 	}
 	if g.ReplacesItemID != "" {
@@ -237,7 +249,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 				if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(path), path), func(side string) string {
 					return filepath.Join(filepath.Dir(dst), filepath.Base(side))
 				}); err != nil {
-					retry("copying into the library failed", err)
+					retry("copying into the library failed", err, stepLasting(err))
 					return
 				}
 			}
@@ -286,7 +298,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 				drop = append(drop, path)
 			}
 		default:
-			retry("the hand-over to the catalog failed", err)
+			retry("the hand-over to the catalog failed", err, stepLasting(err))
 			return
 		}
 	}

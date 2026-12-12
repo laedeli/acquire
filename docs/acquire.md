@@ -793,7 +793,18 @@ subtitle files the catalog pairs with it into
 into a temporary dot name, synced, checked by size and a SHA-256 of both ends,
 renamed into place), and hands the copy over through the same
 `POST /api/ingest`. A failed copy or hand-over leaves the download where it is
-and is tried again, a minute after the first failure and up to an hour apart.
+and is tried again, by the rule a release keeps. What won't get better by
+trying again — a file gone or not to be read, a copy that differs from the
+download, the catalog failing in itself (a 5xx but 502, 503 and 504) — is
+tried again a minute after the first failure, then up to an hour apart, and
+stops at the 24th try: the import's record, the history, the request and the
+download's row in the console's downloads say why, and the row offers an
+admin *start again* (`POST /api/downloads/{adapter}/{id}/import`), which makes
+it due now with its tries counted from none. The storage not answering or full
+(an I/O error, a lost mount, no room, a time-out) and the catalog not
+answering (out of reach, 502, 503, 504, 429, a time-out) count no try: tried
+again for as long as it takes, a quarter of the import's age apart (six hours
+at the most).
 For the clients the deployment runs, acquire then releases the download in
 the client, through the client's own API — an NZB right after its verified
 copy, a torrent once qBittorrent stopped it at its seeding goal, removed with
@@ -1427,7 +1438,7 @@ dev (every caller is treated as admin).
 | `DELETE` | `/api/wanted/{id}` | **admin** | remove a request; the last one that follows a title ends its follow |
 | `GET` | `/api/downloads` | any signed-in | live + recently finished downloads |
 | `GET` | `/api/clients` | any signed-in | per-client health + aggregate speed |
-| `POST` | `/api/downloads/{adapter}/{id}/{action}` | **admin** | `pause` \| `resume` \| `cancel` (a target grab's download: the grab is given up at once, its targets wanted again) |
+| `POST` | `/api/downloads/{adapter}/{id}/{action}` | **admin** | `pause` \| `resume` \| `cancel` (a target grab's download: the grab is given up at once, its targets wanted again) \| `import`: start its stopped import again (`404` without an import, `409` for one not stopped) |
 | `GET` | `/api/setup` | **admin** | the setup checklist: sources, clients, grab policy |
 | `GET` | `/api/health/system` | public | diagnostic checks (database, outbox, storage, sources, clients, clock); always 200 |
 | `GET` | `/.well-known/zaentrum-capability.json` · `/.well-known/zaentrum-capability-v2.json` | public | the descriptor of version 1, and of version 2 with what acquire adds to the apps ([in the apps](#in-the-apps)) |
@@ -1569,7 +1580,8 @@ The views, in the navigation's groups.
   search — see below), **magnet** (paste a magnet/`.torrent` URL) — none for
   a series request, whose episodes are grabbed one by one — and **remove**.
 - **downloads** — every client job with progress and telemetry, pause/resume/
-  cancel, under per-client health chips (speed, free disk, active news servers).
+  cancel, and *start again* for one whose import stopped, under per-client
+  health chips (speed, free disk, active news servers).
 - **missing** — the backlog as a worklist. Tabs with counts filter it:
   *missing* (all of it), *on their way* (queued, grabbed, downloaded, waiting
   for the catalog), *needs attention* (the last grab failed, with the reason),

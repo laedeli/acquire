@@ -577,7 +577,9 @@ func (s *Server) listClients(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, items)
 }
 
-// controlDownload pauses, resumes or cancels a client job (admin only).
+// controlDownload pauses, resumes or cancels a client job (admin only), or
+// starts its stopped import again (import): 404 for a job without an
+// import, 409 for one not stopped.
 func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 	if !hasRole(r.Context(), s.cfg.AdminRole) {
 		http.Error(w, "forbidden: requires "+s.cfg.AdminRole, http.StatusForbidden)
@@ -586,6 +588,20 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 	action := chi.URLParam(r, "action")
 	switch action {
 	case "pause", "resume", "cancel":
+	case "import":
+		// A stopped import, started again: acquire's own, not the client's.
+		err := s.svc.RestartImport(r.Context(), chi.URLParam(r, "adapter"), chi.URLParam(r, "id"), actorFrom(r.Context()))
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			http.Error(w, "this download has no import", http.StatusNotFound)
+		case errors.Is(err, app.ErrNotStopped):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		default:
+			writeJSON(w, 200, map[string]string{"status": action})
+		}
+		return
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return

@@ -14,7 +14,7 @@ const (
 	ImportPending  = "pending"  // the copy or the hand-over is still to do
 	ImportImported = "imported" // the catalog has the copy; the client still holds the download
 	ImportDone     = "done"     // nothing more to do
-	ImportFailed   = "failed"   // the catalog refused the hand-over
+	ImportFailed   = "failed"   // the catalog refused the hand-over, or it stopped: an admin may start it again
 )
 
 // Import is one finished download acquire copies into the library's arrivals
@@ -210,6 +210,27 @@ func (s *Store) GetImport(ctx context.Context, adapter, clientJobID string) (Imp
 		`SELECT `+importCols+` FROM imports WHERE adapter = $1 AND client_job_id = $2`, adapter, clientJobID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Import{}, ErrNotFound
+	}
+	return im, err
+}
+
+// ErrImportNotStopped: a client job's import is not one that stopped.
+var ErrImportNotStopped = errors.New("the import is not stopped")
+
+// RestartImport makes the stopped import of a client job — failed — due
+// now, its tries counted from none, and returns it. ErrNotFound for a job
+// without an import, ErrImportNotStopped for one not failed.
+func (s *Store) RestartImport(ctx context.Context, adapter, clientJobID string) (Import, error) {
+	im, err := scanImport(s.pool.QueryRow(ctx, `
+		UPDATE imports SET state = 'pending', attempts = 0, next_at = now(), updated_at = now(),
+		       detail = 'started again by an admin'
+		 WHERE adapter = $1 AND client_job_id = $2 AND state = 'failed'
+		 RETURNING `+importCols, adapter, clientJobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		if _, err := s.GetImport(ctx, adapter, clientJobID); err != nil {
+			return Import{}, err
+		}
+		return Import{}, ErrImportNotStopped
 	}
 	return im, err
 }

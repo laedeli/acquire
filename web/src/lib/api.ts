@@ -95,6 +95,8 @@ export interface Download {
   startedAt: string
   updatedAt: string
   finishedAt: string | null
+  /** Its import stopped (it failed too often, or the catalog refused it): an admin may start it again. */
+  importStopped?: boolean
 }
 
 export interface ClientStatus {
@@ -730,7 +732,7 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
       }),
     deleteProfile: (id: string) =>
       call<void>('profiles/' + encodeURIComponent(id), { method: 'DELETE' }),
-    control: (adapter: string, jobId: string, action: 'pause' | 'resume' | 'cancel') =>
+    control: (adapter: string, jobId: string, action: 'pause' | 'resume' | 'cancel' | 'import') =>
       call<unknown>(
         `downloads/${encodeURIComponent(adapter)}/${encodeURIComponent(jobId)}/${action}`,
         { method: 'POST' },
