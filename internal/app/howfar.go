@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -75,9 +76,17 @@ func fitParts(most int, parts ...string) string {
 	return out
 }
 
-// howFarOf is how far request v is, with the downloads under way for its
-// title (store.RunningDownloadsOf).
-func howFarOf(v RequestView, running []store.Download) howFar {
+// reportMax is how old a client's last report may be for its speed and its
+// time left to count: the gateway asks each client every five seconds and
+// reports each download it asked of, so a report two minutes old is one
+// that stopped coming. Older, the share done stays — it was done —, and in
+// place of the speed and the time left the page says how long no report
+// came.
+const reportMax = 2 * time.Minute
+
+// howFarOf is how far request v is at now, with the downloads under way for
+// its title (store.RunningDownloadsOf).
+func howFarOf(v RequestView, running []store.Download, now time.Time) howFar {
 	var h howFar
 	p := v.Progress
 	if p != nil && p.Kind == "series" && p.Episodes > 0 && (p.Held > 0 || p.OnTheWay > 0) {
@@ -95,7 +104,11 @@ func howFarOf(v RequestView, running []store.Download) howFar {
 	var done, total, speed int64
 	sized, downloading, timed := true, 0, true
 	var eta int32
+	var stale time.Duration // the age of the oldest report that stopped coming
 	for _, d := range running {
+		if age := now.Sub(d.UpdatedAt); !d.UpdatedAt.IsZero() && age > reportMax {
+			stale = max(stale, age)
+		}
 		done += d.BytesDone
 		total += d.BytesTotal
 		if d.BytesTotal <= 0 {
@@ -119,6 +132,9 @@ func howFarOf(v RequestView, running []store.Download) howFar {
 		h.done = bytesWords(done) + " done"
 	}
 	switch {
+	case stale > 0:
+		// What the client last said of its speed is no speed now.
+		h.speed = "no report for " + minutesWords(stale)
 	case downloading == 0:
 		h.queued = "waiting in the download queue"
 	case speed > 0:
@@ -187,6 +203,18 @@ func oneDecimal(x float64) string {
 		return strings.TrimSuffix(fmt.Sprintf("%.1f", r), ".0")
 	}
 	return fmt.Sprintf("%.0f", math.Round(x))
+}
+
+// minutesWords is how long no report came: "3 minutes", "2 hours".
+func minutesWords(d time.Duration) string {
+	switch m := int(d / time.Minute); {
+	case m < 120:
+		return fmt.Sprintf("%d minutes", m)
+	case m < 48*60:
+		return fmt.Sprintf("%d hours", m/60)
+	default:
+		return fmt.Sprintf("%d days", m/(24*60))
+	}
 }
 
 // leftWords is the time left: "about 4 minutes left".

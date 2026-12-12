@@ -717,7 +717,7 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 		if !out.Held {
 			out.State = stateOf(v)
 		}
-		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID])
+		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now())
 		out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), detailFactMax)
@@ -737,7 +737,7 @@ func (s *Service) AppsLibrary(ctx context.Context, kind string, tmdbID int64, by
 	out := AppsLibraryTitle{Kind: kind, TMDB: tmdbID, Similar: []AppsTitle{}}
 	if v, askers, ok := s.requestFor(ctx, kind, tmdbID); ok {
 		out.Requested = stateOf(v)
-		out.HowFar = howFarOf(v, s.runningOf(ctx, v)[v.TitleID]).note(factTextMax)
+		out.HowFar = howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now()).note(factTextMax)
 		out.Mine = asked(askers, by.Sub)
 		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), factTextMax)
 		out.AskedAt = rfc3339(v.RequestedAt)
@@ -870,7 +870,7 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 			}
 		}
 		r.AskedBy = plainText(s.askedBy(ctx, by, v, askers[v.ID]), noteAskedByMax)
-		r.Note = rowNote(howFarOf(v, running[v.TitleID]), r.AskedBy)
+		r.Note = rowNote(howFarOf(v, running[v.TitleID], s.now()), r.AskedBy)
 		out = append(out, r)
 	}
 	return out, nil

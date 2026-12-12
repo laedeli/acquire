@@ -1734,7 +1734,10 @@ is done (*62 %, 1.4 of 2.2 GB*), the speed (*12 MB/s*, or *stalled* while it
 reports nothing coming in) and the time left (*about 4 minutes left*), or
 *waiting in the download queue*; for one that failed, why, in acquire's own
 words (*the download failed; tried again later*), never a client's message.
-What a client does not report is left out, never worked out: the client
+A report older than two minutes — the gateway asks each client every five
+seconds — gives no speed and no time left: the share done stays, and the
+speed reads *no report for 10 minutes*. What a client does not report is
+left out, never worked out: the client
 for torrents reports all three; the client for usenet the share and the
 speed, and the gateway works the time left out from what remains while the
 speed is above nothing; the client for direct links the share and the speed,

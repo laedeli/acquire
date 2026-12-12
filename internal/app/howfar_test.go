@@ -21,7 +21,8 @@ func movieOnItsWay(state string) RequestView {
 }
 
 func TestHowFarARequestIs(t *testing.T) {
-	retry := time.Now().Add(time.Hour)
+	now := time.Now()
+	retry := now.Add(time.Hour)
 	partly := RequestView{Wanted: store.Wanted{Approval: store.ApprovalApproved, TitleID: "series:33050"},
 		Progress: &store.Progress{Kind: "series", Episodes: 10, Held: 3, OnTheWay: 2}}
 	for _, c := range []struct {
@@ -45,6 +46,14 @@ func TestHowFarARequestIs(t *testing.T) {
 		{"a client that reports nothing", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "queued"}},
 			StateComing, "waiting in the download queue", "waiting in the download queue", ""},
+		{"a client whose reports stopped coming", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240),
+				UpdatedAt: now.Add(-5*time.Minute - 10*time.Second)}},
+			StateComing, "62 %, 1.4 of 2.2 GB · no report for 5 minutes", "62 %, 1.4 of 2.2 GB", "no report for 5 minutes"},
+		{"a report just within the bound", movieOnItsWay(store.TargetGrabbed),
+			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240),
+				UpdatedAt: now.Add(-reportMax + time.Second)}},
+			StateComing, "62 %, 1.4 of 2.2 GB · 12 MB/s · about 4 minutes left", "62 %, 1.4 of 2.2 GB", "12 MB/s · about 4 minutes left"},
 		{"a download that stalls", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 1_100_000_000, BytesTotal: 2_200_000_000, EtaSec: eta(8000)}},
 			StateComing, "50 %, 1.1 of 2.2 GB · stalled", "50 %, 1.1 of 2.2 GB", "stalled"},
@@ -69,7 +78,7 @@ func TestHowFarARequestIs(t *testing.T) {
 		{"awaiting an admin", RequestView{Wanted: store.Wanted{Approval: store.ApprovalAwaiting}}, nil, StateAwaiting, "", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			h := howFarOf(c.v, c.running)
+			h := howFarOf(c.v, c.running, now)
 			if got := stateOf(c.v); got != c.state {
 				t.Errorf("state %q, want %q", got, c.state)
 			}
@@ -94,7 +103,7 @@ func TestHowFarKeepsToTheLengths(t *testing.T) {
 		Progress: &store.Progress{Kind: "series", Episodes: 99999, Held: 99998, OnTheWay: 1, Failed: 99999}}
 	running := []store.Download{{State: "downloading", BytesDone: 999_900_000_000_000, BytesTotal: 999_999_000_000_000,
 		SpeedBps: 999_000_000_000, EtaSec: eta(2_000_000_000)}}
-	h := howFarOf(v, running)
+	h := howFarOf(v, running, time.Now())
 	name := strings.Repeat("Ada Example ", 10)
 	for _, c := range []struct {
 		what, text string
@@ -159,6 +168,11 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 	lib, err := r.svc.AppsLibrary(ctx, "movie", 45745, admin)
 	if err != nil || lib.HowFar != "62 %, 1.4 of 2.2 GB · 12 MB/s · about 4 minutes left" {
 		t.Errorf("this title's section: %+v %v", lib, err)
+	}
+	// The client's reports stopped coming ten minutes ago.
+	appSQL(t, `UPDATE downloads SET updated_at = now() - interval '10 minutes 5 seconds' WHERE client_job_id = 'job-1'`)
+	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"}); len(rows) != 1 || rows[0].Note != "62 %, 1.4 of 2.2 GB · no report for 10 minutes" {
+		t.Errorf("a row whose reports stopped: %+v", rows)
 	}
 	// The grab ended without an event ending its download: nothing runs.
 	if err := r.st.SetTargetGrabState(ctx, "tg_sintel", store.GrabFailed, "the download failed"); err != nil {
