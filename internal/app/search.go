@@ -1087,7 +1087,7 @@ func candidateHandoff(w store.Wanted, c Candidate, reason string) handoff {
 		seeders = &n
 	}
 	return handoff{
-		WantedID: w.ID, Title: w.Title, Link: c.link, Protocol: c.Protocol,
+		WantedID: w.ID, Title: requestJobName(w, c.Title), Link: c.link, Protocol: c.Protocol,
 		ReleaseTitle: c.Title, Indexer: c.Indexer, IndexerID: c.IndexerID, ReleaseGUID: c.GUID,
 		Size: c.Size, Seeders: seeders, Reason: reason, Definition: c.definition,
 	}

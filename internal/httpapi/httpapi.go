@@ -555,7 +555,7 @@ func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 
 // listDownloads returns live + recently finished downloads.
 func (s *Server) listDownloads(w http.ResponseWriter, r *http.Request) {
-	items, err := s.svc.Downloads(r.Context(), 100)
+	items, err := s.svc.DownloadsSeenBy(r.Context(), 100, s.requester(r.Context()))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

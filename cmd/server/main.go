@@ -113,6 +113,8 @@ func main() {
 	go svc.RunLibraryIndex(ctx)
 	// Each who asked for a title is told when it comes into the library.
 	go svc.RunReadyNotices(ctx)
+	// The titles a request made under a person's words are renamed once.
+	go svc.RunWordsPass(ctx)
 
 	// The consumer starts at the latest offset, so downloads that began while
 	// acquire was down would be invisible. Ask the gateway what is in flight.

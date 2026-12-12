@@ -368,3 +368,66 @@ type NoticeState struct {
 	GaveUpAt *time.Time
 	Error    string
 }
+
+// WantedByIDs are the requests named, by id; one not there is left out.
+func (s *Store) WantedByIDs(ctx context.Context, ids []string) (map[string]Wanted, error) {
+	out := map[string]Wanted{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.wantedRows(ctx, `SELECT `+wantedCols+` FROM wanted_items WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range rows {
+		out[w.ID] = w
+	}
+	return out, nil
+}
+
+// WordTitle is a title acquire tracks that a request made, and is still
+// called by the words that request was made with: the person's, or those of
+// a request from before acquire kept where its words came from.
+type WordTitle struct {
+	ID     string
+	Kind   string
+	TMDBID int64
+	Title  string
+}
+
+// TitlesCalledByWords are the titles a request made (origin request) that
+// carry the name of a request of theirs whose words are not TMDB's, but
+// neutral: what NameTitle renames.
+func (s *Store) TitlesCalledByWords(ctx context.Context, neutral string) ([]WordTitle, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT t.id, t.kind, t.tmdb_id, t.title FROM titles t JOIN wanted_items w ON w.title_id = t.id
+		 WHERE t.origin = $1 AND w.title_source <> 'tmdb' AND t.title = w.title AND t.title <> $2
+		 ORDER BY t.id`, OriginRequest, neutral)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WordTitle
+	for rows.Next() {
+		var t WordTitle
+		if err := rows.Scan(&t.ID, &t.Kind, &t.TMDBID, &t.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// NameTitle calls a title a request made by name, with its year (0 to keep
+// it): only one whose origin is a request, and only while it is still called
+// as was (a read of TMDB that renamed it meanwhile wins); year > 0 sets its
+// year, < 0 clears it, 0 keeps it. It answers whether it renamed it.
+func (s *Store) NameTitle(ctx context.Context, id, was, name string, year int) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE titles SET title = $3, sort_title = $4, year = CASE WHEN $5::int > 0 THEN $5::int WHEN $5::int < 0 THEN NULL ELSE year END, updated_at = now()
+		 WHERE id = $1 AND origin = $6 AND title = $2`, id, was, name, SortTitle(name), year, OriginRequest)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}

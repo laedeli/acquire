@@ -1756,7 +1756,13 @@ TMDB's name of the title once TMDB gives one (three seconds at the most),
 else *A title you asked for* or *A title someone asked for*, with no year
 and no poster. A title such a request makes acquire track is called *A
 title someone asked for* until TMDB is read for it, so the series, missing
-and calendar views never show the words either.
+and calendar views never show the words either; a title made so before is
+renamed at start, by TMDB's name where TMDB names it and by those words
+otherwise (TMDB failing leaves it for the next hour). A client job grabbed
+for a request is named by the release, else by TMDB's name, else by the
+request's id; a download named by a person's words, as a job grabbed before
+was, reads *A title someone asked for* in the event stream, and in
+`GET /api/downloads` to anyone but its writer and the admins.
 
 Every text an answer or a notice gives is plain text: whitespace run
 together, control characters and the bidirectional formatting characters

@@ -259,7 +259,7 @@ func (s *Service) Grab(ctx context.Context, wantedID, source, client string) err
 		return err
 	}
 	out, err := s.handOff(ctx, handoff{
-		WantedID: wantedID, Title: w.Title, Link: source, ClientID: client, Reason: "manual source",
+		WantedID: wantedID, Title: requestJobName(w, ""), Link: source, ClientID: client, Reason: "manual source",
 	})
 	if err != nil {
 		s.failGrab(ctx, wantedID, err)
@@ -563,9 +563,17 @@ func (s *Service) saveDownload(ctx context.Context, ev events.DownloadEvent, sta
 			return nil
 		}
 	}
+	title := ev.Title
+	if wantedID != "" && !store.IsTargetGrab(wantedID) && title != "" {
+		// Streamed to everyone signed in: never the words a request was made
+		// with (downloadWords), as a job grabbed before was named.
+		if w, err := s.st.GetWanted(ctx, wantedID); err == nil {
+			title = downloadWords(title, w, nil)
+		}
+	}
 	d := store.Download{
 		Adapter: ev.Adapter, ClientJobID: ev.ClientID, WantedID: wantedID,
-		Title: ev.Title, State: state, NativeState: ev.NativeState,
+		Title: title, State: state, NativeState: ev.NativeState,
 		ProgressPct: ev.ProgressPct, BytesDone: ev.Downloaded,
 		SpeedBps: ev.SpeedBps, EtaSec: ev.EtaSec,
 		Seeders: ev.Seeders, Leechers: ev.Leechers, Health: ev.Health,
