@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -438,15 +439,43 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 }
 
 // movieIngest is a request's movie as the catalog takes it: by its path,
-// title and year, and its TMDB identity when the request has one.
+// title and year, and its TMDB identity when the request has one. The title
+// and year are TMDB's where the request keeps TMDB's; of any other request —
+// one TMDB never named, whose words are its writer's, or one from before
+// acquire kept where its words came from — they are the release's own, read
+// from the name of the file it brought (releaseHint), never the words a
+// person made the request with: the catalog names the library item by them
+// until it finds the title's real name, for everyone who may see the
+// library.
 func movieIngest(path string, w store.Wanted) katalog.IngestRequest {
-	req := katalog.IngestRequest{Path: path, Type: "movie", Title: w.Title}
-	if w.Year != 0 {
-		y := int32(w.Year)
+	title, year := w.Title, w.Year
+	if w.TitleSource != store.TitleSourceTMDB {
+		title, year = releaseHint(path)
+	}
+	req := katalog.IngestRequest{Path: path, Type: "movie", Title: title}
+	if year != 0 {
+		y := int32(year)
 		req.Year = &y
 	}
 	req.Identity = katalog.NewIdentity(w.TMDBID, 0, "")
 	return req
+}
+
+// releaseHint is the title and the year a release's file names: as the
+// release's name reads them — the title in the name's own letters —, else
+// the file's name without its extension.
+func releaseHint(path string) (string, int) {
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	words := strings.Fields(strings.NewReplacer(".", " ", "_", " ").Replace(name))
+	in := release.Parse(name)
+	title := plainText(in.Title, 0)
+	if n := len(strings.Fields(title)); n > 0 && n <= len(words) && strings.EqualFold(strings.Join(words[:n], " "), title) {
+		title = strings.Join(words[:n], " ")
+	}
+	if title == "" {
+		title = strings.Join(words, " ")
+	}
+	return plainText(title, 0), in.Year
 }
 
 // ingestMovie hands a movie over with its identity, and — when the catalog

@@ -1815,7 +1815,12 @@ otherwise (TMDB failing leaves it for the next hour). A client job grabbed
 for a request is named by the release, else by TMDB's name, else by the
 request's id; a download named by a person's words, as a job grabbed before
 was, reads *A title someone asked for* in the event stream, and in
-`GET /api/downloads` to anyone but its writer and the admins.
+`GET /api/downloads` to anyone but its writer and the admins. A movie such a
+request fetches goes to the catalog with the release's own name and year as
+the hint for the title's — read from the name of the file it brought, the
+file's name itself where that names no title —, never the words the request
+was made with, which the library item would carry until the catalog finds
+the title's real name; a request that keeps TMDB's name gives TMDB's.
 
 Every text an answer or a notice gives is plain text: whitespace run
 together, control characters and the bidirectional formatting characters

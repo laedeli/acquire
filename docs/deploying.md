@@ -780,6 +780,10 @@ the storage, `check_ms`, `handover_ms`, `release_ms`) and how far its copy is
 (`bytes_copied` of `bytes_total`). Imports from before read `NULL` and `0`.
 Nothing to set.
 
+A movie a request TMDB never named fetches goes to the catalog named by its
+release, no longer by the words the request was made with. A library item
+named so before keeps its name until the catalog finds the title's real name.
+
 ### Moving an existing deployment to the chart
 
 If acquire already runs from manifests you applied and was installed in the

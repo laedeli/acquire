@@ -686,7 +686,7 @@ func TestACatalogWithoutTheContractKeepsTheDownloadWaiting(t *testing.T) {
 func TestAMovieGoesOverWithItsIdentity(t *testing.T) {
 	r := newTargetRig(t)
 	ctx := context.Background()
-	w := store.Wanted{ID: "w_1", TMDBID: 603, Title: "The Matrix", Year: 1999}
+	w := store.Wanted{ID: "w_1", TMDBID: 603, Title: "The Matrix", Year: 1999, TitleSource: store.TitleSourceTMDB}
 	if _, err := r.svc.ingestMovie(ctx, movieIngest("/arrivals/m.mkv", w)); err != nil {
 		t.Fatal(err)
 	}
@@ -825,5 +825,49 @@ func TestIdentityOfAnEvent(t *testing.T) {
 	m, ok := holdingOf(events.ItemEvent{ItemID: "m", Type: "movie", ExternalIDs: identity.IDs{"imdb": "tt0133093"}}, false)
 	if !ok || m.Kind != "movie" || m.IMDBID != "tt0133093" {
 		t.Errorf("movie: %+v %v", m, ok)
+	}
+}
+
+// A request TMDB never named keeps the words its writer typed: the catalog
+// is given the release's own name as the hint for the title's, and the
+// release's year, never those words — nor of a request from before acquire
+// kept where its words came from. A request that keeps TMDB's name gives
+// TMDB's (#34).
+func TestTheCatalogNeverGetsAPersonsWords34(t *testing.T) {
+	r := newTargetRig(t)
+	ctx := context.Background()
+	const typed = "my secret words for Sintel"
+	for _, c := range []struct {
+		source, path, title string
+		year                any
+	}{
+		{store.TitleSourceWriter, "/arrivals/w_2/Sintel.2010.1080p.WEB.h264-GRP.mkv", "Sintel", float64(2010)},
+		{"", "/arrivals/w_2/Sintel.2010.1080p.WEB.h264-GRP.mkv", "Sintel", float64(2010)},
+		{store.TitleSourceWriter, "/arrivals/w_2/1080p.mkv", "1080p", nil},
+		{store.TitleSourceTMDB, "/arrivals/w_2/Sintel.2010.1080p.WEB.h264-GRP.mkv", typed, float64(2009)},
+	} {
+		w := store.Wanted{ID: "w_2", TMDBID: 45745, Title: typed, Year: 2009, TitleSource: c.source}
+		before := len(r.cat.bodies())
+		if _, err := r.svc.ingestMovie(ctx, movieIngest(c.path, w)); err != nil {
+			t.Fatal(err)
+		}
+		body := r.cat.bodies()[before]
+		if body["title"] != c.title || body["year"] != c.year || !reflect.DeepEqual(body["identity"], map[string]any{"tmdb": "45745"}) {
+			t.Errorf("a request whose words are %q's, from %s: %v", c.source, c.path, body)
+		}
+	}
+	// Without a TMDB id at all: by the release's name alone.
+	before := len(r.cat.bodies())
+	if _, err := r.svc.ingestMovie(ctx, movieIngest("/arrivals/w_3/Sintel.2010.720p.mkv",
+		store.Wanted{ID: "w_3", Title: typed, TitleSource: store.TitleSourceWriter})); err != nil {
+		t.Fatal(err)
+	}
+	if body := r.cat.bodies()[before]; body["title"] != "Sintel" || body["identity"] != nil {
+		t.Errorf("a request without a TMDB id: %v", body)
+	}
+	for _, b := range r.cat.bodies() {
+		if strings.Contains(fmt.Sprint(b), "secret") && b["title"] != typed {
+			t.Errorf("a person's words went to the catalog: %v", b)
+		}
 	}
 }
