@@ -806,8 +806,12 @@ to an admin.
 
 A copy or a hand-over that keeps failing in a way trying again won't change
 now stops after 24 tries and says so on the download's row, where an admin
-starts it again; the storage or the catalog not answering counts no try. An
-import already waiting with tries counted keeps them. Nothing to set.
+starts it again; the storage or the catalog not answering counts no try.
+Nothing to set. Two things change on the day of the upgrade: an import already
+waiting with 24 tries or more counted stops at its first failure of the kind
+that counts, so look at the console's downloads after it; and an import from
+before whose catalog or storage can't be reached now waits a quarter of its
+age between tries, up to six hours, where it waited an hour at the most.
 
 ### Moving an existing deployment to the chart
 
@@ -961,8 +965,10 @@ trying again won't change (a file gone or not to be read, a copy that differs,
 the catalog failing in itself) is tried again a minute after the first and up
 to an hour apart, and stops at the 24th try: the download's row in the
 console says why, and an admin starts it again there once it is fixed. The
-storage or the catalog not answering counts no try and is tried for as long as
-it takes, a quarter of the import's age apart (six hours at the most). A good copy is not written
+storage or the catalog not answering, the arrivals not set, the download
+client gone, and the folder of the client's downloads missing or empty (a
+volume not mounted) count no try and are tried for as long as it takes, a
+quarter of the import's age apart (six hours at the most). A good copy is not written
 twice. A refusal by the catalog fails the request, as before. The work is kept
 in acquire's database (`imports`), so a restart picks it up where it stopped.
 

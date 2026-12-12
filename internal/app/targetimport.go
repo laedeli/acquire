@@ -249,7 +249,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 				if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(path), path), func(side string) string {
 					return filepath.Join(filepath.Dir(dst), filepath.Base(side))
 				}); err != nil {
-					retry("copying into the library failed", err, stepLasting(err))
+					retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, path)))
 					return
 				}
 			}

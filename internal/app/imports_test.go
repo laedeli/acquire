@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -622,8 +623,10 @@ func TestWhatMayGetBetterIsTriedOn35(t *testing.T) {
 		t.Errorf("eight hours on, the gap: %s, %+v", time.Until(im.NextAt).Round(time.Minute), im)
 	}
 
+	// A file gone from a folder that is there, holding the client's other
+	// downloads: counted, and stopped.
 	gone := newImportRig(t)
-	gone.finished(t, "nzbget", "8", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	gone.finished(t, "nzbget", "8", map[string]string{"Film.2020.mkv": "the film", "Other.2019.mkv": "another film"}, "Film.2020.mkv")
 	if err := os.Remove(filepath.Join(gone.downloads, "nzbget", "complete", "Film.2020.mkv")); err != nil {
 		t.Fatal(err)
 	}
@@ -633,6 +636,147 @@ func TestWhatMayGetBetterIsTriedOn35(t *testing.T) {
 	}
 	if im := gone.importOf(t, "nzbget", "8"); im.State != store.ImportFailed || !strings.Contains(im.Detail, "copying into the library failed") {
 		t.Errorf("a file gone: %+v", im)
+	}
+}
+
+// The place a download lies in not there — the client's folder missing, or
+// empty as a mount point is with nothing mounted on it —, the arrivals not
+// set, the download client gone: each gets better once an admin mends it,
+// and counts no try however often it fails (#35).
+func TestWhatAnAdminMendsCountsNoTry35(t *testing.T) {
+	ctx := context.Background()
+	rounds := func(t *testing.T, rig *importRig, job string) store.Import {
+		t.Helper()
+		for i := 0; i < stepTries+2; i++ {
+			rig.svc.importNext(ctx)
+			rig.due(t, "nzbget", job)
+		}
+		return rig.importOf(t, "nzbget", job)
+	}
+	t.Run("the folder missing", func(t *testing.T) {
+		rig := newImportRig(t)
+		rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+		if err := os.RemoveAll(filepath.Join(rig.downloads, "nzbget")); err != nil {
+			t.Fatal(err)
+		}
+		if im := rounds(t, rig, "7"); im.State != store.ImportPending || im.Attempts != 0 || !strings.Contains(im.Detail, "copying into the library failed") {
+			t.Errorf("the client's folder missing: %+v", im)
+		}
+	})
+	t.Run("the folder empty, as a mount point with nothing on it", func(t *testing.T) {
+		rig := newImportRig(t)
+		rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+		if err := os.Remove(filepath.Join(rig.downloads, "nzbget", "complete", "Film.2020.mkv")); err != nil {
+			t.Fatal(err)
+		}
+		if im := rounds(t, rig, "7"); im.State != store.ImportPending || im.Attempts != 0 {
+			t.Errorf("the client's folder empty: %+v", im)
+		}
+		// Mounted again: the copy goes through.
+		if err := os.WriteFile(filepath.Join(rig.downloads, "nzbget", "complete", "Film.2020.mkv"), []byte("the film"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rig.svc.importNext(ctx)
+		if im := rig.importOf(t, "nzbget", "7"); im.Arrival == "" || len(rig.catalog.paths) != 1 {
+			t.Errorf("mounted again: %+v %v", im, rig.catalog.paths)
+		}
+	})
+	t.Run("the arrivals not set", func(t *testing.T) {
+		rig := newImportRig(t)
+		rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+		rig.svc.cfg.ArrivalsRoot = ""
+		if im := rounds(t, rig, "7"); im.State != store.ImportPending || im.Attempts != 0 || !strings.Contains(im.Detail, "ACQUIRE_ARRIVALS_ROOT") {
+			t.Errorf("the arrivals not set: %+v", im)
+		}
+	})
+	t.Run("the download client gone", func(t *testing.T) {
+		rig := newImportRig(t)
+		rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+		sqlExec(t, `DELETE FROM download_clients WHERE id = 'nzbget'`)
+		if im := rounds(t, rig, "7"); im.State != store.ImportPending || im.Attempts != 0 || !strings.Contains(im.Detail, "download client") {
+			t.Errorf("the download client gone: %+v", im)
+		}
+	})
+}
+
+// A failure that counts waits a minute after the first, doubling to an
+// hour: not the gap of the import's age, which only what counts no try
+// waits (#35).
+func TestACountedFailureWaitsAMinuteDoubling35(t *testing.T) {
+	ctx := context.Background()
+	rig := newImportRig(t)
+	rig.catalog.failFirst, rig.catalog.failWith = 1000, http.StatusInternalServerError
+	rig.finished(t, "nzbget", "7", map[string]string{"Film.2020.mkv": "the film"}, "Film.2020.mkv")
+	sqlExec(t, `UPDATE imports SET created_at = now() - interval '8 hours' WHERE client_job_id = '7'`)
+	for try, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		rig.svc.importNext(ctx)
+		im := rig.importOf(t, "nzbget", "7")
+		if gap := time.Until(im.NextAt); im.Attempts != try+1 || gap > want || gap < want-10*time.Second {
+			t.Fatalf("try %d: the gap %s, want %s (%+v)", try+1, gap.Round(time.Second), want, im)
+		}
+		rig.due(t, "nzbget", "7")
+	}
+	im := rig.importOf(t, "nzbget", "7")
+	im.Attempts = 10
+	if err := rig.svc.st.SaveImport(ctx, im); err != nil {
+		t.Fatal(err)
+	}
+	rig.svc.importNext(ctx)
+	if gap := time.Until(rig.importOf(t, "nzbget", "7").NextAt); gap > time.Hour || gap < time.Hour-10*time.Second {
+		t.Errorf("the 11th try's gap: %s, want an hour", gap.Round(time.Second))
+	}
+}
+
+// An episode's import keeps the same rule (#35): a copy that keeps failing
+// in a way that counts stops at the stepTries-th try, its targets and the
+// download's row saying why; started again by an admin once it is mended,
+// it goes over.
+func TestAnEpisodesImportThatKeepsFailingStops35(t *testing.T) {
+	const rel = "Show.Name.S01E02.1080p.WEB-DL.x265-G"
+	ctx := context.Background()
+	r := newManagedRig(t, rel)
+	_, eps := track(t, r.svc, 4711, "Show Name", 2, true)
+	g, err := r.svc.GrabTarget(ctx, eps[1].ID, "missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.done(t, g, map[string]string{rel + "/" + rel + ".mkv": "the episode"}, rel)
+	// The arrivals refuse the copy: a lasting failure, counted.
+	if err := os.Chmod(r.arrivals, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(r.arrivals, 0o755) })
+	for i := 1; i < stepTries; i++ {
+		r.svc.importNext(ctx)
+		if im := r.importOf(t, g.Adapter, g.ClientJobID); im.State != store.ImportPending || im.Attempts != i {
+			t.Fatalf("try %d: %+v", i, im)
+		}
+		r.due(t, g.Adapter, g.ClientJobID)
+	}
+	r.svc.importNext(ctx)
+	im := r.importOf(t, g.Adapter, g.ClientJobID)
+	if im.State != store.ImportFailed || !strings.Contains(im.Detail, "stopped trying") {
+		t.Fatalf("after %d tries: %+v", stepTries, im)
+	}
+	if st := target(t, r.svc, g.TargetIDs[0]); !strings.Contains(st.Detail, "stopped trying") {
+		t.Errorf("the target: %s %q", st.State, st.Detail)
+	}
+	rows, err := r.svc.Downloads(ctx, 10)
+	if err != nil || len(rows) != 1 || !rows[0].ImportStopped {
+		t.Errorf("the downloads row: %+v %v", rows, err)
+	}
+	if err := os.Chmod(r.arrivals, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.RestartImport(ctx, g.Adapter, g.ClientJobID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.importNext(ctx)
+	if left := treeOf(t, r.arrivals); len(left) != 1 {
+		t.Errorf("started again, the copy: %v", left)
+	}
+	if im := r.importOf(t, g.Adapter, g.ClientJobID); im.State == store.ImportFailed || im.State == store.ImportPending {
+		t.Errorf("started again: %+v", im)
 	}
 }
 
@@ -652,6 +796,10 @@ func TestStepLasting35(t *testing.T) {
 		{&os.PathError{Op: "write", Path: "/x", Err: syscall.ENOSPC}, false},
 		{&os.PathError{Op: "stat", Path: "/x", Err: syscall.ESTALE}, false},
 		{fmt.Errorf("post: %w", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}), false},
+		// Out of reach by a network error that is no file's: a name not found.
+		{&url.Error{Op: "Post", URL: "http://catalog.example.org/api/ingest", Err: &net.DNSError{Err: "no such host", Name: "catalog.example.org"}}, false},
+		// A file's error number is a net.Error too, and stays a file's.
+		{&os.PathError{Op: "open", Path: "/x", Err: syscall.EROFS}, true},
 		{context.DeadlineExceeded, false},
 		{errors.New("the copy of x differs from the download"), true},
 	} {

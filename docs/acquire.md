@@ -801,10 +801,15 @@ stops at the 24th try: the import's record, the history, the request and the
 download's row in the console's downloads say why, and the row offers an
 admin *start again* (`POST /api/downloads/{adapter}/{id}/import`), which makes
 it due now with its tries counted from none. The storage not answering or full
-(an I/O error, a lost mount, no room, a time-out) and the catalog not
-answering (out of reach, 502, 503, 504, 429, a time-out) count no try: tried
-again for as long as it takes, a quarter of the import's age apart (six hours
-at the most).
+(an I/O error, a lost mount, no room, a time-out), the catalog not answering
+(out of reach, 502, 503, 504, 429, a time-out), `ACQUIRE_ARRIVALS_ROOT` not
+set and the download client gone from the settings count no try: tried again
+for as long as it takes, a quarter of the import's age apart (six hours at the
+most). A file not there counts a try only where the folder the client's
+downloads lie in as acquire sees them — the client's local path, or the top
+folder of the file's path where it names none — is there and holds something;
+that folder missing or empty, as a mount point with nothing mounted on it
+reads, counts none.
 For the clients the deployment runs, acquire then releases the download in
 the client, through the client's own API — an NZB right after its verified
 copy, a torrent once qBittorrent stopped it at its seeding goal, removed with

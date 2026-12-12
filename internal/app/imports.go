@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -116,6 +117,53 @@ func stepLasting(err error) bool {
 		}
 	}
 	return true
+}
+
+// copyLasting is stepLasting of a copy's failure, the place its download
+// lives in looked at: a file not there counts a try only where the folder
+// the client's downloads lie in, as acquire sees them (place), is there and
+// holds something. One that is missing or empty — what a mount point reads
+// as with nothing mounted on it — may get better once an admin mends it,
+// and counts none.
+func copyLasting(err error, place string) bool {
+	if !stepLasting(err) {
+		return false
+	}
+	return !errors.Is(err, fs.ErrNotExist) || !placeGone(place)
+}
+
+// placeGone reports whether the folder place is not there, can't be read,
+// or is empty.
+func placeGone(place string) bool {
+	if place == "" {
+		return false
+	}
+	f, err := os.Open(place)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	return err != nil
+}
+
+// downloadsPlace is the folder a client's downloads lie in as acquire sees
+// them: the client's local path, or — where it names none — the top folder of
+// the file's path.
+func downloadsPlace(local, file string) string {
+	if local != "" {
+		return local
+	}
+	clean := filepath.Clean(file)
+	if !filepath.IsAbs(clean) {
+		return ""
+	}
+	rest := strings.TrimPrefix(clean, string(filepath.Separator))
+	top, _, _ := strings.Cut(rest, string(filepath.Separator))
+	if top == "" {
+		return ""
+	}
+	return string(filepath.Separator) + top
 }
 
 // stopImport records that an import's step failed stepTries times in a way
@@ -372,12 +420,14 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	if s.cfg.ArrivalsRoot == "" {
 		// Queued for a copy while the arrivals were set; there is nowhere to
 		// copy it to until they are again.
-		retry("the copy waits", errors.New("ACQUIRE_ARRIVALS_ROOT is not set"), true)
+		// A setting an admin mends: no try counted.
+		retry("the copy waits", errors.New("ACQUIRE_ARRIVALS_ROOT is not set"), false)
 		return
 	}
 	c, err := s.st.GetDownloadClient(ctx, im.Adapter)
 	if err != nil {
-		retry("the download client could not be read", err, errors.Is(err, store.ErrNotFound))
+		// A client gone may be declared again: no try counted.
+		retry("the download client could not be read", err, false)
 		return
 	}
 	files := mapClientPaths(im.Files, c.RemotePath, c.LocalPath)
@@ -399,7 +449,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(video), video), func(side string) string {
 			return filepath.Join(dir, filepath.Base(side))
 		}); err != nil {
-			retry("copying into the library failed", err, stepLasting(err))
+			retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, video)))
 			return
 		}
 		im.Arrival = dst
