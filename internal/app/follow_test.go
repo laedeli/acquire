@@ -1416,6 +1416,44 @@ func TestATitleAskedForAtOnceGetsOneRequest(t *testing.T) {
 	if len(all) != 1 || all[0].Approval != store.ApprovalApproved || all[0].TitleID != "series:990801" {
 		t.Errorf("the requests: %+v", all)
 	}
+	// Everyone who asked kept on the one request.
+	if len(all) == 1 {
+		if askers, err := r.svc.st.AskersOf(ctx, []string{all[0].ID}); err != nil || len(askers[all[0].ID]) != n {
+			t.Errorf("the askers: %v %v, want %d", askers[all[0].ID], err, n)
+		}
+	}
+}
+
+// Two people asking at once for a title acquire doesn't know yet, neither
+// an admin: both are answered the one request — awaiting approval —, with
+// one title, and both kept as its askers; none is answered an error (#33).
+func TestTwoPeopleAskingAtOnceForANewTitle33(t *testing.T) {
+	r := newFollowRig(t)
+	ctx := context.Background()
+	for round := int64(0); round < 10; round++ {
+		id := 993300 + round
+		r.tmdb.set(func(f *fakeTMDB) { f.series[id] = sevenHarbours() })
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		got, errs := make([]store.Wanted, 2), make([]error, 2)
+		for i := range got {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				got[i], _, errs[i] = r.svc.Request(ctx, store.Wanted{TMDBID: id, MediaType: "series", Title: "Example Saga"},
+					Requester{Sub: fmt.Sprintf("person-%d", i)})
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		if errs[0] != nil || errs[1] != nil || got[0].ID == "" || got[0].ID != got[1].ID || got[0].Approval != store.ApprovalAwaiting {
+			t.Fatalf("round %d: %+v %v, %+v %v", round, got[0], errs[0], got[1], errs[1])
+		}
+		if askers, _ := r.svc.st.AskersOf(ctx, []string{got[0].ID}); len(askers[got[0].ID]) != 2 {
+			t.Errorf("round %d: the askers %v", round, askers[got[0].ID])
+		}
+	}
 }
 
 // An admin approving a request while another declines it: one decision is

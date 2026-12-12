@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Following a requested title, and reading TMDB again for it on the clock.
@@ -38,7 +39,10 @@ func validTitle(t Title) (Title, error) {
 // the one acquire tracks, untouched, or — when it tracks none — one created
 // from what the request says of it, origin request, monitored by nobody and
 // followed by nobody until a request for it is approved (FollowTitle).
-// created reports whether the title is new.
+// created reports whether the title is new. Of two made at once, one is
+// made and the other takes it: its insert gives way on any of the title's
+// keys — its id and its TMDB id and kind name the same title —, not on one
+// alone, which another insert under way can still collide with on the other.
 func (s *Store) RequestTitle(ctx context.Context, t Title) (Title, bool, error) {
 	t, err := validTitle(t)
 	if err != nil {
@@ -48,7 +52,7 @@ func (s *Store) RequestTitle(ctx context.Context, t Title) (Title, bool, error) 
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO titles (id, tmdb_id, kind, title, sort_title, year, monitored, monitor_new, origin)
 		VALUES ($1, $2, $3, $4, $5, NULLIF($6::int, 0), false, false, $7)
-		ON CONFLICT (tmdb_id, kind) DO NOTHING
+		ON CONFLICT DO NOTHING
 		RETURNING true`,
 		t.ID, t.TMDBID, t.Kind, t.Title, SortTitle(t.Title), t.Year, OriginRequest).Scan(&created)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -67,12 +71,36 @@ func (s *Store) RequestTitle(ctx context.Context, t Title) (Title, bool, error) 
 // it is followed from the first follow on, even one ended since. What a
 // follow before monitored of its seasons and episodes is monitored again; a
 // movie's one target is monitored, the follow's. created reports whether the
-// title is new.
+// title is new. Of two made at once, one is made and the other follows it:
+// an insert that collides on the title's id with one made meanwhile, which
+// the update on its TMDB id and kind cannot see until that one is in, is
+// made again, and finds it.
 func (s *Store) FollowTitle(ctx context.Context, t Title) (Title, bool, error) {
 	t, err := validTitle(t)
 	if err != nil {
 		return Title{}, false, err
 	}
+	for attempt := 1; ; attempt++ {
+		out, created, err := s.followTitle(ctx, t)
+		if attempt < titleInsertAttempts && uniqueViolation(err) {
+			continue
+		}
+		return out, created, err
+	}
+}
+
+// titleInsertAttempts is how often a title's insert is made when it
+// collides with another made at once.
+const titleInsertAttempts = 3
+
+// uniqueViolation reports whether err is a write refused for a key another
+// row holds.
+func uniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func (s *Store) followTitle(ctx context.Context, t Title) (Title, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Title{}, false, err
