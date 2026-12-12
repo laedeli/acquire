@@ -103,7 +103,10 @@ func newNoticeRig(t *testing.T) *noticeRig {
 	t.Helper()
 	st := testStore(t)
 	cfg := config.Config{AdminRole: "zaentrum-admin", UserRole: "zaentrum-user"}
-	r := &noticeRig{st: st, poster: &fakePoster{answer: map[string]error{}}, now: time.Now()}
+	// The rig's clock in whole microseconds, as the database keeps a time:
+	// a next try it stores is then never a fraction later than the clock it
+	// was taken from.
+	r := &noticeRig{st: st, poster: &fakePoster{answer: map[string]error{}}, now: time.Now().Truncate(time.Microsecond)}
 	r.svc = New(cfg, st, nil, nil, nil, nil, nil)
 	r.svc.now = func() time.Time { return r.now }
 	r.svc.UseNotices(r.poster)
@@ -862,7 +865,7 @@ func TestApps19C6NoticeTokens(t *testing.T) {
 // a series' notice wait its quarter of an hour for the catalog's id.
 func TestApps19C6ANoticesAgeIsTheReplicasClock(t *testing.T) {
 	r := newNoticeRig(t)
-	r.now = time.Now().Add(30 * 24 * time.Hour)
+	r.now = time.Now().Add(30 * 24 * time.Hour).Truncate(time.Microsecond)
 	ctx := context.Background()
 	w := r.ask(t, "series", 33050, "Pioneer One", Requester{Sub: "sub-a"})
 	one := 1
