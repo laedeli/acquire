@@ -173,6 +173,11 @@ func TitleID(kind string, tmdbID int64) string {
 // UpsertTitle writes intent. It deliberately does NOT touch profile_id or
 // air_grace_hours: those are operator settings, and an import is not entitled
 // to overwrite a decision somebody made in the console.
+//
+// Of two made at once for a title not there yet, one inserts it and the
+// other updates it: an insert that collides on the title's id with one made
+// meanwhile, which the update on its TMDB id and kind cannot see until that
+// one is in, is made again, and finds it (as FollowTitle does).
 func (s *Store) UpsertTitle(ctx context.Context, t Title) error {
 	if t.TMDBID == 0 {
 		return fmt.Errorf("title %q has no tmdb id", t.Title)
@@ -180,6 +185,16 @@ func (s *Store) UpsertTitle(ctx context.Context, t Title) error {
 	if t.ID == "" {
 		t.ID = TitleID(t.Kind, t.TMDBID)
 	}
+	for attempt := 1; ; attempt++ {
+		err := s.upsertTitle(ctx, t)
+		if attempt < titleInsertAttempts && uniqueViolation(err) {
+			continue
+		}
+		return err
+	}
+}
+
+func (s *Store) upsertTitle(ctx context.Context, t Title) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO titles
 		  (id, tmdb_id, kind, title, sort_title, year, tvdb_id, imdb_id,
