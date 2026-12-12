@@ -1709,8 +1709,10 @@ that person's ask alone: they are no longer among its askers, their requests
 page no longer lists it, and they are not told when it is ready. The request
 stays while anyone else still asks for it, and an admin sees who still does;
 once nobody does and nothing was grabbed for it — no grab of its own, no
-grab of its title since it was made, and not fulfilled — it ends, as an
-admin's removal ends it, and its follow with it. One who did not ask is
+grab of its title since it was made, not fulfilled, and not declined — it
+ends, as an admin's removal ends it, and its follow with it. A declined
+request stays declined when its last asker leaves it: asking again is no
+way past an admin's word. One who did not ask is
 refused `409`, a title nobody asks for `404`. The log says that an ask was
 taken back, never by whom.
 

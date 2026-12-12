@@ -136,7 +136,8 @@ type Withdrawn struct {
 // it is ready. A request from before keeps its first asker in wanted_askers
 // from then on, as one made since does. Where nobody asks for it any more
 // and nothing was grabbed for it — no grab of its own, no target grab of its
-// title since it was made, and it is not fulfilled — the request ends, as
+// title since it was made, it is not fulfilled, and no admin declined it —
+// the request ends, as
 // DeleteWanted ends it; otherwise it stays. ErrNotFound for no such
 // request, ErrNotAsker where sub does not ask for it.
 func (s *Store) WithdrawAsker(ctx context.Context, wantedID, sub string) (Withdrawn, error) {
@@ -146,12 +147,12 @@ func (s *Store) WithdrawAsker(ctx context.Context, wantedID, sub string) (Withdr
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var kept bool
-		var first, firstName, via, status, titleID string
+		var first, firstName, via, status, titleID, approval string
 		var at time.Time
 		err := tx.QueryRow(ctx, `SELECT askers_kept, requested_by, coalesce(requested_by_name, ''), coalesce(requested_via, ''),
-		                                status, coalesce(title_id, ''), requested_at
+		                                status, coalesce(title_id, ''), requested_at, coalesce(approval, '')
 		                           FROM wanted_items WHERE id = $1 FOR UPDATE`, wantedID).
-			Scan(&kept, &first, &firstName, &via, &status, &titleID, &at)
+			Scan(&kept, &first, &firstName, &via, &status, &titleID, &at, &approval)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -190,7 +191,9 @@ func (s *Store) WithdrawAsker(ctx context.Context, wantedID, sub string) (Withdr
 			wantedID, titleID, at).Scan(&out.Left, &grabbed); err != nil {
 			return err
 		}
-		if out.Left > 0 || grabbed || status == "fulfilled" {
+		// A declined request stays, its decline kept: asking again for it
+		// is not a way past an admin's word.
+		if out.Left > 0 || grabbed || status == "fulfilled" || approval == ApprovalDeclined || status == "declined" {
 			return nil
 		}
 		for _, q := range []string{

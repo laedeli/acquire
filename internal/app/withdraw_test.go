@@ -64,6 +64,25 @@ func TestAPersonTakesBackTheirOwnAsk(t *testing.T) {
 		t.Errorf("it stays: %v", err)
 	}
 
+	// A declined request keeps its decline: its last asker leaves it, and it
+	// stays declined, refused to them when they ask again.
+	d := r.ask(t, "movie", 990702, "Cosmos Laundromat", a)
+	if _, err := r.svc.DeclineRequest(ctx, d.ID, "sub-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := r.svc.Withdraw(ctx, d.ID, a); err != nil || done.Ended {
+		t.Errorf("the last asker of a declined request: %+v %v", done, err)
+	}
+	if kept, err := r.st.GetWanted(ctx, d.ID); err != nil || kept.Approval != store.ApprovalDeclined {
+		t.Errorf("the declined request after: %+v %v", kept, err)
+	}
+	f := newFakeTMDB()
+	f.movies[990702] = map[string]any{"id": 990702, "title": "Cosmos Laundromat", "release_date": "2015-08-10"}
+	r.svc.tm = f.client(t)
+	if _, err := r.svc.AppsAsk(ctx, "movie", 990702, a); !errors.Is(err, ErrAppsDeclined) {
+		t.Errorf("asking again for it: %v", err)
+	}
+
 	// A request from before acquire kept every asker: its writer is its asker.
 	old := r.ask(t, "movie", 990701, "Elephants Dream", a)
 	appSQL(t, `UPDATE wanted_items SET askers_kept = false WHERE id = $1`, old.ID)
