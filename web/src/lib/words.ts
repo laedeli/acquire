@@ -54,9 +54,8 @@ export const words = {
     loading: 'loading the library…',
     loadFailed: "couldn't load the library",
     loadFailedLine: 'the list of tracked titles could not be read.',
-    refreshFailed: "couldn't refresh the library; it shows what was loaded before.",
+    refreshFailed: "couldn't refresh the library",
     tryAgain: 'try again',
-    details: 'details',
     empty: 'no titles yet',
     emptyLine: 'a title requested in discover is tracked here.',
     noMatch: 'no titles match',
@@ -64,7 +63,9 @@ export const words = {
     clearFilters: 'clear filters',
     /** What the search and facets leave of the tab: "312 of 2,500". */
     resultCount: '{shown} of {total}',
-    /** Read for a count of zero, which shows as the table's empty mark. */
+    /** Read for what the table's empty mark stands for: a count of zero, no year, no season missing. */
     zero: '0',
+    noYear: 'no year',
+    noSeasons: 'none',
   },
 } as const

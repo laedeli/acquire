@@ -18,7 +18,7 @@ function title(name: string, more: Partial<TitleRow> = {}): TitleRow {
   return {
     titleId: name, kind: 'series', tmdbId: 901, tvdbId: 0, title: name, year: 2019, runs: 'running', monitored: true, followed: false,
     episodes: 24, held: 18, missing: 3, onTheWay: 1, upcoming: 2, failed: 1, holdingsKnown: true, holdingsAt: '2026-12-01T10:00:00Z',
-    holdingsError: '', nextAirAt: '2027-01-05T20:00:00Z', seasonsMissing: [2, 3], status: 'failed', ...more,
+    nextAirAt: '2027-01-05T20:00:00Z', seasonsMissing: [2, 3], status: 'failed', ...more,
   }
 }
 
@@ -26,7 +26,7 @@ const ROWS: TitleRow[] = [
   title('The Quiet Harbour'),
   title('Down East', { kind: 'movie', episodes: 1, held: 1, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null, seasonsMissing: [], status: 'complete', runs: '' }),
   title('North Quay', { tmdbId: 0, year: 0, episodes: 0, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null, seasonsMissing: [], status: 'notRead' }),
-  ...STATUS_IDS.map((status, i) => title(`Signal Ridge ${i + 1}`, { status, holdingsKnown: status !== 'unknown', holdingsError: status === 'unknown' ? 'the catalog holds a title of this name without an identity' : '' })),
+  ...STATUS_IDS.map((status, i) => title(`Signal Ridge ${i + 1}`, { status, holdingsKnown: status !== 'unknown' })),
 ]
 
 /** The table's markup, drawn as a wide screen gets it: every column beside the title. */
@@ -80,11 +80,11 @@ describe('the library table', () => {
       expect(cells).toHaveLength(LIBRARY_COLUMNS.length)
       const [name, year, kind, episodes, held, missing, onTheWay, upcoming, seasons, next, status] = cells
       expect(name).not.toBe('')
-      expect(year).toMatch(/^(\d{4}|—0)$/)
+      expect(year).toMatch(/^(\d{4}|—no year)$/)
       expect(['series', 'movie']).toContain(kind)
       for (const n of [episodes, held, missing, onTheWay, upcoming]) expect(n).toMatch(/^(\d[\d,]*|—0)$/)
-      expect(seasons).toMatch(/^(\d+(, \d+)*)?$/)
-      expect(next).toMatch(/^(\d{1,2} [a-z]{3} \d{4})?$/i)
+      expect(seasons).toMatch(/^(\d+(, \d+)*|—none)$/)
+      expect(next).toMatch(/^(\d{1,2} [a-z]{3} \d{4}|—no date)$/i)
       // a status is one value of the list, said once (warnings and errors are named for a screen reader before it)
       expect(statusWords.map((w) => [w, `warning: ${w}`, `error: ${w}`]).flat()).toContain(status)
       for (const c of cells) {
@@ -98,8 +98,19 @@ describe('the library table', () => {
     const [harbour, east] = cellsOf(table())
     expect(harbour.slice(3, 8)).toEqual(['24', '18', '3', '1', '2'])
     expect(east.slice(3, 8)).toEqual(['1', '1', '—0', '—0', '—0'])
+  })
+
+  test('says "nothing here" one way: the empty mark, read as what it stands for, never as 0 where it is no number', () => {
+    const [harbour, east, quay] = cellsOf(table())
+    expect(harbour[1]).toBe('2019')
+    expect(quay[1]).toBe('—no year')
     expect(harbour[8]).toBe('2, 3')
-    expect(east[8]).toBe('')
+    expect(east[8]).toBe('—none')
+    expect(east[9]).toBe('—no date')
+    // the mark is the one DateCell shows for no date: the same markup in every empty cell
+    const html = table([ROWS[2]])
+    const marks = html.match(/<span aria-hidden="true">—<\/span>/g) ?? []
+    expect(marks.length).toBe(8) // year, five counts, seasons missing, next air date
   })
 
   test('links a title to its page, and names one without a TMDB id plainly', () => {
@@ -111,6 +122,19 @@ describe('the library table', () => {
 })
 
 describe('the statuses', () => {
+  test('each shows in its own state: what needs a look in warning, a failure in error, complete in success', () => {
+    expect(Object.fromEntries(STATUS_IDS.map((id) => [id, TITLE_STATES[id].state]))).toEqual({
+      notMonitored: 'neutral',
+      notRead: 'neutral',
+      unknown: 'warning',
+      failed: 'error',
+      missing: 'warning',
+      onTheWay: 'information',
+      upcoming: 'neutral',
+      complete: 'success',
+    })
+  })
+
   test('every id the server gives has its words, from the one place for them', () => {
     for (const id of STATUS_IDS) expect(TITLE_STATES[id].text).toBe(titleStatusWords[id])
     expect(Object.keys(TITLE_STATES).sort()).toEqual([...STATUS_IDS].sort())

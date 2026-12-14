@@ -121,6 +121,46 @@ export function sortTitles(rows: readonly TitleRow[], sort: LibrarySort, dir: So
   })
 }
 
+/**
+ * "Clear all": the search, the facets and the sort back to their defaults; the
+ * tab stays, as the tabs are not filters.
+ */
+export const cleared = (s: LibraryQuery): LibraryQuery => ({
+  ...s,
+  q: '',
+  status: '',
+  runs: '',
+  request: '',
+  sort: DEFAULT_QUERY.sort,
+  dir: DEFAULT_QUERY.dir,
+})
+
+/**
+ * A column's header pressed: its sort, in the direction the table asks for
+ * (a second press turns it). A column the view does not sort by changes nothing.
+ */
+export function sortedByHeader(s: LibraryQuery, next: { columnId: string; direction: SortDir }): LibraryQuery {
+  const id = next.columnId as LibrarySort
+  return SORTS.includes(id) ? { ...s, sort: id, dir: next.direction } : s
+}
+
+/** A sort picked in the filter bar's select: that sort, in the direction it starts in. */
+export function sortedBySelect(s: LibraryQuery, value: string): LibraryQuery {
+  const id = value as LibrarySort
+  return SORTS.includes(id) ? { ...s, sort: id, dir: SORT_DIR[id] } : s
+}
+
+/** The filter bar's result count: the titles shown of those on the tab. */
+export const resultCount = (rows: readonly TitleRow[], shown: number, tab: LibraryTab) => ({ shown, total: tabCounts(rows)[tab] })
+
+/**
+ * The tabs' totals, or none while they are not known: before the first load
+ * ends, and after it failed. A 0 then would say the library is empty.
+ */
+export function knownTabCounts(rows: readonly TitleRow[], loading: boolean, loadError: string): Record<LibraryTab, number> | undefined {
+  return rows.length > 0 || (!loading && !loadError) ? tabCounts(rows) : undefined
+}
+
 /** The numbers of the seasons with something missing: "3", "2, 3"; "" for none. */
 export const seasonsText = (r: TitleRow) => r.seasonsMissing.join(', ')
 

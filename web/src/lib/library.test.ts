@@ -4,7 +4,12 @@ import {
   DEFAULT_QUERY,
   SORTS,
   STATUS_IDS,
+  cleared,
   filterTitles,
+  knownTabCounts,
+  resultCount,
+  sortedByHeader,
+  sortedBySelect,
   libraryAddress,
   matches,
   parseLibrary,
@@ -19,7 +24,7 @@ import {
 function title(name: string, more: Partial<TitleRow> = {}): TitleRow {
   return {
     titleId: name, kind: 'movie', tmdbId: 0, tvdbId: 0, title: name, year: 2020, runs: '', monitored: true, followed: false,
-    episodes: 1, held: 1, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, holdingsKnown: true, holdingsAt: null, holdingsError: '',
+    episodes: 1, held: 1, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, holdingsKnown: true, holdingsAt: null,
     nextAirAt: null, seasonsMissing: [], status: 'complete', ...more,
   }
 }
@@ -173,5 +178,47 @@ describe('a row', () => {
     expect(seasonsText(ROWS[0])).toBe('2, 3')
     expect(seasonsText(ROWS[4])).toBe('1')
     expect(seasonsText(ROWS[1])).toBe('')
+  })
+})
+
+describe('the controls', () => {
+  const busy: LibraryQuery = { tab: 'series', q: 'harbour', status: 'missing', runs: 'running', request: 'followed', sort: 'year', dir: 'descending' }
+
+  test('"clear all" takes back the search, the facets and the sort, and keeps the tab', () => {
+    expect(cleared(busy)).toEqual({ ...DEFAULT_QUERY, tab: 'series' })
+  })
+
+  test('a header sorts by its column in the direction the table asks for', () => {
+    expect(sortedByHeader(DEFAULT_QUERY, { columnId: 'missing', direction: 'descending' })).toEqual({ ...DEFAULT_QUERY, sort: 'missing', dir: 'descending' })
+    // the second press on the same header turns it
+    expect(sortedByHeader({ ...DEFAULT_QUERY, sort: 'missing', dir: 'descending' }, { columnId: 'missing', direction: 'ascending' }))
+      .toEqual({ ...DEFAULT_QUERY, sort: 'missing', dir: 'ascending' })
+    expect(sortedByHeader(busy, { columnId: 'title', direction: 'descending' })).toEqual({ ...busy, sort: 'title', dir: 'descending' })
+  })
+
+  test('a header the view does not sort by changes nothing', () => {
+    expect(sortedByHeader(busy, { columnId: 'held', direction: 'ascending' })).toBe(busy)
+  })
+
+  test('the sort select starts each sort in its own direction, whatever the last one was', () => {
+    expect(sortedBySelect(busy, 'missing')).toEqual({ ...busy, sort: 'missing', dir: 'descending' })
+    expect(sortedBySelect({ ...busy, sort: 'missing', dir: 'descending' }, 'nextAir')).toEqual({ ...busy, sort: 'nextAir', dir: 'ascending' })
+    expect(sortedBySelect(busy, 'year')).toEqual({ ...busy, sort: 'year', dir: 'ascending' })
+    expect(sortedBySelect(busy, 'held')).toBe(busy)
+  })
+
+  test('the result count is of the titles on the tab', () => {
+    expect(resultCount(ROWS, 2, 'series')).toEqual({ shown: 2, total: 5 })
+    expect(resultCount(ROWS, 1, 'movies')).toEqual({ shown: 1, total: 3 })
+    expect(resultCount(ROWS, 3, 'all')).toEqual({ shown: 3, total: 8 })
+  })
+
+  test('the tabs carry no totals before the first load ends, nor after it failed', () => {
+    expect(knownTabCounts([], true, '')).toBeUndefined()
+    expect(knownTabCounts([], false, 'http 502')).toBeUndefined()
+    // an empty library, read: its zeros are true
+    expect(knownTabCounts([], false, '')).toEqual({ all: 0, series: 0, movies: 0 })
+    // a refresh failed, the list loaded before is still shown, and so are its totals
+    expect(knownTabCounts(ROWS, false, 'http 502')).toEqual({ all: 8, series: 5, movies: 3 })
   })
 })

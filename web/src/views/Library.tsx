@@ -29,16 +29,18 @@ import type { Api, LibraryStatus, TitleRow } from '../lib/api'
 import {
   DEFAULT_QUERY,
   SORTS,
-  SORT_DIR,
   STATUS_IDS,
+  cleared,
   filterTitles,
+  knownTabCounts,
   libraryAddress,
+  resultCount,
   seasonsText,
   sortTitles,
-  tabCounts,
+  sortedByHeader,
+  sortedBySelect,
   titleHref,
   type LibraryQuery,
-  type LibrarySort,
   type LibraryTab,
 } from '../lib/library'
 import { titleStatusWords, words } from '../lib/words'
@@ -58,15 +60,22 @@ export const TITLE_STATES = defineStates<LibraryStatus>({
   complete: { state: 'success', text: titleStatusWords.complete },
 })
 
-/** A count; a zero shows as the table's empty mark, and is read as 0. */
-function Count({ n }: { n: number }) {
-  if (n) return <>{formatCount(n)}</>
+/**
+ * "Nothing here", said one way across the view: the table's empty mark, the
+ * em dash DateCell shows for no date, read as what it means in this column.
+ */
+function Empty({ read }: { read: string }) {
   return (
     <>
       <span aria-hidden="true">—</span>
-      <span className="acq__sr">{W.zero}</span>
+      <span className="acq__sr">{read}</span>
     </>
   )
+}
+
+/** A count; a zero shows as the empty mark, and is read as 0. */
+function Count({ n }: { n: number }) {
+  return n ? <>{formatCount(n)}</> : <Empty read={W.zero} />
 }
 
 /** The title, a link to where its row leads where it leads anywhere. */
@@ -125,7 +134,7 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
     header: W.columns.year,
     align: 'right',
     importance: 'low',
-    cell: (r) => (r.year > 0 ? String(r.year) : <Count n={0} />),
+    cell: (r) => (r.year > 0 ? String(r.year) : <Empty read={W.noYear} />),
     compare: inGivenOrder,
   },
   { id: 'kind', header: W.columns.kind, importance: 'low', cell: (r) => W.kind[r.kind] },
@@ -134,12 +143,18 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
   { ...count('missing', W.columns.missing, (r) => r.missing, 'medium'), compare: inGivenOrder, firstSortDirection: 'descending' },
   count('onTheWay', W.columns.onTheWay, (r) => r.onTheWay, 'medium'),
   count('upcoming', W.columns.upcoming, (r) => r.upcoming, 'medium'),
-  { id: 'seasonsMissing', ...stacked(W.columns.seasonsMissing), importance: 'low', cell: seasonsText },
+  {
+    id: 'seasonsMissing',
+    ...stacked(W.columns.seasonsMissing),
+    importance: 'low',
+    cell: (r) => seasonsText(r) || <Empty read={W.noSeasons} />,
+  },
   {
     id: 'nextAir',
     ...stacked(W.columns.nextAirDate),
     importance: 'low',
-    cell: (r) => (r.nextAirAt ? <DateCell value={r.nextAirAt} relative={false} /> : ''),
+    // no date: DateCell's own empty mark, read as "no date"
+    cell: (r) => <DateCell value={r.nextAirAt} relative={false} />,
     compare: inGivenOrder,
   },
   { id: 'status', header: W.columns.status, importance: 'high', cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
@@ -186,24 +201,23 @@ export function Library({
     onAddress?.(address)
   }, [address, onAddress])
 
-  const totals = useMemo(() => tabCounts(rows), [rows])
   const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
-  const inTabTotal = totals[s.tab]
+  const count = resultCount(rows, shown.length, s.tab)
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
-  const clearFilters = () => set({ q: '', status: '', runs: '', request: '', sort: DEFAULT_QUERY.sort, dir: DEFAULT_QUERY.dir })
+  const clearFilters = () => setS(cleared)
 
-  // no totals until the list has loaded: "0" after a failed load would be a lie.
-  const known = rows.length > 0 || (!loading && !loadError)
+  const totals = knownTabCounts(rows, loading, loadError)
   const tabs: FilterTab[] = (['all', 'series', 'movies'] as const).map((id) => ({
     id,
     label: W.tabs[id],
-    count: known ? totals[id] : undefined,
+    count: totals?.[id],
   }))
 
   const sort: DataTableSort = { columnId: s.sort, direction: s.dir }
-  const onSortChange = (next: DataTableSort) => {
-    const id = next.columnId as LibrarySort
-    if (SORTS.includes(id)) set({ sort: id, dir: next.direction })
+  const onSortChange = (next: DataTableSort) => setS((prev) => sortedByHeader(prev, next))
+  const openRow = (r: TitleRow) => {
+    const href = titleHref(r)
+    if (href) window.location.hash = href
   }
 
   let body: ReactNode
@@ -228,15 +242,8 @@ export function Library({
         title={W.loadFailed}
         description={W.loadFailedLine}
         headingLevel={3}
-        actions={
-          <>
-            <Button onClick={() => void load()}>{W.tryAgain}</Button>
-            <details className="acq__details">
-              <summary>{W.details}</summary>
-              <span className="acq__sub">{loadError}</span>
-            </details>
-          </>
-        }
+        actions={<Button onClick={() => void load()}>{W.tryAgain}</Button>}
+        details={loadError}
       />
     )
   } else if (!rows.length) {
@@ -258,7 +265,8 @@ export function Library({
         columns={LIBRARY_COLUMNS}
         rows={shown}
         rowKey={(r) => r.titleId}
-        rowLabel={(r) => r.title}
+        // a row leads where its title's link does
+        onRowPress={openRow}
         sort={sort}
         onSortChange={onSortChange}
         dense
@@ -329,13 +337,13 @@ export function Library({
                   label: W.sort.label,
                   value: s.sort,
                   emptyValue: DEFAULT_QUERY.sort,
-                  onChange: (v) => set({ sort: v as LibrarySort, dir: SORT_DIR[v as LibrarySort] }),
+                  onChange: (v) => setS((prev) => sortedBySelect(prev, v)),
                   options: SORTS.map((id) => ({ value: id, label: W.sort[id] })),
                 },
               ]}
               resultCount={
                 filtersActive
-                  ? W.resultCount.replace('{shown}', formatCount(shown.length)).replace('{total}', formatCount(inTabTotal))
+                  ? W.resultCount.replace('{shown}', formatCount(count.shown)).replace('{total}', formatCount(count.total))
                   : undefined
               }
               onClearAll={clearFilters}

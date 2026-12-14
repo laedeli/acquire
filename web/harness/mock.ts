@@ -27,7 +27,7 @@ import {
 
 export type Scenario = 'backlog' | 'empty' | 'unknown' | 'error'
 
-const ADJ = ['Quiet', 'Copper', 'Northern', 'Silver', 'Hollow', 'Amber', 'Distant', 'Paper', 'Iron', 'Glass', 'Velvet', 'Winter', 'Salt', 'Cedar', 'Lunar', 'Signal', 'Hidden', 'Golden', 'Restless', 'Coastal']
+const ADJ = ['Quiet', 'Copper', 'Northern', 'Silver', 'Hollow', 'Amber', 'Distant', 'Paper', 'Iron', 'Glass', 'Velvet', 'Winter', 'Salt', 'Cedar', 'Lunar', 'Signal', 'Mossy', 'Brass', 'Restless', 'Coastal']
 const NOUN = ['Harbour', 'Valley', 'Orchard', 'Engine', 'Garden', 'Station', 'Meridian', 'Circuit', 'Archive', 'Lantern', 'Ridge', 'Bureau', 'Atlas', 'Current', 'Quarter', 'Ledger', 'Compass', 'Hearth', 'Frontier', 'Assembly']
 const FAIL = [
   'the release was removed by its source before it finished',
@@ -193,7 +193,6 @@ export function makeLibrary(seed = 45): TitleRow[] {
       year: 1985 + Math.floor(r() * 41), runs: series ? (['running', 'ended', 'ended', ''] as const)[i % 4] : '',
       monitored: status !== 'notMonitored', followed: i % 7 === 0, episodes, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0,
       holdingsKnown: status !== 'unknown' && status !== 'notRead', holdingsAt: status === 'unknown' || status === 'notRead' ? null : iso(NOW - (1 + (i % 20)) * 3600_000),
-      holdingsError: status === 'unknown' ? 'the catalog holds a title of this name without an identity' : '',
       nextAirAt: null, seasonsMissing: [], status,
     }
     const some = (most: number) => Math.max(1, Math.min(most, 1 + Math.floor(r() * (series ? 6 : 1))))

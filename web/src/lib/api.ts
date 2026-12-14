@@ -979,8 +979,7 @@ export type TitleRow = {
   failed: number
   holdingsKnown: boolean
   holdingsAt: string | null
-  holdingsError: string
-  /** The earliest air moment of what has not aired; null for none. */
+  /** The earliest air moment of what is upcoming (monitored, not held, not aired); null for none. */
   nextAirAt: string | null
   /** The numbers of the seasons with something missing, ascending. */
   seasonsMissing: number[]
