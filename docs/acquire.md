@@ -173,7 +173,7 @@ an admin's, never a rule's, and counts against no one's week.
 A request a rule approved says so: `decidedBy` is `rule:` and the rule's id,
 `ruleName` its name as it was then, its detail begins "approved by a rule:"
 and the name, the history has an entry "approved by a rule", and in the apps
-its row's note and its page say it, the request reading "being looked for".
+its fact *approved by* names the rule, the request reading *searching*.
 It holds what the rule approved: a series that grows past the rule's seasons,
 and a request whose automatic grab finds only releases over the rule's size
 or picture quality, await an admin again, saying why (and an entry "waits for
@@ -1789,11 +1789,11 @@ commands, checks and console.
 | Key | Slot | Template | Read | What it shows |
 |---|---|---|---|---|
 | `find` | `search.group` | `cards` | `GET /api/apps/find?q=` | **not in the library**: the titles TMDB finds for the words typed, from the second character, each with its state; what the library holds is left out |
-| `this-title` | `title.section` | `facts` | `GET /api/apps/library/{kind}/{tmdb}` | **this title**, on a library title's page: the request there is for it — its state, **asked by** for an admin alone, and when; nothing for a title nobody asked for |
+| `this-title` | `title.section` | `facts` | `GET /api/apps/library/{kind}/{tmdb}` | **this title**, on a library title's page: its facts — the request's status, the kind, year, length, genres and, of a series asked for, its episodes; a title nobody asked for has no status |
 | `similar` | `title.section` | `cards` | the same read | **similar, not in the library**: what TMDB recommends with the title, and finds alike |
 | `discover` | `page`, icon `globe` | `rows` | `GET /api/apps/discover/trending` · `/new` · `/soon` | **discover**: trending this week, new releases (movies in cinemas now) and coming soon (movies out from today on) |
 | `requests` | `page`, icon `list-video` | `list` | `GET /api/apps/requests` | **requests**, in the avatar's menu: the person's own requests, newest first, each with its state and when they asked; an admin's are everyone's, with who asked |
-| `title` | `detail` | `detail` | `GET /api/apps/titles/{kind}/{tmdb}` | one title: its year, kind, length and genres, what TMDB says of it, its state, the request there is, the titles alike, and the action **request** |
+| `title` | `detail` | `detail` | `GET /api/apps/titles/{kind}/{tmdb}` | one title: its facts (status, kind, year, length, genres, episodes), what TMDB says of it, its state, its progress, the titles alike, and the actions **request** and **withdraw** |
 
 The action **request** is `POST /api/apps/requests` `{"kind": "movie" or
 "series", "tmdb": …}`: it asks for the title for the person, as the console's
@@ -1809,8 +1809,8 @@ the addon's refusal. A request acquire's database does not keep is a `500`
 that says so.
 
 **Withdraw.** A person who asked for a title not in the library is offered
-**withdraw** on its page, asked first (*Take back your request for …? It
-stays while others still ask for it.*); the console takes it as
+**withdraw** on its page, asked first (*Take back your request for …?*); the
+console takes it as
 `POST /api/wanted/{id}/withdraw`, for the caller's own ask. It takes back
 that person's ask alone: they are no longer among its askers, their requests
 page no longer lists it, and they are not told when it is ready. The request
@@ -1839,35 +1839,47 @@ library*: search and the titles alike leave it out, its page offers no
 the library partly holds can't be asked for in the apps yet; the console
 asks for it.
 
-A title reads in one of seven **states**, on a card's badge, a page's status
-and a row's: **in library** (green; *in the library*, success), **asked
-for** — awaiting an admin's approval (blue; *waiting for approval*, neutral)
-or approved (blue; *being looked for*, information) —, **on its way** (blue;
-its movie grabbed, downloading, or a series with episodes on the way;
-information), **preparing** (blue; *being prepared*, information: its movie
-downloaded and handed to the library, not yet playable), **failed** (amber;
-error: its movie's download failed) and **declined** (amber; warning).
+A title reads in one of seven **states**, one word each, the same on a
+card's badge, in a page's and a row's status and in the fact *status*
+(12 characters at the most, as the console says them):
 
-**How far.** A request says how far it is in a requests row's note, in the
-library title's section (*how far*) and on its page (*how far*, *speed*): for
-a series, how many of its episodes the library holds (*3 of 10 episodes
-there*); for a download under way, as its client last reported it, how much
-is done (*62 %, 1.4 of 2.2 GB*), the speed (*12 MB/s*, or *stalled* while it
-reports nothing coming in) and the time left (*about 4 minutes left*), or
-*waiting in the download queue*; for one that failed, why, in acquire's own
-words (*the download failed; tried again later*), never a client's message.
-A report older than two minutes — the gateway asks each client every five
-seconds — gives no speed and no time left: the share done stays, and the
-speed reads *no report for 10 minutes*. What a client does not report is
-left out, never worked out: the client
-for torrents reports all three; the client for usenet the share and the
-speed, and the gateway works the time left out from what remains while the
-speed is above nothing; the client for direct links the share and the speed,
-no time left; one adapter reports nothing yet. Every part is
-kept whole within the note's 80 characters and a page fact's 40: one that
-does not fit is left out, and an admin's row ends with who asked, as far as
-it fits. The page's first fact (*kind*) says the kind, year and length on
-one line (*film · 2010 · 14 min*).
+| State | Word | Badge | Status |
+|---|---|---|---|
+| waiting for an admin's approval | *requested* | blue | neutral |
+| approved, nothing found yet | *searching* | blue | information |
+| its movie grabbed, downloading, or a series with episodes on the way | *on the way* | blue | information |
+| downloaded and handed to the library, not yet playable | *preparing* | blue | information |
+| held | *in library* | green | success |
+| its movie's download failed | *failed* | amber | error |
+| declined | *declined* | amber | warning |
+
+**A title's facts.** A title's section and its page each give the same
+facts, one value each, in this order: *status*, *kind* (*movie* or
+*series*), *year*, *length* (*104 min*, *3 seasons*), *genres* and, of a
+series asked for, *episodes*. That is as many as a section and a page take
+(six, 19.3.5). The answers carry more, which the declaration does not show:
+`heldEpisodes`, `downloaded` (*62 %*), `amount` (*1.4 of 2.2 GB*), `speed`
+(*12 MB/s*), `timeLeft` (*4 min*), `lastReport` (the time of a report older
+than two minutes, which gives no speed and no time left), `askedBy` (a
+list, for an admin alone), `more` (how many more asked, for an admin alone),
+`askedAt`, `approvedBy` (the rule's name, or *a rule*) and `reason` (*The
+download failed and is tried again.*, *The download failed and is not
+retried.* or *The request failed.*). A fact without a value is left out;
+a count of 0 is a value and reads *0*. Where the page draws a progress,
+the facts that repeat its numbers (episodes, held, downloaded, amount,
+speed, time left, last report) are left out. No value holds a middle dot:
+one in a name, a rule's name or a genre reads as a dash. What a client does
+not report is left out, never worked out: the client for torrents reports
+the size, the speed and the time left; the client for usenet the size and
+the speed, and the gateway works the time left out from what remains while
+the speed is above nothing; the client for direct links the size and the
+speed, no time left; one adapter reports nothing yet.
+
+**A requests row** says the title, its line (*2010 · movie*), its state, when
+it was asked for and, for an admin alone, a note of who asked: the names
+(*Ada Example, Vic Example and 1 more*), else how many people (*1 person*,
+*3 people*), within 80 characters. A person who asked for nothing reads
+*A title you ask for on its page is listed here.*
 
 **A progress** (19.C21). A request on its way, or failed, also gives its
 numbers, which the apps draw as a progress bar with a value line they write
@@ -1885,9 +1897,9 @@ left of its downloads under way. The step is `coming` (the bar's state
 its reports stopped, with acquire's words why and no speed or time left; and
 `failed` with the words acquire has for it. A request preparing, held,
 waiting for approval or declined gives none, nor one of which nothing is
-reported yet. While a row or a page has a progress, its note and its facts
-*how far* and *speed* leave the numbers to it; the library title's section,
-which has no progress, says them as before. A portal from before 19.C21
+reported yet. The words after the numbers are *waiting in the download
+queue*, *stalled*, *no report for 10 minutes*, *tried again later*, *an admin
+decides* and *the last grab of 1 episode failed*. A portal from before 19.C21
 leaves the progress out as a field it doesn't know, and installs acquire as
 before.
 
@@ -1966,7 +1978,9 @@ only as a JPEG, PNG or WebP of 2 MiB at the most, kept a day.
 **The "ready" notice.** When the catalog packages what a request asks for —
 a movie, or a series' first episode —, acquire tells each person who asked
 for it, once: a notice from acquire's service account to
-`POST /api/portal/notices` (19.C6), *{title} is ready*. It names the library
+`POST /api/portal/notices` (19.C6), *{title} is ready* with *It is in the
+library now.* (of a series, *Its episodes are coming into the library
+now.*). It names the library
 title (`itemId`) where the catalog's id of it is known — always for a movie —,
 and otherwise opens acquire's page of the title (`open`: `title` with its kind
 and TMDB id); a series waits up to fifteen minutes for its id. A declined

@@ -28,10 +28,10 @@ import (
 // and a row's: the library holds it; a request for it waits for an admin's
 // approval; it was asked for, and is looked for; it is on its way; it is
 // being prepared — downloaded, and handed to the library —; it failed; an
-// admin declined it. How far a request on its way is, the row's note and
-// the page's facts say (howfar.go). A
-// title the library holds opens the app's own title page by the catalog's
-// id of it (libraryID).
+// admin declined it. How far a request on its way is, its progress says
+// (howfar.go), and its facts, one value each (facts.go). A title the library
+// holds opens the app's own title page by the catalog's id of it
+// (libraryID).
 
 // AppsPictures is the path acquire's pictures lie under, by name: the
 // posters of TMDB's it passes on (tmdb.PosterName).
@@ -65,56 +65,51 @@ type AppsTitle struct {
 }
 
 // AppsDetail is one title's page in the apps: its card, what TMDB says of
-// it, whether this person may ask for it, the request there is for it —
-// who asked for it, for an admin alone, and when —, and the titles alike.
+// it — its year (the card's), length and genres —, whether this person may
+// ask for it, the request there is for it with its facts (facts.go), and
+// the titles alike.
 type AppsDetail struct {
 	AppsTitle
-	// Summary is its kind, year and length on one line: "film · 2010 · 14
-	// min"; HowFar and Speed how far a request of it is (howfar.go).
-	Summary string   `json:"summary,omitempty"`
-	HowFar  string   `json:"howFar,omitempty"`
-	Speed   string   `json:"speed,omitempty"`
-	About   string   `json:"about,omitempty"`
-	Genres  []string `json:"genres,omitempty"`
-	Length  string   `json:"length,omitempty"`
-	CanAsk  bool     `json:"canAsk"`
+	About  string   `json:"about,omitempty"`
+	Genres []string `json:"genres,omitempty"`
+	Length string   `json:"length,omitempty"`
+	CanAsk bool     `json:"canAsk"`
 	// CanWithdraw: this person asked for it, and may take their ask back
 	// (withdraw.go).
-	CanWithdraw bool        `json:"canWithdraw"`
-	Mine        bool        `json:"mine"`
-	AskedBy     string      `json:"askedBy,omitempty"`
-	AskedAt     string      `json:"askedAt,omitempty"`
-	Similar     []AppsTitle `json:"similar"`
+	CanWithdraw bool `json:"canWithdraw"`
+	Mine        bool `json:"mine"`
+	RequestFacts
+	Similar []AppsTitle `json:"similar"`
 	// Progress is how far a request of it on its way is, in numbers
-	// (howfar.go); while there is one, HowFar and Speed leave the numbers
-	// to it.
+	// (howfar.go); while there is one, the facts leave the numbers to it.
 	Progress *AppsProgress `json:"progress,omitempty"`
 }
 
 // AppsLibraryTitle is what acquire says on a library title's page: the
-// state of the request there is for it ("" for none), whether this person
-// asked for it, who did — for an admin alone — and when, and the titles
-// alike.
+// state of the request there is for it ("" for none) and, while there is
+// one, the title's year, length and genres and the request's facts
+// (facts.go); whether this person asked for it; and the titles alike.
 type AppsLibraryTitle struct {
-	Kind      string      `json:"kind"`
-	TMDB      int64       `json:"tmdb"`
-	Requested string      `json:"requested,omitempty"`
-	HowFar    string      `json:"howFar,omitempty"`
-	Mine      bool        `json:"mine"`
-	AskedBy   string      `json:"askedBy,omitempty"`
-	AskedAt   string      `json:"askedAt,omitempty"`
-	Similar   []AppsTitle `json:"similar"`
+	Kind      string   `json:"kind"`
+	TMDB      int64    `json:"tmdb"`
+	Requested string   `json:"requested,omitempty"`
+	Year      int      `json:"year,omitempty"`
+	Length    string   `json:"length,omitempty"`
+	Genres    []string `json:"genres,omitempty"`
+	RequestFacts
+	Mine    bool        `json:"mine"`
+	Similar []AppsTitle `json:"similar"`
 }
 
 // AppsRequest is a request as the apps' list of requests shows it: its
 // title's card, who asked for it — for an admin alone — and when.
 type AppsRequest struct {
 	AppsTitle
-	// Note is the row's note: how far it is (howfar.go), and who asked for
-	// it, for an admin alone, as far as both fit. Progress is how far it is
-	// in numbers, while it is on its way; the note then leaves them to it.
+	// Note is the row's note: who asked for it, for an admin alone, and
+	// nothing else (noteOf). Progress is how far it is in numbers, while it
+	// is on its way.
 	Note     string        `json:"note,omitempty"`
-	AskedBy  string        `json:"askedBy,omitempty"`
+	AskedBy  []string      `json:"askedBy,omitempty"`
 	AskedAt  string        `json:"askedAt,omitempty"`
 	Progress *AppsProgress `json:"progress,omitempty"`
 }
@@ -145,10 +140,8 @@ const (
 	detailTitleMax = 120
 	detailFactMax  = 40 // a fact of a page for one thing
 	detailTextMax  = 600
-	// noteAskedByMax: a list row's note is "asked by {askedBy}", 80 at the
-	// most; toastTitleMax: the action's toast is "Asked for {title}", 120.
-	noteAskedByMax = 80 - len("asked by ")
-	toastTitleMax  = 120 - len("Asked for ")
+	// toastTitleMax: the action's toast is "Asked for {title}", 120.
+	toastTitleMax = 120 - len("Asked for ")
 )
 
 // plainText is a text as the apps and a notice take one (19.3.3, 19.C6):
@@ -255,12 +248,13 @@ func appsKind(kind string) string {
 	return ""
 }
 
-// kindWord is a kind as a card's line says it.
+// kindWord is a kind as a card's line says it, in the console's words:
+// series or movie.
 func kindWord(kind string) string {
 	if kind == "series" {
 		return "series"
 	}
-	return "film"
+	return "movie"
 }
 
 // stateOf is the state a request reads in, as it reads now.
@@ -351,43 +345,6 @@ func (s *Service) appsTitles(ctx context.Context, refs []titleRef) []AppsTitle {
 		out = append(out, t)
 	}
 	return out
-}
-
-// rowNote is a requests row's note, cardNoteMax characters at the most: how
-// far it is, then who asked for it, where both fit; asked by "" for anyone
-// but an admin.
-func rowNote(h howFar, askedBy, rule string) string {
-	by := ""
-	if askedBy != "" {
-		by = "asked by " + askedBy
-	}
-	far := h.note(cardNoteMax)
-	if h.progress != nil {
-		// The progress says how far it is, under the row's lines (19.6).
-		far = ""
-	}
-	if out := fitParts(cardNoteMax, far, rule, by); out != "" {
-		return out
-	}
-	return plainText(by, cardNoteMax)
-}
-
-// ruleNote is what a row or a fact says of a request a rule approved, most
-// characters at the most: that a rule did, with its name where it fits; ""
-// for any other request.
-func ruleNote(v RequestView, most int) string {
-	if !v.ByRule() || stateOf(v) == StateHeld {
-		return ""
-	}
-	return ruleWords(v.RuleName, most)
-}
-
-// yearWord is a year as a fact says it; "" for none.
-func yearWord(year int) string {
-	if year <= 0 {
-		return ""
-	}
-	return strconv.Itoa(year)
 }
 
 // lineOf is a card's line: the year and the kind.
@@ -624,45 +581,12 @@ func asked(askers []store.Asker, sub string) bool {
 	return false
 }
 
-// askedByWords is who asked for a request, as an admin is told: the names
-// their tokens carried, else those acquire saw them carry before (names),
-// and how many more nobody is named for; of a request with no asker, the
-// name it keeps — whom an admin asked for it for.
-func askedByWords(askers []store.Asker, names map[string]string, kept string) string {
-	var named []string
-	unnamed := 0
-	seen := map[string]bool{}
-	for _, a := range askers {
-		n := a.Name
-		if n == "" {
-			n = names[a.Sub]
-		}
-		switch {
-		case n == "":
-			unnamed++
-		case !seen[n]:
-			seen[n] = true
-			named = append(named, n)
-		}
-	}
-	switch {
-	case len(named) == 0 && unnamed == 0:
-		return kept
-	case len(named) == 0 && unnamed == 1:
-		return "1 person"
-	case len(named) == 0:
-		return fmt.Sprintf("%d people", unnamed)
-	case unnamed > 0:
-		return strings.Join(named, ", ") + fmt.Sprintf(" and %d more", unnamed)
-	}
-	return strings.Join(named, ", ")
-}
-
-// askedBy is who asked for a request, for an admin alone; "" for anyone
-// else.
-func (s *Service) askedBy(ctx context.Context, by Requester, v RequestView, askers []store.Asker) string {
+// askedBy is who asked for a request and how many more, for an admin
+// alone, the names in most characters (askedByOf); none, and no count, for
+// anyone else.
+func (s *Service) askedBy(ctx context.Context, by Requester, v RequestView, askers []store.Asker, most int) ([]string, *int) {
 	if !by.Admin {
-		return ""
+		return nil, nil
 	}
 	var subs []string
 	for _, a := range askers {
@@ -681,7 +605,7 @@ func (s *Service) askedBy(ctx context.Context, by Requester, v RequestView, aske
 	if len(askers) == 0 {
 		kept = v.RequestedByName
 	}
-	return askedByWords(askers, names, kept)
+	return askedByOf(askers, names, kept, most)
 }
 
 // mayAsk reports whether by may ask for a title the request v there is for
@@ -719,39 +643,27 @@ func (s *Service) AppsTitleDetail(ctx context.Context, kind string, tmdbID int64
 	if len(cards) == 0 {
 		return AppsDetail{}, ErrUnknownTitle
 	}
-	out := AppsDetail{AppsTitle: cards[0], About: plainText(d.Overview, detailTextMax), Genres: plainList(d.Genres, detailFactMax),
+	out := AppsDetail{AppsTitle: cards[0], About: plainText(d.Overview, detailTextMax), Genres: plainList(noDots(d.Genres), detailFactMax),
 		Similar: s.similarOf(ctx, d)}
 	// A page's title takes more than a card's.
 	out.Title = plainText(d.Title, detailTitleMax)
 	if out.Similar == nil {
 		out.Similar = []AppsTitle{}
 	}
-	switch {
-	case kind == "movie" && d.Runtime > 0:
-		out.Length = strconv.Itoa(d.Runtime) + " min"
-	case kind == "series" && d.SeasonCount == 1:
-		out.Length = "1 season"
-	case kind == "series" && d.SeasonCount > 1:
-		out.Length = strconv.Itoa(d.SeasonCount) + " seasons"
-	}
-	out.Summary = fitParts(detailFactMax, kindWord(kind), yearWord(d.Year), out.Length)
+	out.Length = lengthOf(kind, d)
 	v, askers, ok := s.requestFor(ctx, kind, tmdbID)
 	if ok {
 		if !out.Held {
 			out.State = stateOf(v)
 		}
-		h := howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now())
+		running := s.runningOf(ctx, v)[v.TitleID]
+		h := howFarOf(v, running, s.now())
 		out.Progress = h.progress
-		if h.progress == nil {
-			// The progress says how far it is, under the status (19.6).
-			out.HowFar, out.Speed = h.pageDone(detailFactMax), h.pageSpeed(detailFactMax)
-		}
-		if out.HowFar == "" {
-			out.HowFar = ruleNote(v, detailFactMax)
-		}
+		names, more := s.askedBy(ctx, by, v, askers, detailFactMax)
+		// The progress says how far it is, under the status (19.6): the
+		// facts leave its numbers to it.
+		out.RequestFacts = requestFacts(v, running, s.now(), names, more, h.progress != nil, detailFactMax)
 		out.Mine = asked(askers, by.Sub)
-		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), detailFactMax)
-		out.AskedAt = rfc3339(v.RequestedAt)
 	}
 	out.CanAsk = mayAsk(by, v, ok, askers, out.Held)
 	out.CanWithdraw = ok && out.Mine && !out.Held
@@ -766,18 +678,21 @@ func (s *Service) AppsLibrary(ctx context.Context, kind string, tmdbID int64, by
 		return AppsLibraryTitle{}, ErrAppsKind
 	}
 	out := AppsLibraryTitle{Kind: kind, TMDB: tmdbID, Similar: []AppsTitle{}}
-	if v, askers, ok := s.requestFor(ctx, kind, tmdbID); ok {
+	v, askers, ok := s.requestFor(ctx, kind, tmdbID)
+	if ok {
 		out.Requested = stateOf(v)
-		out.HowFar = fitParts(factTextMax, howFarOf(v, s.runningOf(ctx, v)[v.TitleID], s.now()).note(factTextMax), ruleNote(v, 40))
+		names, more := s.askedBy(ctx, by, v, askers, factTextMax)
+		// The section draws no progress: its facts say how far it is.
+		out.RequestFacts = requestFacts(v, s.runningOf(ctx, v)[v.TitleID], s.now(), names, more, false, factTextMax)
 		out.Mine = asked(askers, by.Sub)
-		out.AskedBy = plainText(s.askedBy(ctx, by, v, askers), factTextMax)
-		out.AskedAt = rfc3339(v.RequestedAt)
 	}
 	if s.tm.Enabled() {
 		d, err := s.tmdbDetails(ctx, kind, tmdbID)
 		switch {
 		case err == nil:
 			out.Similar = s.similarOf(ctx, d)
+			// What TMDB says of the title, asked for or not (#50).
+			out.Year, out.Length, out.Genres = d.Year, lengthOf(kind, d), plainList(noDots(d.Genres), factTextMax)
 		case !errors.Is(err, ErrUnknownTitle):
 			log.Printf("acquire: the titles alike of %s %d: %v", kind, tmdbID, tmdb.Quiet(err))
 		}
@@ -900,9 +815,9 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 				r.AskedAt = rfc3339(a.AskedAt)
 			}
 		}
-		r.AskedBy = plainText(s.askedBy(ctx, by, v, askers[v.ID]), noteAskedByMax)
-		h := howFarOf(v, running[v.TitleID], s.now())
-		r.Note, r.Progress = rowNote(h, r.AskedBy, ruleNote(v, 60)), h.progress
+		var more *int
+		r.AskedBy, more = s.askedBy(ctx, by, v, askers[v.ID], cardNoteMax)
+		r.Note, r.Progress = noteOf(r.AskedBy, more, cardNoteMax), howFarOf(v, running[v.TitleID], s.now()).progress
 		out = append(out, r)
 	}
 	return out, nil

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"log"
@@ -402,7 +403,7 @@ func TestApps19EachPersonIsAnsweredWhatIsTheirs(t *testing.T) {
 	}
 	v, _ := e.read(admin1, "/api/apps/requests")
 	for title, by := range map[string]string{"Elephants Dream": nameA, "Big Buck Bunny": nameA + " and 1 more", "Pioneer One": "1 person"} {
-		if row := byTitle(at(v, "requests"), title); row == nil || row["askedBy"] != by || row["state"] != app.StateAwaiting || row["askedAt"] == nil {
+		if row := byTitle(at(v, "requests"), title); row == nil || row["note"] != by || row["state"] != app.StateAwaiting || row["askedAt"] == nil {
 			t.Errorf("the admin's row of %s: %v, want asked by %q", title, row, by)
 		}
 	}
@@ -419,8 +420,8 @@ func TestApps19EachPersonIsAnsweredWhatIsTheirs(t *testing.T) {
 			t.Errorf("Big Buck Bunny's page for %s says who asked: %v", sub, by)
 		}
 	}
-	if v, _ := e.read(admin1, "/api/apps/titles/movie/10378"); at(v, "askedBy") != nameA+" and 1 more" {
-		t.Errorf("an admin is told who asked: %v", at(v, "askedBy"))
+	if v, _ := e.read(admin1, "/api/apps/titles/movie/10378"); fmt.Sprint(at(v, "askedBy")) != "["+nameA+"]" || at(v, "more") != 1.0 {
+		t.Errorf("an admin is told who asked: %v and %v more", at(v, "askedBy"), at(v, "more"))
 	}
 
 	// A library title's page: the request's state for everyone, who asked
@@ -436,7 +437,8 @@ func TestApps19EachPersonIsAnsweredWhatIsTheirs(t *testing.T) {
 	for _, sub := range []string{userA, userB, userC} {
 		for _, target := range []string{"/api/apps/requests", "/api/apps/titles/movie/10378", "/api/apps/titles/movie/9761",
 			"/api/apps/titles/series/33050", "/api/apps/library/movie/10378", "/api/apps/library/movie/45745", "/api/apps/find?q=si"} {
-			if _, body := e.read(sub, target); strings.Contains(body, nameA) || strings.Contains(body, "askedBy") {
+			if _, body := e.read(sub, target); strings.Contains(body, nameA) || strings.Contains(body, "askedBy") ||
+				strings.Contains(body, `"more"`) {
 				t.Errorf("GET %s for %s names who asked: %s", target, sub, body)
 			}
 		}
@@ -497,7 +499,7 @@ func TestApps19TheReadsAndWhatTheyTake(t *testing.T) {
 		t.Errorf("a search: %v", got)
 	}
 	if s := byTitle(at(v, "titles"), "Sintel"); s["held"] != true || s["libraryId"] != "lib-sintel" || s["state"] != app.StateHeld ||
-		s["line"] != "2010 · film" || s["poster"] != app.AppsPictures+"sintel.png" {
+		s["line"] != "2010 · movie" || s["poster"] != app.AppsPictures+"sintel.png" {
 		t.Errorf("Sintel, found: %v", s)
 	}
 	if b := byTitle(at(v, "titles"), "Big Buck Bunny"); b["held"] != false || b["libraryId"] != nil || b["state"] != app.StateAwaiting {
@@ -584,11 +586,13 @@ var inText = regexp.MustCompile(`\{([^{}|]+)(?:\|[^{}]*)?\}`)
 // catalog's id, the request there is, who asked for it, for an admin, and
 // when.
 var optional = map[string]bool{"state": true, "libraryId": true, "requested": true, "askedBy": true, "askedAt": true,
-	"note": true, "howFar": true, "speed": true}
+	"note": true, "episodes": true, "heldEpisodes": true, "downloaded": true, "amount": true, "speed": true, "timeLeft": true,
+	"lastReport": true, "more": true, "approvedBy": true, "reason": true}
 
 // howFarValues are the values of how far a request is, which only a request
-// on its way, failed or of a series partly there has (TestApps19HowFarARequestIs).
-var howFarValues = map[string]bool{"note": true, "howFar": true, "speed": true}
+// on its way, or of a series, has (TestApps19HowFarARequestIs).
+var howFarValues = map[string]bool{"episodes": true, "heldEpisodes": true, "downloaded": true, "amount": true, "speed": true,
+	"timeLeft": true, "lastReport": true, "approvedBy": true, "reason": true}
 
 // texts are the declared texts of a card.
 func (c *appsCard) texts() []string {
@@ -652,7 +656,7 @@ func TestApps19EachReadAnswersWhatItsTemplateNeeds(t *testing.T) {
 			rowsHold(c.Key, at(answer, s.Items), row)
 			admins, _ := e.read(admin1, filledPath(c.Read.Path, nil, nil))
 			rowsHold(c.Key+", an admin's", at(admins, s.Items), append(row, "{askedBy}"))
-			if at(admins, s.Items+".0.askedBy") != nameA {
+			if at(admins, s.Items+".0.note") != nameA {
 				t.Errorf("%s, an admin's: %v", c.Key, admins)
 			}
 			empty, _ := e.read(userC, filledPath(c.Read.Path, nil, nil))
@@ -833,7 +837,7 @@ func TestApps19ATitleIsTMDBsNeverTheWordsItWasAskedWith(t *testing.T) {
 			t.Errorf("%s is shown the words A asked with: %s", sub, body)
 		}
 		row := byTitle(at(v, "requests"), "Tears of Steel")
-		if row == nil || at(row, "line") != "2012 · film" || at(row, "poster") != app.AppsPictures+"tears-of-steel.png" {
+		if row == nil || at(row, "line") != "2012 · movie" || at(row, "poster") != app.AppsPictures+"tears-of-steel.png" {
 			t.Errorf("%s's row of Tears of Steel: %v", sub, row)
 		}
 	}
@@ -843,7 +847,7 @@ func TestApps19ATitleIsTMDBsNeverTheWordsItWasAskedWith(t *testing.T) {
 	for sub, title := range map[string]string{userB: "A title you asked for", admin1: "A title someone asked for"} {
 		v, body := e.read(sub, "/api/apps/requests")
 		row := byTitle(at(v, "requests"), title)
-		if strings.Contains(body, "Unknown") || row == nil || at(row, "line") != "film" || at(row, "poster") != nil {
+		if strings.Contains(body, "Unknown") || row == nil || at(row, "line") != "movie" || at(row, "poster") != nil {
 			t.Errorf("%s's row of a title TMDB does not know: %v", sub, row)
 		}
 	}

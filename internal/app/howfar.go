@@ -27,16 +27,14 @@ import (
 // client for direct links the bytes done, the size and the speed, summed over
 // its links, and no time left; one adapter reports nothing yet.
 
-// howFar is how far one request is, in plain words; "" for what there is
-// nothing to say of. progress is the same in numbers, for the apps' progress
-// (19.C21); nil where nothing is on its way, or nothing of it is known.
+// howFar is how far one request is: the words after its progress's
+// numbers, each "" where there is nothing to say, and the progress itself,
+// in numbers (19.C21); nil where nothing is on its way, or nothing of it is
+// known. The facts of a title say the same one value each (facts.go).
 type howFar struct {
-	episodes string // "3 of 10 episodes there"
-	done     string // "62 %, 1.4 of 2.2 GB"
-	speed    string // "12 MB/s"; "stalled" while the client reports nothing coming in
-	left     string // "about 4 minutes left"
+	waiting  string // why the download waits: no report for a while, stalled
 	queued   string // a client holding the download in its queue
-	why      string // why it failed
+	why      string // what comes of a request that failed, or of a series' episodes that did
 	progress *AppsProgress
 }
 
@@ -81,44 +79,6 @@ func (p *AppsProgress) known() bool {
 		p.Left != nil || p.Words != "")
 }
 
-// note is how far it is on one line, most characters at the most: what
-// fits of the episodes, the share done, the speed, the time left, the
-// queue and why it failed, in that order, joined by " · " — a part that
-// does not fit is left out, never cut.
-func (h howFar) note(most int) string {
-	return fitParts(most, h.episodes, h.done, h.speed, h.left, h.queued, h.why)
-}
-
-// pageDone is the page's fact of how much is there, most characters at the
-// most: the episodes, the share done, the queue and why it failed.
-func (h howFar) pageDone(most int) string {
-	return fitParts(most, h.episodes, h.done, h.queued, h.why)
-}
-
-// pageSpeed is the page's fact of the speed and the time left.
-func (h howFar) pageSpeed(most int) string {
-	return fitParts(most, h.speed, h.left)
-}
-
-// fitParts joins the parts that are not "" with " · ", leaving out each
-// that would take the line past most characters.
-func fitParts(most int, parts ...string) string {
-	var out string
-	for _, p := range parts {
-		if p == "" {
-			continue
-		}
-		next := p
-		if out != "" {
-			next = out + " · " + p
-		}
-		if len([]rune(next)) <= most {
-			out = next
-		}
-	}
-	return out
-}
-
 // reportMax is how old a client's last report may be for its speed and its
 // time left to count: the gateway asks each client every five seconds and
 // reports each download it asked of, so a report two minutes old is one
@@ -135,65 +95,28 @@ func howFarOf(v RequestView, running []store.Download, now time.Time) howFar {
 	return h
 }
 
-// howFarWords is how far request v is at now, in words.
+// howFarWords are the words after request v's progress at now.
 func howFarWords(v RequestView, running []store.Download, now time.Time) howFar {
 	var h howFar
 	p := v.Progress
-	if p != nil && p.Kind == "series" && p.Episodes > 0 && (p.Held > 0 || p.OnTheWay > 0) {
-		h.episodes = fmt.Sprintf("%d of %s there", p.Held, count(p.Episodes, "episode", "episodes"))
-	}
 	switch state := stateOf(v); {
 	case state == StateFailed:
-		h.why = failedWhy(v)
+		h.why = failedWords(v)
 	case p != nil && p.Kind == "series" && p.Failed > 0:
 		h.why = "the last grab of " + count(p.Failed, "episode", "episodes") + " failed"
 	}
 	if len(running) == 0 {
 		return h
 	}
-	var done, total, speed int64
-	sized, downloading, timed := true, 0, true
-	var eta int32
-	var stale time.Duration // the age of the oldest report that stopped coming
-	for _, d := range running {
-		if age := now.Sub(d.UpdatedAt); !d.UpdatedAt.IsZero() && age > reportMax {
-			stale = max(stale, age)
-		}
-		done += d.BytesDone
-		total += d.BytesTotal
-		if d.BytesTotal <= 0 {
-			sized = false
-		}
-		if d.State != "downloading" {
-			continue
-		}
-		downloading++
-		speed += max(d.SpeedBps, 0)
-		if d.EtaSec == nil || *d.EtaSec <= 0 {
-			timed = false
-		} else {
-			eta = max(eta, *d.EtaSec)
-		}
-	}
+	d := downloadsNow(running, now)
 	switch {
-	case sized && total > 0:
-		h.done = doneWords(done, total)
-	case done > 0:
-		h.done = bytesWords(done) + " done"
-	}
-	switch {
-	case stale > 0:
+	case !d.staleSince.IsZero():
 		// What the client last said of its speed is no speed now.
-		h.speed = "no report for " + minutesWords(stale)
-	case downloading == 0:
+		h.waiting = "no report for " + minutesWords(now.Sub(d.staleSince))
+	case d.downloading == 0:
 		h.queued = "waiting in the download queue"
-	case speed > 0:
-		h.speed = speedWords(speed)
-		if timed {
-			h.left = leftWords(eta)
-		}
-	default:
-		h.speed = "stalled"
+	case d.speed <= 0:
+		h.waiting = "stalled"
 	}
 	return h
 }
@@ -257,11 +180,11 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 	case len(running) == 0:
 		// Nothing reported of the download yet: no speed, no time left.
 	case stale:
-		out.Step, out.Words = ProgressWaiting, plainText(h.speed, progressWordsMax)
+		out.Step, out.Words = ProgressWaiting, plainText(h.waiting, progressWordsMax)
 	case downloading == 0:
 		out.Step, out.Words = ProgressWaiting, plainText(h.queued, progressWordsMax)
 	case speed <= 0:
-		out.Step, out.Words = ProgressWaiting, plainText(h.speed, progressWordsMax)
+		out.Step, out.Words = ProgressWaiting, plainText(h.waiting, progressWordsMax)
 	default:
 		out.Speed = refTo(speed)
 		if timed && downloading == len(running) {
@@ -278,32 +201,6 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 		return nil
 	}
 	return out
-}
-
-// failedWhy is why a request failed, in words of acquire's own: never a
-// client's or a source's message, which can name a host or a release.
-func failedWhy(v RequestView) string {
-	if p := v.Progress; p != nil && p.Movie != nil && p.Movie.State == store.TargetFailed {
-		if p.Movie.RetryAt != nil {
-			return "the download failed; tried again later"
-		}
-		return "the download failed; an admin decides"
-	}
-	return "it failed; an admin decides"
-}
-
-// doneWords is how much of a download is done: "62 %, 1.4 of 2.2 GB".
-func doneWords(done, total int64) string {
-	done = min(done, total)
-	pct := int(math.Floor(float64(done) * 100 / float64(total)))
-	unit, div := byteUnit(total)
-	return fmt.Sprintf("%d %%, %s of %s %s", pct, oneDecimal(float64(done)/div), oneDecimal(float64(total)/div), unit)
-}
-
-// bytesWords is a size: "1.4 GB".
-func bytesWords(n int64) string {
-	unit, div := byteUnit(n)
-	return oneDecimal(float64(n)/div) + " " + unit
 }
 
 // speedWords is a speed: "12 MB/s".
@@ -349,22 +246,17 @@ func minutesWords(d time.Duration) string {
 	}
 }
 
-// leftWords is the time left: "about 4 minutes left".
+// leftWords is the time left, rounded: "4 min", "3 h", "2 days"; a minute
+// at the least.
 func leftWords(sec int32) string {
 	s := int(sec)
 	switch {
-	case s < 60:
-		return "less than a minute left"
-	case s < 90:
-		return "about a minute left"
 	case s < 3600:
-		return fmt.Sprintf("about %d minutes left", (s+30)/60)
-	case s < 5400:
-		return "about an hour left"
+		return fmt.Sprintf("%d min", max(1, (s+30)/60))
 	case s < 48*3600:
-		return fmt.Sprintf("about %d hours left", (s+1800)/3600)
+		return fmt.Sprintf("%d h", (s+1800)/3600)
 	}
-	return fmt.Sprintf("about %d days left", (s+43200)/86400)
+	return fmt.Sprintf("%d days", (s+43200)/86400)
 }
 
 // runningOf are the downloads under way for the titles the requests named

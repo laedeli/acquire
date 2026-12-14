@@ -410,9 +410,9 @@ func readyNotice(n store.ReadyNotice, title, item string) portal.Notice {
 	if title == "" {
 		title = neutralTitleYours
 	}
-	body := "You asked for it, and it is in the library now."
+	body := "It is in the library now."
 	if n.Kind == "series" {
-		body = "You asked for it, and its episodes are coming into the library now."
+		body = "Its episodes are coming into the library now."
 	}
 	out := portal.Notice{Sub: n.Sub, Title: title + " is ready", Body: cutText(body, noticeBodyMax)}
 	if item != "" {

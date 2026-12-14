@@ -18,7 +18,7 @@ import (
 // and the action it declares, with a pass, for the person who asks.
 //
 //	find        search.group   cards   titles TMDB finds for the words typed that the library doesn't hold
-//	this-title  title.section  facts   the request for a library title: its state, who asked (admins), when
+//	this-title  title.section  facts   the request for a library title: its facts, one value each
 //	similar     title.section  cards   the titles alike that the library doesn't hold
 //	discover    page           rows    trending this week, new releases, coming soon
 //	requests    page           list    the person's own requests with their state, and a progress while
@@ -211,22 +211,18 @@ type appsDone struct {
 	Toast string `json:"toast"`
 }
 
-// How a title's state reads (app.State*): on a card's badge, 12 characters
-// at the most, in the design system's tones; in a status, 24 at the most, in
-// its states; and in a fact.
+// How a title's state reads (app.State*): one word for each, the same on a
+// card's badge (12 characters at the most), in a status and in a fact, as
+// the console says them (laedeli/acquire#50); a badge in the design
+// system's tones, a status in its states.
 var (
-	stateBadges = map[string]string{
-		app.StateHeld: "in library", app.StateAwaiting: "asked for", app.StateAsked: "asked for",
-		app.StateComing: "on its way", app.StatePreparing: "preparing", app.StateFailed: "failed", app.StateDeclined: "declined",
+	stateWords = map[string]string{
+		app.StateHeld: "in library", app.StateAwaiting: "requested", app.StateAsked: "searching",
+		app.StateComing: "on the way", app.StatePreparing: "preparing", app.StateFailed: "failed", app.StateDeclined: "declined",
 	}
 	stateTones = map[string]string{
 		app.StateHeld: "green", app.StateAwaiting: "blue", app.StateAsked: "blue",
 		app.StateComing: "blue", app.StatePreparing: "blue", app.StateFailed: "amber", app.StateDeclined: "amber",
-	}
-	stateWords = map[string]string{
-		app.StateHeld: "in the library", app.StateAwaiting: "waiting for approval", app.StateAsked: "being looked for",
-		app.StateComing: "on its way", app.StatePreparing: "being prepared", app.StateFailed: "failed",
-		app.StateDeclined: "declined",
 	}
 	stateStates = map[string]string{
 		app.StateHeld: "success", app.StateAwaiting: "neutral", app.StateAsked: "information",
@@ -261,12 +257,26 @@ func appsSectionDoc() *appsSection {
 	}
 	card := func() *appsCard {
 		return &appsCard{Title: "{title}", Line: "{line}", Picture: "{poster}",
-			Badge: &appsBadge{Text: "{state}", Values: stateBadges, Tones: stateTones}, Open: opens()}
+			Badge: &appsBadge{Text: "{state}", Values: stateWords, Tones: stateTones}, Open: opens()}
 	}
 	status := func() *appsStatus {
 		return &appsStatus{Text: "{state}", Values: stateWords, States: stateStates}
 	}
 	notHeld := func() *appsWhen { return &appsWhen{Path: "held", Is: []any{false}} }
+	// A title's facts, one value each, in the order of laedeli/acquire#50:
+	// its first six, as many as a section and a page take (19.3.5). Held,
+	// downloaded, amount, speed, time left, last report, asked by, more,
+	// asked, approved by and reason are answered and not shown. A fact the
+	// answer gives no value is left out.
+	facts := func(status string) []appsFact {
+		return []appsFact{
+			{Label: "status", Text: "{" + status + "}", Values: stateWords},
+			{Label: "kind", Text: "{kind}"},
+			{Label: "year", Text: "{year}"},
+			{Label: "length", Text: "{length}"},
+			{Label: "genres", Text: "{genres}"},
+			{Label: "episodes", Text: "{episodes}"}}
+	}
 	// How far a request on its way is (app.AppsProgress): shown while the
 	// answer gives one.
 	progress := func() *appsProgress {
@@ -293,7 +303,7 @@ func appsSectionDoc() *appsSection {
 		Params:  []appsValue{{Name: "kind", In: "body", Values: titleKinds}, {Name: "tmdb", In: "body", Type: "int"}},
 		With:    map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
 		Call:    appsCall{Method: "POST", Path: appsWithdrawPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
-		Confirm: &appsConfirm{Text: "Take back your request for {title}? It stays while others still ask for it."},
+		Confirm: &appsConfirm{Text: "Take back your request for {title}?"},
 		Done:    &appsDone{Toast: app.WithdrawToast}}
 
 	return &appsSection{Schema: 1, Pictures: app.AppsPictures, Contributions: []contribution{
@@ -303,11 +313,7 @@ func appsSectionDoc() *appsSection {
 			Show:   appsShow{Template: "cards", Items: "titles", When: notHeld(), Card: card()}},
 		{Key: "this-title", Slot: "title.section", Title: "this title", Ord: 10,
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
-			Show: appsShow{Template: "facts", Facts: []appsFact{
-				{Label: "request", Text: "{requested}", Values: stateWords},
-				{Label: "how far", Text: "{howFar}"},
-				{Label: "asked by", Text: "{askedBy}"},
-				{Label: "asked", Time: "{askedAt}"}}}},
+			Show: appsShow{Template: "facts", Facts: facts("requested")}},
 		{Key: "similar", Slot: "title.section", Title: "similar, not in the library", Ord: 20,
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
 			Show: appsShow{Template: "cards", Items: "similar", When: notHeld(), Card: card()}},
@@ -319,7 +325,7 @@ func appsSectionDoc() *appsSection {
 		{Key: "requests", Slot: "page", Title: "requests", Icon: "list-video", Ord: 20,
 			Read: &appsRead{Path: appsRequestsPath},
 			Show: appsShow{Template: "list", Items: "requests",
-				Empty: "Ask for a title on its page, and it is listed here with how far it is.",
+				Empty: "A title you ask for on its page is listed here.",
 				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "{note}",
 					Status: status(), Time: "{askedAt}", Progress: progress(), Open: opens()}}},
 		{Key: "title", Slot: "detail",
@@ -328,14 +334,8 @@ func appsSectionDoc() *appsSection {
 				{Name: "tmdb", In: "path", Type: "int"}},
 			Read: &appsRead{Path: appsTitlePath},
 			Show: appsShow{Template: "detail", Title: "{title}", Picture: "{poster}",
-				Facts: []appsFact{
-					{Label: "kind", Text: "{summary}"},
-					{Label: "genres", Text: "{genres}"},
-					{Label: "how far", Text: "{howFar}"},
-					{Label: "speed", Text: "{speed}"},
-					{Label: "asked by", Text: "{askedBy}"},
-					{Label: "asked", Time: "{askedAt}"}},
-				Text: "{about}", Status: status(), Progress: progress(), Actions: []appsAction{request, withdraw},
+				Facts: facts("state"),
+				Text:  "{about}", Status: status(), Progress: progress(), Actions: []appsAction{request, withdraw},
 				Sections: []appsCardsGroup{{Title: "similar", Items: "similar", Card: card()}}}},
 	}}
 }

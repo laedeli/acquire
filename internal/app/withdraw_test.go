@@ -38,7 +38,7 @@ func TestAPersonTakesBackTheirOwnAsk(t *testing.T) {
 	if rows, _ := r.svc.AppsRequests(ctx, b); len(rows) != 1 {
 		t.Errorf("the other asker's: %+v", rows)
 	}
-	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin", Admin: true}); len(rows) != 1 || rows[0].AskedBy != "Ben Example" {
+	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin", Admin: true}); len(rows) != 1 || rows[0].Note != "Ben Example" {
 		t.Errorf("an admin sees who still asks: %+v", rows)
 	}
 

@@ -629,7 +629,8 @@ func TestRule32InTheApps(t *testing.T) {
 	for _, row := range rows {
 		switch row.TMDB {
 		case 993291:
-			if !strings.Contains(row.Note, "approved by a rule: films for everyone") || len([]rune(row.Note)) > cardNoteMax {
+			// The note names who asked, for an admin alone: the rule is a fact.
+			if row.Note != "" {
 				t.Errorf("the row of the movie: %+v", row)
 			}
 		case 993292:
@@ -639,7 +640,7 @@ func TestRule32InTheApps(t *testing.T) {
 		}
 	}
 	page, err := r.svc.AppsTitleDetail(ctx, "movie", 993291, by)
-	if err != nil || page.State != StateAsked || page.HowFar != "approved by a rule: films for everyone" {
+	if err != nil || page.State != StateAsked || page.ApprovedBy != "films for everyone" {
 		t.Errorf("its page: %+v %v", page, err)
 	}
 }
