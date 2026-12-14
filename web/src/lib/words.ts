@@ -67,4 +67,23 @@ export const words = {
     noYear: 'no year',
     noSeasons: 'none',
   },
+  missing: {
+    groupMovies: 'movies',
+    columns: { grab: 'grab', search: 'search', searchAgain: 'next search' },
+    /** Where a grab stands, one word. */
+    grab: { queued: 'queued', grabbed: 'grabbed', downloaded: 'downloaded', waiting: 'waiting', failed: 'failed' },
+    /** The last search's outcome, one word. */
+    search: { found: 'found', none: 'nothing found', error: 'failed', seen: 'seen', notYet: 'not yet' },
+    /** Read for what the empty mark stands for. */
+    noGrab: 'no grab',
+    noSearch: 'not searched',
+    /** The names of the facts in a row's details. */
+    details: { reason: 'reason', searchNote: 'search note', searchBy: 'search by' },
+    searchByText: 'text only',
+  },
+  subtitles: {
+    groupMovies: 'movies',
+    columns: { nextTry: 'next try' },
+    details: { reason: 'reason' },
+  },
 } as const

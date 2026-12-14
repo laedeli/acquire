@@ -32,6 +32,7 @@ import {
   DataTable,
   DateCell,
   EmptyState,
+  Facts,
   FilterBar,
   IdentifierCell,
   STATE_SEVERITY,
@@ -50,8 +51,12 @@ import {
 } from '@nalet/design-system'
 import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
+import { Empty } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { ago, until } from '../lib/format'
+import { ago } from '../lib/format'
+import { words } from '../lib/words'
+
+const W = words.missing
 
 // The worklist groups, counts and filters in the browser, so it asks for the
 // whole backlog — the server's ceiling for one answer (intParam caps it at
@@ -98,32 +103,46 @@ function statusOf(r: MissingRow): StateSpec {
 
 const onItsWay = (r: MissingRow) => statusOf(r) === STATES.way
 
-/** The line under a row's status: why, or what happens next. Raw search errors stay on hover. */
-function detailOf(r: MissingRow): ReactNode {
-  if (r.grabQueued) return 'queued for a search and grab'
+/** Where a grab stands, one word: a row with no grab under way has none. */
+function grabOf(r: MissingRow): string | null {
+  if (r.grabQueued) return W.grab.queued
   switch (r.state) {
     case 'grabbed':
-      return r.detail || 'grabbed'
     case 'downloaded':
-      return r.detail || 'downloaded'
     case 'waiting':
-      return r.detail || 'waiting for the catalog'
     case 'failed':
-      return r.detail || 'the last grab failed'
+      return W.grab[r.state]
   }
-  if (!r.searchable) return 'no id a source accepts — text search only'
-  const again = r.backoffUntil ? ` · again ${until(r.backoffUntil)}` : ''
+  return null
+}
+
+/** The last search of a row nothing is grabbing, one word; nothing for a row a grab is under way for. */
+function searchOf(r: MissingRow): string | null {
+  if (grabOf(r)) return null
   switch (r.searchOutcome) {
     case 'found':
-      return <span title={r.searchDetail || undefined}>found a release</span>
     case 'none':
-      return `nothing found${again}`
     case 'error':
-      return <span title={r.searchDetail || undefined}>{`search failed${again}`}</span>
     case 'seen':
-      return <span title={r.searchDetail || undefined}>seen in a source's newest releases — searched first once its wait is over</span>
+      return W.search[r.searchOutcome]
   }
-  return 'not searched yet'
+  return W.search.notYet
+}
+
+/** When the sweep looks again: only after a search that found nothing or failed. */
+const searchAgainAt = (r: MissingRow) => (!grabOf(r) && (r.searchOutcome === 'none' || r.searchOutcome === 'error') ? r.backoffUntil : null)
+
+/** Whether a row has more to say than its columns: the worker's reason, the source's own words, a title searched as text only. */
+const hasDetails = (r: MissingRow) => !!r.detail || !!r.searchDetail || !r.searchable
+
+/** What a row says beyond its columns, each as a fact of its own. */
+function detailsOf(r: MissingRow): ReactNode {
+  const items = [
+    ...(r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
+    ...(r.searchDetail ? [{ name: W.details.searchNote, value: r.searchDetail }] : []),
+    ...(!r.searchable ? [{ name: W.details.searchBy, value: W.searchByText }] : []),
+  ]
+  return <Facts items={items} />
 }
 
 function airedBucket(r: MissingRow): '' | 'week' | 'month' | 'older' {
@@ -330,9 +349,30 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       {
         id: 'state',
         header: 'state',
-        cell: (r) => <StatusCell {...statusOf(r)} detail={detailOf(r)} />,
+        cell: (r) => <StatusCell {...statusOf(r)} />,
         // most urgent first
         compare: (a, b) => STATE_SEVERITY[statusOf(b).state] - STATE_SEVERITY[statusOf(a).state],
+      },
+      {
+        id: 'grab',
+        header: W.columns.grab,
+        cell: (r) => grabOf(r) ?? <Empty read={W.noGrab} />,
+        sortValue: (r) => grabOf(r),
+        importance: 'medium',
+      },
+      {
+        id: 'search',
+        header: W.columns.search,
+        cell: (r) => searchOf(r) ?? <Empty read={W.noSearch} />,
+        sortValue: (r) => searchOf(r),
+        importance: 'medium',
+      },
+      {
+        id: 'searchAgain',
+        header: W.columns.searchAgain,
+        cell: (r) => <DateCell value={searchAgainAt(r)} />,
+        sortValue: (r) => searchAgainAt(r),
+        importance: 'low',
       },
       ...(admin
         ? [
@@ -360,10 +400,10 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   )
 
   const noun = tab === 'way' ? 'on their way' : tab === 'attention' ? 'need attention' : 'missing'
+  // the group's name alone: the table writes its count beside it
   const groupHeader = (g: DataTableGroup<MissingRow>) => {
     const first = g.rows[0]
-    const n = formatCount(g.rows.length)
-    return g.key === 'movies' ? `movies · ${n} ${noun}` : `${first.title} · S${String(first.season ?? 0).padStart(2, '0')} · ${n} ${noun}`
+    return g.key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season ?? 0).padStart(2, '0')}`
   }
   const groupAction = (g: DataTableGroup<MissingRow>) => {
     if (!admin) return null
@@ -609,6 +649,8 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         onSelectionChange={setSelected}
         groupBy={groupOf}
         groupHeader={groupHeader}
+        rowDetails={detailsOf}
+        hasRowDetails={hasDetails}
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.state === 'failed' ? 'error' : undefined)}
         growing={PAGE}

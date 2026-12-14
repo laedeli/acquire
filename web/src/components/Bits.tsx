@@ -15,6 +15,19 @@ export function ProgressBar({ value }: { value: number }) {
   )
 }
 
+/**
+ * "Nothing here", said one way across the views: the table's empty mark, the
+ * em dash DateCell shows for no date, read as what it means in this column.
+ */
+export function Empty({ read }: { read: string }) {
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="acq__sr">{read}</span>
+    </>
+  )
+}
+
 type Tone = 'green' | 'amber' | 'blue' | 'neutral'
 
 export function statusTone(s: string): Tone {

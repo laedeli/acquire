@@ -26,6 +26,7 @@ import {
   DataTable,
   DateCell,
   EmptyState,
+  Facts,
   FilterBar,
   IdentifierCell,
   KeepCase,
@@ -47,6 +48,9 @@ import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { ago, fitWords, until } from '../lib/format'
+import { words } from '../lib/words'
+
+const W = words.subtitles
 
 const LIMIT = 5000
 const PAGE = 100
@@ -349,26 +353,15 @@ export function Subtitles({
       {
         id: 'state',
         header: 'state',
-        cell: (r) => {
-          // a row that needs attention shows its details; the others keep them in the row's menu
-          const lines = r.status === 'attention' ? detailLines(r, source) : []
-          return (
-            <div>
-              <StatusCell {...statusOf(r)} detail={r.detail} />
-              {lines.length > 0 && (
-                <details className="acq__details">
-                  <summary>details</summary>
-                  {lines.map((l, i) => (
-                    <span key={i} className="acq__sub">
-                      {l}
-                    </span>
-                  ))}
-                </details>
-              )}
-            </div>
-          )
-        },
+        cell: (r) => <StatusCell {...statusOf(r)} />,
         sortValue: (r) => TAB_ORDER.indexOf(r.status),
+      },
+      {
+        id: 'nextTry',
+        header: W.columns.nextTry,
+        cell: (r) => <DateCell value={r.nextAt} />,
+        sortValue: (r) => r.nextAt,
+        importance: 'low',
       },
       {
         id: 'aired',
@@ -404,12 +397,30 @@ export function Subtitles({
     [admin, busy, source],
   )
 
+  // what a row has to say beyond its columns: the reason, and for a row that needs attention the lines behind it
+  const detailsOf = (r: SubtitleItem) => {
+    const lines = r.status === 'attention' ? detailLines(r, source) : []
+    return (
+      <>
+        {r.detail ? <Facts items={[{ name: W.details.reason, value: r.detail }]} /> : null}
+        {lines.length > 0 && (
+          <div className="acq__lines">
+            {lines.map((l, i) => (
+              <span key={i} className="acq__sub">
+                {l}
+              </span>
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
+  const hasDetails = (r: SubtitleItem) => !!r.detail || (r.status === 'attention' && detailLines(r, source).length > 0)
+
+  // the group's name alone: the table writes its count beside it
   const groupHeader = (g: DataTableGroup<SubtitleItem>) => {
     const first = g.rows[0]
-    const n = formatCount(g.rows.length)
-    return g.key === 'movies'
-      ? `movies · ${n} ${GROUP_NOUN[tab]}`
-      : `${first.title} · S${String(first.season).padStart(2, '0')} · ${n} ${GROUP_NOUN[tab]}`
+    return g.key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season).padStart(2, '0')}`
   }
   const groupAction = (g: DataTableGroup<SubtitleItem>) => {
     if (!admin || tab === 'has' || tab === 'way') return null
@@ -590,6 +601,8 @@ export function Subtitles({
         onSelectionChange={setSelected}
         groupBy={groupOf}
         groupHeader={groupHeader}
+        rowDetails={detailsOf}
+        hasRowDetails={hasDetails}
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.status === 'attention' ? 'error' : undefined)}
         growing={PAGE}
@@ -737,7 +750,8 @@ export function Subtitles({
             </span>
           }
         >
-          <StatusCell {...statusOf(detailing)} detail={detailing.detail} />
+          <StatusCell {...statusOf(detailing)} />
+          {detailing.detail ? <Facts items={[{ name: W.details.reason, value: detailing.detail }]} /> : null}
           <div className="acq__lines">
             {detailLines(detailing, source).map((l, i) => (
               <span key={i} className="acq__sub">

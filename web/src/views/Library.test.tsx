@@ -64,7 +64,15 @@ describe('the library table', () => {
   })
 
   test('sorts by title, year, missing and next air date, and by nothing else', () => {
-    expect(LIBRARY_COLUMNS.filter((c) => c.compare || c.sortValue).map((c) => c.id)).toEqual(['title', 'year', 'missing', 'nextAir'])
+    expect(LIBRARY_COLUMNS.filter((c) => c.sortable !== false).map((c) => c.id)).toEqual(['title', 'year', 'missing', 'nextAir'])
+  })
+
+  test('under manualSort the headers of the four are sort buttons and no other header is', () => {
+    const html = renderToStaticMarkup(
+      <DataTable columns={LIBRARY_COLUMNS} rows={ROWS} rowKey={(r) => r.titleId} aria-label="titles" manualSort sort={{ columnId: 'title', direction: 'ascending' }} onSortChange={() => {}} />,
+    )
+    const heads = html.split('<thead')[1].split('</thead>')[0].split('</th>').filter((h) => h.includes('<th'))
+    expect(heads.filter((h) => h.includes('<button')).length).toBe(4)
   })
 
   test('keeps status beside the title on a narrow screen, and moves the rest under it', () => {

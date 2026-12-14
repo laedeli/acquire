@@ -43,6 +43,7 @@ import {
   type LibraryQuery,
   type LibraryTab,
 } from '../lib/library'
+import { Empty } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
 
 const PAGE = 100
@@ -59,19 +60,6 @@ export const TITLE_STATES = defineStates<LibraryStatus>({
   upcoming: { state: 'neutral', text: titleStatusWords.upcoming },
   complete: { state: 'success', text: titleStatusWords.complete },
 })
-
-/**
- * "Nothing here", said one way across the view: the table's empty mark, the
- * em dash DateCell shows for no date, read as what it means in this column.
- */
-function Empty({ read }: { read: string }) {
-  return (
-    <>
-      <span aria-hidden="true">—</span>
-      <span className="acq__sr">{read}</span>
-    </>
-  )
-}
 
 /** A count, as a number; a zero shows as 0. The empty mark is for no value only. */
 function Count({ n }: { n: number }) {
@@ -106,18 +94,12 @@ function stacked(text: string): { header: ReactNode; popinLabel: string } {
   }
 }
 
-/**
- * The sortable columns' comparator: the rows arrive in the order asked for
- * (sortTitles), and the table's stable sort keeps it. With manualSort the
- * table would offer every column's header as a sort, not these four.
- */
-const inGivenOrder = () => 0
-
 const count = (id: string, header: string, value: (r: TitleRow) => number, importance: 'high' | 'medium' | 'low'): DataTableColumn<TitleRow> => ({
   id,
   ...stacked(header),
   align: 'right',
   importance,
+  sortable: false,
   cell: (r) => <Count n={value(r)} />,
 })
 
@@ -128,25 +110,25 @@ const count = (id: string, header: string, value: (r: TitleRow) => number, impor
  * below missing, on the way and upcoming too. Status stays beside the title.
  */
 export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
-  { id: 'title', header: W.columns.title, cell: (r) => <TitleName row={r} />, compare: inGivenOrder, importance: 'high' },
+  { id: 'title', header: W.columns.title, cell: (r) => <TitleName row={r} />, importance: 'high' },
   {
     id: 'year',
     header: W.columns.year,
     align: 'right',
     importance: 'low',
     cell: (r) => (r.year > 0 ? String(r.year) : <Empty read={W.noYear} />),
-    compare: inGivenOrder,
   },
-  { id: 'kind', header: W.columns.kind, importance: 'low', cell: (r) => W.kind[r.kind] },
+  { id: 'kind', header: W.columns.kind, importance: 'low', sortable: false, cell: (r) => W.kind[r.kind] },
   count('episodes', W.columns.episodes, (r) => r.episodes, 'low'),
   count('held', W.columns.held, (r) => r.held, 'low'),
-  { ...count('missing', W.columns.missing, (r) => r.missing, 'medium'), compare: inGivenOrder, firstSortDirection: 'descending' },
+  { ...count('missing', W.columns.missing, (r) => r.missing, 'medium'), sortable: true, firstSortDirection: 'descending' },
   count('onTheWay', W.columns.onTheWay, (r) => r.onTheWay, 'medium'),
   count('upcoming', W.columns.upcoming, (r) => r.upcoming, 'medium'),
   {
     id: 'seasonsMissing',
     ...stacked(W.columns.seasonsMissing),
     importance: 'low',
+    sortable: false,
     cell: (r) => seasonsText(r) || <Empty read={W.noSeasons} />,
   },
   {
@@ -155,9 +137,8 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
     importance: 'low',
     // no date: DateCell's own empty mark, read as "no date"
     cell: (r) => <DateCell value={r.nextAirAt} relative={false} />,
-    compare: inGivenOrder,
   },
-  { id: 'status', header: W.columns.status, importance: 'high', cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
+  { id: 'status', header: W.columns.status, importance: 'high', sortable: false, cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
 ]
 
 export function Library({
@@ -269,6 +250,8 @@ export function Library({
         onRowPress={openRow}
         sort={sort}
         onSortChange={onSortChange}
+        // the rows arrive in the order asked for (sortTitles); a column without sortable: false is a sort
+        manualSort
         dense
         growing={PAGE}
         growingResetKey={address}
