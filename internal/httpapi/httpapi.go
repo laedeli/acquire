@@ -1122,6 +1122,9 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"series": out})
 }
 
+// titlesFailed is what GET /api/titles answers when the titles cannot be read.
+const titlesFailed = "couldn't read the titles"
+
 // listTitles is the library view's list: every tracked title, movies and
 // series, with its counts and its one status, for anyone signed in.
 //
@@ -1129,7 +1132,10 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.TitlesOverview(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// the database's own words can name its user and address: they go
+		// to the log, the client gets a fixed sentence
+		log.Printf("acquire: the library's titles: %v", err)
+		http.Error(w, titlesFailed, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"titles": out})

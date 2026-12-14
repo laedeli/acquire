@@ -573,10 +573,14 @@ a copy of the catalog:
   or the catalog cannot answer — its targets are **holdings unknown**: not
   missing, not swept, and never grabbed automatically, because nothing says
   they are not on disk. The missing view says how many titles that leaves out
-  and why; the library view marks each one *unknown*. So is a target a follow or a read
+  and why. So is a target a follow or a read
   of TMDB added since its title's holdings were last learned, until the
   reconcile that addition asks for: the library may hold that episode
-  already.
+  already. The library view marks a title *unknown* while its holdings are
+  not known, while one of its aired, monitored episodes is of unknown
+  holdings, and while it waits for an admin's approval; its status speaks of
+  monitored episodes only, so an aired episode nobody monitors leaves a title
+  *complete*.
 
 A holding acquire tracks no target for is ignored: the library holds things
 nobody monitors, and they must not become things acquire hunts. A movie the
@@ -1465,7 +1469,7 @@ authenticated. Clients read it with **fetch-streaming** rather than
 |---|---|---|---|
 | `GET` | `/api/missing?limit=` | any signed-in | the backlog: aired, monitored targets the library does not hold, listed by TMDB, of holdings acquire knows, each with its state, detail and last search `{missing, holdings: {known, unknown, reason, lastAt}, autoGrab, autoGrabNew, newWithinDays, airDelayHours, airTimes, airDelayAfterAirstampMinutes}` — the last six what is grabbed on its own, and when |
 | `GET` | `/api/series` | any signed-in | every tracked series with episodes, held, missing, on their way, unaired, whether its holdings are known, and whether a request follows it (`followed`) |
-| `GET` | `/api/titles` | any signed-in | every tracked title, movies and series, in one list ordered by sort title `{titles}`; a row each: `titleId`, `kind` (`series`, `movie`), `tmdbId`, `tvdbId`, `title`, `year`, `runs` (`running`, `ended`; `""` for a movie, or where the title's status says neither), `monitored`, `followed`, `episodes` (1 for a movie), `held`, `missing` (aired, not held, wanted or failed), `onTheWay` (a grab under way), `upcoming` (not held, listed, not aired), `failed` (the part of `missing` whose last grab failed), `holdingsKnown`, `holdingsAt`, `holdingsError`, `nextAirAt` (the earliest air moment of what has not aired, or `null`), `seasonsMissing` (the numbers of the seasons with something missing), `status` — the first that holds of `notMonitored`, `notRead` (no targets yet), `unknown` (holdings not known), `failed`, `missing`, `onTheWay`, `upcoming`, else `complete`. `missing` and `onTheWay` of a title are its rows in `/api/missing` |
+| `GET` | `/api/titles` | any signed-in | every tracked title, movies and series, in one list ordered by sort title `{titles}`; a row each: `titleId`, `kind` (`series`, `movie`), `tmdbId`, `tvdbId`, `title`, `year`, `runs` (`running`, `ended`; `""` for a movie, or where the title's status says neither), `monitored`, `followed`, `episodes` (1 for a movie), `held`, `missing` (aired, not held, wanted or failed), `onTheWay` (a grab under way), `upcoming` (monitored, not held, listed, not aired), `failed` (the part of `missing` whose last grab failed), `holdingsKnown`, `holdingsAt`, `nextAirAt` (the earliest air moment of what is upcoming, or `null`), `seasonsMissing` (the numbers of the seasons with something missing), `status` — the first that holds of `notMonitored`, `notRead` (no targets yet), `unknown` (holdings not known, an aired monitored episode added since they were read, or the title waits for an admin's approval), `failed`, `missing`, `onTheWay`, `upcoming`, else `complete`. `missing` and `onTheWay` of a title are its rows in `/api/missing` |
 | `GET` | `/api/counts` | any signed-in | the headline numbers, with the titles and targets of unknown holdings |
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
 | `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
@@ -1624,8 +1628,10 @@ The views, in the navigation's groups.
   way**, **upcoming**, **seasons missing** (their numbers: `2, 3`), **next air
   date** and **status**, one of *not monitored*, *not read*, *unknown*,
   *failed*, *missing*, *on the way*, *upcoming* and *complete* — the first
-  that holds, as the server says it. A zero is the table's empty mark. The
-  title leads to discover's page of it. On a narrow screen the status stays
+  that holds, as the server says it. Nothing in a cell — a zero, no year, no
+  season missing, no next air date — is the table's empty mark, read as what
+  it stands for. The title, and a press on its row, lead to discover's page
+  of it. On a narrow screen the status stays
   beside the title and the other columns move under it. The list is read in
   one call and shown a hundred rows at a time.
 - **subtitles** — subtitles from OpenSubtitles.com in the configured

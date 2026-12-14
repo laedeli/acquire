@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/laedeli/acquire/internal/app"
@@ -46,7 +47,7 @@ func TestTitlesAnswerTheLibrarysRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantKeys := []string{"episodes", "failed", "followed", "held", "holdingsAt", "holdingsError", "holdingsKnown", "kind", "missing",
+	wantKeys := []string{"episodes", "failed", "followed", "held", "holdingsAt", "holdingsKnown", "kind", "missing",
 		"monitored", "nextAirAt", "onTheWay", "runs", "seasonsMissing", "status", "title", "titleId", "tmdbId", "tvdbId", "upcoming", "year"}
 	for role, roles := range map[string][]string{"user": {"zaentrum-user"}, "admin": {"zaentrum-admin"}} {
 		w := httptest.NewRecorder()
@@ -84,5 +85,21 @@ func TestTitlesAnswerTheLibrarysRows(t *testing.T) {
 	// and through the router, as the console calls it
 	if w, body := call(t, s.Handler(), http.MethodGet, "/api/titles", ""); w.Code != http.StatusOK || len(body["titles"].([]any)) != 2 {
 		t.Errorf("GET /api/titles -> %d %s", w.Code, w.Body.String())
+	}
+}
+
+// When the titles cannot be read the client gets a fixed sentence, never
+// the database's own error, which can name its user and address.
+func TestTitlesFailWithAFixedSentence(t *testing.T) {
+	s, st := testServer(t)
+	st.Close()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/api/titles", nil)
+	s.listTitles(w, r.WithContext(context.WithValue(r.Context(), roleKey, []string{"zaentrum-user"})))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("%d %s, want 500", w.Code, w.Body.String())
+	}
+	if got := strings.TrimSpace(w.Body.String()); got != titlesFailed {
+		t.Errorf("body %q, want %q", got, titlesFailed)
 	}
 }

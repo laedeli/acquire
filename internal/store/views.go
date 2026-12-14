@@ -96,8 +96,7 @@ type TitleRow struct {
 	Failed        int        `json:"failed"`
 	HoldingsKnown bool       `json:"holdingsKnown"`
 	HoldingsAt    *time.Time `json:"holdingsAt"`
-	HoldingsError string     `json:"holdingsError"`
-	// NextAirAt is the earliest air moment of a target that has not aired:
+	// NextAirAt is the earliest air moment of an upcoming target (upcomingSQL):
 	// its air time where the schedule source gave one, else its air date.
 	NextAirAt *time.Time `json:"nextAirAt"`
 	// SeasonsMissing are the numbers of the seasons with something missing,
@@ -108,6 +107,12 @@ type TitleRow struct {
 
 	// targets counts every target of the title, gone from TMDB or not.
 	targets int
+	// unread counts its aired, monitored targets TMDB lists and the library
+	// does not hold that were added after the holdings were read: acquire
+	// cannot tell whether the library holds them (knownSQL).
+	unread int
+	// heldForApproval: the title waits for an admin's approval (Title.HeldForApproval).
+	heldForApproval bool
 }
 
 // The values of TitleRow.Runs.
@@ -129,15 +134,18 @@ const (
 )
 
 // LibraryStatus is a title's one status: the first that holds of not
-// monitored, not read (no targets yet), unknown (holdings not known), failed,
-// missing, on the way, upcoming; complete when none does.
+// monitored, not read (no targets yet), unknown (holdings not known, an aired
+// monitored episode added since they were read, or the title waits for an
+// admin's approval), failed, missing, on the way, upcoming; complete when none
+// does. It speaks of monitored targets only: an aired episode that is not
+// monitored makes no title anything but complete.
 func LibraryStatus(r TitleRow) string {
 	switch {
 	case !r.Monitored:
 		return TitleNotMonitored
 	case r.targets == 0:
 		return TitleNotRead
-	case !r.HoldingsKnown:
+	case !r.HoldingsKnown, r.unread > 0, r.heldForApproval:
 		return TitleUnknown
 	case r.Failed > 0:
 		return TitleFailed
@@ -176,9 +184,12 @@ func seriesRuns(kind, tmdbStatus, status string) string {
 	return ""
 }
 
-// upcomingSQL is the condition "this target is upcoming": not held, listed
-// by TMDB, not aired (TitlePart.Unaired).
-const upcomingSQL = `a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT ` + airedSQL
+// upcomingSQL is the condition "this target is upcoming": not held,
+// monitored (the target and its title), listed by TMDB, not aired.
+const upcomingSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmdb_gone_at IS NULL AND NOT ` + airedSQL
+
+// unreadSQL is the condition behind TitleRow.unread.
+const unreadSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmdb_gone_at IS NULL AND NOT (` + knownSQL + `) AND ` + airedSQL
 
 // titlesOverviewSQL is TitlesOverview's one query.
 const titlesOverviewSQL = `
@@ -191,7 +202,9 @@ const titlesOverviewSQL = `
 		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state IN ('grabbed','downloaded','waiting')),
 		       count(*) FILTER (WHERE ` + upcomingSQL + `),
 		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state = 'failed'),
-		       t.holdings_at, t.holdings_error,
+		       count(*) FILTER (WHERE ` + unreadSQL + `),
+		       ` + heldForApprovalSQL + `,
+		       t.holdings_at,
 		       min(COALESCE(a.air_stamp, a.air_date::timestamp AT TIME ZONE 'UTC')) FILTER (WHERE ` + upcomingSQL + `),
 		       COALESCE(array_agg(DISTINCT a.season_number ORDER BY a.season_number)
 		                FILTER (WHERE a.season_number IS NOT NULL AND ` + missingSQL + ` AND a.state IN ('wanted','failed')), '{}')
@@ -217,7 +230,7 @@ func (s *Store) TitlesOverview(ctx context.Context) ([]TitleRow, error) {
 		if err := rows.Scan(&r.TitleID, &r.Kind, &r.TMDBID, &r.TVDBID, &r.Title, &r.Year,
 			&tmdbStatus, &status, &r.Monitored, &r.Followed,
 			&r.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
-			&r.HoldingsAt, &r.HoldingsError, &r.NextAirAt, &seasons); err != nil {
+			&r.unread, &r.heldForApproval, &r.HoldingsAt, &r.NextAirAt, &seasons); err != nil {
 			return nil, err
 		}
 		r.HoldingsKnown = r.HoldingsAt != nil

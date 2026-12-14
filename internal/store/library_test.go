@@ -180,6 +180,51 @@ func libraryFixture(t *testing.T, s *Store) time.Time {
 	// held before it airs: held, not upcoming
 	target(glass, 3, 3, 27*day, "held")
 	knownHoldings(t, s, glass)
+
+	gone := func(tid string) { exec(`UPDATE acquisition_targets SET tmdb_gone_at = now() WHERE id = $1`, tid) }
+	unmonitored := func(tid string) { exec(`UPDATE acquisition_targets SET monitored = false WHERE id = $1`, tid) }
+
+	// a followed series with a special missing, targets gone from TMDB (one
+	// held, one not aired, one aired), one waiting, a held episode that airs
+	// before the next wanted one, and one ahead that is not monitored
+	amber := title("series", 990909, "Amber Reach", "amber reach", true)
+	exec(`UPDATE titles SET followed_at = now() WHERE id = $1`, amber)
+	target(amber, 0, 1, -30*day, "wanted")
+	gone(target(amber, 1, 1, -10*day, "held"))
+	gone(target(amber, 1, 2, -8*day, "wanted"))
+	gone(target(amber, 1, 3, 5*day, "wanted"))
+	target(amber, 1, 4, -1*day, "waiting")
+	target(amber, 1, 5, 2*day, "held")
+	target(amber, 1, 6, 6*day, "wanted")
+	unmonitored(target(amber, 1, 7, 4*day, "wanted"))
+	knownHoldings(t, s, amber)
+
+	// a movie a request followed and then let go: not followed
+	birch := title("movie", 990910, "Birch Hollow", "birch hollow", true)
+	exec(`UPDATE titles SET followed_at = now() - interval '2 days', unfollowed_at = now() WHERE id = $1`, birch)
+	target(birch, -1, 0, 0, "held")
+	knownHoldings(t, s, birch)
+
+	// an aired episode added after the holdings were read: acquire cannot
+	// tell whether the library holds it
+	cinder := title("series", 990911, "Cinder Row", "cinder row", true)
+	target(cinder, 1, 1, -10*day, "held")
+	knownHoldings(t, s, cinder)
+	late := target(cinder, 1, 2, -3*day, "wanted")
+	exec(`UPDATE acquisition_targets a SET added_at = t.holdings_at + interval '1 minute'
+	        FROM titles t WHERE t.id = a.title_id AND a.id = $1`, late)
+
+	// an aired episode that is not monitored leaves the title complete
+	fern := title("series", 990912, "Fern Gate", "fern gate", true)
+	target(fern, 1, 1, -10*day, "held")
+	unmonitored(target(fern, 1, 2, -3*day, "wanted"))
+	knownHoldings(t, s, fern)
+
+	// a requested movie waiting for an admin's approval
+	pine := title("movie", 990913, "Hollow Pine", "hollow pine", true)
+	exec(`UPDATE titles SET origin = 'request' WHERE id = $1`, pine)
+	target(pine, -1, 0, 0, "wanted")
+	knownHoldings(t, s, pine)
 	return next
 }
 
@@ -199,30 +244,48 @@ func TestTitlesOverviewRows(t *testing.T) {
 		names = append(names, r.Title)
 		by[r.Title] = r
 	}
-	if want := []string{"Copper Station", "Down East", "Glass Valley", "Lantern Field", "North Quay", "Paper Meridian", "The Quiet Harbour", "Salt Orchard"}; !slices.Equal(names, want) {
+	if want := []string{"Amber Reach", "Birch Hollow", "Cinder Row", "Copper Station", "Down East", "Fern Gate", "Glass Valley",
+		"Hollow Pine", "Lantern Field", "North Quay", "Paper Meridian", "The Quiet Harbour", "Salt Orchard"}; !slices.Equal(names, want) {
 		t.Fatalf("rows %v, want %v (by sort title)", names, want)
 	}
 	type want struct {
 		kind, runs, status                                  string
 		episodes, held, missing, onTheWay, upcoming, failed int
-		known                                               bool
+		known, followed                                     bool
 		seasons                                             []int
 	}
 	for name, w := range map[string]want{
-		"The Quiet Harbour": {"series", RunsRunning, TitleFailed, 7, 1, 3, 1, 2, 1, true, []int{1, 2}},
-		"Down East":         {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, []int{}},
-		"Lantern Field":     {"movie", "", TitleMissing, 1, 0, 1, 0, 0, 0, true, []int{}},
-		"Paper Meridian":    {"series", "", TitleNotMonitored, 1, 0, 0, 0, 0, 0, true, []int{}},
-		"North Quay":        {"series", "", TitleNotRead, 0, 0, 0, 0, 0, 0, false, []int{}},
-		"Salt Orchard":      {"series", RunsEnded, TitleUnknown, 2, 0, 0, 0, 1, 0, false, []int{}},
-		"Copper Station":    {"series", "", TitleOnTheWay, 2, 1, 0, 1, 0, 0, true, []int{}},
-		"Glass Valley":      {"series", "", TitleUpcoming, 3, 2, 0, 0, 1, 0, true, []int{}},
+		"The Quiet Harbour": {"series", RunsRunning, TitleFailed, 7, 1, 3, 1, 2, 1, true, false, []int{1, 2}},
+		"Down East":         {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, false, []int{}},
+		"Lantern Field":     {"movie", "", TitleMissing, 1, 0, 1, 0, 0, 0, true, false, []int{}},
+		// not monitored: nothing of it is missing or upcoming
+		"Paper Meridian": {"series", "", TitleNotMonitored, 1, 0, 0, 0, 0, 0, true, false, []int{}},
+		"North Quay":     {"series", "", TitleNotRead, 0, 0, 0, 0, 0, 0, false, false, []int{}},
+		"Salt Orchard":   {"series", RunsEnded, TitleUnknown, 2, 0, 0, 0, 1, 0, false, false, []int{}},
+		"Copper Station": {"series", "", TitleOnTheWay, 2, 1, 0, 1, 0, 0, true, false, []int{}},
+		"Glass Valley":   {"series", "", TitleUpcoming, 3, 2, 0, 0, 1, 0, true, false, []int{}},
+		// 8 targets; episodes leave out the 2 gone and not held; held: S1E1
+		// (gone) and S1E5; missing: the special S0E1; on the way: S1E4
+		// (waiting); upcoming: S1E6 alone (S1E3 is gone, S1E5 held, S1E7
+		// not monitored)
+		"Amber Reach":  {"series", "", TitleMissing, 6, 2, 1, 1, 1, 0, true, true, []int{0}},
+		"Birch Hollow": {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, false, []int{}},
+		// S1E2 added after the holdings were read: not missing, and not complete
+		"Cinder Row": {"series", "", TitleUnknown, 2, 1, 0, 0, 0, 0, true, false, []int{}},
+		// S1E2 aired and is not monitored: the status speaks of monitored episodes
+		"Fern Gate": {"series", "", TitleComplete, 2, 1, 0, 0, 0, 0, true, false, []int{}},
+		// waiting for an admin's approval: not missing, and not complete
+		"Hollow Pine": {"movie", "", TitleUnknown, 1, 0, 0, 0, 0, 0, true, false, []int{}},
 	} {
-		r := by[name]
-		got := want{r.Kind, r.Runs, r.Status, r.Episodes, r.Held, r.Missing, r.OnTheWay, r.Upcoming, r.Failed, r.HoldingsKnown, r.SeasonsMissing}
+		r, ok := by[name]
+		if !ok {
+			t.Errorf("no row of %s", name)
+			continue
+		}
+		got := want{r.Kind, r.Runs, r.Status, r.Episodes, r.Held, r.Missing, r.OnTheWay, r.Upcoming, r.Failed, r.HoldingsKnown, r.Followed, r.SeasonsMissing}
 		if got.kind != w.kind || got.runs != w.runs || got.status != w.status || got.episodes != w.episodes || got.held != w.held ||
 			got.missing != w.missing || got.onTheWay != w.onTheWay || got.upcoming != w.upcoming || got.failed != w.failed ||
-			got.known != w.known || !slices.Equal(got.seasons, w.seasons) || got.seasons == nil {
+			got.known != w.known || got.followed != w.followed || !slices.Equal(got.seasons, w.seasons) || got.seasons == nil {
 			t.Errorf("%s: %+v, want %+v", name, got, w)
 		}
 	}
@@ -235,6 +298,20 @@ func TestTitlesOverviewRows(t *testing.T) {
 	}
 	if by["Down East"].NextAirAt != nil || by["North Quay"].NextAirAt != nil {
 		t.Error("a title with nothing to air has a next air moment")
+	}
+	// not monitored: no next air moment, though it has a target ahead
+	if by["Paper Meridian"].NextAirAt != nil {
+		t.Error("a title not monitored has a next air moment")
+	}
+	// the next wanted one (S1E6), not the held S1E5, the gone S1E3 or the
+	// unmonitored S1E7 that air before it
+	var amberNext time.Time
+	if err := s.pool.QueryRow(context.Background(), `SELECT air_date::timestamp AT TIME ZONE 'UTC' FROM acquisition_targets
+	   WHERE id = $1`, TargetID("series:990909", intp(1), intp(6))).Scan(&amberNext); err != nil {
+		t.Fatal(err)
+	}
+	if a := by["Amber Reach"].NextAirAt; a == nil || !a.Equal(amberNext) {
+		t.Errorf("Amber Reach's next air moment %v, want %v (its next monitored, wanted episode)", a, amberNext)
 	}
 	// without an air time, the air date's day
 	g := by["Glass Valley"].NextAirAt
@@ -298,13 +375,14 @@ func TestTitlesOverviewAgreesWithTheOtherViews(t *testing.T) {
 	if sum.missing+sum.onTheWay != len(miss) || sum.missing+sum.onTheWay != c.Missing {
 		t.Errorf("missing %d + on the way %d; the missing view has %d rows, the counts say %d", sum.missing, sum.onTheWay, len(miss), c.Missing)
 	}
-	// the counts' unaired are every target not aired; upcoming leaves out the held ones
-	var heldUnaired int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM acquisition_targets a WHERE a.state = 'held' AND NOT `+airedSQL).Scan(&heldUnaired); err != nil {
-		t.Fatal(err)
-	}
-	if sum.onTheWay != c.InFlight || sum.failed != c.Failed || sum.held != c.Held || sum.upcoming != c.Unaired-heldUnaired || heldUnaired != 1 {
-		t.Errorf("sums %+v; counts %+v; held and not aired %d", sum, c, heldUnaired)
+	// the counts' unaired are every target not aired; upcoming leaves out,
+	// counted by hand, the held ones (Glass Valley S3E3, Amber Reach S1E5),
+	// the one gone from TMDB (Amber Reach S1E3) and the one not monitored
+	// (Amber Reach S1E7)
+	const heldUnaired, goneUnaired, unmonitoredUnaired = 2, 1, 1
+	if sum.onTheWay != c.InFlight || sum.failed != c.Failed || sum.held != c.Held ||
+		sum.upcoming != c.Unaired-heldUnaired-goneUnaired-unmonitoredUnaired {
+		t.Errorf("sums %+v; counts %+v", sum, c)
 	}
 	if len(rows) != c.Titles || sum.series != c.Series || sum.movies != c.Movies || sum.unknown != c.HoldingsUnknown {
 		t.Errorf("titles %d (%d series, %d movies, %d unknown); counts %+v", len(rows), sum.series, sum.movies, sum.unknown, c)
