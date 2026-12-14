@@ -119,6 +119,10 @@ func TestACountOfZeroIsShown(t *testing.T) {
 	if f.Episodes == nil || *f.Episodes != 0 || f.HeldEpisodes == nil || *f.HeldEpisodes != 0 {
 		t.Errorf("0 episodes read: %s", factsJSON(f))
 	}
+	f = requestFacts(series(store.Progress{Episodes: 6, Held: 9, EpisodesRead: true}), nil, now, nil, nil, false, factTextMax)
+	if f.HeldEpisodes == nil || *f.HeldEpisodes != 6 {
+		t.Errorf("more held than asked for: %s", factsJSON(f))
+	}
 	if f = requestFacts(series(store.Progress{}), nil, now, nil, nil, false, factTextMax); f.Episodes != nil || f.HeldEpisodes != nil {
 		t.Errorf("episodes never read have a count: %s", factsJSON(f))
 	}
@@ -242,13 +246,20 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 	// The title's page: the progress under its status, and no fact repeating
 	// its numbers.
 	tm := newFakeTMDB()
-	tm.movies[45745] = map[string]any{"id": 45745, "title": "Sintel", "status": "Released", "release_date": "2010-09-30"}
+	tm.movies[45745] = map[string]any{"id": 45745, "title": "Sintel", "status": "Released", "release_date": "2010-09-30",
+		"genres": []any{map[string]any{"id": 1, "name": "Drama · Comedy"}}}
 	r.svc.tm = tm.client(t)
 	page, err := r.svc.AppsTitleDetail(ctx, "movie", 45745, admin)
 	if err != nil || page.Progress == nil || !reflect.DeepEqual(*page.Progress, want) || page.Downloaded != "" || page.Speed != "" {
 		t.Errorf("the title's page: %v, progress %s, facts %s", err, progressJSON(page.Progress), factsJSON(page.RequestFacts))
 	}
+	if len(page.Genres) != 1 || page.Genres[0] != "Drama - Comedy" {
+		t.Errorf("the page's genres hold a middle dot: %q", page.Genres)
+	}
 	lib, err := r.svc.AppsLibrary(ctx, "movie", 45745, admin)
+	if len(lib.Genres) != 1 || lib.Genres[0] != "Drama - Comedy" {
+		t.Errorf("the section's genres hold a middle dot: %q", lib.Genres)
+	}
 	if err != nil || lib.Downloaded != "62 %" || lib.Amount != "1.4 of 2.2 GB" || lib.Speed != "12 MB/s" || lib.TimeLeft != "4 min" {
 		t.Errorf("this title's section: %s %v", factsJSON(lib.RequestFacts), err)
 	}
