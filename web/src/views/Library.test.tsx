@@ -33,7 +33,15 @@ const ROWS: TitleRow[] = [
 const table = (rows = ROWS) =>
   renderToStaticMarkup(<DataTable columns={LIBRARY_COLUMNS} rows={rows} rowKey={(r) => r.titleId} aria-label="titles" />)
 
-const text = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').trim()
+/** A cell's text: the markup's text nodes, its tags left out until none is left. */
+function text(markup: string): string {
+  let s = markup
+  for (let before = ''; before !== s; ) {
+    before = s
+    s = s.replace(/<[^>]*>/g, '')
+  }
+  return s.replace(/&#x27;/g, "'").replace(/&amp;/g, '&').trim()
+}
 /** Each row's cells, as text. */
 const cellsOf = (html: string) =>
   html
