@@ -1,0 +1,123 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { DataTable } from '@nalet/design-system'
+import type { TitleRow } from '../lib/api'
+import { STATUS_IDS } from '../lib/library'
+import { titleStatusWords, words } from '../lib/words'
+import { routeFromHash } from '../Console'
+import { LIBRARY_COLUMNS, TITLE_STATES } from './Library'
+
+// the table warns that its layout effects do nothing on a server
+let quiet: ReturnType<typeof vi.spyOn>
+beforeAll(() => {
+  quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+})
+afterAll(() => quiet.mockRestore())
+
+function title(name: string, more: Partial<TitleRow> = {}): TitleRow {
+  return {
+    titleId: name, kind: 'series', tmdbId: 901, tvdbId: 0, title: name, year: 2019, runs: 'running', monitored: true, followed: false,
+    episodes: 24, held: 18, missing: 3, onTheWay: 1, upcoming: 2, failed: 1, holdingsKnown: true, holdingsAt: '2026-12-01T10:00:00Z',
+    holdingsError: '', nextAirAt: '2027-01-05T20:00:00Z', seasonsMissing: [2, 3], status: 'failed', ...more,
+  }
+}
+
+const ROWS: TitleRow[] = [
+  title('The Quiet Harbour'),
+  title('Down East', { kind: 'movie', episodes: 1, held: 1, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null, seasonsMissing: [], status: 'complete', runs: '' }),
+  title('North Quay', { tmdbId: 0, year: 0, episodes: 0, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null, seasonsMissing: [], status: 'notRead' }),
+  ...STATUS_IDS.map((status, i) => title(`Signal Ridge ${i + 1}`, { status, holdingsKnown: status !== 'unknown', holdingsError: status === 'unknown' ? 'the catalog holds a title of this name without an identity' : '' })),
+]
+
+/** The table's markup, drawn as a wide screen gets it: every column beside the title. */
+const table = (rows = ROWS) =>
+  renderToStaticMarkup(<DataTable columns={LIBRARY_COLUMNS} rows={rows} rowKey={(r) => r.titleId} aria-label="titles" />)
+
+const text = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').trim()
+/** Each row's cells, as text. */
+const cellsOf = (html: string) =>
+  html
+    .split('<tbody')[1]
+    .split('</tr>')
+    .filter((r) => r.includes('<td') || r.includes('<th'))
+    .map((r) => [...r.matchAll(/<(td|th)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => text(m[2])))
+/** The headers, as text; a header on two lines as one. */
+const headersOf = (html: string) =>
+  [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1].replace(/<br\/?>/g, ' ')))
+
+describe('the library table', () => {
+  test('has these columns, in this order', () => {
+    expect(LIBRARY_COLUMNS.map((c) => c.id)).toEqual([
+      'title', 'year', 'kind', 'episodes', 'held', 'missing', 'onTheWay', 'upcoming', 'seasonsMissing', 'nextAir', 'status',
+    ])
+    expect(headersOf(table())).toEqual([
+      'title', 'year', 'kind', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'seasons missing', 'next air date', 'status',
+    ])
+  })
+
+  test('sorts by title, year, missing and next air date, and by nothing else', () => {
+    expect(LIBRARY_COLUMNS.filter((c) => c.compare || c.sortValue).map((c) => c.id)).toEqual(['title', 'year', 'missing', 'nextAir'])
+  })
+
+  test('keeps status beside the title on a narrow screen, and moves the rest under it', () => {
+    expect(LIBRARY_COLUMNS.filter((c) => c.importance === 'high').map((c) => c.id)).toEqual(['title', 'status'])
+    expect(LIBRARY_COLUMNS.filter((c) => c.importance === undefined)).toEqual([])
+  })
+
+  test('one fact per cell, and no sentence in any', () => {
+    const rows = cellsOf(table())
+    expect(rows).toHaveLength(ROWS.length)
+    const statusWords: string[] = Object.values(titleStatusWords)
+    for (const cells of rows) {
+      expect(cells).toHaveLength(LIBRARY_COLUMNS.length)
+      const [name, year, kind, episodes, held, missing, onTheWay, upcoming, seasons, next, status] = cells
+      expect(name).not.toBe('')
+      expect(year).toMatch(/^(\d{4}|—0)$/)
+      expect(['series', 'movie']).toContain(kind)
+      for (const n of [episodes, held, missing, onTheWay, upcoming]) expect(n).toMatch(/^(\d[\d,]*|—0)$/)
+      expect(seasons).toMatch(/^(\d+(, \d+)*)?$/)
+      expect(next).toMatch(/^(\d{1,2} [a-z]{3} \d{4})?$/i)
+      // a status is one value of the list, said once (warnings and errors are named for a screen reader before it)
+      expect(statusWords.map((w) => [w, `warning: ${w}`, `error: ${w}`]).flat()).toContain(status)
+      for (const c of cells) {
+        expect(c).not.toMatch(/[.·;]\s*$|·/)
+        expect(c.split(/\s+/).length).toBeLessThanOrEqual(4)
+      }
+    }
+  })
+
+  test('shows a zero as the empty mark, read as 0, and a count as a number', () => {
+    const [harbour, east] = cellsOf(table())
+    expect(harbour.slice(3, 8)).toEqual(['24', '18', '3', '1', '2'])
+    expect(east.slice(3, 8)).toEqual(['1', '1', '—0', '—0', '—0'])
+    expect(harbour[8]).toBe('2, 3')
+    expect(east[8]).toBe('')
+  })
+
+  test('links a title to its page, and names one without a TMDB id plainly', () => {
+    const html = table()
+    expect(html).toContain('href="#/discover/tv/901"')
+    expect(html).toMatch(/<a href="#\/discover\/tv\/901">The Quiet Harbour<\/a>/)
+    expect(html).not.toMatch(/<a[^>]*>North Quay<\/a>/)
+  })
+})
+
+describe('the statuses', () => {
+  test('every id the server gives has its words, from the one place for them', () => {
+    for (const id of STATUS_IDS) expect(TITLE_STATES[id].text).toBe(titleStatusWords[id])
+    expect(Object.keys(TITLE_STATES).sort()).toEqual([...STATUS_IDS].sort())
+    expect(Object.values(titleStatusWords)).toEqual(['not monitored', 'not read', 'unknown', 'failed', 'missing', 'on the way', 'upcoming', 'complete'])
+  })
+})
+
+describe('the console', () => {
+  test('opens the library at #/library, and at #/series, the series view\'s address', () => {
+    expect(routeFromHash('#/library')).toEqual({ view: 'library' })
+    expect(routeFromHash('#/library?tab=movies&sort=missing')).toEqual({ view: 'library' })
+    expect(routeFromHash('#/series')).toEqual({ view: 'library' })
+    expect(routeFromHash('#/series?q=quay')).toEqual({ view: 'library' })
+  })
+  test('calls the view library in its navigation', () => {
+    expect(words.library.title).toBe('library')
+  })
+})

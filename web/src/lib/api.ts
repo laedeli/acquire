@@ -822,6 +822,8 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
       call<MissingAnswer>('missing?limit=' + limit).then((r) => ({ ...r, missing: r.missing ?? [] })),
     counts: () => call<Counts>('counts'),
     series: () => call<{ series: SeriesRow[] }>('series').then((r) => r.series ?? []),
+    /** Every tracked title, movies and series: the library view's rows. */
+    titles: () => call<{ titles: TitleRow[] }>('titles').then((r) => r.titles ?? []),
     // Grabs bound to targets (admin): queued per episode or for a selection,
     // and a pick among one target's typed search results.
     grabTargets: (targetIds: string[]) =>
@@ -944,6 +946,45 @@ export type SeriesRow = {
   holdingsError?: string
   /** A request follows the series: what TMDB announces becomes its episodes. */
   followed?: boolean
+}
+
+/** A title's one status, the first that holds, in this order. */
+export type LibraryStatus = 'notMonitored' | 'notRead' | 'unknown' | 'failed' | 'missing' | 'onTheWay' | 'upcoming' | 'complete'
+
+/**
+ * TitleRow is one tracked title, a movie or a series, as the library view
+ * lists it (GET /api/titles): one fact per field. The counts are disjoint:
+ * missing (aired, not held, wanted or failed), on the way (a grab under way)
+ * and upcoming (not aired); failed is the part of missing whose last grab
+ * failed.
+ */
+export type TitleRow = {
+  titleId: string
+  kind: 'series' | 'movie'
+  tmdbId: number
+  tvdbId: number
+  title: string
+  year: number
+  /** Of a series, as its status says; "" for a movie or where it says neither. */
+  runs: 'running' | 'ended' | ''
+  monitored: boolean
+  /** A request follows the title. */
+  followed: boolean
+  /** Its targets; 1 for a movie. */
+  episodes: number
+  held: number
+  missing: number
+  onTheWay: number
+  upcoming: number
+  failed: number
+  holdingsKnown: boolean
+  holdingsAt: string | null
+  holdingsError: string
+  /** The earliest air moment of what has not aired; null for none. */
+  nextAirAt: string | null
+  /** The numbers of the seasons with something missing, ascending. */
+  seasonsMissing: number[]
+  status: LibraryStatus
 }
 
 export type Counts = {

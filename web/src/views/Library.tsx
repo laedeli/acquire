@@ -1,0 +1,350 @@
+// Library: every title acquire tracks, movies and series, as a worklist built
+// like the missing view: tabs with the totals, a search by title, year or
+// TMDB id, three facets, a sort, and a table that grows a hundred rows at a
+// time. One fact per column; a title's status is one value from a short list,
+// which the server decides (GET /api/titles), so every client shows the same.
+//
+// The tab, the search, the facets and the sort are kept in the address
+// (lib/library.ts), so a filtered list can be linked and survives a reload.
+// About 2,500 rows on a real installation: they are read in one call and
+// filtered and sorted in memory.
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  Banner,
+  Button,
+  DataTable,
+  DateCell,
+  EmptyState,
+  FilterBar,
+  IdentifierCell,
+  StatusCell,
+  Worklist,
+  defineStates,
+  formatCount,
+  type DataTableColumn,
+  type DataTableSort,
+  type FilterTab,
+} from '@nalet/design-system'
+import type { Api, LibraryStatus, TitleRow } from '../lib/api'
+import {
+  DEFAULT_QUERY,
+  SORTS,
+  SORT_DIR,
+  STATUS_IDS,
+  filterTitles,
+  libraryAddress,
+  seasonsText,
+  sortTitles,
+  tabCounts,
+  titleHref,
+  type LibraryQuery,
+  type LibrarySort,
+  type LibraryTab,
+} from '../lib/library'
+import { titleStatusWords, words } from '../lib/words'
+
+const PAGE = 100
+const W = words.library
+
+/** A title's status as the design system's Status shows it: its state and its words. */
+export const TITLE_STATES = defineStates<LibraryStatus>({
+  notMonitored: { state: 'neutral', text: titleStatusWords.notMonitored },
+  notRead: { state: 'neutral', text: titleStatusWords.notRead },
+  unknown: { state: 'warning', text: titleStatusWords.unknown },
+  failed: { state: 'error', text: titleStatusWords.failed },
+  missing: { state: 'warning', text: titleStatusWords.missing },
+  onTheWay: { state: 'information', text: titleStatusWords.onTheWay },
+  upcoming: { state: 'neutral', text: titleStatusWords.upcoming },
+  complete: { state: 'success', text: titleStatusWords.complete },
+})
+
+/** A count; a zero shows as the table's empty mark, and is read as 0. */
+function Count({ n }: { n: number }) {
+  if (n) return <>{formatCount(n)}</>
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="acq__sr">{W.zero}</span>
+    </>
+  )
+}
+
+/** The title, a link to where its row leads where it leads anywhere. */
+function TitleName({ row }: { row: TitleRow }) {
+  const href = titleHref(row)
+  return <IdentifierCell title={href ? <a href={href}>{row.title}</a> : row.title} />
+}
+
+/**
+ * A header of more than one word on two lines, so eleven columns fit beside
+ * the list of views: the table's headers do not wrap, and it pops columns in
+ * under the title only at 720 pixels of its own width and below. A popped-in
+ * value takes the header's words on one line (popinLabel).
+ */
+function stacked(text: string): { header: ReactNode; popinLabel: string } {
+  const words = text.split(' ')
+  if (words.length < 2) return { header: text, popinLabel: text }
+  const half = Math.ceil(words.length / 2)
+  return {
+    header: (
+      <>
+        {words.slice(0, half).join(' ')}
+        <br />
+        {words.slice(half).join(' ')}
+      </>
+    ),
+    popinLabel: text,
+  }
+}
+
+/**
+ * The sortable columns' comparator: the rows arrive in the order asked for
+ * (sortTitles), and the table's stable sort keeps it. With manualSort the
+ * table would offer every column's header as a sort, not these four.
+ */
+const inGivenOrder = () => 0
+
+const count = (id: string, header: string, value: (r: TitleRow) => number, importance: 'high' | 'medium' | 'low'): DataTableColumn<TitleRow> => ({
+  id,
+  ...stacked(header),
+  align: 'right',
+  importance,
+  cell: (r) => <Count n={value(r)} />,
+})
+
+/**
+ * The library's columns, in their order. The table moves them under the
+ * title by its own width: at 720 pixels and below the year, the kind, the
+ * episodes, the held, the seasons missing and the next air date; at 480 and
+ * below missing, on the way and upcoming too. Status stays beside the title.
+ */
+export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
+  { id: 'title', header: W.columns.title, cell: (r) => <TitleName row={r} />, compare: inGivenOrder, importance: 'high' },
+  {
+    id: 'year',
+    header: W.columns.year,
+    align: 'right',
+    importance: 'low',
+    cell: (r) => (r.year > 0 ? String(r.year) : <Count n={0} />),
+    compare: inGivenOrder,
+  },
+  { id: 'kind', header: W.columns.kind, importance: 'low', cell: (r) => W.kind[r.kind] },
+  count('episodes', W.columns.episodes, (r) => r.episodes, 'low'),
+  count('held', W.columns.held, (r) => r.held, 'low'),
+  { ...count('missing', W.columns.missing, (r) => r.missing, 'medium'), compare: inGivenOrder, firstSortDirection: 'descending' },
+  count('onTheWay', W.columns.onTheWay, (r) => r.onTheWay, 'medium'),
+  count('upcoming', W.columns.upcoming, (r) => r.upcoming, 'medium'),
+  { id: 'seasonsMissing', ...stacked(W.columns.seasonsMissing), importance: 'low', cell: seasonsText },
+  {
+    id: 'nextAir',
+    ...stacked(W.columns.nextAirDate),
+    importance: 'low',
+    cell: (r) => (r.nextAirAt ? <DateCell value={r.nextAirAt} relative={false} /> : ''),
+    compare: inGivenOrder,
+  },
+  { id: 'status', header: W.columns.status, importance: 'high', cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
+]
+
+export function Library({
+  api,
+  tick,
+  start = DEFAULT_QUERY,
+  onAddress,
+}: {
+  api: Api
+  tick: number
+  /** The state the address names when the view opens. */
+  start?: LibraryQuery
+  /** The state changed: its address, to put in place of the current one. */
+  onAddress?: (address: string) => void
+}) {
+  const [rows, setRows] = useState<TitleRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [s, setS] = useState<LibraryQuery>(start)
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await api.titles())
+      setLoadError('')
+    } catch (e) {
+      setLoadError(String((e as Error).message || e))
+    } finally {
+      setLoading(false)
+    }
+  }, [api])
+
+  useEffect(() => {
+    void load()
+    const t = setInterval(() => void load(), 60000)
+    return () => clearInterval(t)
+  }, [load, tick])
+
+  const set = (next: Partial<LibraryQuery>) => setS((prev) => ({ ...prev, ...next }))
+  const address = libraryAddress(s)
+  useEffect(() => {
+    onAddress?.(address)
+  }, [address, onAddress])
+
+  const totals = useMemo(() => tabCounts(rows), [rows])
+  const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
+  const inTabTotal = totals[s.tab]
+  const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
+  const clearFilters = () => set({ q: '', status: '', runs: '', request: '', sort: DEFAULT_QUERY.sort, dir: DEFAULT_QUERY.dir })
+
+  // no totals until the list has loaded: "0" after a failed load would be a lie.
+  const known = rows.length > 0 || (!loading && !loadError)
+  const tabs: FilterTab[] = (['all', 'series', 'movies'] as const).map((id) => ({
+    id,
+    label: W.tabs[id],
+    count: known ? totals[id] : undefined,
+  }))
+
+  const sort: DataTableSort = { columnId: s.sort, direction: s.dir }
+  const onSortChange = (next: DataTableSort) => {
+    const id = next.columnId as LibrarySort
+    if (SORTS.includes(id)) set({ sort: id, dir: next.direction })
+  }
+
+  let body: ReactNode
+  if (loading && !rows.length && !loadError) {
+    body = (
+      <DataTable<TitleRow>
+        aria-label={W.tableLabel}
+        columns={LIBRARY_COLUMNS}
+        rows={[]}
+        rowKey={(r) => r.titleId}
+        loading
+        dense
+        // the table drawn here is the one the rows fill: it starts with the page it grows by
+        growing={PAGE}
+        empty={<p className="acq__note">{W.loading}</p>}
+      />
+    )
+  } else if (!rows.length && loadError) {
+    body = (
+      <EmptyState
+        illustration="error"
+        title={W.loadFailed}
+        description={W.loadFailedLine}
+        headingLevel={3}
+        actions={
+          <>
+            <Button onClick={() => void load()}>{W.tryAgain}</Button>
+            <details className="acq__details">
+              <summary>{W.details}</summary>
+              <span className="acq__sub">{loadError}</span>
+            </details>
+          </>
+        }
+      />
+    )
+  } else if (!rows.length) {
+    body = <EmptyState illustration="empty" title={W.empty} description={W.emptyLine} headingLevel={3} />
+  } else if (!shown.length) {
+    body = (
+      <EmptyState
+        illustration="search"
+        title={W.noMatch}
+        description={W.noMatchLine}
+        headingLevel={3}
+        actions={<Button onClick={clearFilters}>{W.clearFilters}</Button>}
+      />
+    )
+  } else {
+    body = (
+      <DataTable<TitleRow>
+        aria-label={W.tableLabel}
+        columns={LIBRARY_COLUMNS}
+        rows={shown}
+        rowKey={(r) => r.titleId}
+        rowLabel={(r) => r.title}
+        sort={sort}
+        onSortChange={onSortChange}
+        dense
+        growing={PAGE}
+        growingResetKey={address}
+      />
+    )
+  }
+
+  const any = { value: '', label: W.facets.any }
+  return (
+    <div className="acq__view">
+      <Worklist
+        title={W.title}
+        headingLevel={2}
+        tabs={tabs}
+        activeTab={s.tab}
+        onTabChange={(id) => set({ tab: id as LibraryTab })}
+        tabsLabel={W.tabsLabel}
+        messages={
+          loadError && rows.length ? (
+            <Banner
+              state="warning"
+              details={loadError}
+              actions={
+                <Button size="sm" variant="ghost" onClick={() => void load()}>
+                  {W.tryAgain}
+                </Button>
+              }
+            >
+              {W.refreshFailed}
+            </Banner>
+          ) : undefined
+        }
+        filterBar={
+          rows.length > 0 ? (
+            <FilterBar
+              search={{ value: s.q, onChange: (q) => set({ q }), placeholder: W.search.placeholder, label: W.search.label }}
+              filters={[
+                {
+                  type: 'select',
+                  id: 'status',
+                  label: W.facets.status,
+                  value: s.status,
+                  onChange: (v) => set({ status: v as LibraryQuery['status'] }),
+                  options: [any, ...STATUS_IDS.map((id) => ({ value: id, label: titleStatusWords[id] }))],
+                },
+                {
+                  type: 'select',
+                  id: 'runs',
+                  label: W.facets.runs,
+                  value: s.runs,
+                  onChange: (v) => set({ runs: v as LibraryQuery['runs'] }),
+                  options: [any, { value: 'running', label: W.runs.running }, { value: 'ended', label: W.runs.ended }],
+                },
+                {
+                  type: 'select',
+                  id: 'request',
+                  label: W.facets.request,
+                  value: s.request,
+                  onChange: (v) => set({ request: v as LibraryQuery['request'] }),
+                  options: [any, { value: 'followed', label: W.request.followed }, { value: 'none', label: W.request.none }],
+                },
+                {
+                  // the sort, also where its column is not shown (a narrow screen)
+                  type: 'select',
+                  id: 'sort',
+                  label: W.sort.label,
+                  value: s.sort,
+                  emptyValue: DEFAULT_QUERY.sort,
+                  onChange: (v) => set({ sort: v as LibrarySort, dir: SORT_DIR[v as LibrarySort] }),
+                  options: SORTS.map((id) => ({ value: id, label: W.sort[id] })),
+                },
+              ]}
+              resultCount={
+                filtersActive
+                  ? W.resultCount.replace('{shown}', formatCount(shown.length)).replace('{total}', formatCount(inTabTotal))
+                  : undefined
+              }
+              onClearAll={clearFilters}
+            />
+          ) : undefined
+        }
+      >
+        {body}
+      </Worklist>
+    </div>
+  )
+}

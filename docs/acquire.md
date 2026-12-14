@@ -573,7 +573,7 @@ a copy of the catalog:
   or the catalog cannot answer — its targets are **holdings unknown**: not
   missing, not swept, and never grabbed automatically, because nothing says
   they are not on disk. The missing view says how many titles that leaves out
-  and why; the series view marks each one. So is a target a follow or a read
+  and why; the library view marks each one *unknown*. So is a target a follow or a read
   of TMDB added since its title's holdings were last learned, until the
   reconcile that addition asks for: the library may hold that episode
   already.
@@ -1465,6 +1465,7 @@ authenticated. Clients read it with **fetch-streaming** rather than
 |---|---|---|---|
 | `GET` | `/api/missing?limit=` | any signed-in | the backlog: aired, monitored targets the library does not hold, listed by TMDB, of holdings acquire knows, each with its state, detail and last search `{missing, holdings: {known, unknown, reason, lastAt}, autoGrab, autoGrabNew, newWithinDays, airDelayHours, airTimes, airDelayAfterAirstampMinutes}` — the last six what is grabbed on its own, and when |
 | `GET` | `/api/series` | any signed-in | every tracked series with episodes, held, missing, on their way, unaired, whether its holdings are known, and whether a request follows it (`followed`) |
+| `GET` | `/api/titles` | any signed-in | every tracked title, movies and series, in one list ordered by sort title `{titles}`; a row each: `titleId`, `kind` (`series`, `movie`), `tmdbId`, `tvdbId`, `title`, `year`, `runs` (`running`, `ended`; `""` for a movie, or where the title's status says neither), `monitored`, `followed`, `episodes` (1 for a movie), `held`, `missing` (aired, not held, wanted or failed), `onTheWay` (a grab under way), `upcoming` (not held, listed, not aired), `failed` (the part of `missing` whose last grab failed), `holdingsKnown`, `holdingsAt`, `holdingsError`, `nextAirAt` (the earliest air moment of what has not aired, or `null`), `seasonsMissing` (the numbers of the seasons with something missing), `status` — the first that holds of `notMonitored`, `notRead` (no targets yet), `unknown` (holdings not known), `failed`, `missing`, `onTheWay`, `upcoming`, else `complete`. `missing` and `onTheWay` of a title are its rows in `/api/missing` |
 | `GET` | `/api/counts` | any signed-in | the headline numbers, with the titles and targets of unknown holdings |
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
 | `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
@@ -1535,7 +1536,7 @@ page has one tile for the app, which opens the console on its first view,
 
 The views are listed down the side, in the design system's side navigation
 and app layout, in three groups: **work** — requests, downloads, missing,
-series, subtitles —, **find** — search, discover — and **setup** — search
+library, subtitles —, **find** — search, discover — and **setup** — search
 sources, clients, settings. Setup is an admin's: for anyone else the group is
 left out, and a setup address opens the first view in its place. Requests and
 downloads carry a number: how many requests there are, and how many downloads
@@ -1611,9 +1612,22 @@ The views, in the navigation's groups.
   target's typed search, a season pack among them — and **grab now**), **grab
   all** per group, and **grab N selected** for the rows ticked; a toast says
   how many were queued and how many skipped.
-- **series** — every tracked series: held of its episodes, missing and on
-  their way, or *holdings unknown* until the catalog has said what it holds;
-  a series a request follows is marked *requested*.
+- **library** — every tracked title, movies and series, as a worklist, at
+  `#/library`; `#/series` opens it on its series tab. Tabs with their totals:
+  *all*, *series*, *movies*. A search by title, year or TMDB id; facets
+  **status**, **runs** (running, ended) and **request** (followed, not
+  followed); a sort by title (the default), year, missing (the most first) or
+  next air date. The tab, the search, the facets and the sort are in the
+  address (`#/library?tab=series&status=missing&sort=missing`), so a filtered
+  list can be linked and comes back on a reload. One fact per column:
+  **title**, **year**, **kind**, **episodes**, **held**, **missing**, **on the
+  way**, **upcoming**, **seasons missing** (their numbers: `2, 3`), **next air
+  date** and **status**, one of *not monitored*, *not read*, *unknown*,
+  *failed*, *missing*, *on the way*, *upcoming* and *complete* — the first
+  that holds, as the server says it. A zero is the table's empty mark. The
+  title leads to discover's page of it. On a narrow screen the status stays
+  beside the title and the other columns move under it. The list is read in
+  one call and shown a hundred rows at a time.
 - **subtitles** — subtitles from OpenSubtitles.com in the configured
   languages, a worklist that opens on what needs you: tabs with counts (*needs attention*, *not
   found*, *waiting*, *on its way*, *with subtitles*), a language facet, rows grouped
@@ -1703,7 +1717,10 @@ and a plain section around the console, none of them with a height. Every
 view opens on invented data, answered where the console fetches it. A grab
 and a find are queued in that data and saved settings answer what was sent;
 any other write is accepted and changes nothing, and the live stream stays
-silent. A view opens by its address (`/shell.html#/missing`); discover's
+silent. A view opens by its address (`/shell.html#/missing`); the library
+on 2,500 invented titles of every status (`#/library`, with its tab, facets
+and sort in the address; `?library=statuses` three series and three movies
+of each status, `empty` none, `error` a failed read); discover's
 results by their search (`#/discover?q=quiet`), each card opening an invented
 title's page — `#/discover/movie/1020` a movie, `#/discover/tv/1022` a series
 acquire follows, handed over for someone by an admin script,

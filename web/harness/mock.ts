@@ -14,6 +14,8 @@ import {
   type RequestSettings,
   type SearchSettings,
   type SeriesRow,
+  type TitleRow,
+  type LibraryStatus,
   type SubtitleCandidate,
   type SubtitleItem,
   type SubtitleKey,
@@ -158,6 +160,92 @@ export function makeBacklog(seed = 21) {
   return { rows, seriesRows: [...seriesRows, ...unknown.slice(0, 92)], unknown, unknownMovies: 13 }
 }
 
+export type LibraryScenario = 'library' | 'statuses' | 'empty' | 'error'
+
+const ROMAN = ['', ' II', ' III', ' IV', ' V', ' VI', ' VII']
+
+/**
+ * A made-up library for the library view: 2,500 tracked titles, about 400
+ * series and 2,100 movies, of every status, each row's counts as the server
+ * gives them (disjoint, failed a part of missing). Ordered as the server
+ * orders them, by sort title: a leading "The" does not count.
+ */
+export function makeLibrary(seed = 45): TitleRow[] {
+  const r = rng(seed)
+  // how often each status comes up, in hundredths
+  const weights: [LibraryStatus, number][] = [
+    ['complete', 58], ['missing', 10], ['failed', 3], ['onTheWay', 4], ['upcoming', 8], ['unknown', 8], ['notRead', 3], ['notMonitored', 6],
+  ]
+  const pickStatus = (): LibraryStatus => {
+    let x = r() * 100
+    for (const [s, w] of weights) if ((x -= w) < 0) return s
+    return 'complete'
+  }
+  const out: TitleRow[] = []
+  for (let i = 0; i < 2500; i++) {
+    const series = i % 25 < 4
+    const name = `${i % 3 === 0 ? 'The ' : ''}${ADJ[i % ADJ.length]} ${NOUN[Math.floor(i / ADJ.length) % NOUN.length]}${ROMAN[Math.floor(i / 400)]}`
+    const status = pickStatus()
+    const seasons = series ? 1 + Math.floor(r() * 6) : 0
+    const episodes = status === 'notRead' ? 0 : series ? seasons * (6 + Math.floor(r() * 8)) : 1
+    const row: TitleRow = {
+      titleId: uuid(r), kind: series ? 'series' : 'movie', tmdbId: 10_000 + i, tvdbId: series ? 70_000 + i : 0, title: name,
+      year: 1985 + Math.floor(r() * 41), runs: series ? (['running', 'ended', 'ended', ''] as const)[i % 4] : '',
+      monitored: status !== 'notMonitored', followed: i % 7 === 0, episodes, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0,
+      holdingsKnown: status !== 'unknown' && status !== 'notRead', holdingsAt: status === 'unknown' || status === 'notRead' ? null : iso(NOW - (1 + (i % 20)) * 3600_000),
+      holdingsError: status === 'unknown' ? 'the catalog holds a title of this name without an identity' : '',
+      nextAirAt: null, seasonsMissing: [], status,
+    }
+    const some = (most: number) => Math.max(1, Math.min(most, 1 + Math.floor(r() * (series ? 6 : 1))))
+    const missingIn = () => {
+      const s = new Set<number>()
+      const n = some(seasons)
+      while (s.size < n) s.add(1 + Math.floor(r() * seasons))
+      return [...s].sort((a, b) => a - b)
+    }
+    switch (status) {
+      case 'failed':
+        row.missing = some(episodes)
+        row.failed = Math.max(1, Math.floor(row.missing / 2))
+        row.seasonsMissing = series ? missingIn() : []
+        break
+      case 'missing':
+        row.missing = some(episodes)
+        row.seasonsMissing = series ? missingIn() : []
+        break
+      case 'onTheWay':
+        row.onTheWay = some(episodes)
+        break
+      case 'upcoming':
+        row.upcoming = series ? some(episodes) : 1
+        break
+    }
+    // a series that runs has its next episodes ahead, whatever else holds
+    if (series && row.runs === 'running' && status !== 'notRead' && (status === 'upcoming' || r() < 0.5)) row.upcoming ||= 1 + Math.floor(r() * 4)
+    if (status === 'upcoming' && !series) row.upcoming = 1
+    row.upcoming = Math.min(row.upcoming, Math.max(0, episodes - row.missing - row.onTheWay))
+    if (status === 'upcoming' && row.upcoming === 0) row.upcoming = 1
+    if (row.upcoming) row.nextAirAt = iso(NOW + (1 + Math.floor(r() * 60)) * DAY + (series ? 20 : 0) * 3600_000)
+    row.held = status === 'notMonitored' || status === 'unknown' ? Math.floor(episodes / 2) : Math.max(0, episodes - row.missing - row.onTheWay - row.upcoming)
+    if (status === 'notMonitored' || status === 'unknown') row.upcoming = 0
+    if (!row.upcoming) row.nextAirAt = null
+    out.push(row)
+  }
+  const key = (t: TitleRow) => t.title.replace(/^The /, '').toLowerCase()
+  return out.sort((a, b) => key(a).localeCompare(key(b)) || a.title.localeCompare(b.title))
+}
+
+/** A few dozen titles of the made-up library, three series and three movies of every status, in its order: for pictures of every status at once. */
+export function makeLibraryStatuses(): TitleRow[] {
+  const seen = new Map<string, number>()
+  return makeLibrary().filter((t) => {
+    const key = `${t.status}:${t.kind}`
+    const n = seen.get(key) ?? 0
+    seen.set(key, n + 1)
+    return n < 3
+  })
+}
+
 /** A console Api whose reads answer from the made-up backlog; writes resolve after a short pause. */
 export function mockApi(scenario: Scenario): Api {
   const data = makeBacklog()
@@ -200,6 +288,7 @@ export function mockApi(scenario: Scenario): Api {
       }
       return pause(c, 80)
     },
+    titles: async () => pause(makeLibrary(), 200),
     // what the series view lists: 120 known series and 92 of the unknown titles (the other 13 are movies).
     series: async () =>
       pause(

@@ -21,7 +21,7 @@ import type {
   SubtitleStatus,
   Wanted,
 } from '../src/lib/api'
-import { makeBacklog, mockSubtitlesApi, type SubtitleScenario } from './mock'
+import { makeBacklog, makeLibrary, makeLibraryStatuses, mockSubtitlesApi, type LibraryScenario, type SubtitleScenario } from './mock'
 import { discoverHits, titlePage } from './titles'
 
 /** The realm role the stub's config names as the admin's. */
@@ -241,6 +241,8 @@ export type StubOptions = {
   subtitles?: SubtitleScenario
   /** Whether the signed-in person is an admin, whose request is approved at once. */
   admin?: boolean
+  /** The library view's titles (mock.ts): 2,500 of every status, six of each status (statuses), none, or an error (HTTP 502). */
+  library?: LibraryScenario
 }
 
 /**
@@ -249,6 +251,7 @@ export type StubOptions = {
  */
 export function stubFetch(base: string, options: StubOptions = {}) {
   const api = mockSubtitlesApi(options.subtitles ?? 'library')
+  const library = options.library === 'statuses' ? makeLibraryStatuses() : makeLibrary()
   const real = window.fetch.bind(window)
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
@@ -267,6 +270,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     missing: (q) => api.missing(Number(q.get('limit')) || 500),
     counts: () => api.counts(),
     series: () => api.series().then((series) => ({ series })),
+    titles: () => ({ titles: options.library === 'empty' ? [] : library }),
     'subtitles/overview': (q) => api.subtitleOverview(q.get('language') ?? ''),
     subtitles: (q) => api.subtitles((q.get('tab') ?? '') as SubtitleStatus | '', q.get('language') ?? '').then((items) => ({ items })),
     discover: (q) => discover(q.get('q') ?? ''),
@@ -331,6 +335,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       return write ? json(await write(JSON.parse(String(init?.body ?? '{}')) as never)) : new Response(null, { status: 204 })
     }
     if (path === 'config' && options.config === 'fail') return new Response('upstream connect error', { status: 503 })
+    if (path === 'titles' && options.library === 'error') return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
     // a title's page; ids 404 and 502 answer as a title TMDB does not know, and TMDB not answering
     const title = /^discover\/(movie|tv)\/(\d+)$/.exec(path)
     if (title) {

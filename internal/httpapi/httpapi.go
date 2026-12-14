@@ -266,6 +266,7 @@ func (s *Server) Handler() http.Handler {
 		// 301 to the SPA instead of JSON. A test now asserts every exported
 		// handler is reachable.
 		r.Get("/api/series", s.listSeries)
+		r.Get("/api/titles", s.listTitles)
 		r.Get("/api/calendar", s.calendar)
 		r.Get("/api/missing", s.missing)
 		r.Get("/api/counts", s.counts)
@@ -1119,6 +1120,19 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"series": out})
+}
+
+// listTitles is the library view's list: every tracked title, movies and
+// series, with its counts and its one status, for anyone signed in.
+//
+//	GET /api/titles -> {"titles": [...]}
+func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
+	out, err := s.st.TitlesOverview(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"titles": out})
 }
 
 // calendar answers "what airs when" — a capability nothing in the stack has

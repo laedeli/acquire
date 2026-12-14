@@ -8,6 +8,8 @@
 //   /shell.html?admin=0           someone who is not an admin
 //   /shell.html?config=slow       the role arrives two seconds late (config=fail: never)
 //   /shell.html?subtitles=off     the subtitles view on another library of mock.ts (library|calm|off|unset|error)
+//   /shell.html#/library?tab=series&status=missing   the library view, its tab, facets and sort in the address
+//   /shell.html?library=statuses  the library view with six titles of every status (empty: none; error: it can't be read)
 //   /shell.html?host=height       a shell that gives the app a height (host=area: everything under its top bar)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -23,6 +25,7 @@ stubFetch(base, {
   config: (params.get('config') ?? undefined) as StubOptions['config'],
   subtitles: (params.get('subtitles') ?? undefined) as StubOptions['subtitles'],
   admin: params.get('admin') !== '0',
+  library: (params.get('library') ?? undefined) as StubOptions['library'],
 })
 
 function Shell() {

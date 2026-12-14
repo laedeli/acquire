@@ -6,11 +6,11 @@ import {
   Download as DownloadIcon,
   HardDrive,
   Inbox,
+  Library as LibraryIcon,
   Rss,
   Search as SearchIcon,
   SearchX,
   Settings as SettingsIcon,
-  Tv,
 } from 'lucide-react'
 // The console's styles: the design system's and its own layout. The build
 // emits them as one stylesheet, assets/console.css, which the portal links
@@ -38,7 +38,9 @@ import { Clients } from './views/Clients'
 import { SetupBanner } from './components/SetupBanner'
 import { Missing } from './views/Missing'
 import { Subtitles } from './views/Subtitles'
-import { Series } from './views/Series'
+import { Library } from './views/Library'
+import { parseLibrary } from './lib/library'
+import { words } from './lib/words'
 import { Search } from './views/Search'
 import { Settings } from './views/Settings'
 
@@ -59,7 +61,7 @@ const GROUPS = [
       { id: 'requests', name: 'requests', icon: Inbox },
       { id: 'downloads', name: 'downloads', icon: DownloadIcon },
       { id: 'missing', name: 'missing', icon: SearchX },
-      { id: 'series', name: 'series', icon: Tv },
+      { id: 'library', name: words.library.title, icon: LibraryIcon },
       { id: 'subtitles', name: 'subtitles', icon: Captions },
     ],
   },
@@ -98,9 +100,16 @@ const address = (view: View) => '#/' + view
  */
 type Route = { view: View; title?: TitleRef; from?: Origin | null }
 
+/**
+ * The address the series view had, #/series: the library on its series tab,
+ * whose address takes its place in the history.
+ */
+const OLD_SERIES = 'series'
+
 /** The route the address names; the first view where it names none. */
-function routeFromHash(): Route {
-  const [id, kind, tmdb] = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/')
+export function routeFromHash(hash = window.location.hash): Route {
+  const [id, kind, tmdb] = hash.replace(/^#\/?/, '').split('?')[0].split('/')
+  if (id === OLD_SERIES) return { view: 'library' }
   if (!isView(id)) return { view: FIRST }
   if (id === 'discover' && (kind === 'movie' || kind === 'tv') && /^[1-9]\d{0,9}$/.test(tmdb ?? '')) {
     return { view: id, title: { kind, id: Number(tmdb) }, from: originOf(window.history.state) }
@@ -150,8 +159,14 @@ export function Console({
     setRoute({ view: id })
     if (window.location.hash !== address(id)) window.location.hash = address(id)
   }, [])
+  // An address that arrives from outside the library — a link, back and
+  // forward — opens it anew, as that address says.
+  const [libraryKey, setLibraryKey] = useState(0)
   useEffect(() => {
-    const onHash = () => setRoute(routeFromHash())
+    const onHash = () => {
+      setRoute(routeFromHash())
+      setLibraryKey((n) => n + 1)
+    }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -201,6 +216,14 @@ export function Console({
   // A search ran: the list's address carries it, in place of the entry it had.
   const searched = useCallback((q: string) => {
     const to = listAddress(q)
+    if (window.location.hash !== to) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + to)
+    }
+  }, [])
+  // The library's tab, search, facets or sort changed: its address takes the
+  // place of the entry it had (#/series too), so a reload or a link opens it
+  // as it is.
+  const libraryAddressed = useCallback((to: string) => {
     if (window.location.hash !== to) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + to)
     }
@@ -400,7 +423,9 @@ export function Console({
               />
             )}
             {shown === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
-            {shown === 'series' && <Series api={api} />}
+            {shown === 'library' && (
+              <Library key={libraryKey} api={api} tick={tick} start={parseLibrary(window.location.hash)} onAddress={libraryAddressed} />
+            )}
             {/* its way to settings is an admin's, as the setup group is */}
             {shown === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={admin ? open : undefined} />}
             {shown === 'search' && (

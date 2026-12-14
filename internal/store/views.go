@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -63,6 +64,169 @@ func (s *Store) SeriesOverview(ctx context.Context) ([]SeriesRow, error) {
 			return nil, err
 		}
 		r.HoldingsKnown = r.HoldingsAt != nil
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// TitleRow is one tracked title, a movie or a series, for the library view:
+// one fact per field. The counts mean what TitlePart's mean, so they are
+// disjoint: Missing (aired, wanted or failed), OnTheWay (a grab under way) and
+// Upcoming (not aired) never count the same target; Failed is the part of
+// Missing whose last grab failed.
+type TitleRow struct {
+	TitleID string `json:"titleId"`
+	Kind    string `json:"kind"` // series | movie
+	TMDBID  int64  `json:"tmdbId"`
+	TVDBID  int64  `json:"tvdbId"`
+	Title   string `json:"title"`
+	Year    int    `json:"year"`
+	// Runs is RunsRunning or RunsEnded for a series whose status says so; ""
+	// for a movie, and for a series whose status says neither.
+	Runs      string `json:"runs"`
+	Monitored bool   `json:"monitored"`
+	Followed  bool   `json:"followed"`
+	// Episodes are its targets as SeriesOverview counts them: those TMDB
+	// lists, and the held ones it no longer does. 1 for a movie.
+	Episodes      int        `json:"episodes"`
+	Held          int        `json:"held"`
+	Missing       int        `json:"missing"`
+	OnTheWay      int        `json:"onTheWay"`
+	Upcoming      int        `json:"upcoming"`
+	Failed        int        `json:"failed"`
+	HoldingsKnown bool       `json:"holdingsKnown"`
+	HoldingsAt    *time.Time `json:"holdingsAt"`
+	HoldingsError string     `json:"holdingsError"`
+	// NextAirAt is the earliest air moment of a target that has not aired:
+	// its air time where the schedule source gave one, else its air date.
+	NextAirAt *time.Time `json:"nextAirAt"`
+	// SeasonsMissing are the numbers of the seasons with something missing,
+	// ascending; none for a movie.
+	SeasonsMissing []int `json:"seasonsMissing"`
+	// Status is one of the TitleStatus values (LibraryStatus).
+	Status string `json:"status"`
+
+	// targets counts every target of the title, gone from TMDB or not.
+	targets int
+}
+
+// The values of TitleRow.Runs.
+const (
+	RunsRunning = "running"
+	RunsEnded   = "ended"
+)
+
+// The values of TitleRow.Status, in the order LibraryStatus tries them.
+const (
+	TitleNotMonitored = "notMonitored"
+	TitleNotRead      = "notRead"
+	TitleUnknown      = "unknown"
+	TitleFailed       = "failed"
+	TitleMissing      = "missing"
+	TitleOnTheWay     = "onTheWay"
+	TitleUpcoming     = "upcoming"
+	TitleComplete     = "complete"
+)
+
+// LibraryStatus is a title's one status: the first that holds of not
+// monitored, not read (no targets yet), unknown (holdings not known), failed,
+// missing, on the way, upcoming; complete when none does.
+func LibraryStatus(r TitleRow) string {
+	switch {
+	case !r.Monitored:
+		return TitleNotMonitored
+	case r.targets == 0:
+		return TitleNotRead
+	case !r.HoldingsKnown:
+		return TitleUnknown
+	case r.Failed > 0:
+		return TitleFailed
+	case r.Missing > 0:
+		return TitleMissing
+	case r.OnTheWay > 0:
+		return TitleOnTheWay
+	case r.Upcoming > 0:
+		return TitleUpcoming
+	}
+	return TitleComplete
+}
+
+// seriesRuns says whether a series runs from its status columns: TMDB's
+// (tmdb.Running; Ended, Canceled and a lone Pilot end it) and, before TMDB
+// was read for it, the import's. "" for a movie, and where neither says.
+func seriesRuns(kind, tmdbStatus, status string) string {
+	if kind != "series" {
+		return ""
+	}
+	if s := strings.ToLower(strings.TrimSpace(tmdbStatus)); s != "" {
+		switch s {
+		case "returning series", "in production", "planned":
+			return RunsRunning
+		case "ended", "canceled", "cancelled", "pilot":
+			return RunsEnded
+		}
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "continuing", "upcoming":
+		return RunsRunning
+	case "ended":
+		return RunsEnded
+	}
+	return ""
+}
+
+// upcomingSQL is the condition "this target is upcoming": not held, listed
+// by TMDB, not aired (TitlePart.Unaired).
+const upcomingSQL = `a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT ` + airedSQL
+
+// titlesOverviewSQL is TitlesOverview's one query.
+const titlesOverviewSQL = `
+		SELECT t.id, t.kind, t.tmdb_id, COALESCE(t.tvdb_id,0), t.title, COALESCE(t.year,0),
+		       t.tmdb_status, t.status, t.monitored, ` + followedSQL + `,
+		       count(a.id),
+		       count(a.id) FILTER (WHERE a.tmdb_gone_at IS NULL OR a.state = 'held'),
+		       count(*) FILTER (WHERE a.state = 'held'),
+		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state IN ('wanted','failed')),
+		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state IN ('grabbed','downloaded','waiting')),
+		       count(*) FILTER (WHERE ` + upcomingSQL + `),
+		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state = 'failed'),
+		       t.holdings_at, t.holdings_error,
+		       min(COALESCE(a.air_stamp, a.air_date::timestamp AT TIME ZONE 'UTC')) FILTER (WHERE ` + upcomingSQL + `),
+		       COALESCE(array_agg(DISTINCT a.season_number ORDER BY a.season_number)
+		                FILTER (WHERE a.season_number IS NOT NULL AND ` + missingSQL + ` AND a.state IN ('wanted','failed')), '{}')
+		  FROM titles t
+		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
+		 GROUP BY t.id
+		 ORDER BY t.sort_title, t.title`
+
+// TitlesOverview lists every tracked title, movies and series, with what
+// acquire tracks of each, in ONE query, ordered by sort title: what the
+// library view shows. A query per title would be 2,500 of them.
+func (s *Store) TitlesOverview(ctx context.Context) ([]TitleRow, error) {
+	rows, err := s.pool.Query(ctx, titlesOverviewSQL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TitleRow{}
+	for rows.Next() {
+		var r TitleRow
+		var tmdbStatus, status string
+		var seasons []int32
+		if err := rows.Scan(&r.TitleID, &r.Kind, &r.TMDBID, &r.TVDBID, &r.Title, &r.Year,
+			&tmdbStatus, &status, &r.Monitored, &r.Followed,
+			&r.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
+			&r.HoldingsAt, &r.HoldingsError, &r.NextAirAt, &seasons); err != nil {
+			return nil, err
+		}
+		r.HoldingsKnown = r.HoldingsAt != nil
+		r.Runs = seriesRuns(r.Kind, tmdbStatus, status)
+		r.SeasonsMissing = make([]int, len(seasons))
+		for i, n := range seasons {
+			r.SeasonsMissing[i] = int(n)
+		}
+		r.Status = LibraryStatus(r)
 		out = append(out, r)
 	}
 	return out, rows.Err()

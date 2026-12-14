@@ -272,7 +272,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     if (tab === 'unknown' && unknownCount === 0) setTab('missing')
   }, [tab, unknownCount])
 
-  // The titles that can't be checked: the series view lists them; read on demand.
+  // The titles that can't be checked: GET /api/series lists them; read on demand.
   useEffect(() => {
     if (tab !== 'unknown') return
     let live = true
