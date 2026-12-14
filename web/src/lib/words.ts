@@ -63,8 +63,7 @@ export const words = {
     clearFilters: 'clear filters',
     /** What the search and facets leave of the tab: "312 of 2,500". */
     resultCount: '{shown} of {total}',
-    /** Read for what the table's empty mark stands for: a count of zero, no year, no season missing. */
-    zero: '0',
+    /** Read for what the table's empty mark stands for: no year, no season missing. */
     noYear: 'no year',
     noSeasons: 'none',
   },

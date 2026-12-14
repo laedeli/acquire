@@ -82,7 +82,7 @@ describe('the library table', () => {
       expect(name).not.toBe('')
       expect(year).toMatch(/^(\d{4}|—no year)$/)
       expect(['series', 'movie']).toContain(kind)
-      for (const n of [episodes, held, missing, onTheWay, upcoming]) expect(n).toMatch(/^(\d[\d,]*|—0)$/)
+      for (const n of [episodes, held, missing, onTheWay, upcoming]) expect(n).toMatch(/^\d[\d,]*$/)
       expect(seasons).toMatch(/^(\d+(, \d+)*|—none)$/)
       expect(next).toMatch(/^(\d{1,2} [a-z]{3} \d{4}|—no date)$/i)
       // a status is one value of the list, said once (warnings and errors are named for a screen reader before it)
@@ -94,13 +94,15 @@ describe('the library table', () => {
     }
   })
 
-  test('shows a zero as the empty mark, read as 0, and a count as a number', () => {
+  test('shows a zero as 0, never as the empty mark, and a count as a number', () => {
     const [harbour, east] = cellsOf(table())
     expect(harbour.slice(3, 8)).toEqual(['24', '18', '3', '1', '2'])
-    expect(east.slice(3, 8)).toEqual(['1', '1', '—0', '—0', '—0'])
+    expect(east.slice(3, 8)).toEqual(['1', '1', '0', '0', '0'])
+    const quay = cellsOf(table())[2]
+    expect(quay.slice(3, 8)).toEqual(['0', '0', '0', '0', '0'])
   })
 
-  test('says "nothing here" one way: the empty mark, read as what it stands for, never as 0 where it is no number', () => {
+  test('says "nothing here" one way: the empty mark, read as what it stands for, only where there is no value', () => {
     const [harbour, east, quay] = cellsOf(table())
     expect(harbour[1]).toBe('2019')
     expect(quay[1]).toBe('—no year')
@@ -110,7 +112,7 @@ describe('the library table', () => {
     // the mark is the one DateCell shows for no date: the same markup in every empty cell
     const html = table([ROWS[2]])
     const marks = html.match(/<span aria-hidden="true">—<\/span>/g) ?? []
-    expect(marks.length).toBe(8) // year, five counts, seasons missing, next air date
+    expect(marks.length).toBe(3) // year, seasons missing, next air date; a count is never one
   })
 
   test('links a title to its page, and names one without a TMDB id plainly', () => {

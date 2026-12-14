@@ -73,9 +73,9 @@ function Empty({ read }: { read: string }) {
   )
 }
 
-/** A count; a zero shows as the empty mark, and is read as 0. */
+/** A count, as a number; a zero shows as 0. The empty mark is for no value only. */
 function Count({ n }: { n: number }) {
-  return n ? <>{formatCount(n)}</> : <Empty read={W.zero} />
+  return <>{formatCount(n)}</>
 }
 
 /** The title, a link to where its row leads where it leads anywhere. */
