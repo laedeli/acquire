@@ -709,3 +709,20 @@ div.acq__no-picture {
   overflow: auto;
   margin: 0;
 }
+
+/*
+ * The library's table moves its columns under the title only at 720 pixels of
+ * its own width, and its eleven columns need about 820: between the two it
+ * would be wider than its box. While the view is narrower than eleven
+ * columns need, the table's box is held at 720, so it moves them under.
+ * Remove with the design system's popinBelow.
+ */
+.acq__library {
+  container-type: inline-size;
+}
+
+@container (max-width: 840px) {
+  .acq__library .nc-dt {
+    max-width: 720px;
+  }
+}

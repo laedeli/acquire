@@ -278,7 +278,7 @@ export function Library({
 
   const any = { value: '', label: W.facets.any }
   return (
-    <div className="acq__view">
+    <div className="acq__view acq__library">
       <Worklist
         title={W.title}
         headingLevel={2}
