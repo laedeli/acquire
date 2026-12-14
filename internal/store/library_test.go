@@ -159,6 +159,8 @@ func libraryFixture(t *testing.T, s *Store) time.Time {
 
 	paper := title("series", 990904, "Paper Meridian", "paper meridian", false)
 	target(paper, 1, 1, -5*day, "wanted")
+	// ahead, monitored itself, of a title not monitored: not upcoming
+	target(paper, 1, 2, 5*day, "wanted")
 	knownHoldings(t, s, paper)
 
 	title("series", 990905, "North Quay", "north quay", true)
@@ -211,14 +213,30 @@ func libraryFixture(t *testing.T, s *Store) time.Time {
 	target(cinder, 1, 1, -10*day, "held")
 	knownHoldings(t, s, cinder)
 	late := target(cinder, 1, 2, -3*day, "wanted")
-	exec(`UPDATE acquisition_targets a SET added_at = t.holdings_at + interval '1 minute'
-	        FROM titles t WHERE t.id = a.title_id AND a.id = $1`, late)
+	addedLate := func(tid string) {
+		exec(`UPDATE acquisition_targets a SET added_at = t.holdings_at + interval '1 minute'
+		        FROM titles t WHERE t.id = a.title_id AND a.id = $1`, tid)
+	}
+	addedLate(late)
 
-	// an aired episode that is not monitored leaves the title complete
+	// an aired episode that is not monitored leaves the title complete, also
+	// one added after the holdings were read
 	fern := title("series", 990912, "Fern Gate", "fern gate", true)
 	target(fern, 1, 1, -10*day, "held")
-	unmonitored(target(fern, 1, 2, -3*day, "wanted"))
 	knownHoldings(t, s, fern)
+	off := target(fern, 1, 2, -3*day, "wanted")
+	unmonitored(off)
+	addedLate(off)
+
+	// added after the holdings were read, yet nothing in doubt: one held, one
+	// gone from TMDB
+	drift := title("series", 990914, "Drift Lane", "drift lane", true)
+	target(drift, 1, 1, -10*day, "held")
+	knownHoldings(t, s, drift)
+	addedLate(target(drift, 1, 2, -4*day, "held"))
+	lateGone := target(drift, 1, 3, -3*day, "wanted")
+	gone(lateGone)
+	addedLate(lateGone)
 
 	// a requested movie waiting for an admin's approval
 	pine := title("movie", 990913, "Hollow Pine", "hollow pine", true)
@@ -244,7 +262,7 @@ func TestTitlesOverviewRows(t *testing.T) {
 		names = append(names, r.Title)
 		by[r.Title] = r
 	}
-	if want := []string{"Amber Reach", "Birch Hollow", "Cinder Row", "Copper Station", "Down East", "Fern Gate", "Glass Valley",
+	if want := []string{"Amber Reach", "Birch Hollow", "Cinder Row", "Copper Station", "Down East", "Drift Lane", "Fern Gate", "Glass Valley",
 		"Hollow Pine", "Lantern Field", "North Quay", "Paper Meridian", "The Quiet Harbour", "Salt Orchard"}; !slices.Equal(names, want) {
 		t.Fatalf("rows %v, want %v (by sort title)", names, want)
 	}
@@ -259,7 +277,7 @@ func TestTitlesOverviewRows(t *testing.T) {
 		"Down East":         {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, false, []int{}},
 		"Lantern Field":     {"movie", "", TitleMissing, 1, 0, 1, 0, 0, 0, true, false, []int{}},
 		// not monitored: nothing of it is missing or upcoming
-		"Paper Meridian": {"series", "", TitleNotMonitored, 1, 0, 0, 0, 0, 0, true, false, []int{}},
+		"Paper Meridian": {"series", "", TitleNotMonitored, 2, 0, 0, 0, 0, 0, true, false, []int{}},
 		"North Quay":     {"series", "", TitleNotRead, 0, 0, 0, 0, 0, 0, false, false, []int{}},
 		"Salt Orchard":   {"series", RunsEnded, TitleUnknown, 2, 0, 0, 0, 1, 0, false, false, []int{}},
 		"Copper Station": {"series", "", TitleOnTheWay, 2, 1, 0, 1, 0, 0, true, false, []int{}},
@@ -272,6 +290,8 @@ func TestTitlesOverviewRows(t *testing.T) {
 		"Birch Hollow": {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, false, []int{}},
 		// S1E2 added after the holdings were read: not missing, and not complete
 		"Cinder Row": {"series", "", TitleUnknown, 2, 1, 0, 0, 0, 0, true, false, []int{}},
+		// S1E2 held and S1E3 gone, both added after the holdings were read: complete
+		"Drift Lane": {"series", "", TitleComplete, 2, 2, 0, 0, 0, 0, true, false, []int{}},
 		// S1E2 aired and is not monitored: the status speaks of monitored episodes
 		"Fern Gate": {"series", "", TitleComplete, 2, 1, 0, 0, 0, 0, true, false, []int{}},
 		// waiting for an admin's approval: not missing, and not complete
@@ -378,8 +398,9 @@ func TestTitlesOverviewAgreesWithTheOtherViews(t *testing.T) {
 	// the counts' unaired are every target not aired; upcoming leaves out,
 	// counted by hand, the held ones (Glass Valley S3E3, Amber Reach S1E5),
 	// the one gone from TMDB (Amber Reach S1E3) and the one not monitored
-	// (Amber Reach S1E7)
-	const heldUnaired, goneUnaired, unmonitoredUnaired = 2, 1, 1
+	// (Amber Reach S1E7), and the one of a title not monitored (Paper
+	// Meridian S1E2)
+	const heldUnaired, goneUnaired, unmonitoredUnaired = 2, 1, 2
 	if sum.onTheWay != c.InFlight || sum.failed != c.Failed || sum.held != c.Held ||
 		sum.upcoming != c.Unaired-heldUnaired-goneUnaired-unmonitoredUnaired {
 		t.Errorf("sums %+v; counts %+v", sum, c)
