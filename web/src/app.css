@@ -583,6 +583,13 @@ div.acq__no-picture {
   flex-wrap: wrap;
 }
 
+/* A fact's name wraps at its spaces and breaks inside a word only when the word alone is wider than its column (the
+   column then keeps the width of the longest word). */
+.nc-facts .nc-facts__name {
+  overflow-wrap: break-word;
+  min-width: min-content;
+}
+
 /* The facts of a head keep the room of their names: on a narrow screen the buttons go under them. */
 .acq__settings-head > :first-child {
   flex: 1 1 24rem;
