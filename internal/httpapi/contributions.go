@@ -133,6 +133,9 @@ type appsItem struct {
 	Progress *appsProgress `json:"progress,omitempty"`
 	Open     *appsOpen     `json:"open,omitempty"`
 	Actions  []appsAction  `json:"actions,omitempty"`
+	// More is the path to how many more people asked for it (an admin's
+	// answer alone has one).
+	More string `json:"more,omitempty"`
 }
 
 // appsProgress is how far something on its way is, on a list's row or a page
@@ -150,6 +153,11 @@ type appsProgress struct {
 	Text     string             `json:"text,omitempty"`
 	State    *appsProgressState `json:"state,omitempty"`
 	When     *appsWhen          `json:"when,omitempty"`
+	// Failed is the path to how many of the episodes read failed, LastReport
+	// the path to when the client last reported: the portal passes them on
+	// beside a progress that says something else (19.C21).
+	Failed     string `json:"failed,omitempty"`
+	LastReport string `json:"lastReport,omitempty"`
 }
 
 type appsEpisodes struct {
@@ -299,7 +307,8 @@ func appsSectionDoc() *appsSection {
 		yes := true
 		return &appsProgress{Share: "progress.share", Done: "progress.done", Total: "progress.total",
 			Episodes: &appsEpisodes{Done: "progress.episodes", Of: "progress.of"},
-			Speed:    "progress.speed", Left: "progress.left", Text: "{progress.words}",
+			Speed:    "progress.speed", Left: "progress.left",
+			Failed: "progress.failed", LastReport: "progress.lastReport", Text: "{progress.words}",
 			State: &appsProgressState{Text: "{progress.step}", States: progressStates},
 			When:  &appsWhen{Path: "progress", Set: &yes}}
 	}
@@ -343,7 +352,7 @@ func appsSectionDoc() *appsSection {
 			Show: appsShow{Template: "list", Items: "requests",
 				Empty: "A title you ask for on its page is listed here.",
 				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "{note}",
-					Status: status(), Time: "{askedAt}", Progress: progress(), Open: opens()}}},
+					Status: status(), Time: "{askedAt}", Progress: progress(), More: "more", Open: opens()}}},
 		{Key: "title", Slot: "detail",
 			Params: []appsValue{
 				{Name: "kind", In: "path", Values: titleKinds},

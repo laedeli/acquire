@@ -813,13 +813,20 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 				r.AskedAt = rfc3339(a.AskedAt)
 			}
 		}
-		var more *int
-		r.AskedBy, more = s.askedBy(ctx, by, v, askers[v.ID], cardNoteMax)
-		r.More = more
-		r.Note, r.Progress = noteOf(r.AskedBy), howFarOf(v, running[v.TitleID], s.now()).progress
-		out = append(out, r)
+		out = append(out, s.AppsRowSays(ctx, r, by, v, askers[v.ID], running[v.TitleID], s.now()))
 	}
 	return out, nil
+}
+
+// AppsRowSays is row r of request v with what it says of who asked and how
+// far it is, as by is told: the names, the note and how many more asked
+// for an admin alone, and the progress in numbers while the request is on
+// its way. The rows of AppsRequests are made with it.
+func (s *Service) AppsRowSays(ctx context.Context, r AppsRequest, by Requester, v RequestView, askers []store.Asker,
+	running []store.Download, now time.Time) AppsRequest {
+	r.AskedBy, r.More = s.askedBy(ctx, by, v, askers, cardNoteMax)
+	r.Note, r.Progress = noteOf(r.AskedBy), howFarOf(v, running, now).progress
+	return r
 }
 
 // rowTitle is what a row of the requests page calls request v's title, with
