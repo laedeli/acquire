@@ -66,11 +66,11 @@ const DAY = 86_400_000
 
 /**
  * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
- * what the table measures it needs, with the longest values the harness holds: 760 to show every column (so the widest
- * layout, 888, shows them all), 581 to show all but the low ones. The component compares the width inside the table's
- * border, 2 pixels under its box, so each is the need less 3: a box of exactly the need still shows the column.
+ * what the table measures it needs, with the longest values the harness holds and a title keeping 8rem: a box of 826
+ * shows every column and a box of 602 all but the low ones, with nothing wider than the box (swept box by box in the
+ * harness), so each is the need less 1.
  */
-export const POPIN = { low: 757, medium: 578 } as const
+export const POPIN = { low: 825, medium: 601 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
 const TABS: readonly Tab[] = ['missing', 'way', 'attention', 'unaired', 'unknown']

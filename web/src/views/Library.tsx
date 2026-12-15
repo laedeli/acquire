@@ -50,10 +50,10 @@ const PAGE = 100
 
 /**
  * The table width at and below which its low columns move under the title (its medium ones follow at the default 480).
- * Measured: the table needs 823 to show all eleven columns, so 820 (the component compares the width inside the
- * table's border, 2 pixels under its box; the need less 3).
+ * Measured, with a title keeping 8rem: a box of 889 shows all eleven columns with nothing wider than the box, so 888
+ * (swept box by box in the harness).
  */
-export const POPIN = { low: 820 } as const
+export const POPIN = { low: 888 } as const
 const W = words.library
 
 /** A title's status as the design system's Status shows it: its state and its words. */

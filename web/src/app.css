@@ -827,11 +827,18 @@ div.acq__no-picture {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* The same in the lists that draw a title as the design system's identifier (its title breaks at a word's end); a string
-   with no space that is not a title (a release name) still breaks where the cell ends. */
+/* The lists that draw a title as the design system's identifier: the title keeps 8rem, which holds a normal word of
+   seventeen letters, and a string with no space (a release name) breaks where the cell ends instead of widening the table. */
 .acq__view .nc-dt__primary {
   overflow-wrap: anywhere;
 }
 .acq__view .nc-cell-id__title {
-  overflow-wrap: break-word;
+  display: inline-block;
+  min-width: 8rem;
+  overflow-wrap: anywhere;
+}
+/* A date in the popins under a row wraps at its space (date, then time) instead of widening the table. */
+.nc-dt__popin-value .nc-cell-date,
+.nc-dt__popin-value .nc-cell-date__abs {
+  white-space: normal;
 }
