@@ -5,7 +5,7 @@
 // the two values where they are not that; a hint is one short line that says what the value means. What a section does
 // as a whole is one sentence under its heading, which leads to its part of the docs. Words are in lib/words.ts.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text } from '@nalet/design-system'
+import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text, TextLink } from '@nalet/design-system'
 import { Save } from 'lucide-react'
 import {
   ApiError,
@@ -34,9 +34,11 @@ function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: Rea
   return (
     <div className="acq__settings-head">
       <div>
-        <a className="acq__mono" href={docsLink(docs)} target="_blank" rel="noreferrer">
-          {title}
-        </a>
+        <span className="acq__mono">
+          <TextLink href={docsLink(docs)} target="_blank" rel="noreferrer">
+            {title}
+          </TextLink>
+        </span>
         {intro && (
           <Text variant="muted" as="div">
             {intro}

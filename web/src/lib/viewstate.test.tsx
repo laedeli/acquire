@@ -32,10 +32,10 @@ afterEach(() => {
 const ROWS = Array.from({ length: 250 }, (_, i) => ({ id: `r${i}`, name: `Row ${i}` }))
 
 /** A list as the console draws one: a view's root inside .acq__main, inside the box that scrolls. */
-function List({ kept, state = {} }: { kept: ReturnType<typeof keptOf>; state?: Record<string, unknown> }) {
+function List({ kept, state = {}, page = 100 }: { kept: ReturnType<typeof keptOf>; state?: Record<string, unknown>; page?: number }) {
   const ref = useRef<HTMLDivElement>(null)
   useKeepView('demo', ref, () => state)
-  const growing = useRestorePlace(ref, kept, true, 100)
+  const { growing, growingStart } = useRestorePlace(ref, kept, true, page)
   return (
     <div className="acq__view" ref={ref}>
       <DataTable<{ id: string; name: string }>
@@ -44,18 +44,19 @@ function List({ kept, state = {} }: { kept: ReturnType<typeof keptOf>; state?: R
         rows={ROWS}
         rowKey={(r) => r.id}
         growing={growing}
+        growingStart={growingStart}
       />
     </div>
   )
 }
 
-async function draw(kept: ReturnType<typeof keptOf>, state?: Record<string, unknown>) {
+async function draw(kept: ReturnType<typeof keptOf>, state?: Record<string, unknown>, page?: number) {
   host = document.createElement('div')
   host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
   document.body.append(host)
   const inner = host.querySelector('.acq__main')!
   root = createRoot(inner)
-  await act(async () => root!.render(<List kept={kept} state={state} />))
+  await act(async () => root!.render(<List kept={kept} state={state} page={page} />))
   return host.querySelector<HTMLElement>('.acq__view')!
 }
 
@@ -100,10 +101,42 @@ describe('the place of a list, kept in its history entry', () => {
     expect([...counts].filter((n) => n > 0)).toEqual([230])
     expect(presses).not.toHaveBeenCalled()
     expect(scrollBoxOf(view)!.scrollTop).toBe(1800)
-    // and it grows from there, by as many rows as it was restored with: the table starts over when its `growing` changes
+    // and it grows from there, by a page
     await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
     expect(rowsShown(view)).toBe(250)
     presses.mockRestore()
+  })
+
+  test('a list that opens again with 60 rows shows 60, and "show more" adds one page, not 60', async () => {
+    const view = await draw({ view: 'demo', state: {}, shown: 60, top: 0, opened: '' }, {}, 20)
+    expect(rowsShown(view)).toBe(60)
+    await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
+    expect(rowsShown(view)).toBe(80)
+    await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
+    expect(rowsShown(view)).toBe(100)
+  })
+
+  test('a first visit shows one page, and "show more" adds one page', async () => {
+    const view = await draw(null, {}, 20)
+    expect(rowsShown(view)).toBe(20)
+    await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
+    expect(rowsShown(view)).toBe(40)
+  })
+
+  test('what the hook gives the table: a page as the step and the restored count as the start', () => {
+    const seen: { growing: number; growingStart: number }[] = []
+    function Probe({ kept }: { kept: ReturnType<typeof keptOf> }) {
+      const ref = useRef<HTMLDivElement>(null)
+      seen.push(useRestorePlace(ref, kept, false, 20))
+      return <div ref={ref} />
+    }
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    act(() => root!.render(<Probe kept={{ view: 'demo', state: {}, shown: 60, top: 0, opened: '' }} />))
+    act(() => root!.render(<Probe kept={null} />))
+    expect(seen[0]).toEqual({ growing: 20, growingStart: 60 })
+    expect(seen[seen.length - 1]).toEqual({ growing: 20, growingStart: 20 })
   })
 
   test('the first draw is the rows the list was left with, never fewer than a page', () => {

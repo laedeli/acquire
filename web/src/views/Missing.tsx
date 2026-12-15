@@ -581,7 +581,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
 
   const listShown = tab !== 'unaired' && tab !== 'unknown' && rows.length > 0
   // the rows the list was left with are drawn at once, not grown to by presses
-  const growing = useRestorePlace(root, kept, listShown && filtered.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, listShown && filtered.length > 0, PAGE)
 
   let body: ReactNode
   if (tab === 'unaired') {
@@ -735,6 +735,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.state === 'failed' ? 'error' : undefined)}
         growing={growing}
+        growingStart={growingStart}
         growingResetKey={`${tab}|${q}|${kind}|${aired}`}
       />
     )

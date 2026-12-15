@@ -1,7 +1,7 @@
 // Small shared pieces: the progress bar's name and state, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { DataTable, DateCell, Facts, ProgressBar, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { DataTable, DateCell, Facts, ProgressBar, StatusCell, TextLink, defineStates, type DataTableColumn } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus } from '../lib/api'
 import { bytes, speed } from '../lib/format'
@@ -158,7 +158,7 @@ export const titleLinkHref = (id: string) =>
 export function TitleLink({ id, children }: { id: string; children: ReactNode }) {
   const open = useContext(TitleLinks)
   return (
-    <a
+    <TextLink
       href={titleLinkHref(id)}
       onClick={(e) => {
         // a click that asks for a new tab or window goes by the link
@@ -168,6 +168,6 @@ export function TitleLink({ id, children }: { id: string; children: ReactNode })
       }}
     >
       {children}
-    </a>
+    </TextLink>
   )
 }

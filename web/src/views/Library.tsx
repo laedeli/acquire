@@ -142,6 +142,7 @@ export function LibraryTable({
   onSortChange,
   onRowPress,
   growing = PAGE,
+  growingStart,
   growingResetKey,
 }: {
   rows: TitleRow[]
@@ -149,8 +150,10 @@ export function LibraryTable({
   onSortChange: (next: DataTableSort) => void
   /** A row leads where its title's link does. */
   onRowPress?: (row: TitleRow) => void
-  /** The rows drawn at first, and the rows "show more" adds. */
+  /** The rows "show more" adds. */
   growing?: number
+  /** The rows drawn at first: more than a page when a list opens again. */
+  growingStart?: number
   growingResetKey?: unknown
 }) {
   return (
@@ -166,6 +169,7 @@ export function LibraryTable({
       popinBelow={POPIN}
       dense
       growing={growing}
+      growingStart={growingStart}
       growingResetKey={growingResetKey}
     />
   )
@@ -218,7 +222,7 @@ export function Library({
   }, [address, onAddress])
 
   const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
-  const growing = useRestorePlace(root, kept, shown.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, shown.length > 0, PAGE)
   const count = resultCount(rows, shown.length, s.tab)
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
   const clearFilters = () => setS(cleared)
@@ -270,7 +274,7 @@ export function Library({
       />
     )
   } else {
-    body = <LibraryTable rows={shown} sort={sort} onSortChange={onSortChange} onRowPress={openRow} growing={growing} growingResetKey={address} />
+    body = <LibraryTable rows={shown} sort={sort} onSortChange={onSortChange} onRowPress={openRow} growing={growing} growingStart={growingStart} growingResetKey={address} />
   }
 
   const any = { value: '', label: W.facets.any }

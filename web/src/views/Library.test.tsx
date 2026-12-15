@@ -143,8 +143,8 @@ describe('the library table', () => {
 
   test('links every title to its own page, one without a TMDB id too', () => {
     const html = table()
-    expect(html).toMatch(/<a href="#\/library\/The%20Quiet%20Harbour">The Quiet Harbour<\/a>/)
-    expect(html).toMatch(/<a href="#\/library\/North%20Quay">North Quay<\/a>/)
+    expect(html).toMatch(/<a class="nc-link" href="#\/library\/The%20Quiet%20Harbour">The Quiet Harbour<\/a>/)
+    expect(html).toMatch(/<a class="nc-link" href="#\/library\/North%20Quay">North Quay<\/a>/)
   })
 })
 

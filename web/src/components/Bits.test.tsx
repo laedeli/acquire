@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import type { ClientStatus } from '../lib/api'
 import { words } from '../lib/words'
-import { ClientTable, DATE_WITH_TIME, DateOrEmpty, clientDetailValue, clientErrorFacts } from './Bits'
+import { ClientTable, DATE_WITH_TIME, DateOrEmpty, TitleLink, clientDetailValue, clientErrorFacts } from './Bits'
 
 const client = (more: Partial<ClientStatus> = {}): ClientStatus => ({ id: 'client-1', name: 'client-1', reachable: true, down_bps: 0, up_bps: 0, paused: false, ...more })
 
@@ -21,6 +21,15 @@ describe('the clients’ own numbers over the downloads', () => {
     expect(clientErrorFacts(client({ reachable: false, error: 'connection refused' }))).toEqual([{ id: 'reason', name: 'reason', value: 'connection refused' }])
     expect(clientErrorFacts(client())).toEqual([])
     expect(clientErrorFacts(client({ error: '' }))).toEqual([])
+  })
+})
+
+describe('a name that opens a title’s page', () => {
+  test('is the system’s text link, with no class or look of the console’s own', () => {
+    const html = renderToStaticMarkup(<TitleLink id="series:7">The Name</TitleLink>)
+    expect(html).toMatch(/^<a [^>]*class="nc-link"/)
+    expect(html).toContain('href=')
+    expect(html).toContain('The Name')
   })
 })
 

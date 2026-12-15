@@ -189,11 +189,16 @@ export function holdPlace(root: HTMLElement, kept: Kept) {
 const INPUT = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']
 
 /**
- * Restore the place once, before the browser paints the view's rows (`ready`). Returns the row count to give the table
- * as its `growing`: the rows the list was left with, or a page. The table starts over when this number changes, so it
- * stays the same for as long as the view lives: "show more" then adds as many rows as the list was restored with.
+ * Restore the place once, before the browser paints the view's rows (`ready`). Returns what the table is given: its
+ * `growing`, the page size, which stays as it is, and its `growingStart`, the rows the list was left with (a page for a
+ * first visit), which the table draws first. "Show more" then adds a page.
  */
-export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept | null, ready: boolean, page: number): number {
+export function useRestorePlace(
+  root: RefObject<HTMLElement | null>,
+  kept: Kept | null,
+  ready: boolean,
+  page: number,
+): { growing: number; growingStart: number } {
   const done = useRef(false)
   useLayoutEffect(() => {
     if (done.current || !kept || !ready || !root.current) return
@@ -201,5 +206,5 @@ export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept 
     restorePlace(root.current, kept)
     if (kept.offset !== undefined) holdPlace(root.current, kept)
   }, [root, kept, ready])
-  return initialRows(kept, page)
+  return { growing: page, growingStart: initialRows(kept, page) }
 }

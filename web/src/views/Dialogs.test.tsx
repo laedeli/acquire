@@ -368,6 +368,36 @@ describe('the server’s second question when the search settings are saved', ()
   })
 })
 
+describe('a switch under a field with an error', () => {
+  test('a site source’s form marks its switch as invalid, and the page logs no warning about the prop', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await mount(<Indexers api={api({ writes: 'enabled422' })} admin preferProtocol="usenet" onChanged={() => undefined} />)
+    await choose('site-g', 'edit')
+    const sw = () => dialog()?.querySelector('[role="switch"]') ?? null
+    expect(sw()?.getAttribute('aria-invalid')).not.toBe('true')
+    await click(button('save'))
+    await wait(150)
+    expect(text(dialog())).toContain('the definition cannot run here')
+    expect(sw()?.getAttribute('aria-invalid')).toBe('true')
+    expect(text(sw()?.closest('.nc-field') ?? null)).toContain('the definition cannot run here')
+    expect(logged.mock.calls.filter((c) => String(c[0]).includes('invalid'))).toEqual([])
+    logged.mockRestore()
+  })
+})
+
+describe('a text link outside a table', () => {
+  test('the settings’ link to the documentation is the system’s text link, and has no look of its own', async () => {
+    await mount(<Settings api={api()} admin />)
+    await wait(300)
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')]
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) {
+      expect(a.classList.contains('nc-link')).toBe(true)
+      expect(a.className).toBe('nc-link')
+    }
+  })
+})
+
 describe('a dialog while its send runs', () => {
   const start = async () => {
     await CASES[2].show({ delay: 400 })
