@@ -48,8 +48,12 @@ import { titleStatusWords, words } from '../lib/words'
 
 const PAGE = 100
 
-/** The table width at and below which its low columns move under the title (its medium ones follow at the default 480). */
-const POPIN = { low: 840 } as const
+/**
+ * The table width at and below which its low columns move under the title (its medium ones follow at the default 480).
+ * Measured: the table needs 823 to show all eleven columns, so 820 (the component compares the width inside the
+ * table's border, 2 pixels under its box; the need less 3).
+ */
+const POPIN = { low: 820 } as const
 const W = words.library
 
 /** A title's status as the design system's Status shows it: its state and its words. */

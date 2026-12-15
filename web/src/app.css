@@ -719,3 +719,10 @@ div.acq__no-picture {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* A row's name (a title with its year) may break at its spaces, so the first column
+   asks for the width of its longest word and not of the whole title; the tables
+   then need less before they have to move columns under the row. */
+.acq__view .nc-dt__primary {
+  white-space: normal;
+}

@@ -56,10 +56,12 @@ const LIMIT = 5000
 const PAGE = 100
 
 /**
- * The table widths at and below which its low columns, and its medium ones, move under the row header: the table needs
- * about 715 to show them all and about 530 to show the medium ones, so it never scrolls sideways.
+ * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
+ * what the table measures it needs, with the longest values the harness holds: 660 to show every column, 487 to show
+ * all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so each is
+ * the need less 3: a box of exactly the need still shows the column.
  */
-const POPIN = { low: 760, medium: 600 } as const
+const POPIN = { low: 657, medium: 484 } as const
 
 // The status vocabulary, written once.
 const STATES = defineStates({

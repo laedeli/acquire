@@ -65,10 +65,12 @@ const PAGE = 100
 const DAY = 86_400_000
 
 /**
- * The table widths at and below which its low columns, and its medium ones, move under the row header: the table needs
- * about 870 to show them all and about 670 to show the medium ones, so it never scrolls sideways.
+ * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
+ * what the table measures it needs, with the longest values the harness holds: 760 to show every column (so the widest
+ * layout, 888, shows them all), 581 to show all but the low ones. The component compares the width inside the table's
+ * border, 2 pixels under its box, so each is the need less 3: a box of exactly the need still shows the column.
  */
-const POPIN = { low: 920, medium: 720 } as const
+const POPIN = { low: 757, medium: 578 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
 
