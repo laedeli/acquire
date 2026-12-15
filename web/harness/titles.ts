@@ -147,9 +147,10 @@ export function titlePage(
     cast,
     recommendations: relatedOf(others.filter((h) => (h.mediaType === 'movie') === (kind === 'movie'))),
     similar: i === 4 ? [] : relatedOf(others.slice().reverse()),
-    inLibrary: hit?.inLibrary ?? false,
-    libraryState: hit?.inLibrary ? 'in-library' : 'not-in-library',
-    canRequest: !(hit?.inLibrary ?? false),
+    // 7110: a movie the library holds; 7109: one an account may not request
+    inLibrary: (hit?.inLibrary ?? false) || id === 7110,
+    libraryState: hit?.inLibrary || id === 7110 ? 'in-library' : 'not-in-library',
+    canRequest: !(hit?.inLibrary ?? false) && id !== 7110 && id !== 7109,
     request: requests.get(`${kind}-${id}`) ?? null,
   }
   if (kind === 'movie') {

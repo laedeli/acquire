@@ -204,11 +204,11 @@ describe('the box on the page', () => {
     expect(factNames()).toEqual(['approval'])
     expect(box().querySelector('dd')!.textContent).toBe('awaiting')
   })
-  test('a title the library holds, acquire does not track: the status is the request button’s word', async () => {
+  test('a title the library holds, acquire does not track: the status stands in the head, and no disabled button', async () => {
     await show(pageOf('movie', { tracked: false }, { inLibrary: true }))
     expect(status()).toContain(holdingStatusWords.inLibrary)
-    const button = [...host!.querySelectorAll('button')].find((b) => b.disabled && b.textContent === holdingStatusWords.inLibrary)
-    expect(button).toBeDefined()
+    expect(host!.querySelector('.acq-title__actions')!.textContent).toContain(holdingStatusWords.inLibrary)
+    expect([...host!.querySelectorAll('button')].filter((b) => b.disabled)).toHaveLength(0)
   })
   test('the request’s text stands under details, and the button is there', async () => {
     await show(pageOf('movie', {}, { request: { id: 'w1', status: 'pending', detail: 'out to watch at home', requestedAt: '2026-12-01T10:00:00Z', mine: true } as PageRequest }))

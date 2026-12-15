@@ -2,21 +2,21 @@
 // error empty state when nothing loaded, an error banner when a send failed or a refresh did over a list on screen, and
 // the empty state with a short term as its title, and the step that adds the first item as its button. Each says a
 // cause by one term of the list (lib/states.ts) and keeps the server's own text under details.
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Banner, Button, EmptyState, Spinner } from '@nalet/design-system'
-import { causeWord, type Failure, type ListState } from '../lib/states'
+import { LOADING_DELAY_MS, causeWord, type Failure, type ListState } from '../lib/states'
 import { words } from '../lib/words'
 
 const W = words.states
 
 /** Nothing loaded, and the read failed: the cause, `try again`, and the server's text under details. */
-export function LoadFailed({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
+export function LoadFailed({ failure, onRetry, headingLevel = 3 }: { failure: Failure; onRetry?: () => void; headingLevel?: 2 | 3 }) {
   return (
     <EmptyState
       illustration="error"
       title={causeWord(failure)}
-      headingLevel={3}
-      actions={<Button onClick={onRetry}>{W.tryAgain}</Button>}
+      headingLevel={headingLevel}
+      actions={onRetry ? <Button onClick={onRetry}>{W.tryAgain}</Button> : undefined}
       details={failure.detail}
     />
   )
@@ -57,6 +57,16 @@ export function Loading() {
       <Spinner size={24} />
     </div>
   )
+}
+
+/** The loading state of a page, shown only once the read has run past the delay: nothing at first, so a quick read does not flash. */
+export function DelayedLoading() {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), LOADING_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [])
+  return late ? <Loading /> : null
 }
 
 /** The props a view gives its table for the state it is in: the loading line while nothing has been read, the empty state when the read found nothing. */

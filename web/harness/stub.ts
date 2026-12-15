@@ -441,6 +441,8 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       if (id === '404') return new Response(`TMDB does not know ${what}\n`, { status: 404 })
       if (id === '503') return new Response(`TMDB is not set up\n`, { status: 503 })
       if (id === '502') return new Response(`TMDB did not answer for ${what}; try again in a while\n`, { status: 502 })
+      // 9998 never answers: the page stays in its loading state
+      if (id === '9998') return new Promise<Response>(() => undefined)
       await pause(350)
       return json(titlePage(kind as 'movie' | 'tv', Number(id), discover(''), requests))
     }

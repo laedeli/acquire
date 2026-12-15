@@ -189,6 +189,8 @@ export const words = {
       notFound: 'not found',
       serverError: 'server error',
       unreachable: 'unreachable',
+      /** A source the console reads from is not set up. */
+      switchedOff: 'switched off',
       failed: 'failed',
     },
   },
@@ -591,7 +593,8 @@ export const words = {
     backToLibrary: 'back to library',
     /** The head's button where a request is possible. */
     request: 'request',
-    cannotRequest: 'your account may not request titles',
+    /** The value of the fact `request` where the account may not request. */
+    notAllowed: 'not allowed',
     previousTitle: 'the previous title',
     backToQuery: 'back to “{query}”',
     backToDiscover: 'back to discover',
@@ -601,10 +604,6 @@ export const words = {
     noOverview: 'no overview',
     /** The names of the lines under "about". */
     about: { directedBy: 'directed by', createdBy: 'created by', network: 'network', networks: 'networks', released: 'released', id: 'id', tv: 'tv' },
-    notFound: 'no such title',
-    notFoundLine: 'acquire does not track it.',
-    loadFailed: "this title can't be shown",
-    tryAgain: 'try again',
     refreshFailed: "couldn't refresh the title",
     /** The kind of a title, over its name. */
     kind: { series: 'series', movie: 'movie' },

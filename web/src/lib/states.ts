@@ -33,6 +33,21 @@ export const failureOf = (e: unknown): Failure => ({ cause: causeOf(e), detail: 
 /** The one term of the list a failure is called. */
 export const causeWord = (f: Failure): string => words.states.cause[f.cause]
 
+/**
+ * Why a title's page could not be read, as a failure. A tracked title's page knows only that it is not there or that the
+ * read failed. A discovery page also knows its source: not set up (503) is switched off, not answering (502) is unreachable.
+ */
+export function titleFailure(e: unknown, tracked: boolean): Failure {
+  const failure = failureOf(e)
+  if (tracked || !(e instanceof ApiError)) return failure
+  if (e.status === 503) return { ...failure, cause: 'switchedOff' }
+  if (e.status === 502) return { ...failure, cause: 'unreachable' }
+  return failure
+}
+
+/** How long a read runs before its loading state is shown, in milliseconds: a fast read shows none. */
+export const LOADING_DELAY_MS = 400
+
 /** Where a list that is loaded and refreshed stands: nothing read yet, what the last read failed with, and what is shown. */
 export interface Load {
   /** A read has succeeded at least once. */

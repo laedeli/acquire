@@ -16,7 +16,6 @@ import {
   Banner,
   Button,
   DataTable,
-  EmptyState,
   Facts,
   Heading,
   IdentifierCell,
@@ -36,7 +35,8 @@ import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
 import { CardFacts, DateOrEmpty, Empty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
-import { Loading } from '../components/States'
+import { DelayedLoading, LoadFailed } from '../components/States'
+import { titleFailure } from '../lib/states'
 import { REQUEST_STATES } from './Requests'
 import { Tracked } from './Tracked'
 
@@ -212,33 +212,15 @@ export function Title({
   )
 
   if (error) {
-    const status = error instanceof ApiError ? error.status : 0
-    const title = trackedId
-      ? status === 404
-        ? W.notFound
-        : W.loadFailed
-      : status === 404
-        ? W.pageState.unknown
-        : status === 503
-          ? W.pageState.off
-          : status === 502
-            ? W.pageState.unreachable
-            : W.loadFailed
+    const failure = titleFailure(error, !!trackedId)
     return (
       <div className="acq-title">
         {back}
-        <EmptyState
-          illustration="error"
-          title={title}
-          description={error.message}
+        {/* trying again cannot help where the title is not there or the source is switched off */}
+        <LoadFailed
+          failure={failure}
           headingLevel={2}
-          actions={
-            status === 404 || status === 503 ? undefined : (
-              <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
-                {W.tryAgain}
-              </Button>
-            )
-          }
+          onRetry={failure.cause === 'notFound' || failure.cause === 'switchedOff' ? undefined : () => setAttempt((n) => n + 1)}
         />
       </div>
     )
@@ -247,7 +229,7 @@ export function Title({
     return (
       <div className="acq-title">
         {back}
-        <Loading />
+        <DelayedLoading />
       </div>
     )
   }
@@ -466,8 +448,8 @@ export function askedFacts(r: PageRequest, admin: boolean): { id: string; name: 
  * The card's request button, and its feedback: a request that exists shows
  * its state instead, and when it was asked for — for an admin by whom, where
  * the server names them, and where it came from, as the requests view says
- * it; a title the library holds is not requestable; someone whose role may
- * not request sees why.
+ * it; a title the library holds shows its status; someone whose role may not
+ * request has the fact request: not allowed.
  */
 function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: boolean; asking: boolean; onRequest: () => void }) {
   if (p.request) {
@@ -479,19 +461,8 @@ function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: b
       </span>
     )
   }
-  if (p.inLibrary) {
-    return <Button disabled>{holdingStatusWords.inLibrary}</Button>
-  }
-  if (!p.canRequest) {
-    return (
-      <span className="acq-title__requested">
-        <Button variant="primary" disabled>
-          {W.request}
-        </Button>
-        <Text variant="muted">{W.cannotRequest}</Text>
-      </span>
-    )
-  }
+  if (p.inLibrary) return <StatusCell {...HOLDING_STATES.inLibrary} />
+  if (!p.canRequest) return <Facts items={[{ id: 'request', name: W.request, value: W.notAllowed }]} aria-label={W.asked.label} />
   return (
     <Button variant="primary" loading={asking} onClick={onRequest}>
       {W.request}
