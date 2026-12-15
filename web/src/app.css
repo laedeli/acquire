@@ -614,33 +614,23 @@ div.acq__no-picture {
 }
 
 /* Setup banner: what still stands between this install and a working grab. */
-.acq__banner {
-  display: grid;
-  gap: var(--s-2);
+.acq__setup {
   margin-bottom: var(--s-4);
-  padding: var(--s-3);
-  border: 1px solid var(--border);
-  background: var(--surface);
 }
 
-.acq__banner-head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex-wrap: wrap;
+/* The dialog's field and its failure sit under its facts. */
+.acq__dialog-field,
+.acq__dialog-failure {
+  margin-top: var(--s-3);
 }
 
-.acq__banner-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 160px) 1fr auto;
-  align-items: center;
-  gap: var(--s-3);
+.acq__dialog-failure:focus {
+  outline: none;
 }
 
-@media (max-width: 720px) {
-  .acq__banner-row {
-    grid-template-columns: 1fr;
-  }
+.acq__dialog-failure:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
 }
 
 /* Dialog forms (download clients). */

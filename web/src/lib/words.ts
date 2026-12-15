@@ -229,8 +229,6 @@ export const words = {
     tableLabel: 'download clients',
     columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'state', reason: 'reason', actions: 'actions' },
     actions: { enable: 'enable', disable: 'disable', test: 'test', edit: 'edit', remove: 'remove' },
-    /** The question of the dialog that asks before a client is removed. */
-    removeQuestion: 'Remove the download client {id}? Downloads it already finished are kept.',
     /** Read for what the empty mark stands for. */
     noDate: 'no date',
     same: 'same',
@@ -268,8 +266,6 @@ export const words = {
     facts: { address: 'address', reason: 'reason' },
     /** The line of the empty list. */
     empty: 'no search source yet',
-    /** The question of the dialog that asks before a source is removed. */
-    removeQuestion: 'Remove the search source {name}? Grabs made from it keep their history.',
     caps: { server: 'server', read: 'caps read', tvSearch: 'tv search', movieSearch: 'movie search' },
     /** The one sentence over the definition's form. */
     addIntro: 'paste a site definition, or pick its .yml file; its settings come next.',
@@ -283,6 +279,33 @@ export const words = {
     noDate: 'no date',
     hints: { priority: 'lower is asked first', limit: 'empty: no limit', newDefinition: 'its secret settings are typed again' },
   },
+  /**
+   * The console's dialogs: a title that is the action and the thing, facts as
+   * a name and a value, `cancel` and one button with the verb. A failure is
+   * one status word; the server's own text stands under details.
+   */
+  dialog: {
+    cancel: 'cancel',
+    failed: 'failed',
+    empty: 'empty',
+    names: { title: 'title', status: 'status', download: 'download', client: 'client', source: 'source', request: 'request', stays: 'stays', reason: 'reason' },
+    removeRequest: { title: 'remove request', verb: 'remove' },
+    magnet: { title: 'grab magnet', verb: 'grab', label: 'magnet or .torrent URL' },
+    cancelDownload: { title: 'cancel download', verb: 'stop' },
+    removeClient: { title: 'remove client', verb: 'remove', stays: 'finished downloads' },
+    removeSource: { title: 'remove search source', verb: 'remove', stays: 'grab history' },
+    saveSettings: { title: 'save search and grab', verb: 'save' },
+  },
+  /** The setup notice over requests and search: a status, the parts that are open, and the way to them. */
+  setup: {
+    needs: 'setup incomplete',
+    degraded: 'setup degraded',
+    names: { missing: 'missing', degraded: 'degraded' },
+    configure: 'configure',
+    parts: { sources: 'search sources', clients: 'clients', 'grab-policy': 'search and grab' },
+    /** The side navigation's name for a setup view that still needs setup, for a screen reader. */
+    needsSetup: 'needs setup',
+  },
   requests: {
     title: 'requests',
     tableLabel: 'requests',
@@ -295,9 +318,6 @@ export const words = {
     noProgress: 'no download',
     empty: 'nothing requested yet',
     actions: { approve: 'approve', decline: 'decline', findGrab: 'find & grab', releases: 'releases', magnet: 'magnet', remove: 'remove' },
-    magnetPrompt: 'magnet or .torrent URL',
-    /** The question of the dialog that asks before a request is removed. */
-    removeQuestion: 'Remove the request for {title}?',
     /** The names of the facts in a row's details. */
     facts: {
       reason: 'reason',
@@ -325,8 +345,6 @@ export const words = {
     noFinish: 'not finished',
     empty: 'no downloads yet',
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'cancel' },
-    /** The question of the dialog that asks before a download is cancelled. */
-    cancelQuestion: 'Cancel {title}?',
     /** The names of the facts in a row's details, and of a request's under way. */
     facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },
     /** The client's own numbers, over the list. */

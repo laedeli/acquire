@@ -60,3 +60,29 @@ describe('the fixed lists', () => {
     }
   })
 })
+
+describe('the words of the dialogs and of the setup notice', () => {
+  const mine = EVERYTHING.filter((t) => ['dialog', 'setup'].includes(t.path[1]))
+  const isSentence = (s: string) => /[.?!]\s*$|\. [A-Za-z]|\?/.test(s)
+  const isLowercase = (s: string) => s === s.toLowerCase() || s === 'magnet or .torrent URL'
+
+  test('are there, so that the checks below read something', () => {
+    expect(mine.length).toBeGreaterThan(25)
+  })
+
+  test('are no sentence and no question: no full stop at the end or between words, no question mark', () => {
+    expect(mine.filter((t) => isSentence(t.text)).map((t) => t.path.join('.'))).toEqual([])
+  })
+
+  test('are short: no title, name or button over 24 characters', () => {
+    expect(mine.filter((t) => t.text.length > 24 && t.path[1] === 'dialog').map((t) => `${t.path.join('.')}: ${t.text.length}`)).toEqual([])
+  })
+
+  test('are written in lowercase, as labels are', () => {
+    expect(mine.filter((t) => !isLowercase(t.text)).map((t) => t.path.join('.'))).toEqual([])
+  })
+
+  test('replace the questions the browser’s boxes asked: no text asks "Are you sure" or begins with a verb and ends with a question', () => {
+    expect(EVERYTHING.filter((t) => /Question$|Prompt$/.test(t.path[t.path.length - 1])).map((t) => t.path.join('.'))).toEqual([])
+  })
+})
