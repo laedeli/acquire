@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { LibraryStatus, TargetStatus, TitleRow, TrackedSeason, TrackedTarget, TrackedTitle } from '../lib/api'
-import { targetStatusWords, titleStatusWords } from '../lib/words'
-import { TARGET_STATES, TitleFacts, seasonColumns, targetColumns } from './Tracked'
+import { grabStateWords, grabViaWords, targetStatusWords, titleStatusWords } from '../lib/words'
+import { grabStateOf, grabViaText } from '../lib/tracked'
+import type { TrackedGrab } from '../lib/api'
+import { EPISODE_WIDTHS, GRAB_COLUMNS, GRAB_STATES, TARGET_STATES, TitleFacts, seasonColumns, targetColumns } from './Tracked'
 
 // the table warns that its layout effects do nothing on a server
 let quiet: ReturnType<typeof vi.spyOn>
@@ -54,9 +56,9 @@ const seasonsTable = (admin = false) =>
   renderToStaticMarkup(
     <DataTable<TrackedSeason> columns={seasonColumns(admin, '', noop, () => 0)} rows={SEASONS} rowKey={(s) => String(s.season)} aria-label="seasons" manualSort />,
   )
-const targetsTable = (rows: TrackedTarget[], admin = false) =>
+const targetsTable = (rows: TrackedTarget[], admin = false, movie = false) =>
   renderToStaticMarkup(
-    <DataTable<TrackedTarget> columns={targetColumns({ admin, busy: '', onPick: noop, onGrab: noop, onReplace: noop })} rows={rows} rowKey={(t) => t.id} aria-label="episodes" />,
+    <DataTable<TrackedTarget> columns={targetColumns({ admin, movie, busy: '', onPick: noop, onGrab: noop, onReplace: noop })} rows={rows} rowKey={(t) => t.id} aria-label="episodes" />,
   )
 
 describe('the seasons table', () => {
@@ -149,12 +151,23 @@ describe('the episodes table', () => {
     expect(headersOf(targetsTable(ROWS, true))).toContain('actions')
     expect(targetsTable(ROWS, true)).toContain('actions S02E01'.replace('S02E01', 'S01E02'))
   })
-  test('draws a movie’s one target with the same columns', () => {
+  test('draws a movie’s one target without the columns that are always empty for it', () => {
     const movie = target('movie:2003', 'held', { season: null, episode: null, title: '' })
-    const html = targetsTable([movie])
-    expect(headersOf(html)).toEqual(['no.', 'title', 'aired', 'status', 'progress', 'last search', 'result', 'releases'])
-    expect(word(cellsOf(html)[0][3])).toBe('held')
-    expect(html).toContain('no number')
+    const html = targetsTable([movie], false, true)
+    expect(headersOf(html)).toEqual(['aired', 'status', 'progress', 'last search', 'result', 'releases'])
+    expect(word(cellsOf(html)[0][1])).toBe('held')
+    expect(html).not.toContain('no number')
+    expect(html).not.toContain('no title')
+    expect(targetColumns({ admin: true, movie: true, busy: '', onPick: noop, onGrab: noop, onReplace: noop }).map((c) => c.id)).toEqual([
+      'aired', 'status', 'progress', 'lastSearch', 'result', 'releases', 'actions',
+    ])
+  })
+  test('a series’ columns, and a movie’s, have each a width but the title, which takes what is left', () => {
+    const cols = targetColumns({ admin: false, busy: '', onPick: noop, onGrab: noop, onReplace: noop })
+    expect(Object.fromEntries(cols.map((c) => [c.id, c.width]))).toEqual({
+      number: EPISODE_WIDTHS.number, title: undefined, aired: EPISODE_WIDTHS.aired, status: EPISODE_WIDTHS.status, progress: EPISODE_WIDTHS.progress,
+      lastSearch: EPISODE_WIDTHS.lastSearch, result: EPISODE_WIDTHS.result, releases: EPISODE_WIDTHS.releases,
+    })
   })
   test('has a Status for each status of the list, and no other', () => {
     const states: TargetStatus[] = ['held', 'missing', 'onTheWay', 'failed', 'upcoming', 'notMonitored', 'unknown']
@@ -221,5 +234,34 @@ describe('no value', () => {
       // DateCell's own empty mark is another one (smaller, dimmer)
       expect(markup, name).not.toContain('nc-cell-date--empty')
     }
+  })
+})
+
+describe('the newest grabs of a target', () => {
+  const grab = (more: Partial<TrackedGrab> = {}): TrackedGrab => ({ id: 'g1', state: 'imported', detail: '', releaseTitle: 'The.Hollow.Compass.S01E02', via: 'sweep', replaces: false, createdAt: '2026-12-01T10:00:00Z', ...more })
+  const table = (rows: TrackedGrab[]) => renderToStaticMarkup(<DataTable<TrackedGrab> columns={GRAB_COLUMNS} rows={rows} rowKey={(g) => g.id} aria-label="newest grabs" />)
+
+  test('has the grab’s date, release, way and state, one fact each', () => {
+    expect(headersOf(table([grab()]))).toEqual(['grabbed', 'release', 'via', 'state'])
+  })
+  test('says the state as a term of the list, never the server’s raw id', () => {
+    const states = ['pending', 'grabbed', 'downloaded', 'imported', 'failed']
+    const rows = cellsOf(table(states.map((state, i) => grab({ id: `g${i}`, state }))))
+    expect(rows.map((r) => word(r[3]))).toEqual(states)
+    for (const r of rows) expect(Object.values(grabStateWords)).toContain(word(r[3]))
+    expect(word(cellsOf(table([grab({ state: 'in limbo' })]))[0][3])).toBe('unknown')
+    expect(Object.keys(GRAB_STATES).sort()).toEqual(Object.keys(grabStateWords).sort())
+  })
+  test('says how it started in the list’s words, and anything else as "other"', () => {
+    for (const via of Object.keys(grabViaWords)) expect(grabViaText(via)).toBe(grabViaWords[via as keyof typeof grabViaWords])
+    expect(grabViaText('rss')).toBe('new releases')
+    expect(grabViaText('something new')).toBe('other')
+    expect(grabViaText('')).toBe('other')
+    expect(cellsOf(table([grab({ via: 'pick' })]))[0][2]).toBe('picked')
+    expect(grabStateOf('imported')).toBe('imported')
+    expect(grabStateOf('')).toBe('unknown')
+  })
+  test('draws a date it has none of with the one mark', () => {
+    expect(table([grab({ createdAt: '' })])).toContain('<span aria-hidden="true">—</span><span class="acq__sr">no date</span>')
   })
 })

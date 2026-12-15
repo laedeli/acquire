@@ -107,7 +107,7 @@ export function makeTracked(spec: TrackedSpec, hits: DiscoverHit[], requests: Ma
   row.seasonsMissing = seasons.filter((s) => s.missing > 0 && s.read).map((s) => s.season).sort((a, b) => a - b)
   let page = null
   if (spec.page !== false && spec.tmdbId > 0) {
-    page = titlePage(spec.kind === 'movie' ? 'movie' : 'tv', spec.tmdbId, hits, requests)
+    page = titlePage(spec.kind === 'movie' ? 'movie' : 'tv', spec.tmdbId, hits, requests, { title: spec.title, year: spec.year })
     // TMDB lists seasons acquire has not read: those of the spec, unread
     if (spec.kind === 'series') {
       const listed: PageSeason[] = (spec.seasons ?? []).map((s) => ({

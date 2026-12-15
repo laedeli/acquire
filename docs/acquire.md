@@ -1605,7 +1605,9 @@ The views, in the navigation's groups.
   A series' heading and a movie's row lead to the title's page; **back** from
   it (its own link or the browser's button) returns the view with the tab,
   search, facets and sort it had, the rows it showed and its place (kept in the
-  history entry; a link or a reload opens it fresh). Each row says its state in words — missing, on its way, needs attention —
+  history entry; a link opens it fresh, a reload keeps it as the entry kept it,
+  and the rows it showed are drawn at once, not grown to a page at a time).
+  Each row says its state in words — missing, on its way, needs attention —
   and why: not searched yet, found a release, nothing found and when it is
   looked at again, search failed, seen in a source's newest releases — searched
   first once its wait is over, the release and when on hover —, no id a source
@@ -1639,7 +1641,8 @@ The views, in the navigation's groups.
   and the browser's button — returns to the list as it was left: its tab,
   search, facets and sort are in the address, and the number of rows shown, how
   far it was scrolled and the row opened (brought into view) are in the history
-  entry, which a link or a reload does not carry. On a narrow screen
+  entry, which a link does not carry and a reload does; the rows come back in
+  one step, as many as were shown. On a narrow screen
   the status stays beside the title and the other columns move under it. The
   list is read in one call and shown a hundred rows at a time.
 

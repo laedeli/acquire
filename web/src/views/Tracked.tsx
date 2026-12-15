@@ -16,7 +16,6 @@ import {
   Banner,
   Button,
   DataTable,
-  DateCell,
   EmptyState,
   Facts,
   IdentifierCell,
@@ -36,6 +35,8 @@ import { ReleasePicker } from '../components/ReleasePicker'
 import {
   detailItems,
   grabChanged,
+  grabStateOf,
+  grabViaText,
   grabNotice,
   factRows,
   grabbable,
@@ -57,7 +58,7 @@ import {
   type FactRow,
   type GrabNotice,
 } from '../lib/tracked'
-import { targetStatusWords, words } from '../lib/words'
+import { grabStateWords, targetStatusWords, words } from '../lib/words'
 import { TITLE_STATES } from './Library'
 
 const W = words.titlePage
@@ -70,9 +71,15 @@ const W = words.titlePage
  * at the width its predecessors need and no earlier. The newest grabs keep all four columns at the narrowest box
  * measured (326 px): the release name breaks anywhere.
  */
-const SEASONS_POPIN = { low: 730, medium: 480 } as const
-const EPISODES_POPIN = { low: 730, medium: 570 } as const
-const GRABS_POPIN = { low: 1, medium: 1 } as const
+export const SEASONS_POPIN = { low: 730, medium: 480 } as const
+export const EPISODES_POPIN = { low: 800, medium: 570 } as const
+
+/**
+ * The widths (px) of an episodes table's columns but its title, which takes what is left. Each season's table sizes its
+ * columns by these and not by what is in them, so a column stands at the same place in every season of a title.
+ */
+export const EPISODE_WIDTHS = { number: 52, aired: 96, status: 124, progress: 68, lastSearch: 96, result: 104, releases: 68 } as const
+export const GRABS_POPIN = { low: 1, medium: 1 } as const
 
 /** A target's status as the design system's Status shows it. */
 export const TARGET_STATES = defineStates<TargetStatus>({
@@ -128,11 +135,21 @@ function Details({ t }: { t: TrackedTarget }) {
   )
 }
 
-const GRAB_COLUMNS: DataTableColumn<TrackedGrab>[] = [
-  { id: 'when', header: W.grabs.columns.when, cell: (g) => <DateCell value={g.createdAt} relative={false} />, importance: 'high', sortable: false },
+/** A grab's state as the design system's Status shows it. */
+export const GRAB_STATES = defineStates<keyof typeof grabStateWords>({
+  pending: { state: 'neutral', text: grabStateWords.pending },
+  grabbed: { state: 'information', text: grabStateWords.grabbed },
+  downloaded: { state: 'information', text: grabStateWords.downloaded },
+  imported: { state: 'success', text: grabStateWords.imported },
+  failed: { state: 'error', text: grabStateWords.failed },
+  unknown: { state: 'warning', text: grabStateWords.unknown },
+})
+
+export const GRAB_COLUMNS: DataTableColumn<TrackedGrab>[] = [
+  { id: 'when', header: W.grabs.columns.when, cell: (g) => <DateOrEmpty value={g.createdAt} read={W.noDate} relative={false} />, importance: 'high', sortable: false },
   { id: 'release', header: W.grabs.columns.release, cell: (g) => <span className="acq__mono acq-tracked__release">{g.releaseTitle}</span>, importance: 'high', sortable: false },
-  { id: 'via', header: W.grabs.columns.via, cell: (g) => g.via || <Empty read={W.noRequester} />, importance: 'low', sortable: false },
-  { id: 'state', header: W.grabs.columns.state, cell: (g) => g.state, importance: 'medium', sortable: false },
+  { id: 'via', header: W.grabs.columns.via, cell: (g) => grabViaText(g.via), importance: 'low', sortable: false },
+  { id: 'state', header: W.grabs.columns.state, cell: (g) => <StatusCell {...GRAB_STATES[grabStateOf(g.state)]} />, importance: 'medium', sortable: false },
 ]
 
 function GrabsTable({ grabs }: { grabs: TrackedGrab[] }) {
@@ -150,6 +167,8 @@ function GrabsTable({ grabs }: { grabs: TrackedGrab[] }) {
 }
 
 type RowActions = {
+  /** A movie's one target: it has no number and no title of its own, so those columns are not drawn. */
+  movie?: boolean
   admin: boolean
   busy: string
   onPick: (t: TrackedTarget) => void
@@ -157,34 +176,43 @@ type RowActions = {
   onReplace: (t: TrackedTarget) => void
 }
 
-/** The columns of a target's table, in their order: no., title, aired, status, progress, last search, result, releases. */
+/**
+ * The columns of a target's table, in their order: no., title, aired, status, progress, last search, result, releases;
+ * a movie's without no. and title.
+ */
 export function targetColumns(a: RowActions): DataTableColumn<TrackedTarget>[] {
   const E = W.episodes
-  return [
+  const own: DataTableColumn<TrackedTarget>[] = [
     {
       id: 'number',
       header: E.columns.number,
+      width: EPISODE_WIDTHS.number,
       align: 'right',
       importance: 'high',
       sortable: false,
       cell: (t) => <IdentifierCell title={numberText(t) ?? <Empty read={E.noNumber} />} />,
     },
     { id: 'title', header: E.columns.title, importance: 'medium', sortable: false, cell: (t) => (t.title ? <span className="acq-tracked__wrap">{t.title}</span> : <Empty read={E.noTitle} />) },
-    { id: 'aired', header: E.columns.aired, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.airDate} read={E.noAired} /> },
-    { id: 'status', header: E.columns.status, importance: 'high', sortable: false, cell: (t) => <StatusCell {...TARGET_STATES[t.status]} /> },
+  ]
+  return [
+    ...(a.movie ? [] : own),
+    { id: 'aired', header: E.columns.aired, width: EPISODE_WIDTHS.aired, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.airDate} read={E.noAired} /> },
+    { id: 'status', header: E.columns.status, width: EPISODE_WIDTHS.status, importance: 'high', sortable: false, cell: (t) => <StatusCell {...TARGET_STATES[t.status]} /> },
     {
       id: 'progress',
       header: E.columns.progress,
+      width: EPISODE_WIDTHS.progress,
       align: 'right',
       importance: 'medium',
       sortable: false,
       cell: (t) => progressText(t) ?? <Empty read={E.noProgress} />,
     },
-    { id: 'lastSearch', header: E.columns.lastSearch, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.lastSearchAt} read={E.noSearch} /> },
-    { id: 'result', header: E.columns.result, importance: 'medium', sortable: false, cell: (t) => resultText(t) ?? <Empty read={E.noResult} /> },
+    { id: 'lastSearch', header: E.columns.lastSearch, width: EPISODE_WIDTHS.lastSearch, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.lastSearchAt} read={E.noSearch} /> },
+    { id: 'result', header: E.columns.result, width: EPISODE_WIDTHS.result, importance: 'medium', sortable: false, cell: (t) => resultText(t) ?? <Empty read={E.noResult} /> },
     {
       id: 'releases',
       header: E.columns.releases,
+      width: EPISODE_WIDTHS.releases,
       align: 'right',
       importance: 'low',
       sortable: false,
@@ -245,6 +273,7 @@ export function TargetsTable({ label, rows, selected, onSelect, ...actions }: Ta
       stickyHeader={false}
       growing={100}
       dense
+      className={actions.movie ? undefined : 'acq-tracked__episodes'}
       empty={<EmptyState size="sm" illustration="empty" title={W.episodes.empty} headingLevel={4} />}
     />
   )
@@ -463,7 +492,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
           <h3 className="acq-title__h" id="acq-tracked-target">
             {W.sections.target}
           </h3>
-          <TargetsTable {...actions} label={W.episodes.movieLabel} rows={title.targets} selected={selected} onSelect={onSelect} />
+          <TargetsTable {...actions} movie label={W.episodes.movieLabel} rows={title.targets} selected={selected} onSelect={onSelect} />
         </section>
       )}
 

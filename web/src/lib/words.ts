@@ -25,6 +25,28 @@ export const targetStatusWords = {
   unknown: 'unknown',
 } as const
 
+/** A grab's one state on a target's row, by the id the server gives (GET /api/titles/{id}, a target's newest grabs). */
+export const grabStateWords = {
+  pending: 'pending',
+  grabbed: 'grabbed',
+  downloaded: 'downloaded',
+  imported: 'imported',
+  failed: 'failed',
+  unknown: 'unknown',
+} as const
+
+/** What started a grab, by the id the server gives; a value this list does not know reads "other". */
+export const grabViaWords = {
+  sweep: 'sweep',
+  rss: 'new releases',
+  missing: 'missing view',
+  pick: 'picked',
+  search: 'search',
+  request: 'request',
+  replace: 'replace',
+  other: 'other',
+} as const
+
 export const words = {
   library: {
     /** The view's name, in the navigation and as its heading. */
@@ -175,7 +197,6 @@ export const words = {
     grabs: {
       label: 'newest grabs',
       columns: { when: 'grabbed', release: 'release', via: 'via', state: 'state' },
-      replaces: 'replaces the file',
     },
     actions: {
       pick: 'pick a release',
@@ -203,7 +224,7 @@ export const words = {
     grabOutcome: {
       partly: 'grab partly queued',
       none: 'grab not queued',
-      label: 'what the grab came to',
+      label: 'grab result',
       queued: 'queued',
       skipped: 'skipped',
       notSent: 'not sent',
@@ -233,6 +254,9 @@ export const words = {
     /** Read for what the empty mark stands for. */
     noGrab: 'no grab',
     noSearch: 'not searched',
+    noDate: 'no date',
+    noSearchAgain: 'no search planned',
+    noAsked: 'not asked',
     /** The names of the facts in a row's details. */
     details: { reason: 'reason', searchNote: 'search note', searchBy: 'search by', catalogNote: 'catalog note' },
     searchByText: 'text only',
@@ -240,6 +264,9 @@ export const words = {
   subtitles: {
     groupMovies: 'movies',
     columns: { nextTry: 'next try' },
+    /** Read for what the empty mark stands for. */
+    noNextTry: 'no try planned',
+    noAired: 'no date',
     /** What the toolbar counts on a tab: "12 not found". */
     heading: { attention: 'need attention', notfound: 'not found', waiting: 'waiting', way: 'on their way', has: 'with subtitles' },
     /** The server's status line for the row, as the data gives it. */

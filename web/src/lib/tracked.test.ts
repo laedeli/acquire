@@ -113,8 +113,14 @@ describe('the head’s facts', () => {
     const t = page(row(), { request: { id: 'r', status: 'following', approval: 'approved', mine: false, requestedByName: 'Ada Examplar', detail: '', requestedAt: '2026-12-01T10:00:00Z' } })
     expect(factRows(t, true).find((f) => f.id === 'requestedBy')?.value).toEqual({ type: 'text', text: 'Ada Examplar' })
   })
-  test('a movie has no runs and says so', () => {
-    expect(factRows(page(row({ kind: 'movie', runs: '' })), true).find((f) => f.id === 'kind')?.value).toEqual({ type: 'text', text: 'movie' })
+  test('a movie’s are the ones that apply to it: no runs, no episodes, no counts, no next air date', () => {
+    const movie = row({ kind: 'movie', runs: '', episodes: 0, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null })
+    expect(factRows(page(movie), true).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'requested by', 'holdings checked'])
+    expect(factRows(page(movie), false).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'holdings checked'])
+    expect(factRows(page(movie), true).find((f) => f.id === 'kind')?.value).toEqual({ type: 'text', text: 'movie' })
+  })
+  test('a series’ keep all of them, whatever its counts are', () => {
+    expect(factRows(page(row({ held: 0, missing: 0 })), true)).toHaveLength(14)
   })
 })
 

@@ -24,7 +24,6 @@ import {
   Banner,
   Button,
   DataTable,
-  DateCell,
   EmptyState,
   Facts,
   FilterBar,
@@ -46,6 +45,7 @@ import {
 } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
+import { DateOrEmpty } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { ago, fitWords, until } from '../lib/format'
 import { words } from '../lib/words'
@@ -61,7 +61,7 @@ const PAGE = 100
  * all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so each is
  * the need less 3: a box of exactly the need still shows the column.
  */
-const POPIN = { low: 657, medium: 484 } as const
+export const POPIN = { low: 657, medium: 484 } as const
 
 // The status vocabulary, written once.
 const STATES = defineStates({
@@ -387,14 +387,14 @@ export function Subtitles({
       {
         id: 'nextTry',
         header: W.columns.nextTry,
-        cell: (r) => <DateCell value={r.nextAt} />,
+        cell: (r) => <DateOrEmpty value={r.nextAt} read={W.noNextTry} />,
         sortValue: (r) => r.nextAt,
         importance: 'low',
       },
       {
         id: 'aired',
         header: 'aired',
-        cell: (r) => <DateCell value={r.airedAt} />,
+        cell: (r) => <DateOrEmpty value={r.airedAt} read={W.noAired} />,
         sortValue: (r) => r.airedAt,
         firstSortDirection: 'descending',
         importance: 'low',

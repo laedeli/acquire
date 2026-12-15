@@ -6,7 +6,7 @@
 import { formatCount } from '@nalet/design-system'
 import type { LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import type { TitleRef } from './discover'
-import { targetStatusWords, titleStatusWords, words } from './words'
+import { grabStateWords, grabViaWords, targetStatusWords, titleStatusWords, words } from './words'
 
 const W = words.titlePage
 
@@ -50,15 +50,16 @@ const text = (t: string): FactValue => ({ type: 'text', text: t })
 const count = (n: number): FactValue => ({ type: 'count', n })
 
 /**
- * The head's facts, in the order they are read: status, kind, year, runs, monitored, requested by (an admin's alone),
- * holdings checked (a date, or "unknown"), episodes, held, missing, on the way, upcoming, failed, next air date.
- * One fact each, and a count of zero is a count.
+ * The head's facts, in the order they are read. A series': status, kind, year, runs, monitored, requested by (an admin's
+ * alone), holdings checked (a date, or "unknown"), episodes, held, missing, on the way, upcoming, failed, next air date.
+ * A movie's: status, kind, year, monitored, requested by (an admin's alone), holdings checked; the rest count episodes
+ * and seasons, which a movie has none of. One fact each, and a count of zero is a count.
  */
 export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {
   const r = t.title
   const F = W.facts
   const requester = t.request?.requestedByName
-  return [
+  const all: FactRow[] = [
     { id: 'status', name: F.status, value: { type: 'status', status: r.status } },
     { id: 'kind', name: F.kind, value: text(W.kind[r.kind]) },
     { id: 'year', name: F.year, value: r.year > 0 ? text(String(r.year)) : { type: 'empty', read: W.noYear } },
@@ -76,7 +77,11 @@ export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {
     { id: 'failed', name: F.failed, value: count(r.failed) },
     { id: 'nextAirDate', name: F.nextAirDate, value: { type: 'date', at: r.nextAirAt } },
   ]
+  return r.kind === 'movie' ? all.filter((f) => MOVIE_FACTS.includes(f.id)) : all
 }
+
+/** The facts that apply to a movie. */
+const MOVIE_FACTS: readonly string[] = ['status', 'kind', 'year', 'monitored', 'requestedBy', 'holdingsChecked']
 
 /**
  * Whether the tracked page offers "request": where a request is possible. Not where there is one (its status is in the
@@ -202,6 +207,12 @@ export function grabNotice(o: GrabOutcome): GrabNotice {
 
 /** The selection after a grab: only the targets not sent, so that a repeat sends only those. */
 export const selectionAfterGrab = (o: GrabOutcome): Set<string> => new Set(o.notSent)
+
+/** A grab's state as the list has it: a state the list does not know is "unknown". */
+export const grabStateOf = (state: string): keyof typeof grabStateWords => (state in grabStateWords && state !== 'unknown' ? (state as keyof typeof grabStateWords) : 'unknown')
+
+/** What started a grab, in the words of the list: a value it does not know is "other". */
+export const grabViaText = (via: string): string => grabViaWords[(via in grabViaWords && via !== 'other' ? via : 'other') as keyof typeof grabViaWords]
 
 /** What a target is called in an action's name: "S04E07", or the movie. */
 export function targetName(t: Pick<TrackedTarget, 'season' | 'episode'>): string {

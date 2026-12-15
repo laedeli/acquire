@@ -1,9 +1,9 @@
 // A list view's place, kept in its history entry while a title's page is open: its own state (the tab, the search,
 // the sort of the missing view), how many rows were shown, how far the content was scrolled, and which title was
 // opened. The browser's back button, and the page's own "back to …" link, which goes back in the history too, find the
-// list as it was left; a link or a reload opens it fresh. The library keeps its filter in its address as well
+// list as it was left; a link opens it fresh, and a reload keeps what the history entry kept. The library keeps its filter in its address as well
 // (lib/library.ts); the rest of its place is kept here.
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { remember } from './discover'
 
 const KEY = 'acquireView'
@@ -13,7 +13,7 @@ export type Kept = {
   view: string
   /** The view's own state, as the view wrote it; the view checks what it reads. */
   state: Record<string, unknown>
-  /** How many rows were shown (the table grows a hundred at a time). */
+  /** How many rows were shown (the table grows a hundred at a time; coming back it draws them at once). */
   shown: number
   /** How far the content was scrolled. */
   top: number
@@ -72,19 +72,14 @@ export function keptOf(state: unknown, view: string): Kept | null {
   }
 }
 
+/** How many rows a list draws the first time, coming back: the rows it showed when it was left, and never fewer than a page. */
+export const initialRows = (kept: Kept | null, page: number) => Math.max(page, kept?.shown ?? 0)
+
 /**
- * Bring a list to where it was left: grow its table to the rows that were shown, scroll to where it was, and where
- * the opened title's row is not in view, to it. "Show more" adds a page at a time and draws it before the next press, so
- * this waits a turn between them.
+ * Bring a list to where it was left: scroll to where it was and, where the opened title's row is not in view, to it. The
+ * rows were drawn at the count they were left with (`initialRows`), so nothing grows here.
  */
-export async function restorePlace(root: HTMLElement, kept: Kept) {
-  for (let guard = 0; guard < 500 && rowsShown(root) < kept.shown; guard++) {
-    const more = root.querySelector<HTMLButtonElement>('.nc-dt__growing button')
-    if (!more) break
-    more.click()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    if (!root.isConnected) return
-  }
+export function restorePlace(root: HTMLElement, kept: Kept) {
   const box = scrollBoxOf(root)
   if (!box) return
   box.scrollTop = kept.top
@@ -96,12 +91,18 @@ export async function restorePlace(root: HTMLElement, kept: Kept) {
   }
 }
 
-/** Restore the place once, as soon as the view has its rows drawn (`ready`). */
-export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept | null, ready: boolean) {
+/**
+ * Restore the place once, before the browser paints the view's rows (`ready`). Returns the row count to give the table
+ * as its `growing`: the rows the list was left with until the place is restored, then the page it grows by.
+ */
+export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept | null, ready: boolean, page: number): number {
   const done = useRef(false)
-  useEffect(() => {
+  const [settled, setSettled] = useState(false)
+  useLayoutEffect(() => {
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
-    void restorePlace(root.current, kept)
+    restorePlace(root.current, kept)
+    setSettled(true)
   }, [root, kept, ready])
+  return settled || !kept ? page : initialRows(kept, page)
 }

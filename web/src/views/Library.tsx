@@ -53,7 +53,7 @@ const PAGE = 100
  * Measured: the table needs 823 to show all eleven columns, so 820 (the component compares the width inside the
  * table's border, 2 pixels under its box; the need less 3).
  */
-const POPIN = { low: 820 } as const
+export const POPIN = { low: 820 } as const
 const W = words.library
 
 /** A title's status as the design system's Status shows it: its state and its words. */
@@ -155,6 +155,7 @@ export function LibraryTable({
   sort,
   onSortChange,
   onRowPress,
+  growing = PAGE,
   growingResetKey,
 }: {
   rows: TitleRow[]
@@ -162,6 +163,8 @@ export function LibraryTable({
   onSortChange: (next: DataTableSort) => void
   /** A row leads where its title's link does. */
   onRowPress?: (row: TitleRow) => void
+  /** The rows drawn at first, and the rows "show more" adds. */
+  growing?: number
   growingResetKey?: unknown
 }) {
   return (
@@ -176,7 +179,7 @@ export function LibraryTable({
       manualSort
       popinBelow={POPIN}
       dense
-      growing={PAGE}
+      growing={growing}
       growingResetKey={growingResetKey}
     />
   )
@@ -229,7 +232,7 @@ export function Library({
   }, [address, onAddress])
 
   const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
-  useRestorePlace(root, kept, shown.length > 0)
+  const growing = useRestorePlace(root, kept, shown.length > 0, PAGE)
   const count = resultCount(rows, shown.length, s.tab)
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
   const clearFilters = () => setS(cleared)
@@ -291,7 +294,7 @@ export function Library({
       />
     )
   } else {
-    body = <LibraryTable rows={shown} sort={sort} onSortChange={onSortChange} onRowPress={openRow} growingResetKey={address} />
+    body = <LibraryTable rows={shown} sort={sort} onSortChange={onSortChange} onRowPress={openRow} growing={growing} growingResetKey={address} />
   }
 
   const any = { value: '', label: W.facets.any }

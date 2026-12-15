@@ -17,7 +17,7 @@ import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '
 import { ago, requestedLine } from '../lib/format'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { words } from '../lib/words'
-import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
+import { DateOrEmpty, NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
 import { Tracked } from './Tracked'
 
 const W = words.titlePage
@@ -396,19 +396,25 @@ export function Title({
           {p.releaseDate && (
             <>
               <dt>released</dt>
-              <dd className="acq__mono">{p.releaseDate}</dd>
+              <dd className="acq__mono">
+                <DateOrEmpty value={p.releaseDate} read={W.noDate} relative={false} />
+              </dd>
             </>
           )}
           {p.firstAirDate && (
             <>
               <dt>first aired</dt>
-              <dd className="acq__mono">{p.firstAirDate}</dd>
+              <dd className="acq__mono">
+                <DateOrEmpty value={p.firstAirDate} read={W.noDate} relative={false} />
+              </dd>
             </>
           )}
           {p.lastAirDate && (
             <>
               <dt>last aired</dt>
-              <dd className="acq__mono">{p.lastAirDate}</dd>
+              <dd className="acq__mono">
+                <DateOrEmpty value={p.lastAirDate} read={W.noDate} relative={false} />
+              </dd>
             </>
           )}
           <dt>tmdb</dt>

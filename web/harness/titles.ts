@@ -107,11 +107,13 @@ export function titlePage(
   id: number,
   hits: DiscoverHit[],
   requests: Map<string, PageRequest>,
+  /** The title the library tracks under this id: its page names it, and dates it, as the library does. */
+  tracked?: { title: string; year: number },
 ): TitlePage {
   const i = hits.findIndex((h) => h.tmdbId === id && (h.mediaType === 'movie') === (kind === 'movie'))
   const hit = hits[i]
-  const title = hit?.title ?? (kind === 'movie' ? 'The Paper Lantern' : 'Signal Assembly')
-  const year = hit?.year ?? 2024
+  const title = tracked?.title ?? hit?.title ?? (kind === 'movie' ? 'The Paper Lantern' : 'Signal Assembly')
+  const year = tracked?.year ?? hit?.year ?? 2024
   const hue = hueOf(id)
   const others = hits.filter((h) => !(h.tmdbId === id && (h.mediaType === 'movie') === (kind === 'movie')))
   const cast = Array.from({ length: kind === 'movie' ? 10 : 8 }, (_, n) => ({

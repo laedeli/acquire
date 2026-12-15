@@ -756,6 +756,17 @@ div.acq__no-picture {
   display: table;
 }
 
+/* A series' episode tables size their columns by their widths, not their content: the same
+   column stands at the same place in every season. */
+.acq-tracked .acq-tracked__episodes .nc-dt__table {
+  table-layout: fixed;
+  width: 100%;
+}
+.acq-tracked .acq-tracked__episodes .nc-dt__th,
+.acq-tracked .acq-tracked__episodes .nc-dt__cell {
+  box-sizing: border-box !important;
+}
+
 /* A column under the row's name is a name and a value; where the row is narrower
    than the longest of them, the value goes under its name and does not widen the table. */
 .acq-tracked .nc-dt__popin {

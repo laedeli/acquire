@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
-import { keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
+import { initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
 import { useRef } from 'react'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -35,7 +35,7 @@ const ROWS = Array.from({ length: 250 }, (_, i) => ({ id: `r${i}`, name: `Row ${
 function List({ kept, state = {} }: { kept: ReturnType<typeof keptOf>; state?: Record<string, unknown> }) {
   const ref = useRef<HTMLDivElement>(null)
   useKeepView('demo', ref, () => state)
-  useRestorePlace(ref, kept, true)
+  const growing = useRestorePlace(ref, kept, true, 100)
   return (
     <div className="acq__view" ref={ref}>
       <DataTable<{ id: string; name: string }>
@@ -43,7 +43,7 @@ function List({ kept, state = {} }: { kept: ReturnType<typeof keptOf>; state?: R
         columns={[{ id: 'name', header: 'name', sortable: false, cell: (r) => <a href={`/app#/library/${r.id}`}>{r.name}</a> }]}
         rows={ROWS}
         rowKey={(r) => r.id}
-        growing={100}
+        growing={growing}
       />
     </div>
   )
@@ -82,11 +82,32 @@ describe('the place of a list, kept in its history entry', () => {
     expect(keptOf({ acquireView: { view: 'demo', state: [1], shown: -5, top: 'far', opened: 3 } }, 'demo')).toEqual({ view: 'demo', state: {}, shown: 0, top: 0, opened: '' })
   })
 
-  test('a list that opens again shows the rows it showed and is scrolled where it was', async () => {
-    const view = await draw({ view: 'demo', state: {}, shown: 230, top: 1800, opened: '' })
-    // a page at a time: 100, 200, then the 250 there are
-    await vi.waitFor(() => expect(rowsShown(view)).toBe(250))
-    await vi.waitFor(() => expect(scrollBoxOf(view)!.scrollTop).toBe(1800))
+  test('a list that opens again shows the rows it showed at once, with no press, and is scrolled where it was', async () => {
+    const counts = new Set<number>()
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    const watcher = new MutationObserver(() => counts.add(rowsShown(host!)))
+    watcher.observe(host, { childList: true, subtree: true })
+    root = createRoot(host.querySelector('.acq__main')!)
+    const presses = vi.spyOn(HTMLButtonElement.prototype, 'click')
+    await act(async () => root!.render(<List kept={{ view: 'demo', state: {}, shown: 230, top: 1800, opened: '' }} />))
+    const view = host.querySelector<HTMLElement>('.acq__view')!
+    watcher.disconnect()
+    expect(rowsShown(view)).toBe(230)
+    expect([...counts].filter((n) => n > 0)).toEqual([230])
+    expect(presses).not.toHaveBeenCalled()
+    expect(scrollBoxOf(view)!.scrollTop).toBe(1800)
+    // and it grows by a page again from there
+    await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
+    expect(rowsShown(view)).toBe(250)
+    presses.mockRestore()
+  })
+
+  test('the first draw is the rows the list was left with, never fewer than a page', () => {
+    expect(initialRows(null, 100)).toBe(100)
+    expect(initialRows({ view: 'x', state: {}, shown: 30, top: 0, opened: '' }, 100)).toBe(100)
+    expect(initialRows({ view: 'x', state: {}, shown: 1000, top: 0, opened: '' }, 100)).toBe(1000)
   })
 
   test('a list left with the first page shown opens with the first page', async () => {
@@ -102,7 +123,7 @@ describe('the place of a list, kept in its history entry', () => {
     link.scrollIntoView = () => void scrolledTo++
     link.getBoundingClientRect = () => ({ top: 9000, bottom: 9020 }) as DOMRect
     scrollBoxOf(view)!.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
-    await restorePlace(view, { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3' })
+    restorePlace(view, { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3' })
     expect(scrolledTo).toBe(1)
   })
 })

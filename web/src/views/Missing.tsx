@@ -30,7 +30,6 @@ import {
   Banner,
   Button,
   DataTable,
-  DateCell,
   EmptyState,
   Facts,
   FilterBar,
@@ -50,7 +49,7 @@ import {
 } from '@nalet/design-system'
 import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
-import { Empty, TitleLink } from '../components/Bits'
+import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { ago } from '../lib/format'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
@@ -71,7 +70,7 @@ const DAY = 86_400_000
  * layout, 888, shows them all), 581 to show all but the low ones. The component compares the width inside the table's
  * border, 2 pixels under its box, so each is the need less 3: a box of exactly the need still shows the column.
  */
-const POPIN = { low: 757, medium: 578 } as const
+export const POPIN = { low: 757, medium: 578 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
 const TABS: readonly Tab[] = ['missing', 'way', 'attention', 'unaired', 'unknown']
@@ -391,7 +390,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       {
         id: 'aired',
         header: 'aired',
-        cell: (r) => <DateCell value={r.airDate} />,
+        cell: (r) => <DateOrEmpty value={r.airDate} read={W.noDate} />,
         sortValue: (r) => r.airDate,
         firstSortDirection: 'descending',
         importance: 'low',
@@ -421,7 +420,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       {
         id: 'searchAgain',
         header: W.columns.searchAgain,
-        cell: (r) => <DateCell value={searchAgainAt(r)} />,
+        cell: (r) => <DateOrEmpty value={searchAgainAt(r)} read={W.noSearchAgain} />,
         sortValue: (r) => searchAgainAt(r),
         importance: 'low',
       },
@@ -552,6 +551,10 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     )
   }
 
+  const listShown = tab !== 'unaired' && tab !== 'unknown' && rows.length > 0
+  // the rows the list was left with are drawn at once, not grown to by presses
+  const growing = useRestorePlace(root, kept, listShown && filtered.length > 0, PAGE)
+
   let body: ReactNode
   if (tab === 'unaired') {
     body = (
@@ -582,7 +585,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
             {
               id: 'asked',
               header: W.columns.lastAsked,
-              cell: (s) => <DateCell value={s.holdingsAt} />,
+              cell: (s) => <DateOrEmpty value={s.holdingsAt} read={W.noAsked} />,
               sortValue: (s) => s.holdingsAt,
               importance: 'low',
             },
@@ -704,14 +707,12 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         hasRowDetails={hasDetails}
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.state === 'failed' ? 'error' : undefined)}
-        growing={PAGE}
+        growing={growing}
         growingResetKey={`${tab}|${q}|${kind}|${aired}`}
       />
     )
   }
 
-  const listShown = tab !== 'unaired' && tab !== 'unknown' && rows.length > 0
-  useRestorePlace(root, kept, listShown && filtered.length > 0)
   // a partial selection can always be widened to everything grabbable the filters keep.
   const canSelectAll = admin && selectedInView.size > 0 && selectedInView.size < grabbableInView.length
 

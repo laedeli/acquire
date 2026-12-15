@@ -109,3 +109,40 @@ describe('the head of a tracked title’s page', () => {
     expect(asks).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('the about block of a title’s page', () => {
+  test('dates in the one date form of the console, not as the server writes them', async () => {
+    await show(trackedOf('series', 'complete', { firstAirDate: '2024-09-01', lastAirDate: '2025-12-24' }, null), true)
+    const about = host!.textContent ?? ''
+    expect(about).toContain('1 Sep 2024')
+    expect(about).toContain('24 Dec 2025')
+    expect(about).not.toContain('2024-09-01')
+    expect(about).not.toContain('2025-12-24')
+  })
+  test('a movie’s release date in the same form', async () => {
+    await show(trackedOf('movie', 'complete', { releaseDate: '2023-05-04' }, null), true)
+    expect(host!.textContent).toContain('4 May 2023')
+    expect(host!.textContent).not.toContain('2023-05-04')
+  })
+})
+
+describe('a movie’s page', () => {
+  test('has the facts that apply to a movie and a target table without number and title', async () => {
+    const movie = trackedOf('movie', 'missing', {}, asked)
+    movie.targets = [{ id: 'movie:7', season: null, episode: null, title: '', airDate: '2020-01-01', status: 'missing', monitored: true, progress: null, lastSearchAt: null, result: '', releases: null, bestRelease: '', detail: '', heldPlayable: false } as never]
+    await show(movie, true)
+    const names = [...host!.querySelectorAll('dt')].map((d) => d.textContent?.trim())
+    for (const n of ['status', 'kind', 'year', 'monitored', 'requested by', 'holdings checked']) expect(names).toContain(n)
+    for (const n of ['runs', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date']) expect(names).not.toContain(n)
+    const table = host!.querySelector('table[aria-label="target"]')!
+    const headers = [...table.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
+    expect(headers).not.toContain('no.')
+    expect(headers).not.toContain('title')
+    expect(headers).toContain('status')
+  })
+  test('a series’ page keeps its counts', async () => {
+    await show(trackedOf('series', 'missing', {}, null), true)
+    const names = [...host!.querySelectorAll('dt')].map((d) => d.textContent?.trim())
+    for (const n of ['runs', 'episodes', 'held', 'missing', 'next air date']) expect(names).toContain(n)
+  })
+})
