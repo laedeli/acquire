@@ -201,6 +201,19 @@ describe.each(sections)('the $name section', (s) => {
     expect(signal(forms()[s.at])).toBe('')
   })
 
+  test('marks its form unsaved (the footer is pinned) only while it holds a change', async () => {
+    const unsavedForms = () => forms().map((f) => f.hasAttribute('data-unsaved'))
+    await show(fakeApi())
+    expect(unsavedForms()).toEqual(forms().map(() => false))
+    await s.change(forms()[s.at])
+    expect(unsavedForms()).toEqual(forms().map((_, i) => i === s.at))
+    await click(button(forms()[s.at], W.cancel))
+    expect(forms()[s.at].hasAttribute('data-unsaved')).toBe(false)
+    await s.change(forms()[s.at])
+    await click(button(forms()[s.at], W.saveChanges))
+    expect(forms()[s.at].hasAttribute('data-unsaved')).toBe(false)
+  })
+
   test('shows the signal in its own section only', async () => {
     await show(fakeApi())
     await s.change(forms()[s.at])

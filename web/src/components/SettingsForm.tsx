@@ -1,6 +1,6 @@
 // A settings section as a form: its footer stands at the end, with the signal that something is unsaved, `cancel` as a
-// quiet button and `save changes` as the one emphasized button. The footer stays in view at the bottom while a long
-// section scrolls. While any section holds an unsaved change, leaving the page asks first (the browser's own question).
+// quiet button and `save changes` as the one emphasized button. While the section holds an unsaved change the form
+// carries `data-unsaved` and its footer stays in view at the bottom; a clean section's footer stands at its end. While any section holds an unsaved change, leaving the page asks first (the browser's own question).
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { Button, Text, toast } from '@nalet/design-system'
 import { words } from '../lib/words'
@@ -68,7 +68,7 @@ export function SettingsForm({
     onSave()
   }
   return (
-    <form className="acq__settings" noValidate onSubmit={submit}>
+    <form className="acq__settings" noValidate data-unsaved={dirty ? '' : undefined} onSubmit={submit}>
       {children}
       <div className="acq__settings-foot">
         <div className="acq__settings-signal" role="status">

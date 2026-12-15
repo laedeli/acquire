@@ -520,12 +520,16 @@ div.acq__no-picture {
   max-width: 640px;
 }
 
-/* The footer of a settings form: held at the bottom of the scrolling content while its section is taller than the
-   screen, and at the end of the section otherwise. The signal takes the room, the buttons stay at the end. */
-.acq__settings-foot {
+/* The footer of a settings form: at the end of its section, in the flow. While its section holds an unsaved change
+   (`data-unsaved` on the form) it is held at the bottom of the scrolling content. The signal takes the room, the
+   buttons stay at the end. */
+[data-unsaved] > .acq__settings-foot {
   position: sticky;
   bottom: 0;
   z-index: 2;
+}
+
+.acq__settings-foot {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -577,6 +581,23 @@ div.acq__no-picture {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--s-3);
+}
+
+/* The fields of a row share three lines (label, control, message): a control without a label, such as a checkbox,
+   stands on the line of the neighbouring inputs. */
+.acq__settings-row > .nc-field {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: var(--s-2);
+}
+
+.acq__settings-row > .nc-field:not(:has(> .nc-field__label)) > :first-child {
+  grid-row: 2;
+}
+
+.acq__settings-row > .nc-field > .nc-field__msg {
+  grid-row: 3;
 }
 
 .acq__reslist {
