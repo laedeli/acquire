@@ -36,12 +36,6 @@
   padding: var(--s-4);
 }
 
-/* The design system's progress bar in a cell or a card: it takes the room it is given and never more. */
-.acq .nc-progress {
-  min-width: 0;
-  max-width: 100%;
-}
-
 /* A view's first read, where it has no table: the design system's spinner, in the place of the content. */
 .acq__loading {
   display: flex;
@@ -60,13 +54,6 @@
 .acq__mono {
   font-family: var(--ff-mono);
   color: var(--fg);
-}
-
-/* The facts in a worklist header take the header's whole row. */
-.acq__header-facts,
-*:has(> * > .acq__header-facts) {
-  flex: 1 1 100%;
-  min-width: 0;
 }
 
 .acq__actions {

@@ -23,13 +23,14 @@ describe('what a download’s bar says from its row', () => {
   test('a running download runs', () => {
     expect(downloadBar(job())).toEqual({ state: 'running' })
   })
-  test('a download with no speed and a queued one run too: their status is the state column’s', () => {
-    expect(downloadBar(job({ speedBps: 0 }))).toEqual({ state: 'running' })
-    expect(downloadBar(job({ state: 'queued', speedBps: 0 }))).toEqual({ state: 'running' })
+  test('a download with no speed and a queued one are paused: they wait', () => {
+    expect(downloadBar(job({ speedBps: 0 }))).toEqual({ state: 'paused' })
+    expect(downloadBar(job({ state: 'queued', speedBps: 0 }))).toEqual({ state: 'paused' })
+    expect(downloadBar(job({ state: 'queued' }))).toEqual({ state: 'paused' })
   })
-  test('a failed download is failed with no text of its own, whatever its speed', () => {
-    expect(downloadBar(job({ state: 'failed', speedBps: 0 }))).toEqual({ state: 'failed', message: '' })
-    expect(downloadBar(job({ state: 'failed' }))).toEqual({ state: 'failed', message: '' })
+  test('a failed download is failed, whatever its speed', () => {
+    expect(downloadBar(job({ state: 'failed', speedBps: 0 }))).toEqual({ state: 'failed' })
+    expect(downloadBar(job({ state: 'failed' }))).toEqual({ state: 'failed' })
   })
   test('a finished download has a full bar that runs', () => {
     expect(downloadBar(job({ state: 'completed', speedBps: 0 }))).toEqual({ state: 'running' })
@@ -42,9 +43,16 @@ describe('what a download’s bar says from its row', () => {
 
 describe('what a request’s bar says', () => {
   test('failed where the request failed, else running', () => {
-    expect(requestBar('failed')).toEqual({ state: 'failed', message: '' })
+    expect(requestBar('failed')).toEqual({ state: 'failed' })
     expect(requestBar('downloading')).toEqual({ state: 'running' })
     expect(requestBar('following')).toEqual({ state: 'running' })
+    expect(requestBar('downloading', [job()])).toEqual({ state: 'running' })
+  })
+  test('paused where the request downloads and all of its downloads are queued or stalled, as its status column says', () => {
+    expect(requestBar('downloading', [job({ state: 'queued', speedBps: 0 })])).toEqual({ state: 'paused' })
+    expect(requestBar('downloading', [job({ speedBps: 0 }), job({ state: 'queued', speedBps: 0 })])).toEqual({ state: 'paused' })
+    expect(requestBar('downloading', [job({ speedBps: 0 }), job({ speedBps: 10 })])).toEqual({ state: 'running' })
+    expect(requestBar('following', [job({ state: 'queued', speedBps: 0 })])).toEqual({ state: 'running' })
   })
 })
 
@@ -93,19 +101,22 @@ describe('the progress bar', () => {
     expect(percent(140)).toBe(100)
     expect(percent(Number.NaN)).toBe(0)
   })
-  test('a stalled or queued bar gives the name and the per cent alone: the status is the state column’s', () => {
+  test('a stalled or queued bar is drawn paused and gives the name and the per cent alone: the status is the state column’s', () => {
     const stalled = dom(renderToStaticMarkup(<Progress name="Sample" value={40} bar={downloadBar(job({ speedBps: 0 }))} />))
+    expect(stalled.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('paused')
     expect(bar(stalled).getAttribute('aria-valuetext')).toBe('40%')
     expect(stalled.querySelector('.nc-progress__words:not(.nc-progress__percent)')).toBeNull()
     const queued = dom(renderToStaticMarkup(<Progress name="Sample" value={0} bar={downloadBar(job({ state: 'queued', speedBps: 0, progressPct: 0 }))} />))
+    expect(queued.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('paused')
     expect(bar(queued).getAttribute('aria-valuetext')).toBe('0%')
   })
-  test('a failed bar is failed, keeps its name and value, and writes no "stopped at" text', () => {
+  test('a failed bar is failed, keeps its name and value, and is spoken as its per cent alone, not "stopped at"', () => {
     const el = dom(renderToStaticMarkup(<Progress name="Sample" value={40} bar={downloadBar(job({ state: 'failed' }))} />))
     expect(el.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('failed')
     expect(bar(el).getAttribute('aria-label')).toBe('Sample')
     expect(bar(el).value).toBe(40)
-    expect(el.querySelector('.nc-progress__message')?.textContent).toBe('')
+    expect(bar(el).getAttribute('aria-valuetext')).toBe('40%')
+    expect(el.querySelector('.nc-progress__message')).toBeNull()
   })
   test('has no animation of its own: the console’s own bar and its classes are gone', () => {
     const el = dom(renderToStaticMarkup(<Progress name="Sample" value={40} />))
@@ -120,13 +131,16 @@ describe('the progress column of the downloads table', () => {
     const el = dom(html([job(), job({ clientJobId: 'j2', title: 'Second', speedBps: 0 }), job({ clientJobId: 'j3', title: 'Third', state: 'failed' })]))
     const bars = [...el.querySelectorAll('.nc-progress')]
     expect(bars.map((b) => b.querySelector('progress')?.getAttribute('aria-label'))).toEqual(['Sample', 'Second', 'Third'])
-    expect(bars.map((b) => b.getAttribute('data-state'))).toEqual(['running', 'running', 'failed'])
+    expect(bars.map((b) => b.getAttribute('data-state'))).toEqual(['running', 'paused', 'failed'])
   })
   test('one status per row: the state column says stalled or failed, the bar writes no status text', () => {
     const el = dom(html([job({ state: 'queued', speedBps: 0 }), job({ clientJobId: 'j2', speedBps: 0 }), job({ clientJobId: 'j3', state: 'failed' })]))
     const rows = [...el.querySelectorAll('tbody tr')]
     expect(rows.map((r) => r.querySelector('.nc-status')?.textContent?.replace(/^.*?:/, '').trim())).toEqual(['queued', 'stalled', 'failed'])
-    expect(el.querySelector('.nc-progress__message')?.textContent).toBe('')
-    expect(el.querySelector('.nc-progress--paused')).toBeNull()
+    expect(el.querySelector('.nc-progress__message')).toBeNull()
+    // the paused look has no word of its own here: the bar's only text is the per cent
+    expect([...el.querySelectorAll('.nc-progress__words:not(.nc-progress__percent)')]).toHaveLength(0)
+    expect([...el.querySelectorAll('progress')].map((p) => p.getAttribute('aria-valuetext'))).toEqual(['40%', '40%', '40%'])
+    expect([...el.querySelectorAll('.nc-progress')].map((b) => b.getAttribute('data-state'))).toEqual(['paused', 'paused', 'failed'])
   })
 })

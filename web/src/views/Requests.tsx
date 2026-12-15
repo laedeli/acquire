@@ -114,7 +114,7 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
       sortable: false,
       cell: (w) => {
         const pct = progressOf(w, downloadsPercent(a.downloadsOf(w)))
-        return pct == null ? <Empty read={W.noProgress} /> : <Progress name={w.title} value={pct} bar={requestBar(w.status)} />
+        return pct == null ? <Empty read={W.noProgress} /> : <Progress name={w.title} value={pct} bar={requestBar(w.status, a.downloadsOf(w))} />
       },
     },
     ...(a.admin

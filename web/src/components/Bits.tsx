@@ -10,12 +10,13 @@ import { trackedAddress } from '../lib/tracked'
 import { percent, type Bar } from '../lib/progress'
 
 /**
- * What progresses, as the design system's bar: named by it (a screen reader hears the name, then the value and the
- * bar's state), valued in per cent, and paused or failed where the work is. Its size, speed and time left are facts of
- * their own, not in the bar.
+ * What progresses, as the design system's quiet bar: named by it (a screen reader hears the name, then the per cent),
+ * valued in per cent, its colour following the state (running, paused where the work waits, failed). Every place that
+ * draws one has its status beside it (a state column or the page's status), so the bar writes no status word of its
+ * own. Its size, speed and time left are facts of their own, not in the bar.
  */
 export function Progress({ name, value, bar = { state: 'running' } }: { name: string; value: number; bar?: Bar }) {
-  return <ProgressBar aria-label={name} value={percent(value)} state={bar.state} message={bar.message} />
+  return <ProgressBar quiet aria-label={name} value={percent(value)} state={bar.state} />
 }
 
 /**

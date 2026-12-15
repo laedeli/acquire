@@ -1,14 +1,12 @@
 // What a progress bar says of the work behind it, as values: the design system's own state. The bar's name is what
-// progresses; its value the per cent. The status of a row is the state column's, never the bar's: the bar writes no
-// status text of its own. Nothing here is a sentence.
+// progresses; its value the per cent. The status of a row is the state column's, never the bar's: the bar is drawn
+// quiet (its only text is the per cent) and its colour follows the state. Nothing here is a sentence.
 import type { ProgressState } from '@nalet/design-system'
 import type { Download } from './api'
 
 export interface Bar {
-  /** The design system's bar state: running, or failed. (Its paused state always writes the word "paused", a second status in the row.) */
-  state: Extract<ProgressState, 'running' | 'failed'>
-  /** What a failed bar says: nothing ("" takes the bar's own "stopped at 47%" away; the state column says failed). */
-  message?: string
+  /** The design system's bar state: running; paused (the work waits: queued or stalled); or failed. */
+  state: Extract<ProgressState, 'running' | 'paused' | 'failed'>
 }
 
 type Job = Pick<Download, 'state' | 'speedBps'>
@@ -32,14 +30,17 @@ export function howFarOf(downloads: Job[]): 'running' | 'queued' | 'stalled' | n
 /** The one status a downloading download is stalled by, for its row: downloading at no speed. */
 export const isStalled = (d: Job) => d.state === 'downloading' && !(d.speedBps > 0)
 
-/** A download's bar from its row: a failed one is failed (the state column says so), any other runs, a finished one full. */
-export function downloadBar(d: Pick<Download, 'state'>): Bar {
-  return d.state === 'failed' ? { state: 'failed', message: '' } : { state: 'running' }
+/** A download's bar from its row: failed where it failed; paused (waiting) where it is queued or stalled; else running (a finished one full). */
+export function downloadBar(d: Job): Bar {
+  if (d.state === 'failed') return { state: 'failed' }
+  return d.state === 'queued' || isStalled(d) ? { state: 'paused' } : { state: 'running' }
 }
 
-/** A request's bar: failed where the request failed, else running; the status is the column's. */
-export function requestBar(status: string): Bar {
-  return status === 'failed' ? { state: 'failed', message: '' } : { state: 'running' }
+/** A request's bar: failed where the request failed; paused where it is downloading and all of its downloads are queued or stalled (the status column's rule); else running. */
+export function requestBar(status: string, downloads: Job[] = []): Bar {
+  if (status === 'failed') return { state: 'failed' }
+  const how = status === 'downloading' ? howFarOf(downloads) : null
+  return how === 'queued' || how === 'stalled' ? { state: 'paused' } : { state: 'running' }
 }
 
 /**
