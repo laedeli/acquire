@@ -20,6 +20,17 @@ func isTerm(w string, words, most int) bool {
 		!strings.ContainsAny(w, "·.!?:;,{}")
 }
 
+// namesASource: a text that names a data source or a tool of acquire.
+func namesASource(w string) bool {
+	w = strings.ToLower(w)
+	for _, n := range []string{"tmdb", "tvmaze", "tvdb", "imdb"} {
+		if strings.Contains(w, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // The words of laedeli/acquire#57 are lists in one place, and no value is a
 // sentence, holds a middle dot or a digit.
 func TestTheAppsWordsAreFixedLists(t *testing.T) {
@@ -41,6 +52,19 @@ func TestTheAppsWordsAreFixedLists(t *testing.T) {
 		if strings.ContainsAny(strings.ToLower(w), "{}") || strings.Contains(strings.ToLower(w), "tmdb") {
 			t.Errorf("%q names a title or a source", w)
 		}
+	}
+	if want := []string{"request"}; !slices.Equal(QuestionWords, want) {
+		t.Fatalf("the question's attributes: %q, want %q", QuestionWords, want)
+	}
+	for _, w := range QuestionWords {
+		if !isTerm(w, 2, 20) || namesASource(w) {
+			t.Errorf("the question's attribute %q is no term of a fixed list", w)
+		}
+	}
+	// The question is that attribute, then the title as a place of its own.
+	if WithdrawQuestion != QuestionRequest+": {title}" || strings.Count(WithdrawQuestion, "{") != 1 ||
+		strings.ContainsAny(WithdrawQuestion, "·.!?;,") || namesASource(WithdrawQuestion) {
+		t.Errorf("the withdraw question %q is not an attribute and the title", WithdrawQuestion)
 	}
 	// A count and a time are fields of their own, not part of a word.
 	b, _ := json.Marshal(AppsProgress{Step: ProgressWaiting, Failed: refTo(2), LastReport: "2026-01-01T00:00:00Z", Words: WordSomeFailed})

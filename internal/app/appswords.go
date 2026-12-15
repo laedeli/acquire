@@ -28,3 +28,16 @@ const (
 
 // ActionWords are the toasts, in one list.
 var ActionWords = []string{ToastRequested, ToastWithdrawn}
+
+// The question before the withdraw action. The apps' dialog is titled, and
+// its confirming button labelled, with the action's own label; none of them
+// shows the title the action is about, so the question says it: an attribute
+// and the title as its value (the title is data, never changed).
+const QuestionRequest = "request"
+
+// QuestionWords are the attributes a question names, in one list.
+var QuestionWords = []string{QuestionRequest}
+
+// WithdrawQuestion is the declared text of the withdraw action's question:
+// its attribute, then the title the answer gives.
+const WithdrawQuestion = QuestionRequest + ": {title}"

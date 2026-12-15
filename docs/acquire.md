@@ -1908,7 +1908,8 @@ the addon's refusal. A request acquire's database does not keep is a `500`
 that says so.
 
 **Withdraw.** A person who asked for a title not in the library is offered
-**withdraw** on its page, asked first (*Take back your request for …?*); the
+**withdraw** on its page, asked first: the apps' dialog is titled and confirmed with *withdraw*, and
+its line is *request: *, then the title (*request: Wing It!*); the
 console takes it as
 `POST /api/wanted/{id}/withdraw`, for the caller's own ask. It takes back
 that person's ask alone: they are no longer among its askers, their requests
@@ -2002,7 +2003,7 @@ else asked; for an admin alone); where nobody is named the note is left out
 and `more` is the count. The declaration names it (`more` on the row): a
 portal that knows the path passes it on with an admin's row, and an answer
 to anyone else holds no `more`, so there is nothing to pass on. A person who asked for nothing reads
-*A title you ask for on its page is listed here.*
+the app's own *nothing here yet*: the page declares no line of its own.
 
 **A progress** (19.C21). A request on its way, or failed, also gives its
 numbers, which the apps draw as a progress bar with a value line they write

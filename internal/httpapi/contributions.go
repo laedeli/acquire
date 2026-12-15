@@ -328,7 +328,7 @@ func appsSectionDoc() *appsSection {
 		Params:  []appsValue{{Name: "kind", In: "body", Values: titleKinds}, {Name: "tmdb", In: "body", Type: "int"}},
 		With:    map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
 		Call:    appsCall{Method: "POST", Path: appsWithdrawPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
-		Confirm: &appsConfirm{Text: "Take back your request for {title}?"},
+		Confirm: &appsConfirm{Text: app.WithdrawQuestion},
 		Done:    &appsDone{Toast: app.ToastWithdrawn}}
 
 	return &appsSection{Schema: 1, Pictures: app.AppsPictures, Contributions: []contribution{
@@ -350,7 +350,6 @@ func appsSectionDoc() *appsSection {
 		{Key: "requests", Slot: "page", Title: "requests", Icon: "list-video", Ord: 20,
 			Read: &appsRead{Path: appsRequestsPath},
 			Show: appsShow{Template: "list", Items: "requests",
-				Empty: "A title you ask for on its page is listed here.",
 				Row: &appsItem{Title: "{title}", Line: "{line}", Picture: "{poster}", Note: "{note}",
 					Status: status(), Time: "{askedAt}", Progress: progress(), More: "more", Open: opens()}}},
 		{Key: "title", Slot: "detail",
