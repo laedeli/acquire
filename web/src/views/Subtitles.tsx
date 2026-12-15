@@ -611,7 +611,7 @@ export function Subtitles({
       <Worklist
         title="subtitles"
         headingLevel={2}
-        headerInfo={header.length > 0 ? <Facts aria-label={W.header.label} columns={3} items={header.map(drawn)} /> : undefined}
+        headerInfo={header.length > 0 ? <Facts className="acq__header-facts" aria-label={W.header.label} columns={3} items={header.map(drawn)} /> : undefined}
         tabs={setupOnly ? undefined : tabs}
         activeTab={tab}
         onTabChange={(id) => {

@@ -62,6 +62,13 @@
   color: var(--fg);
 }
 
+/* The facts in a worklist header take the header's whole row. */
+.acq__header-facts,
+*:has(> * > .acq__header-facts) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
 .acq__actions {
   display: inline-flex;
   gap: var(--s-1);

@@ -751,6 +751,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         headingLevel={2}
         headerInfo={
           <Facts
+            className="acq__header-facts"
             aria-label={W.header.label}
             columns={3}
             items={headerFacts(counts, holdings, rows.length, policy).map((f) => ({
