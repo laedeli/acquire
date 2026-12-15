@@ -527,7 +527,7 @@ function Subtitles({ api }: { api: Api }) {
     <div className="acq__settings">
       <SectionHead title={Sx.title} intro={Sx.intro} docs={Sx.docs} saving={saving} saved={saved} onSave={() => void save()} />
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
-      {facts.length > 0 && <Facts aria-label={Sx.title} items={facts} columns={3} />}
+      {facts.length > 0 && <Facts aria-label={Sx.title} items={facts} columns={1} />}
       <Field label={Sx.downloading.label} hint={Sx.downloading.hint}>
         <Switch
           checked={draft.auto}
