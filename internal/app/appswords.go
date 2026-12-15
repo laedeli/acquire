@@ -18,13 +18,13 @@ const (
 // ProgressWords is the whole list a progress's words is one of.
 var ProgressWords = []string{WordStalled, WordQueued, WordNoReport, WordSomeFailed, retryingWord, notRetriedWord}
 
-// What the apps say once an action is taken, and what a page of rows says
-// while it has none. Short lines of acquire's own: no title, no data source.
+// What the apps say once an action is taken. Short lines of acquire's own:
+// no title, no data source. A page of discover with nothing to show declares
+// no line: the apps write their own heading.
 const (
 	ToastRequested = "Requested"
 	ToastWithdrawn = "Withdrawn"
-	DiscoverEmpty  = "nothing here yet"
 )
 
-// ActionWords are the toasts and the empty line, in one list.
-var ActionWords = []string{ToastRequested, ToastWithdrawn, DiscoverEmpty}
+// ActionWords are the toasts, in one list.
+var ActionWords = []string{ToastRequested, ToastWithdrawn}

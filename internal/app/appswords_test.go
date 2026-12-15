@@ -31,8 +31,8 @@ func TestTheAppsWordsAreFixedLists(t *testing.T) {
 			t.Errorf("the progress word %q is no term of a fixed list", w)
 		}
 	}
-	if want := []string{"Requested", "Withdrawn", "nothing here yet"}; !slices.Equal(ActionWords, want) {
-		t.Fatalf("the toasts and the empty line: %q, want %q", ActionWords, want)
+	if want := []string{"Requested", "Withdrawn"}; !slices.Equal(ActionWords, want) {
+		t.Fatalf("the toasts: %q, want %q", ActionWords, want)
 	}
 	for _, w := range ActionWords {
 		if !isTerm(strings.ToLower(w), 3, 20) {

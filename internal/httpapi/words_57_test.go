@@ -26,10 +26,10 @@ func TestTheToastsAndTheEmptyLineAreOneList(t *testing.T) {
 	if len(toasts) != 2 || toasts["request"] != app.ToastRequested || toasts["withdraw"] != app.ToastWithdrawn {
 		t.Errorf("the toasts: %v", toasts)
 	}
-	if empty != app.DiscoverEmpty {
-		t.Errorf("discover's empty line: %q", empty)
+	if empty != "" {
+		t.Errorf("discover declares an empty line, the apps write their own: %q", empty)
 	}
-	for _, w := range []string{toasts["request"], toasts["withdraw"], empty} {
+	for _, w := range []string{toasts["request"], toasts["withdraw"]} {
 		if !slices.Contains(app.ActionWords, w) {
 			t.Errorf("%q is not in the list", w)
 		}

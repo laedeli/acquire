@@ -1896,8 +1896,8 @@ The action **request** is `POST /api/apps/requests` `{"kind": "movie" or
 "series", "tmdb": …}`: it asks for the title for the person, as the console's
 request does — what it is called is TMDB's, never the call's —, and the app
 says *Requested* (a toast with no title in it; the toast of **withdraw** is
-*Withdrawn*, and a page of discover with nothing to show says *nothing here
-yet*). It is offered for a title the library does not
+*Withdrawn*; a page of discover with nothing to show declares no line, so
+the apps show their own *nothing here yet*). It is offered for a title the library does not
 hold that the person did not ask for yet, and not for one an admin declined;
 an admin is offered it on a request awaiting approval, or declined, and
 asking approves it. Asking for a title someone asked for already makes the

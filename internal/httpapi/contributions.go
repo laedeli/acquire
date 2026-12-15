@@ -334,7 +334,7 @@ func appsSectionDoc() *appsSection {
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
 			Show: appsShow{Template: "cards", Items: "similar", When: notHeld(), Card: card()}},
 		{Key: "discover", Slot: "page", Title: "discover", Icon: "globe", Ord: 10,
-			Show: appsShow{Template: "rows", Empty: app.DiscoverEmpty, Rows: []appsRow{
+			Show: appsShow{Template: "rows", Rows: []appsRow{
 				{Title: "trending this week", Read: &appsRead{Path: appsDiscoverPath + app.ListTrending}, Items: "titles", Card: card()},
 				{Title: "new releases", Read: &appsRead{Path: appsDiscoverPath + app.ListNew}, Items: "titles", Card: card()},
 				{Title: "coming soon", Read: &appsRead{Path: appsDiscoverPath + app.ListSoon}, Items: "titles", Card: card()}}}},
