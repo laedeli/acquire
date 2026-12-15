@@ -92,9 +92,9 @@ async function choose(value: string) {
 }
 
 describe('the tabs of the requests view', () => {
-  test('are awaiting, failed, open, fulfilled, all, in this order, each with its count', async () => {
+  test('are all, awaiting, failed, open, fulfilled, in this order, each with its count', async () => {
     await draw(MIXED)
-    expect(tabInfo().map((t) => t.text.replace(/\d+$/, '').trim())).toEqual(['awaiting', 'failed', 'open', 'fulfilled', 'all'])
+    expect(tabInfo().map((t) => t.text.replace(/\d+$/, '').trim())).toEqual(['all', 'awaiting', 'failed', 'open', 'fulfilled'])
     // open: following, downloading, pending, waiting, packaging and the status with no word; all: the declined one too
     expect(counts()).toEqual({ awaiting: 1, failed: 2, open: 6, fulfilled: 1, all: 11 })
   })
@@ -174,7 +174,7 @@ describe('the attention mark', () => {
   const marked = () => tabs().map((t) => /nc-filtertabs__tab--(warning|error|information|success)/.exec(t.className)?.[1] ?? '')
   test('is on awaiting and failed for an admin while they hold requests, and on no other tab', async () => {
     await draw(MIXED)
-    expect(marked()).toEqual(['warning', 'error', '', '', ''])
+    expect(marked()).toEqual(['', 'warning', 'error', '', ''])
   })
   test('is on no tab for someone who is not an admin', async () => {
     await draw(MIXED, false)
@@ -182,7 +182,7 @@ describe('the attention mark', () => {
   })
   test('is off a tab that holds none', async () => {
     await draw([want('f1', 'failed'), want('o1', 'following')])
-    expect(marked()).toEqual(['', 'error', '', '', ''])
+    expect(marked()).toEqual(['', '', 'error', '', ''])
   })
 })
 
@@ -204,6 +204,14 @@ describe('the search and the status filter', () => {
     await pick('all')
     await type(search(), 'placeholder')
     expect(titles()).toEqual(['Open Orchard'])
+  })
+  test('the search says title, year and name to an admin', async () => {
+    await draw(MIXED)
+    expect(search().placeholder).toBe('title, year, name')
+  })
+  test('the search says title and year to someone who is not an admin', async () => {
+    await draw(MIXED, false)
+    expect(search().placeholder).toBe('title, year')
   })
   test('the search does not reach into the column a non-admin does not see', async () => {
     await draw(MIXED, false)

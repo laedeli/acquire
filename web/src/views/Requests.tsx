@@ -374,7 +374,7 @@ export function Requests({
         filterBar={
           rows.length > 0 ? (
             <FilterBar
-              search={{ value: q, onChange: setQ, placeholder: W.search.placeholder, label: W.search.label }}
+              search={{ value: q, onChange: setQ, placeholder: admin ? W.search.placeholder : W.search.placeholderUser, label: W.search.label }}
               filters={[
                 {
                   type: 'select',

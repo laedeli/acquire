@@ -22,7 +22,7 @@ export const ADMIN_STATUSES = ['awaiting', 'failed'] as const
 export const waitsForAdmin = (w: Wanted): boolean => (ADMIN_STATUSES as readonly string[]).includes(requestStatusOf(w.status))
 
 /** The tabs of the requests view, in their order. */
-export const REQUEST_TABS = ['awaiting', 'failed', 'open', 'fulfilled', 'all'] as const
+export const REQUEST_TABS = ['all', 'awaiting', 'failed', 'open', 'fulfilled'] as const
 export type RequestTab = (typeof REQUEST_TABS)[number]
 
 /** The statuses the status filter offers: the fixed list of request statuses. */
