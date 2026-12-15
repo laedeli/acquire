@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"fmt"
+	"reflect"
 	"testing"
 	"unicode/utf8"
 
@@ -49,7 +51,7 @@ func TestTheStateWordsAreOneList(t *testing.T) {
 			}
 		}
 	}
-	if len(badges) == 0 || len(statuses) == 0 || len(facts) != 2 {
+	if len(badges) == 0 || len(statuses) == 0 || len(facts) != 1 {
 		t.Fatalf("badges %d, statuses %d, status facts %d", len(badges), len(statuses), len(facts))
 	}
 	for state, word := range want {
@@ -75,31 +77,75 @@ func TestTheStateWordsAreOneList(t *testing.T) {
 	}
 }
 
-// A title's facts on its section and on its page: the first six of #50's
-// order, as many as 19.3.5 takes, each one value.
+// What a place declares of a title (laedeli/acquire#50): the section of a
+// library title is the request there is for it, six facts at the most (19.3.5),
+// each in the states it belongs to; the page of a title not held is four
+// values that explain themselves without a name, as the apps draw its facts
+// in one line (19.5.4), with no status and no count.
 func TestTheFactsOfATitle(t *testing.T) {
-	order := []string{"status", "kind", "year", "length", "genres", "episodes"}
-	n := 0
+	type fact struct{ label, text, when string }
+	whenOf := func(f appsFact) string {
+		if f.When == nil {
+			return ""
+		}
+		return fmt.Sprint(f.When.Path, f.When.Is)
+	}
+	counting := "requested[asked coming preparing]"
+	want := map[string][]fact{
+		"this-title": {{"status", "{requested}", ""}, {"episodes", "{episodes}", counting}, {"held", "{heldEpisodes}", counting},
+			{"time left", "{timeLeft}", "requested[coming]"}, {"reason", "{reason}", "requested[failed]"}, {"asked by", "{askedBy}", ""}},
+		"title": {{"kind", "{kind}", ""}, {"year", "{year}", ""}, {"length", "{length}", ""}, {"genres", "{genres}", ""}},
+	}
+	seen := 0
 	for _, c := range appsSectionDoc().Contributions {
 		if c.Show.Template != "facts" && c.Show.Template != "detail" {
 			continue
 		}
-		n++
+		seen++
 		fs := c.Show.Facts
-		if len(fs) != len(order) || len(fs) > 6 {
-			t.Fatalf("%s: %d facts, want %d", c.Key, len(fs), len(order))
+		if len(fs) > 6 {
+			t.Errorf("%s: %d facts, a place takes six", c.Key, len(fs))
 		}
-		for i, f := range fs {
-			if f.Label != order[i] || utf8.RuneCountInString(f.Label) > 24 {
-				t.Errorf("%s: fact %d is %q, want %q", c.Key, i, f.Label, order[i])
+		var got []fact
+		for _, f := range fs {
+			got = append(got, fact{f.Label, f.Text, whenOf(f)})
+			if utf8.RuneCountInString(f.Label) > 24 {
+				t.Errorf("%s: the label %q is over 24 characters", c.Key, f.Label)
 			}
 		}
-		if fs[1].Text != "{kind}" || fs[2].Text != "{year}" || fs[3].Text != "{length}" || fs[4].Text != "{genres}" ||
-			fs[5].Text != "{episodes}" {
-			t.Errorf("%s: the facts' places: %+v", c.Key, fs)
+		if !reflect.DeepEqual(got, want[c.Key]) {
+			t.Errorf("%s: the facts are %v, want %v", c.Key, got, want[c.Key])
 		}
 	}
-	if n != 2 {
-		t.Errorf("%d contributions with facts, want the section and the page", n)
+	if seen != 2 {
+		t.Errorf("%d contributions with facts, want the section and the page", seen)
+	}
+}
+
+// The section of a library title: none while nobody asked for the title
+// (nothing of the title itself is answered, and no fact has a value), and
+// the request's facts, in their states, while there is a request; anyone
+// but an admin is not told who asked.
+func TestTheSectionIsTheRequestAlone(t *testing.T) {
+	e := newAppsRig(t)
+	e.seed()
+	// Sintel: in the library, nobody asked.
+	v, body := e.read(userA, "/api/apps/library/movie/45745")
+	for _, key := range []string{"requested", "year", "length", "genres", "episodes", "heldEpisodes", "timeLeft", "reason", "askedBy"} {
+		if at(v, key) != nil {
+			t.Errorf("a title nobody asked for answers %q: %s", key, body)
+		}
+	}
+	// Elephants Dream: asked for by A, awaiting approval.
+	for sub, byAdmin := range map[string]bool{userA: false, admin1: true} {
+		v, body = e.read(sub, "/api/apps/library/movie/9761")
+		if at(v, "requested") != app.StateAwaiting || (at(v, "askedBy") != nil) != byAdmin {
+			t.Errorf("the section of a title asked for, for %s: %s", sub, body)
+		}
+		for _, key := range []string{"year", "length", "genres"} {
+			if at(v, key) != nil {
+				t.Errorf("the section answers the title's %q: %s", key, body)
+			}
+		}
 	}
 }

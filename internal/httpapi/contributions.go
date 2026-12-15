@@ -263,19 +263,35 @@ func appsSectionDoc() *appsSection {
 		return &appsStatus{Text: "{state}", Values: stateWords, States: stateStates}
 	}
 	notHeld := func() *appsWhen { return &appsWhen{Path: "held", Is: []any{false}} }
-	// A title's facts, one value each, in the order of laedeli/acquire#50:
-	// its first six, as many as a section and a page take (19.3.5). Held,
-	// downloaded, amount, speed, time left, last report, asked by, more,
-	// asked, approved by and reason are answered and not shown. A fact the
-	// answer gives no value is left out.
-	facts := func(status string) []appsFact {
+	// A page's facts (19.5.4): bare values on one line, so only those that
+	// explain themselves without a name, the title's own.
+	pageFacts := func() []appsFact {
 		return []appsFact{
-			{Label: "status", Text: "{" + status + "}", Values: stateWords},
 			{Label: "kind", Text: "{kind}"},
 			{Label: "year", Text: "{year}"},
 			{Label: "length", Text: "{length}"},
-			{Label: "genres", Text: "{genres}"},
-			{Label: "episodes", Text: "{episodes}"}}
+			{Label: "genres", Text: "{genres}"}}
+	}
+	// A library title's section is the request there is for it, and only
+	// while there is one: its six facts (19.3.5), each left out while the
+	// answer gives it no value or the state is not one it belongs to.
+	// Whatever the app draws of the title itself, it draws alone.
+	inState := func(states ...string) *appsWhen {
+		is := make([]any, 0, len(states))
+		for _, s := range states {
+			is = append(is, s)
+		}
+		return &appsWhen{Path: "requested", Is: is}
+	}
+	sectionFacts := func() []appsFact {
+		counting := []string{app.StateAsked, app.StateComing, app.StatePreparing}
+		return []appsFact{
+			{Label: "status", Text: "{requested}", Values: stateWords},
+			{Label: "episodes", Text: "{episodes}", When: inState(counting...)},
+			{Label: "held", Text: "{heldEpisodes}", When: inState(counting...)},
+			{Label: "time left", Text: "{timeLeft}", When: inState(app.StateComing)},
+			{Label: "reason", Text: "{reason}", When: inState(app.StateFailed)},
+			{Label: "asked by", Text: "{askedBy}"}}
 	}
 	// How far a request on its way is (app.AppsProgress): shown while the
 	// answer gives one.
@@ -313,7 +329,7 @@ func appsSectionDoc() *appsSection {
 			Show:   appsShow{Template: "cards", Items: "titles", When: notHeld(), Card: card()}},
 		{Key: "this-title", Slot: "title.section", Title: "this title", Ord: 10,
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
-			Show: appsShow{Template: "facts", Facts: facts("requested")}},
+			Show: appsShow{Template: "facts", Facts: sectionFacts()}},
 		{Key: "similar", Slot: "title.section", Title: "similar, not in the library", Ord: 20,
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
 			Show: appsShow{Template: "cards", Items: "similar", When: notHeld(), Card: card()}},
@@ -334,7 +350,7 @@ func appsSectionDoc() *appsSection {
 				{Name: "tmdb", In: "path", Type: "int"}},
 			Read: &appsRead{Path: appsTitlePath},
 			Show: appsShow{Template: "detail", Title: "{title}", Picture: "{poster}",
-				Facts: facts("state"),
+				Facts: pageFacts(),
 				Text:  "{about}", Status: status(), Progress: progress(), Actions: []appsAction{request, withdraw},
 				Sections: []appsCardsGroup{{Title: "similar", Items: "similar", Card: card()}}}},
 	}}

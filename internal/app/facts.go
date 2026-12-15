@@ -13,8 +13,8 @@ import (
 
 // A title's facts in the apps (laedeli/acquire#50): one value each, under a
 // name the declaration gives it (httpapi/contributions.go). A count stands
-// by itself, a status is one word of the state list, and a sentence is only
-// the reason a request failed. A fact without a value is left out of the
+// by itself, a status is one word of a fixed list (the state words, the
+// retry words), and no value is a sentence. A fact without a value is left out of the
 // answer, so portal-api leaves it out of the screen (19.3.3).
 
 // RequestFacts are the facts of the request there is for a title: how many
@@ -181,26 +181,28 @@ func noteOf(askedBy []string, more *int, most int) string {
 	return fmt.Sprintf("%d people", n)
 }
 
-// failedReason is why a request failed: one short sentence of acquire's own,
-// never a client's or a source's message, which can name a host or a
-// release; detailFactMax characters at the most.
+// The words a failed request says of its retry: one fixed list, the
+// request's reason and its progress's words alike (laedeli/acquire#50).
+const (
+	retryingWord   = "retrying"
+	notRetriedWord = "not retried"
+)
+
+// retryWords are the two values of a failed request's reason, in a fixed
+// list: no sentence, no dot, no digit.
+var retryWords = []string{retryingWord, notRetriedWord}
+
+// failedReason is why a request failed, one word of retryWords: whether
+// its grab is tried again. "" where acquire does not know (a series, or a
+// movie with no target), and the reason is then left out.
 func failedReason(v RequestView) string {
 	if p := v.Progress; p != nil && p.Movie != nil && p.Movie.State == store.TargetFailed {
 		if p.Movie.RetryAt != nil {
-			return "The download failed and is tried again."
+			return retryingWord
 		}
-		return "The download failed and is not retried."
+		return notRetriedWord
 	}
-	return "The request failed."
-}
-
-// failedWords are the words after a failed request's progress: what comes
-// of it, as its value line says it.
-func failedWords(v RequestView) string {
-	if p := v.Progress; p != nil && p.Movie != nil && p.Movie.State == store.TargetFailed && p.Movie.RetryAt != nil {
-		return "tried again later"
-	}
-	return "an admin decides"
+	return ""
 }
 
 // noDot is a fact's value with no middle dot, the mark the apps join a

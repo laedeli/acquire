@@ -101,7 +101,7 @@ func howFarWords(v RequestView, running []store.Download, now time.Time) howFar 
 	p := v.Progress
 	switch state := stateOf(v); {
 	case state == StateFailed:
-		h.why = failedWords(v)
+		h.why = failedReason(v)
 	case p != nil && p.Kind == "series" && p.Failed > 0:
 		h.why = "the last grab of " + count(p.Failed, "episode", "episodes") + " failed"
 	}

@@ -62,9 +62,9 @@ func TestHowFarARequestIs(t *testing.T) {
 			v := movieOnItsWay(store.TargetFailed)
 			v.Progress.Movie.RetryAt = &retry
 			return v
-		}(), nil, StateFailed, RequestFacts{Reason: "The download failed and is tried again."}},
+		}(), nil, StateFailed, RequestFacts{Reason: "retrying"}},
 		{"a download that failed, for an admin", movieOnItsWay(store.TargetFailed), nil,
-			StateFailed, RequestFacts{Reason: "The download failed and is not retried."}},
+			StateFailed, RequestFacts{Reason: "not retried"}},
 		{"a show partly there, two episodes on their way", partly,
 			[]store.Download{
 				{State: "downloading", BytesDone: 300_000_000, BytesTotal: 600_000_000, SpeedBps: 2_000_000, EtaSec: eta(150)},
@@ -257,9 +257,6 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 		t.Errorf("the page's genres hold a middle dot: %q", page.Genres)
 	}
 	lib, err := r.svc.AppsLibrary(ctx, "movie", 45745, admin)
-	if len(lib.Genres) != 1 || lib.Genres[0] != "Drama - Comedy" {
-		t.Errorf("the section's genres hold a middle dot: %q", lib.Genres)
-	}
 	if err != nil || lib.Downloaded != "62 %" || lib.Amount != "1.4 of 2.2 GB" || lib.Speed != "12 MB/s" || lib.TimeLeft != "4 min" {
 		t.Errorf("this title's section: %s %v", factsJSON(lib.RequestFacts), err)
 	}
@@ -324,7 +321,7 @@ func TestTheProgressOfARequest(t *testing.T) {
 			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240),
 				UpdatedAt: now.Add(-5*time.Minute - 10*time.Second)}},
 			&AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: n(1_364_000_000), Total: n(2_200_000_000), Words: "no report for 5 minutes"}},
-		{"failed", failed, nil, &AppsProgress{Step: ProgressFailed, Words: "an admin decides"}},
+		{"failed", failed, nil, &AppsProgress{Step: ProgressFailed, Words: "not retried"}},
 		{"a show partly there", partly,
 			[]store.Download{{State: "downloading", BytesDone: 300_000_000, BytesTotal: 900_000_000, SpeedBps: 9_000_000, EtaSec: eta(120)}},
 			&AppsProgress{Step: ProgressComing, Share: refTo(66.0), Episodes: refTo(2), Of: refTo(3), Speed: n(9_000_000), Left: n(120)}},

@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,15 +127,22 @@ func TestEachFactsValue(t *testing.T) {
 	if f := requestFacts(unnamed, nil, now, nil, nil, false, factTextMax); f.ApprovedBy != "a rule" {
 		t.Errorf("a rule with no name: %q", f.ApprovedBy)
 	}
-	if f := requestFacts(states[StateFailed][1], nil, now, nil, nil, false, factTextMax); f.Reason != "The download failed and is tried again." {
+	if f := requestFacts(states[StateFailed][1], nil, now, nil, nil, false, factTextMax); f.Reason != "retrying" {
 		t.Errorf("failed, tried again: %q", f.Reason)
 	}
-	if f := requestFacts(states[StateFailed][0], nil, now, nil, nil, false, factTextMax); f.Reason != "The download failed and is not retried." {
+	if f := requestFacts(states[StateFailed][0], nil, now, nil, nil, false, factTextMax); f.Reason != "not retried" {
 		t.Errorf("failed: %q", f.Reason)
 	}
+	// Where acquire does not know whether it is retried, no value: the
+	// fact is left out.
 	if f := requestFacts(RequestView{Wanted: store.Wanted{Status: "failed", Approval: store.ApprovalApproved}}, nil, now, nil, nil, false,
-		factTextMax); f.Reason != "The request failed." {
-		t.Errorf("a request failed: %q", f.Reason)
+		factTextMax); f.Reason != "" {
+		t.Errorf("a request failed, retry not known: %q", f.Reason)
+	}
+	failedSeries := RequestView{Wanted: store.Wanted{Status: "failed", Approval: store.ApprovalApproved},
+		Progress: &store.Progress{Kind: "series", Episodes: 4, Failed: 4}}
+	if f := requestFacts(failedSeries, nil, now, nil, nil, false, factTextMax); f.Reason != "" {
+		t.Errorf("a series failed: %q", f.Reason)
 	}
 	stale := now.Add(-10 * time.Minute)
 	if f := requestFacts(states[StateComing][0], []store.Download{{State: "downloading", BytesDone: 1, BytesTotal: 2, SpeedBps: 5,
@@ -170,5 +179,86 @@ func TestTheReadyNoticeSays(t *testing.T) {
 		if n := readyNotice(store.ReadyNotice{Sub: "a", Kind: kind}, "Lantern Field", "item-1"); n.Body != want {
 			t.Errorf("a %s's notice: %q, want %q", kind, n.Body, want)
 		}
+	}
+}
+
+// The retry words are one fixed list: a failed request's reason and its
+// progress's words say the same two things, and no value of the list is a
+// sentence, holds a dot or a digit.
+func TestTheRetryWordsAreOneFixedList(t *testing.T) {
+	if !reflect.DeepEqual(retryWords, []string{"retrying", "not retried"}) {
+		t.Fatalf("the list: %q", retryWords)
+	}
+	for _, w := range retryWords {
+		if strings.ContainsAny(w, ".·0123456789") || strings.HasSuffix(w, "!") || strings.Count(w, " ") > 1 || w != strings.ToLower(w) {
+			t.Errorf("%q is no term of a fixed list", w)
+		}
+	}
+	now := time.Now()
+	for i, v := range requestsInEveryState(now)[StateFailed] {
+		reason := requestFacts(v, nil, now, nil, nil, false, factTextMax).Reason
+		words := howFarOf(v, nil, now).why
+		if reason != words || !slices.Contains(retryWords, reason) {
+			t.Errorf("failed %d: reason %q, progress words %q", i, reason, words)
+		}
+		if p := howFarOf(v, nil, now).progress; p != nil && p.Words != reason {
+			t.Errorf("failed %d: the progress says %q, the reason %q", i, p.Words, reason)
+		}
+	}
+	// No retry known: no value in either place.
+	unknown := RequestView{Wanted: store.Wanted{Status: "failed", Approval: store.ApprovalApproved}}
+	if h := howFarOf(unknown, nil, now); h.why != "" || (h.progress != nil && h.progress.Words != "") {
+		t.Errorf("no retry known: %q %+v", h.why, h.progress)
+	}
+}
+
+// The edges of the numbers and lengths the facts give.
+func TestTheEdgesOfTimeLeftLengthAndWhoAsked(t *testing.T) {
+	for sec, want := range map[int32]string{
+		1: "1 min", 29: "1 min", 89: "1 min", 90: "2 min", 149: "2 min", 150: "3 min", 3540: "59 min",
+		3600: "1 h", 5399: "1 h", 5400: "2 h", 47 * 3600: "47 h", 48*3600 - 1: "48 h", 48 * 3600: "2 days",
+		3*86400 + 43199: "3 days", 3*86400 + 43200: "4 days",
+	} {
+		if got := leftWords(sec); got != want {
+			t.Errorf("time left of %d s: %q, want %q", sec, got, want)
+		}
+	}
+	// Seasons TMDB does not know: no length, not "1 season".
+	for kind, c := range map[string]struct {
+		seasons, runtime int
+		want             string
+	}{"series": {0, 0, ""}, "movie": {0, 0, ""}} {
+		if got := lengthOf(kind, tmdbDetailsOf(c.runtime, c.seasons)); got != c.want {
+			t.Errorf("a %s with nothing known: %q", kind, got)
+		}
+	}
+	if got := lengthOf("series", tmdbDetailsOf(0, 2)); got != "2 seasons" {
+		t.Errorf("two seasons: %q", got)
+	}
+	// The name a request keeps is for a request nobody asked for: with
+	// askers, whoever they are, it is not shown.
+	shown, more := askedByOf([]store.Asker{{Sub: "a", Name: "Ada Example"}}, nil, "Uma Example", factTextMax)
+	if !reflect.DeepEqual(shown, []string{"Ada Example"}) || more == nil || *more != 0 {
+		t.Errorf("an asker and a kept name: %q, %v", shown, more)
+	}
+	shown, more = askedByOf([]store.Asker{{Sub: "a"}}, nil, "Uma Example", factTextMax)
+	if shown != nil || more == nil || *more != 1 {
+		t.Errorf("an asker with no name, and a kept name: %q, %v", shown, more)
+	}
+	// A download still queued has a time of its own to come: no time left
+	// for the whole, though the other one is timed.
+	now := time.Now()
+	coming := requestsInEveryState(now)[StateComing][0]
+	both := []store.Download{
+		{State: "downloading", BytesDone: 1, BytesTotal: 2, SpeedBps: 5, EtaSec: eta(240), UpdatedAt: now},
+		{State: "queued", BytesTotal: 2, UpdatedAt: now}}
+	if f := requestFacts(coming, both, now, nil, nil, false, factTextMax); f.TimeLeft != "" || f.Speed == "" {
+		t.Errorf("one downloading, one queued: %s", factsJSON(f))
+	}
+	if h := howFarOf(coming, both, now); h.progress == nil || h.progress.Left != nil {
+		t.Errorf("one downloading, one queued, the progress: %s", progressJSON(h.progress))
+	}
+	if f := requestFacts(coming, both[:1], now, nil, nil, false, factTextMax); f.TimeLeft != "4 min" {
+		t.Errorf("one downloading: %s", factsJSON(f))
 	}
 }

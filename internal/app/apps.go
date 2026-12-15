@@ -87,15 +87,12 @@ type AppsDetail struct {
 
 // AppsLibraryTitle is what acquire says on a library title's page: the
 // state of the request there is for it ("" for none) and, while there is
-// one, the title's year, length and genres and the request's facts
-// (facts.go); whether this person asked for it; and the titles alike.
+// one, the request's facts (facts.go); whether this person asked for it; and
+// the titles alike. Nothing of the title itself: the apps draw that.
 type AppsLibraryTitle struct {
-	Kind      string   `json:"kind"`
-	TMDB      int64    `json:"tmdb"`
-	Requested string   `json:"requested,omitempty"`
-	Year      int      `json:"year,omitempty"`
-	Length    string   `json:"length,omitempty"`
-	Genres    []string `json:"genres,omitempty"`
+	Kind      string `json:"kind"`
+	TMDB      int64  `json:"tmdb"`
+	Requested string `json:"requested,omitempty"`
 	RequestFacts
 	Mine    bool        `json:"mine"`
 	Similar []AppsTitle `json:"similar"`
@@ -691,8 +688,6 @@ func (s *Service) AppsLibrary(ctx context.Context, kind string, tmdbID int64, by
 		switch {
 		case err == nil:
 			out.Similar = s.similarOf(ctx, d)
-			// What TMDB says of the title, asked for or not (#50).
-			out.Year, out.Length, out.Genres = d.Year, lengthOf(kind, d), plainList(noDots(d.Genres), factTextMax)
 		case !errors.Is(err, ErrUnknownTitle):
 			log.Printf("acquire: the titles alike of %s %d: %v", kind, tmdbID, tmdb.Quiet(err))
 		}
