@@ -5,7 +5,7 @@ import type { TitleRow } from '../lib/api'
 import { STATUS_IDS } from '../lib/library'
 import { titleStatusWords, words } from '../lib/words'
 import { routeFromHash } from '../Console'
-import { LIBRARY_COLUMNS, TITLE_STATES } from './Library'
+import { LIBRARY_COLUMNS, LibraryTable, TITLE_STATES } from './Library'
 
 // the table warns that its layout effects do nothing on a server
 let quiet: ReturnType<typeof vi.spyOn>
@@ -67,12 +67,12 @@ describe('the library table', () => {
     expect(LIBRARY_COLUMNS.filter((c) => c.sortable !== false).map((c) => c.id)).toEqual(['title', 'year', 'missing', 'nextAir'])
   })
 
-  test('under manualSort the headers of the four are sort buttons and no other header is', () => {
-    const html = renderToStaticMarkup(
-      <DataTable columns={LIBRARY_COLUMNS} rows={ROWS} rowKey={(r) => r.titleId} aria-label="titles" manualSort sort={{ columnId: 'title', direction: 'ascending' }} onSortChange={() => {}} />,
-    )
+  test('the view\'s own table has a sort button on the headers of the four and on no other', () => {
+    // the table the Library view renders: the rows arrive sorted, so only manualSort and sortable make the buttons
+    const html = renderToStaticMarkup(<LibraryTable rows={ROWS} sort={{ columnId: 'title', direction: 'ascending' }} onSortChange={() => {}} />)
     const heads = html.split('<thead')[1].split('</thead>')[0].split('</th>').filter((h) => h.includes('<th'))
     expect(heads.filter((h) => h.includes('<button')).length).toBe(4)
+    expect(heads.filter((h) => h.includes('<button')).map((h) => text(h.slice(h.indexOf('<th')).replace(/<br\/?>/g, ' ')))).toEqual(['title', 'year', 'missing', 'next air date'])
   })
 
   test('keeps status beside the title on a narrow screen, and moves the rest under it', () => {

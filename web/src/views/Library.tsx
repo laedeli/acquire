@@ -47,6 +47,9 @@ import { Empty } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
 
 const PAGE = 100
+
+/** The table width at and below which its low columns move under the title (its medium ones follow at the default 480). */
+const POPIN = { low: 840 } as const
 const W = words.library
 
 /** A title's status as the design system's Status shows it: its state and its words. */
@@ -141,6 +144,42 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
   { id: 'status', header: W.columns.status, importance: 'high', sortable: false, cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
 ]
 
+/**
+ * The table the rows fill. The browser sorts the rows (sortTitles) before they get here, so the table sorts nothing
+ * itself (manualSort); a column without sortable: false is then a sort button.
+ */
+export function LibraryTable({
+  rows,
+  sort,
+  onSortChange,
+  onRowPress,
+  growingResetKey,
+}: {
+  rows: TitleRow[]
+  sort: DataTableSort
+  onSortChange: (next: DataTableSort) => void
+  /** A row leads where its title's link does. */
+  onRowPress?: (row: TitleRow) => void
+  growingResetKey?: unknown
+}) {
+  return (
+    <DataTable<TitleRow>
+      aria-label={W.tableLabel}
+      columns={LIBRARY_COLUMNS}
+      rows={rows}
+      rowKey={(r) => r.titleId}
+      onRowPress={onRowPress}
+      sort={sort}
+      onSortChange={onSortChange}
+      manualSort
+      popinBelow={POPIN}
+      dense
+      growing={PAGE}
+      growingResetKey={growingResetKey}
+    />
+  )
+}
+
 export function Library({
   api,
   tick,
@@ -210,6 +249,7 @@ export function Library({
         rows={[]}
         rowKey={(r) => r.titleId}
         loading
+        popinBelow={POPIN}
         dense
         // the table drawn here is the one the rows fill: it starts with the page it grows by
         growing={PAGE}
@@ -240,28 +280,12 @@ export function Library({
       />
     )
   } else {
-    body = (
-      <DataTable<TitleRow>
-        aria-label={W.tableLabel}
-        columns={LIBRARY_COLUMNS}
-        rows={shown}
-        rowKey={(r) => r.titleId}
-        // a row leads where its title's link does
-        onRowPress={openRow}
-        sort={sort}
-        onSortChange={onSortChange}
-        // the rows arrive in the order asked for (sortTitles); a column without sortable: false is a sort
-        manualSort
-        dense
-        growing={PAGE}
-        growingResetKey={address}
-      />
-    )
+    body = <LibraryTable rows={shown} sort={sort} onSortChange={onSortChange} onRowPress={openRow} growingResetKey={address} />
   }
 
   const any = { value: '', label: W.facets.any }
   return (
-    <div className="acq__view acq__library">
+    <div className="acq__view">
       <Worklist
         title={W.title}
         headingLevel={2}

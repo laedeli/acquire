@@ -1,0 +1,100 @@
+import { describe, expect, test } from 'vitest'
+import type { MissingRow } from '../lib/api'
+import { words } from '../lib/words'
+import { detailItems, groupName, grabOf, hasDetails, searchAgainAt, searchOf } from './Missing'
+
+const W = words.missing
+
+function row(more: Partial<MissingRow> = {}): MissingRow {
+  return {
+    targetId: 't1', titleId: 'x1', title: 'The Quiet Harbour', kind: 'series', season: 4, episode: 7, airDate: '2026-12-01T00:00:00Z',
+    state: 'wanted', detail: '', searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null,
+    grabQueued: false, searchable: true, ...more,
+  }
+}
+
+const SEARCH_VALUES = ['found', 'nothing found', 'failed', 'seen in list']
+const GRAB_VALUES = ['queued', 'grabbed', 'downloaded', 'waiting', 'failed']
+
+describe('the grab column', () => {
+  test('is a word of the list for a grab under way, and nothing for a row without one', () => {
+    expect(grabOf(row())).toBeNull()
+    expect(grabOf(row({ state: 'held' }))).toBeNull()
+    for (const state of ['grabbed', 'downloaded', 'waiting', 'failed']) expect(grabOf(row({ state }))).toBe(state)
+    expect(Object.values(W.grab)).toEqual(GRAB_VALUES)
+  })
+
+  test('says queued for a grab asked for here, before the worker has taken it', () => {
+    expect(grabOf(row({ grabQueued: true }))).toBe('queued')
+    expect(grabOf(row({ grabQueued: true, state: 'grabbed' }))).toBe('queued')
+  })
+})
+
+describe('the search column', () => {
+  test('shows each outcome as its own term of the list', () => {
+    expect(searchOf(row({ searchOutcome: 'found' }))).toBe('found')
+    expect(searchOf(row({ searchOutcome: 'none' }))).toBe('nothing found')
+    expect(searchOf(row({ searchOutcome: 'error' }))).toBe('failed')
+    expect(searchOf(row({ searchOutcome: 'seen' }))).toBe('seen in list')
+    expect(Object.values(W.search)).toEqual(SEARCH_VALUES)
+  })
+
+  test('names "seen" by what it is: a release noticed in a list, not a search', () => {
+    expect(W.search.seen.split(' ').length).toBeLessThanOrEqual(3)
+    expect(W.search.seen).not.toBe(W.search.found)
+  })
+
+  test('is empty only for a row that was not searched', () => {
+    expect(searchOf(row())).toBeNull()
+    expect(searchOf(row({ searchOutcome: 'something new' }))).toBeNull()
+  })
+
+  test('shows the outcome of a row with a grab too: a grab hides nothing', () => {
+    for (const state of ['grabbed', 'downloaded', 'waiting', 'failed']) {
+      expect(searchOf(row({ state, searchOutcome: 'found' }))).toBe('found')
+    }
+    expect(searchOf(row({ grabQueued: true, searchOutcome: 'found' }))).toBe('found')
+  })
+})
+
+describe('the next search column', () => {
+  const at = '2026-12-16T10:00:00Z'
+  test('has the date after a search that found nothing or failed', () => {
+    expect(searchAgainAt(row({ searchOutcome: 'none', backoffUntil: at }))).toBe(at)
+    expect(searchAgainAt(row({ searchOutcome: 'error', backoffUntil: at }))).toBe(at)
+  })
+  test('has none after any other outcome', () => {
+    for (const searchOutcome of ['found', 'seen', '']) expect(searchAgainAt(row({ searchOutcome, backoffUntil: at }))).toBeNull()
+  })
+  test('does not depend on the grab', () => {
+    expect(searchAgainAt(row({ searchOutcome: 'none', backoffUntil: at, state: 'grabbed' }))).toBe(at)
+    expect(searchAgainAt(row({ searchOutcome: 'none', backoffUntil: at, grabQueued: true }))).toBe(at)
+  })
+})
+
+describe('the row details', () => {
+  test('a row has them when it has a reason, the source\'s words, or can only be searched as text', () => {
+    expect(hasDetails(row())).toBe(false)
+    expect(hasDetails(row({ detail: 'the release was removed' }))).toBe(true)
+    expect(hasDetails(row({ searchDetail: 'nothing found' }))).toBe(true)
+    expect(hasDetails(row({ searchable: false }))).toBe(true)
+  })
+
+  test('each is a fact of its own, in this order, named from the words', () => {
+    expect(detailItems(row({ detail: 'a', searchDetail: 'b', searchable: false }))).toEqual([
+      { name: 'reason', value: 'a' },
+      { name: 'search note', value: 'b' },
+      { name: 'search by', value: 'text only' },
+    ])
+    expect(detailItems(row())).toEqual([])
+  })
+})
+
+describe('the group header', () => {
+  test('is the name alone: the table writes the count beside it', () => {
+    const rows = [row(), row({ episode: 8 }), row({ episode: 9 })]
+    expect(groupName(rows, 'x1:4')).toBe('The Quiet Harbour S04')
+    expect(groupName(rows, 'x1:4')).not.toMatch(/\d{2}\D+\d|·|\b3\b/)
+    expect(groupName([row({ kind: 'movie', season: null, episode: null })], 'movies')).toBe('movies')
+  })
+})

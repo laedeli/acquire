@@ -69,21 +69,47 @@ export const words = {
   },
   missing: {
     groupMovies: 'movies',
-    columns: { grab: 'grab', search: 'search', searchAgain: 'next search' },
+    columns: { grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
+    /** What the toolbar counts on a tab: "12 missing". */
+    heading: { missing: 'missing', way: 'on their way', attention: 'need attention' },
     /** Where a grab stands, one word. */
     grab: { queued: 'queued', grabbed: 'grabbed', downloaded: 'downloaded', waiting: 'waiting', failed: 'failed' },
-    /** The last search's outcome, one word. */
-    search: { found: 'found', none: 'nothing found', error: 'failed', seen: 'seen', notYet: 'not yet' },
+    /**
+     * What the last search came to. "seen in list" is no search: the release
+     * was noticed in a source's list of newest releases before its window
+     * opened, and is searched first when it does.
+     */
+    search: { found: 'found', none: 'nothing found', error: 'failed', seen: 'seen in list' },
     /** Read for what the empty mark stands for. */
     noGrab: 'no grab',
     noSearch: 'not searched',
     /** The names of the facts in a row's details. */
-    details: { reason: 'reason', searchNote: 'search note', searchBy: 'search by' },
+    details: { reason: 'reason', searchNote: 'search note', searchBy: 'search by', catalogNote: 'catalog note' },
     searchByText: 'text only',
   },
   subtitles: {
     groupMovies: 'movies',
     columns: { nextTry: 'next try' },
-    details: { reason: 'reason' },
+    /** What the toolbar counts on a tab: "12 not found". */
+    heading: { attention: 'need attention', notfound: 'not found', waiting: 'waiting', way: 'on their way', has: 'with subtitles' },
+    /** The server's status line for the row, as the data gives it. */
+    note: 'note',
+    /** The names of the facts of a version, in a row's details. */
+    facts: {
+      source: 'source',
+      release: 'release',
+      fit: 'fit',
+      fingerprint: 'fingerprint',
+      downloads: 'downloads',
+      rating: 'rating',
+      hearingImpaired: 'hearing impaired',
+      script: 'script',
+      file: 'file',
+      reported: 'reported',
+      original: 'original',
+      added: 'added',
+    },
+    /** The values the flags take: shown only where they are set. */
+    values: { matches: 'matches', yes: 'yes', traditional: 'Traditional' },
   },
 } as const

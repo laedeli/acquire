@@ -711,18 +711,11 @@ div.acq__no-picture {
 }
 
 /*
- * The library's table moves its columns under the title only at 720 pixels of
- * its own width, and its eleven columns need about 820: between the two it
- * would be wider than its box. While the view is narrower than eleven
- * columns need, the table's box is held at 720, so it moves them under.
- * Remove with the design system's popinBelow.
+ * A row's details sit in the table, which keeps its text on one line. What the
+ * details say is facts and the server's own words: let them wrap, so a narrow
+ * screen reads them whole instead of scrolling them sideways.
  */
-.acq__library {
-  container-type: inline-size;
-}
-
-@container (max-width: 840px) {
-  .acq__library .nc-dt {
-    max-width: 720px;
-  }
+.nc-dt__details {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

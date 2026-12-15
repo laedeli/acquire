@@ -38,7 +38,6 @@ import {
   STATE_SEVERITY,
   SelectionToolbar,
   StatusCell,
-  Text,
   Worklist,
   defineStates,
   formatCount,
@@ -64,6 +63,12 @@ const W = words.missing
 const LIMIT = 5000
 const PAGE = 100
 const DAY = 86_400_000
+
+/**
+ * The table widths at and below which its low columns, and its medium ones, move under the row header: the table needs
+ * about 870 to show them all and about 670 to show the medium ones, so it never scrolls sideways.
+ */
+const POPIN = { low: 920, medium: 720 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
 
@@ -104,7 +109,7 @@ function statusOf(r: MissingRow): StateSpec {
 const onItsWay = (r: MissingRow) => statusOf(r) === STATES.way
 
 /** Where a grab stands, one word: a row with no grab under way has none. */
-function grabOf(r: MissingRow): string | null {
+export function grabOf(r: MissingRow): string | null {
   if (r.grabQueued) return W.grab.queued
   switch (r.state) {
     case 'grabbed':
@@ -116,9 +121,11 @@ function grabOf(r: MissingRow): string | null {
   return null
 }
 
-/** The last search of a row nothing is grabbing, one word; nothing for a row a grab is under way for. */
-function searchOf(r: MissingRow): string | null {
-  if (grabOf(r)) return null
+/**
+ * What the last search came to, one term of the list, for every row whatever its grab shows; nothing for a row not
+ * searched (the table draws the empty mark, read "not searched").
+ */
+export function searchOf(r: MissingRow): string | null {
   switch (r.searchOutcome) {
     case 'found':
     case 'none':
@@ -126,23 +133,30 @@ function searchOf(r: MissingRow): string | null {
     case 'seen':
       return W.search[r.searchOutcome]
   }
-  return W.search.notYet
+  return null
 }
 
 /** When the sweep looks again: only after a search that found nothing or failed. */
-const searchAgainAt = (r: MissingRow) => (!grabOf(r) && (r.searchOutcome === 'none' || r.searchOutcome === 'error') ? r.backoffUntil : null)
+export const searchAgainAt = (r: MissingRow) => (r.searchOutcome === 'none' || r.searchOutcome === 'error' ? r.backoffUntil : null)
 
 /** Whether a row has more to say than its columns: the worker's reason, the source's own words, a title searched as text only. */
-const hasDetails = (r: MissingRow) => !!r.detail || !!r.searchDetail || !r.searchable
+export const hasDetails = (r: MissingRow) => !!r.detail || !!r.searchDetail || !r.searchable
 
 /** What a row says beyond its columns, each as a fact of its own. */
-function detailsOf(r: MissingRow): ReactNode {
-  const items = [
+export function detailItems(r: MissingRow): { name: string; value: string }[] {
+  return [
     ...(r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
     ...(r.searchDetail ? [{ name: W.details.searchNote, value: r.searchDetail }] : []),
     ...(!r.searchable ? [{ name: W.details.searchBy, value: W.searchByText }] : []),
   ]
-  return <Facts items={items} />
+}
+
+const detailsOf = (r: MissingRow): ReactNode => <Facts items={detailItems(r)} />
+
+/** A group's name alone, the table writes its count beside it: "The Quiet Harbour S04", or the movies. */
+export function groupName(rows: MissingRow[], key: string): string {
+  const first = rows[0]
+  return key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season ?? 0).padStart(2, '0')}`
 }
 
 function airedBucket(r: MissingRow): '' | 'week' | 'month' | 'older' {
@@ -350,6 +364,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         id: 'state',
         header: 'state',
         cell: (r) => <StatusCell {...statusOf(r)} />,
+        importance: 'medium',
         // most urgent first
         compare: (a, b) => STATE_SEVERITY[statusOf(b).state] - STATE_SEVERITY[statusOf(a).state],
       },
@@ -399,12 +414,8 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     [admin, busy, rows],
   )
 
-  const noun = tab === 'way' ? 'on their way' : tab === 'attention' ? 'need attention' : 'missing'
-  // the group's name alone: the table writes its count beside it
-  const groupHeader = (g: DataTableGroup<MissingRow>) => {
-    const first = g.rows[0]
-    return g.key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season ?? 0).padStart(2, '0')}`
-  }
+  const noun = tab === 'way' || tab === 'attention' ? W.heading[tab] : W.heading.missing
+  const groupHeader = (g: DataTableGroup<MissingRow>) => groupName(g.rows, g.key)
   const groupAction = (g: DataTableGroup<MissingRow>) => {
     if (!admin) return null
     const can = g.rows.filter(grabbable)
@@ -531,22 +542,22 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               sortValue: (s) => s.title,
             },
             {
-              id: 'why',
-              header: 'why',
-              // the catalog's own sentence, with the item id, only behind "details".
-              cell: (s) => (
-                <div>
-                  <Text variant="muted">{holdingsReason(s.holdingsError, true)}</Text>
-                  {s.holdingsError ? (
-                    <details className="acq__details">
-                      <summary>details</summary>
-                      <span className="acq__sub">{s.holdingsError}</span>
-                    </details>
-                  ) : null}
-                </div>
-              ),
+              id: 'asked',
+              header: W.columns.lastAsked,
+              cell: (s) => <DateCell value={s.holdingsAt} />,
+              sortValue: (s) => s.holdingsAt,
+              importance: 'low',
             },
           ]}
+          // the reason in words, and the catalog's own sentence (with the item id), in the row's details
+          rowDetails={(s) => (
+            <Facts
+              items={[
+                { name: W.details.reason, value: holdingsReason(s.holdingsError, true) },
+                ...(s.holdingsError ? [{ name: W.details.catalogNote, value: s.holdingsError }] : []),
+              ]}
+            />
+          )}
           rows={unknownTitles ?? []}
           rowKey={(s) => s.titleId}
           loading={unknownTitles == null}
@@ -563,6 +574,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   } else if (loading && !rows.length && !loadError) {
     body = (
       <DataTable<MissingRow>
+        popinBelow={POPIN}
         aria-label="missing episodes and movies"
         columns={columns}
         rows={[]}
@@ -636,6 +648,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   } else {
     body = (
       <DataTable<MissingRow>
+        popinBelow={POPIN}
         aria-label="missing episodes and movies"
         columns={columns}
         rows={filtered}

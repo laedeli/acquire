@@ -87,11 +87,17 @@ function row(r: () => number, title: string, titleId: string, kind: string, seas
     searchable: r() > 0.03,
   }
   const what = season == null ? 'the movie' : `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
-  if (x < 0.035) return { ...base, state: 'failed', detail: FAIL[Math.floor(r() * FAIL.length)] }
-  if (x < 0.05) return { ...base, state: 'grabbed', detail: `grabbed NZB ${what} from source-a via client-1` }
-  if (x < 0.06) return { ...base, state: 'downloaded', detail: 'downloaded; handing it over to the library' }
-  if (x < 0.07) return { ...base, state: 'waiting', detail: 'waiting for the catalog to list the file' }
-  if (x < 0.075) return { ...base, grabQueued: true }
+  // a row with a grab was searched before it: its search found releases
+  const grabbed = {
+    searchOutcome: 'found',
+    searchDetail: `3 release(s); best ${title.replace(/ /g, '.')}.${what}.1080p.WEB via source-b (score 410)`,
+    lastSearchAt: iso(NOW - 2 * 3600_000),
+  }
+  if (x < 0.035) return { ...base, ...grabbed, state: 'failed', detail: FAIL[Math.floor(r() * FAIL.length)] }
+  if (x < 0.05) return { ...base, ...grabbed, state: 'grabbed', detail: `grabbed NZB ${what} from source-a via client-1` }
+  if (x < 0.06) return { ...base, ...grabbed, state: 'downloaded', detail: 'downloaded; handing it over to the library' }
+  if (x < 0.07) return { ...base, ...grabbed, state: 'waiting', detail: 'waiting for the catalog to list the file' }
+  if (x < 0.075) return { ...base, ...grabbed, grabQueued: true }
   const s = r()
   const searched = iso(NOW - Math.floor(r() * 3) * DAY - 3600_000)
   if (s < 0.45) return base

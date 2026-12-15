@@ -55,6 +55,12 @@ const W = words.subtitles
 const LIMIT = 5000
 const PAGE = 100
 
+/**
+ * The table widths at and below which its low columns, and its medium ones, move under the row header: the table needs
+ * about 715 to show them all and about 530 to show the medium ones, so it never scrolls sideways.
+ */
+const POPIN = { low: 760, medium: 600 } as const
+
 // The status vocabulary, written once.
 const STATES = defineStates({
   has: { state: 'success', text: 'has subtitles' },
@@ -71,15 +77,6 @@ const TAB_LABEL: Record<SubtitleStatus, string> = {
   notfound: 'not found',
   waiting: 'waiting',
   way: 'on its way',
-  has: 'with subtitles',
-}
-
-// What a group of a tab's rows is, for its header: "12 not found".
-const GROUP_NOUN: Record<SubtitleStatus, string> = {
-  attention: 'need attention',
-  notfound: 'not found',
-  waiting: 'waiting',
-  way: 'on their way',
   has: 'with subtitles',
 }
 
@@ -120,29 +117,56 @@ const SOURCE = 'the subtitle source'
 /** A text's first letter in capitals, as a sentence starts: "The subtitle source isn't set up, so nothing is downloaded." */
 const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
+/** One fact of a row's details: its name and its value. */
+export type FactItem = { name: string; value: string }
+
 /**
- * What a row's details say: the source (its name as the data gives it) and the release, how it fits, the source's or
- * the catalog's words, the original, when it was added.
+ * What a row's details say of the version behind it, each fact apart: the source (its name as the data gives it), the
+ * release, how it fits, the downloads and rating, the flags where they are set, the file, the source's or the
+ * catalog's words, the original, when it was added.
  */
-function detailLines(r: SubtitleItem, source: string): string[] {
-  const lines: string[] = []
+export function subtitleFacts(r: SubtitleItem, source: string): FactItem[] {
+  const F = W.facts
+  const items: FactItem[] = []
   const f = r.found
   if (f) {
-    lines.push(`${f.source || source} · ${f.release || f.fileName}`)
-    lines.push(
-      `${fitWords(f.match)}${f.hashMatch ? ' (its fingerprint)' : ''} · ${formatCount(f.downloads)} downloads${
-        f.votes > 0 ? ` · rated ${f.rating.toFixed(1)}` : ''
-      }${f.hearingImpaired ? ' · hearing impaired' : ''}${f.traditional ? ' · Traditional' : ''}`,
-    )
-    if (f.fileName && f.fileName !== f.release) lines.push(`file: ${f.fileName}`)
+    items.push({ name: F.source, value: f.source || source })
+    items.push({ name: F.release, value: f.release || f.fileName })
+    items.push({ name: F.fit, value: fitWords(f.match) })
+    if (f.hashMatch) items.push({ name: F.fingerprint, value: W.values.matches })
+    items.push({ name: F.downloads, value: formatCount(f.downloads) })
+    if (f.votes > 0) items.push({ name: F.rating, value: f.rating.toFixed(1) })
+    if (f.hearingImpaired) items.push({ name: F.hearingImpaired, value: W.values.yes })
+    if (f.traditional) items.push({ name: F.script, value: W.values.traditional })
+    if (f.fileName && f.fileName !== f.release) items.push({ name: F.file, value: f.fileName })
   } else if (r.release) {
-    lines.push(`${source} · ${r.release}`)
-    lines.push(fitWords(r.match))
+    items.push({ name: F.source, value: source })
+    items.push({ name: F.release, value: r.release })
+    items.push({ name: F.fit, value: fitWords(r.match) })
   }
-  if (r.why) lines.push(r.why)
-  if (r.original) lines.push(`the original: ${r.original}`)
-  if (r.attachedAt) lines.push(`added ${ago(r.attachedAt)}`)
-  return lines
+  if (r.why) items.push({ name: F.reported, value: r.why })
+  if (r.original) items.push({ name: F.original, value: r.original })
+  if (r.attachedAt) items.push({ name: F.added, value: ago(r.attachedAt) })
+  return items
+}
+
+/**
+ * Everything a row says beyond its columns: the server's status line as the note (it is one string the console
+ * cannot split, so it is shown whole), then the facts. The row's details carry the facts only for a row that needs
+ * attention; the details window carries them for every row.
+ */
+export function detailItems(r: SubtitleItem, source: string, withFacts: boolean): FactItem[] {
+  return [...(r.detail ? [{ name: W.note, value: r.detail }] : []), ...(withFacts ? subtitleFacts(r, source) : [])]
+}
+
+/** Whether a row has anything to open: a status line, or for a row that needs attention its facts. */
+export const hasDetails = (r: SubtitleItem, source: string) =>
+  !!r.detail || (r.status === 'attention' && subtitleFacts(r, source).length > 0)
+
+/** A group's name alone, the table writes its count beside it: "The Quiet Harbour S04", or the movies. */
+export function groupName(rows: SubtitleItem[], key: string): string {
+  const first = rows[0]
+  return key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season).padStart(2, '0')}`
 }
 
 /** "German 92% · Chinese 12%": how many titles have each language. */
@@ -349,12 +373,14 @@ export function Subtitles({
           )
         },
         sortValue: (r) => r.languageName,
+        importance: 'medium',
       },
       {
         id: 'state',
         header: 'state',
         cell: (r) => <StatusCell {...statusOf(r)} />,
         sortValue: (r) => TAB_ORDER.indexOf(r.status),
+        importance: 'medium',
       },
       {
         id: 'nextTry',
@@ -385,7 +411,7 @@ export function Subtitles({
               { id: 'preview', label: 'preview', disabled: !r.preview, onSelect: () => preview(r) },
               ...(r.status === 'attention'
                 ? []
-                : [{ id: 'details', label: 'details', disabled: detailLines(r, source).length === 0, onSelect: () => setDetailing(r) }]),
+                : [{ id: 'details', label: 'details', disabled: detailItems(r, source, true).length === 0, onSelect: () => setDetailing(r) }]),
               ...(admin
                 ? [{ id: 'remove', label: 'remove', danger: true, disabled: !r.removable, onSelect: () => void remove(r) }]
                 : []),
@@ -397,31 +423,9 @@ export function Subtitles({
     [admin, busy, source],
   )
 
-  // what a row has to say beyond its columns: the reason, and for a row that needs attention the lines behind it
-  const detailsOf = (r: SubtitleItem) => {
-    const lines = r.status === 'attention' ? detailLines(r, source) : []
-    return (
-      <>
-        {r.detail ? <Facts items={[{ name: W.details.reason, value: r.detail }]} /> : null}
-        {lines.length > 0 && (
-          <div className="acq__lines">
-            {lines.map((l, i) => (
-              <span key={i} className="acq__sub">
-                {l}
-              </span>
-            ))}
-          </div>
-        )}
-      </>
-    )
-  }
-  const hasDetails = (r: SubtitleItem) => !!r.detail || (r.status === 'attention' && detailLines(r, source).length > 0)
-
-  // the group's name alone: the table writes its count beside it
-  const groupHeader = (g: DataTableGroup<SubtitleItem>) => {
-    const first = g.rows[0]
-    return g.key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season).padStart(2, '0')}`
-  }
+  // what a row has to say beyond its columns: the note, and for a row that needs attention its facts
+  const detailsOf = (r: SubtitleItem) => <Facts columns={2} items={detailItems(r, source, r.status === 'attention')} />
+  const groupHeader = (g: DataTableGroup<SubtitleItem>) => groupName(g.rows, g.key)
   const groupAction = (g: DataTableGroup<SubtitleItem>) => {
     if (!admin || tab === 'has' || tab === 'way') return null
     const can = g.rows.filter(findable)
@@ -533,6 +537,7 @@ export function Subtitles({
   if (loading && !rows.length && !loadError) {
     body = (
       <DataTable<SubtitleItem>
+        popinBelow={POPIN}
         aria-label="titles and their subtitles"
         columns={columns}
         rows={[]}
@@ -588,6 +593,7 @@ export function Subtitles({
   } else {
     body = (
       <DataTable<SubtitleItem>
+        popinBelow={POPIN}
         aria-label="titles and their subtitles"
         columns={columns}
         rows={filtered}
@@ -602,7 +608,7 @@ export function Subtitles({
         groupBy={groupOf}
         groupHeader={groupHeader}
         rowDetails={detailsOf}
-        hasRowDetails={hasDetails}
+        hasRowDetails={(r) => hasDetails(r, source)}
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.status === 'attention' ? 'error' : undefined)}
         growing={PAGE}
@@ -664,7 +670,7 @@ export function Subtitles({
           listShown && filtered.length > 0 ? (
             <SelectionToolbar
               label="titles and their subtitles"
-              heading={`${formatCount(filtered.length)} ${GROUP_NOUN[tab]}`}
+              heading={`${formatCount(filtered.length)} ${W.heading[tab]}`}
               selectedCount={selectedInView.size}
               onClearSelection={() => setSelected(new Set())}
               selectAll={
@@ -751,14 +757,7 @@ export function Subtitles({
           }
         >
           <StatusCell {...statusOf(detailing)} />
-          {detailing.detail ? <Facts items={[{ name: W.details.reason, value: detailing.detail }]} /> : null}
-          <div className="acq__lines">
-            {detailLines(detailing, source).map((l, i) => (
-              <span key={i} className="acq__sub">
-                {l}
-              </span>
-            ))}
-          </div>
+          <Facts columns={2} items={detailItems(detailing, source, true)} />
         </Modal>
       )}
     </div>
