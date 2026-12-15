@@ -580,6 +580,13 @@ div.acq__no-picture {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+/* The facts of a head keep the room of their names: on a narrow screen the buttons go under them. */
+.acq__settings-head > :first-child {
+  flex: 1 1 24rem;
+  min-width: 0;
 }
 
 .acq__settings-row {
@@ -802,8 +809,22 @@ div.acq__no-picture {
 .acq-list--tight .nc-dt__primary {
   min-width: 4.5rem;
 }
-/* A name with no space in it (a release, a download's file) breaks where the box ends, not past it. */
+/* A title or a name wraps at its spaces and breaks inside a word only when the word alone is wider than its cell:
+   the column asks for the width of the longest word. */
 .acq-list .acq__mono {
   white-space: normal;
+  overflow-wrap: break-word;
+}
+/* A release or file name has no space in it: it breaks where the box ends, not past it. */
+.acq-list .acq__release {
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+/* The same in the lists that draw a title as the design system's identifier (its title breaks at a word's end); a string
+   with no space that is not a title (a release name) still breaks where the cell ends. */
+.acq__view .nc-dt__primary {
+  overflow-wrap: anywhere;
+}
+.acq__view .nc-cell-id__title {
+  overflow-wrap: break-word;
 }

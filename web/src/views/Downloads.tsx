@@ -49,7 +49,7 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
       importance: 'high',
       sortable: false,
       cell: (d) => (
-        <span className="acq__mono">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
+        <span className="acq__mono acq__release">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
       ),
     },
     { id: 'client', header: C.client, importance: 'medium', sortable: false, cell: (d) => d.adapter },
