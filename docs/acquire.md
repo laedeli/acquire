@@ -1977,8 +1977,10 @@ themselves, so the section says none of it.
 The answers carry more, which the declaration does not show:
 `downloaded` (*62 %*), `amount` (*1.4 of 2.2 GB*), `speed` (*12 MB/s*),
 `lastReport` (the time of a report older than two minutes, which gives no
-speed and no time left), `more` (how many more asked, for an admin alone),
-`askedAt` and `approvedBy` (the rule's name, or *a rule*). A fact without a
+speed and no time left) and `more` (how many more asked, for an admin
+alone) as fields of a title's own answer, `askedAt` and `approvedBy` (the
+rule's name, or *a rule*). The progress's `lastReport` and the requests
+row's `more` are declared, below. A fact without a
 value is left out; a count of 0 is a value and reads *0*. Where the page
 draws a progress, the facts that repeat its numbers (episodes, held,
 downloaded, amount, speed, time left, last report) are left out. The reason
@@ -1997,7 +1999,9 @@ it was asked for and, for an admin alone, a note of who asked: the names
 alone (*Ada Example, Vic Example*), within 80 characters, and no count in it.
 How many more asked is the row's own field `more` (a number, 0 where nobody
 else asked; for an admin alone); where nobody is named the note is left out
-and `more` is the count. A person who asked for nothing reads
+and `more` is the count. The declaration names it (`more` on the row): a
+portal that knows the path passes it on with an admin's row, and an answer
+to anyone else holds no `more`, so there is nothing to pass on. A person who asked for nothing reads
 *A title you ask for on its page is listed here.*
 
 **A progress** (19.C21). A request on its way, or failed, also gives its
@@ -2022,10 +2026,24 @@ failed*. A count and a time stand in fields of their own: `failed` (of a
 series whose episodes acquire has read, how many of them failed, 0 where
 none; left out for a movie and for a series whose episodes were never read)
 and `lastReport` (the time of the client's last report, with *no report*).
-The declaration draws neither yet; they are answered for the apps that learn
-to. A portal from before 19.C21
-leaves the progress out as a field it doesn't know, and installs acquire as
-before.
+The declaration names both on every progress it declares (`progress.failed`
+and `progress.lastReport`, on the requests' row and on a title's page), and
+the row's `more` (above). A portal that has a place for them
+(zaentrum-portal#73) passes them on to the apps; an older portal ignores the
+three paths as fields it doesn't know and installs acquire as before. The
+portal passes `failed` and `lastReport` on only beside a progress that says
+something else (a share, a size, episodes, a speed, a time left or words),
+and acquire gives one only for a request on its way or failed, so:
+
+| A request | `failed` | `lastReport` |
+|---|---|---|
+| a series on the way, some episodes failed | passed on, beside the episodes and the words *some failed* | only while a client's report is older than two minutes, beside *no report* |
+| a series on the way, none failed | `0`, beside the episodes, the share or the downloads' numbers; none where the progress says nothing | as above |
+| a series with nothing on the way (reads *searching*) | none: it has no progress | none |
+| a movie on the way | none: a movie has no count | while a report is older than two minutes, beside *no report* |
+| a movie that failed | none | none: its progress is the words *retrying* or *not retried* alone |
+| preparing, in library, waiting for approval, declined | none: no progress | none |
+| a series whose episodes were never read | none: left out, not 0 | as for a movie |
 
 A card or a row of a title the library
 holds opens the app's own title page, by the catalog's id of it; any other
