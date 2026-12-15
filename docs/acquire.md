@@ -2019,7 +2019,8 @@ waiting for approval or declined gives none, nor one of which nothing is
 reported yet. The words after the numbers are one term of a fixed list:
 *queued*, *stalled*, *no report*, *retrying*, *not retried* and *some
 failed*. A count and a time stand in fields of their own: `failed` (of a
-series, how many of its episodes failed, 0 where none; left out for a movie)
+series whose episodes acquire has read, how many of them failed, 0 where
+none; left out for a movie and for a series whose episodes were never read)
 and `lastReport` (the time of the client's last report, with *no report*).
 The declaration draws neither yet; they are answered for the apps that learn
 to. A portal from before 19.C21
