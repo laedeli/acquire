@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import type { SubtitleItem, SubtitleOverview } from '../lib/api'
 import { words } from '../lib/words'
-import { CLIENT_STATES } from './Clients'
-import { SOURCE_HEALTH, secretsOf } from './Indexers'
+import { CLIENTS_POPIN, CLIENT_STATES, clientActions, clientColumns } from './Clients'
+import { SOURCES_POPIN, SOURCE_HEALTH, secretsOf, sourceActions, sourceColumns } from './Indexers'
+import { CLIENT_POPIN } from '../components/Bits'
+import { clientFacts, sourceFacts } from '../lib/connections'
 import { headerFacts as missingHeader, policyFacts } from './Missing'
 import { grabNote, scopeOf } from './Search'
 import { headerFacts as subtitlesHeader, rowName, versionOf } from './Subtitles'
@@ -99,5 +101,51 @@ describe('the subtitles view', () => {
     expect(f.map((x) => x.value)).toEqual(['33%', '7', '4 of 20', `${words.subtitles.header.forAcquire} (languages)`, '100 of 250'])
     expect(subtitlesHeader(null, 5, 5)).toEqual([])
     expect(subtitlesHeader({ ...o, enabled: false } as SubtitleOverview, 5, 5).map((x) => x.id)).toEqual(['language:de', 'from'])
+  })
+})
+
+const noop = () => undefined
+const handlers = { onToggle: noop, onTest: noop, onEdit: noop, onRemove: noop }
+
+describe('the clients table', () => {
+  const client = (more: Record<string, unknown> = {}) => ({ id: 'dl-1', type: 'sample', baseUrl: 'http://host:1', enabled: true, managed: false, remotePath: '/data', localPath: '', priority: 3, protocols: ['usenet'], auth: 'none', secret: { set: false }, ...more }) as never
+  test('has one fact per column and a menu', () => {
+    expect(clientColumns({ busy: '', ...handlers }).map((c) => c.id)).toEqual(['client', 'type', 'state', 'handles', 'credentials', 'actions'])
+  })
+  test('lets a managed client be tested and nothing else; an other one enabled, tested, edited, removed', () => {
+    expect(clientActions(client({ managed: true }), handlers).map((i) => i.id)).toEqual(['test'])
+    expect(clientActions(client(), handlers).map((i) => i.id)).toEqual(['toggle', 'test', 'edit', 'remove'])
+    expect(clientActions(client(), handlers)[0].label).toBe(words.clients.actions.disable)
+    expect(clientActions(client({ enabled: false }), handlers)[0].label).toBe(words.clients.actions.enable)
+  })
+  test('says its address and folders as facts, the acquire folder as the same where it is not set', () => {
+    expect(clientFacts(client()).map((f) => [f.id, f.value])).toEqual([['address', 'http://host:1'], ['saveFolder', '/data'], ['acquireFolder', words.clients.same], ['priority', '3']])
+    expect(clientFacts(client({ remotePath: '' })).map((f) => f.id)).toEqual(['address', 'priority'])
+    expect(clientFacts(client({ localPath: '/x' })).find((f) => f.id === 'acquireFolder')?.value).toBe('/x')
+  })
+  test('pins the widths at which it moves columns under the row', () => {
+    expect(CLIENTS_POPIN).toEqual({ low: 556, medium: 469 })
+    expect(CLIENT_POPIN).toEqual({ low: 460, medium: 310 })
+  })
+})
+
+describe('the search sources table', () => {
+  const source = (more: Record<string, unknown> = {}) =>
+    ({ id: 1, kind: 'newznab', name: 'one', protocol: 'usenet', baseUrl: 'http://host/', apiPath: '/api', enabled: true, health: { state: 'ok' }, categories: { movie: [], tv: [2000] }, usage: { queries: 4, grabs: 0 }, queryLimitDay: 100, grabLimitDay: null, caps: { server: { title: 'Sample' } }, ...more }) as never
+  test('has one fact per column and a menu', () => {
+    expect(sourceColumns({ busy: 0, ...handlers }).map((c) => c.id)).toEqual(['source', 'protocol', 'health', 'type', 'priority', 'credentials', 'actions'])
+  })
+  test('turns a source on or off, off where it cannot run', () => {
+    const items = sourceActions(source(), handlers)
+    expect(items.map((i) => i.id)).toEqual(['toggle', 'test', 'edit', 'remove'])
+    expect(items[0]).toMatchObject({ label: words.sources.actions.disable, disabled: false })
+    expect(sourceActions(source({ enabled: false, health: { state: 'cannot-run' } }), handlers)[0]).toMatchObject({ label: words.sources.actions.enable, disabled: true })
+  })
+  test('says where it is asked, what it is, its categories and what it spent of its limits, as facts', () => {
+    const f = sourceFacts(source())
+    expect(f.map((x) => [x.id, x.value])).toEqual([['address', 'http://host/api'], ['server', 'Sample'], ['movies', words.sources.categories.all], ['tv', '2000'], ['queries', '4 of 100'], ['downloads', '0']])
+  })
+  test('pins the widths at which it moves columns under the row', () => {
+    expect(SOURCES_POPIN).toEqual({ low: 667, medium: 591 })
   })
 })

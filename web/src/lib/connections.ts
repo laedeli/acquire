@@ -115,3 +115,42 @@ export function enabledFacts(sources: Pick<Source, 'enabled' | 'protocol'>[]): F
 
 /** What a source of a protocol is called to a person: "NZB" for usenet. */
 export const protocolName = (p: string): string => (p === 'usenet' ? words.sources.nzb : p)
+
+const unlimited = (used: number, limit: number | null) => (limit ? `${formatCount(used)} of ${formatCount(limit)}` : formatCount(used))
+
+/**
+ * What a source's row says beyond its columns, each a name and a value: where it is asked, what it is (the server's own
+ * name, or the site definition's id, type and login), the categories of movies and shows, and what it spent today of
+ * its limits. Health, the reason of a failure and a test's result follow in the view, which owns them.
+ */
+export function sourceFacts(s: Source): Fact[] {
+  const W = words.sources
+  const out: Fact[] = [{ id: 'address', name: W.facts.address, value: s.baseUrl.replace(/\/+$/, '') + s.apiPath }]
+  if (s.kind === 'definition' && s.definition) {
+    out.push(
+      { id: 'definitionId', name: W.definition.id, value: s.definition.id },
+      { id: 'definitionType', name: W.definition.type, value: s.definition.type || W.definition.site },
+      { id: 'login', name: W.definition.login, value: s.definition.login },
+    )
+  } else if (s.caps?.server.title) out.push({ id: 'server', name: W.caps.server, value: s.caps.server.title })
+  out.push(
+    { id: 'movies', name: W.categories.movies, value: s.categories.movie.join(', ') || W.categories.all },
+    { id: 'tv', name: W.categories.tv, value: s.categories.tv.join(', ') || W.categories.all },
+    { id: 'queries', name: W.usage.queries, value: unlimited(s.usage.queries, s.queryLimitDay) },
+    { id: 'downloads', name: W.usage.downloads, value: unlimited(s.usage.grabs, s.grabLimitDay) },
+  )
+  return out
+}
+
+/** What a client's row says beyond its columns: where it is reached, its folders as the client and acquire see them, its priority and why it is not reached. */
+export function clientFacts(c: DownloadClient): Fact[] {
+  const W = words.clients
+  const out: Fact[] = [{ id: 'address', name: W.columns.address, value: c.baseUrl }]
+  if (c.remotePath) out.push({ id: 'saveFolder', name: W.columns.saveFolder, value: c.remotePath })
+  if (c.localPath) out.push({ id: 'acquireFolder', name: W.columns.acquireFolder, value: c.localPath })
+  else if (c.remotePath) out.push({ id: 'acquireFolder', name: W.columns.acquireFolder, value: W.same })
+  out.push({ id: 'priority', name: W.columns.priority, value: formatCount(c.priority) })
+  const reason = clientReason(c)
+  if (reason) out.push({ id: 'reason', name: W.columns.reason, value: reason })
+  return out
+}

@@ -58,7 +58,7 @@ describe('the requests table', () => {
     expect(cells(withJob)[0][7]).toBe('40%')
   })
   test('pins the widths at which it moves columns under the row', () => {
-    expect(REQUESTS_POPIN).toEqual({ low: 831, medium: 704 })
+    expect(REQUESTS_POPIN).toEqual({ low: 865, medium: 738 })
   })
 })
 

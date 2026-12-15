@@ -7,12 +7,14 @@
 // it. Health comes from the searches themselves — a rejected key or a failed
 // login disables a source, a rate limit, an outage or a bot challenge backs it
 // off for a while; a definition the engine cannot run says why.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  ActionMenu,
   Badge,
   Banner,
   Button,
   Checkbox,
+  DataTable,
   Facts,
   Field,
   Input,
@@ -20,13 +22,12 @@ import {
   Select,
   StatusCell,
   Switch,
-  Table,
   Text,
   Textarea,
   defineStates,
-  type TableColumn,
+  type DataTableColumn,
 } from '@nalet/design-system'
-import { FileCode, Pencil, Plug, Plus, Trash2 } from 'lucide-react'
+import { FileCode, Plug, Plus } from 'lucide-react'
 import {
   ApiError,
   type Api,
@@ -40,7 +41,7 @@ import {
 } from '../lib/api'
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { ago } from '../lib/format'
-import { enabledFacts, protocolName, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
+import { enabledFacts, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
 import { sourceHealthWords, words } from '../lib/words'
 
 const W = words.sources
@@ -76,6 +77,56 @@ export function secretsOf(s: Source): string {
   const secret = s.definition?.settings.filter((f) => f.secret) ?? []
   if (!secret.length) return ''
   return `${secret.filter((f) => f.set).length} of ${secret.length} stored`
+}
+
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 668 px to show every column, 592 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
+export const SOURCES_POPIN = { low: 667, medium: 591 } as const
+
+type SourceActions = { busy: number; onToggle: (s: Source) => void; onTest: (s: Source) => void; onEdit: (s: Source) => void; onRemove: (s: Source) => void }
+
+/** What an admin may do with a source, as the items of its menu: enable or disable (off where it cannot run), test, edit, remove. */
+export function sourceActions(s: Source, a: Pick<SourceActions, 'onToggle' | 'onTest' | 'onEdit' | 'onRemove'>) {
+  const A = W.actions
+  return [
+    { id: 'toggle', label: s.enabled ? A.disable : A.enable, disabled: s.health.state === 'cannot-run', onSelect: () => a.onToggle(s) },
+    { id: 'test', label: A.test, onSelect: () => a.onTest(s) },
+    { id: 'edit', label: A.edit, onSelect: () => a.onEdit(s) },
+    { id: 'remove', label: A.remove, danger: true, onSelect: () => a.onRemove(s) },
+  ]
+}
+
+/** The columns of the sources table: source, protocol, type, health, priority, credentials, and a menu of actions. */
+export function sourceColumns(a: SourceActions): DataTableColumn<Source>[] {
+  const C = W.columns
+  return [
+    { id: 'source', header: C.source, importance: 'high', sortable: false, cell: (s) => <span className="acq__mono">{s.name}</span> },
+    { id: 'protocol', header: C.protocol, importance: 'medium', sortable: false, cell: (s) => <Badge tone={s.protocol === 'usenet' ? 'green' : 'blue'}>{protocolName(s.protocol)}</Badge> },
+    { id: 'health', header: C.health, importance: 'high', sortable: false, cell: (s) => <StatusCell {...SOURCE_HEALTH[sourceHealthOf(s)]} /> },
+    { id: 'type', header: C.type, importance: 'medium', sortable: false, cell: (s) => W.type[s.kind] },
+    { id: 'priority', header: C.priority, align: 'right', importance: 'medium', sortable: false, cell: (s) => s.priority },
+    {
+      id: 'credentials',
+      header: C.credentials,
+      importance: 'low',
+      sortable: false,
+      cell: (s) =>
+        s.kind === 'definition' ? (
+          secretsOf(s) || <Empty read={W.noSecrets} />
+        ) : s.apiKey.set ? (
+          <Badge tone="green">{W.credentials.stored}</Badge>
+        ) : (
+          W.credentials.none
+        ),
+    },
+    {
+      id: 'actions',
+      header: <span className="acq__sr">{C.actions}</span>,
+      align: 'right',
+      width: 44,
+      sortable: false,
+      cell: (s) => <ActionMenu label={`${C.actions} ${s.name}`} loading={a.busy === s.id} items={sourceActions(s, a)} />,
+    },
+  ]
 }
 
 export function Indexers({
@@ -132,7 +183,7 @@ export function Indexers({
   }
 
   async function remove(s: Source) {
-    if (!window.confirm(`Remove the search source ${s.name}? Grabs made from it keep their history.`)) return
+    if (!window.confirm(W.removeQuestion.replace('{name}', s.name))) return
     setBusy(s.id)
     try {
       await api.deleteSource(s.id, s.revision)
@@ -159,121 +210,24 @@ export function Indexers({
   if (error && !list) return <Text variant="muted">{error}</Text>
   if (!list) return <Text variant="muted">loading…</Text>
 
-  const columns: TableColumn<Source>[] = [
-    {
-      key: 'name',
-      header: 'source',
-      render: (s) => (
-        <div>
-          <span className="acq__mono">{s.name}</span>{' '}
-          <Badge tone={s.protocol === 'usenet' ? 'green' : 'blue'}>{protocolName(s.protocol)}</Badge>{' '}
-          {s.kind === 'definition' && <Badge tone="neutral">site definition</Badge>}
-          <div className="acq__sub">
-            {s.baseUrl.replace(/\/+$/, '')}
-            {s.apiPath}
-          </div>
-          {s.kind === 'definition' && s.definition ? (
-            <Facts
-              items={[
-                { id: 'id', name: W.definition.id, value: s.definition.id },
-                { id: 'type', name: W.definition.type, value: s.definition.type || 'site' },
-                { id: 'login', name: W.definition.login, value: s.definition.login },
-              ]}
-            />
-          ) : (
-            s.caps?.server.title && <div className="acq__sub">{s.caps.server.title}</div>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'categories',
-      header: 'categories',
-      render: (s) => (
-        <Facts
-          items={[
-            { id: 'movies', name: W.categories.movies, value: s.categories.movie.join(', ') || W.categories.all },
-            { id: 'tv', name: W.categories.tv, value: s.categories.tv.join(', ') || W.categories.all },
-          ]}
-        />
-      ),
-    },
-    {
-      key: 'usage',
-      header: 'today',
-      render: (s) => (
-        <Facts
-          items={[
-            { id: 'queries', name: W.usage.queries, value: `${s.usage.queries}${s.queryLimitDay ? ` / ${s.queryLimitDay}` : ''}` },
-            { id: 'downloads', name: W.usage.downloads, value: `${s.usage.grabs}${s.grabLimitDay ? ` / ${s.grabLimitDay}` : ''}` },
-          ]}
-        />
-      ),
-    },
-    { key: 'priority', header: 'priority', align: 'right', render: (s) => <span className="acq__sub">{s.priority}</span> },
-    {
-      key: 'apiKey',
-      header: 'credentials',
-      render: (s) =>
-        s.kind === 'definition' ? (
-          secretsOf(s) || <Empty read={W.noSecrets} />
-        ) : s.apiKey.set ? (
-          <Badge tone="green">stored</Badge>
-        ) : (
-          <Text variant="muted">none</Text>
-        ),
-    },
-    {
-      key: 'createdAt',
-      header: W.columns.stored,
-      render: (s) => (s.kind !== 'definition' && s.apiKey.set ? <DateOrEmpty value={s.apiKey.updatedAt} read={W.noDate} /> : <Empty read={W.noSecrets} />),
-    },
-    {
-      key: 'health',
-      header: 'health',
-      render: (s) => (
-        <div>
-          <StatusCell {...SOURCE_HEALTH[sourceHealthOf(s)]} />
-          <Facts items={sourceHealthFacts(s, time)} />
-          {/* Errors are plain text from the API; React escapes them. */}
-          {healthLine(s) && <div className="acq__sub">{healthLine(s)}</div>}
-          {tests[s.id] && <Facts items={tests[s.id]} />}
-        </div>
-      ),
-    },
-    {
-      key: 'updatedAt',
-      header: '',
-      align: 'right',
-      render: (s) => (
-        <div className="acq__actions">
-          <Switch
-            size="sm"
-            checked={s.enabled}
-            disabled={busy === s.id || s.health.state === 'cannot-run'}
-            onChange={() => void toggle(s)}
-            aria-label={s.enabled ? `disable ${s.name}` : `enable ${s.name}`}
-          />
-          <Button size="sm" variant="ghost" leading={<Plug size={14} />} onClick={() => void test(s)}>
-            test
-          </Button>
-          <Button size="sm" variant="ghost" leading={<Pencil size={14} />} onClick={() => setEditing(s)}>
-            edit
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={busy === s.id}
-            leading={<Trash2 size={14} />}
-            onClick={() => void remove(s)}
-          >
-            remove
-          </Button>
-        </div>
-      ),
-    },
-  ]
-
+  const columns = sourceColumns({
+    busy,
+    onToggle: (s) => void toggle(s),
+    onTest: (s) => void test(s),
+    onEdit: setEditing,
+    onRemove: (s) => void remove(s),
+  })
+  const details = (s: Source): ReactNode => (
+    <Facts
+      items={[
+        ...sourceFacts(s).map((f) => ({ id: f.id, name: f.name, value: f.value })),
+        { id: 'stored', name: W.columns.stored, value: <DateOrEmpty value={s.kind !== 'definition' && s.apiKey.set ? s.apiKey.updatedAt : null} read={W.noSecrets} /> },
+        ...sourceHealthFacts(s, time).map((f) => ({ id: 'health-' + f.id, name: f.name, value: f.value })),
+        ...(healthLine(s) ? [{ id: 'reason', name: W.facts.reason, value: healthLine(s) }] : []),
+        ...(tests[s.id] ?? []).map((f) => ({ id: 'test-' + f.id, name: f.name, value: f.value })),
+      ]}
+    />
+  )
 
   return (
     <>
@@ -300,11 +254,18 @@ export function Indexers({
       </Text>
       {error && <Text variant="muted">{error}</Text>}
       {note && <Text variant="muted">{note}</Text>}
-      <Table
+      <DataTable<Source>
+        aria-label={W.tableLabel}
         columns={columns}
         rows={list.sources}
         rowKey={(s) => String(s.id)}
-        empty={<Text variant="muted">no search source yet — add one so there is something to search.</Text>}
+        manualSort
+        popinBelow={SOURCES_POPIN}
+        rowDetails={details}
+        hasRowDetails={() => true}
+        dense
+        className="acq-list"
+        empty={<Text variant="muted">{W.empty}</Text>}
       />
       {editing && (editing === 'new' || editing.kind !== 'definition') && (
         <SourceDialog

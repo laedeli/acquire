@@ -796,4 +796,10 @@ div.acq__no-picture {
 }
 .acq-list .nc-dt__primary {
   white-space: normal;
+  min-width: 6rem;
+}
+/* A name with no space in it (a release, a download's file) breaks where the box ends, not past it. */
+.acq-list .acq__mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

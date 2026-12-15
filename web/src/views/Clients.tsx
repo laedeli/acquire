@@ -6,11 +6,13 @@
 // screen shows them and can test them, but does not edit or remove them.
 // Credentials are write-only here: the screen can say a secret is stored,
 // never show it.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  ActionMenu,
   Badge,
   Button,
   Checkbox,
+  DataTable,
   Facts,
   Field,
   Input,
@@ -18,12 +20,11 @@ import {
   Select,
   StatusCell,
   Switch,
-  Table,
   Text,
   defineStates,
-  type TableColumn,
+  type DataTableColumn,
 } from '@nalet/design-system'
-import { Pencil, Plus, Plug, Trash2 } from 'lucide-react'
+import { Plus, Plug } from 'lucide-react'
 import {
   ApiError,
   type Api,
@@ -32,9 +33,9 @@ import {
   type ClientType,
   type DownloadClient,
 } from '../lib/api'
-import { DateOrEmpty, Empty } from '../components/Bits'
+import { DateOrEmpty } from '../components/Bits'
 import {
-  clientReason,
+  clientFacts,
   clientStateOf,
   clientTestFacts,
   gatewayFacts,
@@ -79,18 +80,86 @@ function Gateway({ list }: { list: ClientList }) {
   return <Facts aria-label={W.gateway.status} items={items} columns={3} />
 }
 
-function Live({ c }: { c: DownloadClient }) {
-  const reason = clientReason(c)
-  return (
-    <div>
-      <StatusCell {...CLIENT_STATES[clientStateOf(c)]} />
-      {reason && <div className="acq__sub">{reason}</div>}
-    </div>
-  )
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 557 px to show every column, 470 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
+export const CLIENTS_POPIN = { low: 556, medium: 469 } as const
+
+type ClientActions = { busy: string; onToggle: (c: DownloadClient) => void; onTest: (c: DownloadClient) => void; onEdit: (c: DownloadClient) => void; onRemove: (c: DownloadClient) => void }
+
+/** What an admin may do with a client, as the items of its menu: a managed one can be tested and nothing else. */
+export function clientActions(c: DownloadClient, a: Pick<ClientActions, 'onToggle' | 'onTest' | 'onEdit' | 'onRemove'>) {
+  const A = W.actions
+  const test = { id: 'test', label: A.test, onSelect: () => a.onTest(c) }
+  if (c.managed) return [test]
+  return [
+    { id: 'toggle', label: c.enabled ? A.disable : A.enable, onSelect: () => a.onToggle(c) },
+    test,
+    { id: 'edit', label: A.edit, onSelect: () => a.onEdit(c) },
+    { id: 'remove', label: A.remove, danger: true, onSelect: () => a.onRemove(c) },
+  ]
 }
 
-/** What a test came to, as facts. */
-const TestFacts = ({ facts }: { facts: Fact[] }) => <Facts items={facts} />
+/** The columns of the clients table: client, type, state, handles, credentials, and a menu of actions. */
+export function clientColumns(a: ClientActions): DataTableColumn<DownloadClient>[] {
+  const C = W.columns
+  return [
+    {
+      id: 'client',
+      header: C.client,
+      importance: 'high',
+      sortable: false,
+      cell: (c) => (
+        <span className="acq__mono">
+          {c.id}
+          {c.managed && (
+            <>
+              {' '}
+              <Badge tone="blue">{W.managed}</Badge>
+            </>
+          )}
+        </span>
+      ),
+    },
+    { id: 'type', header: C.type, importance: 'medium', sortable: false, cell: (c) => c.type },
+    { id: 'state', header: C.state, importance: 'high', sortable: false, cell: (c) => <StatusCell {...CLIENT_STATES[clientStateOf(c)]} /> },
+    {
+      id: 'handles',
+      header: C.handles,
+      importance: 'medium',
+      sortable: false,
+      cell: (c) => (
+        <span className="acq__actions" style={{ justifyContent: 'flex-start' }}>
+          {c.protocols.map((p) => (
+            <Badge key={p} tone={p === 'usenet' ? 'green' : 'blue'}>
+              {protocolName(p)}
+            </Badge>
+          ))}
+        </span>
+      ),
+    },
+    {
+      id: 'credentials',
+      header: C.credentials,
+      importance: 'low',
+      sortable: false,
+      cell: (c) =>
+        c.auth === 'none' ? (
+          W.credentials.none
+        ) : c.secret.set ? (
+          <Badge tone="green">{W.credentials.stored}</Badge>
+        ) : (
+          <Badge tone="amber">{W.credentials.missing}</Badge>
+        ),
+    },
+    {
+      id: 'actions',
+      header: <span className="acq__sr">{C.actions}</span>,
+      align: 'right',
+      width: 44,
+      sortable: false,
+      cell: (c) => <ActionMenu label={`${C.actions} ${c.id}`} loading={a.busy === c.id} items={clientActions(c, a)} />,
+    },
+  ]
+}
 
 export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   const [list, setList] = useState<ClientList | null>(null)
@@ -131,7 +200,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   }
 
   async function remove(c: DownloadClient) {
-    if (!window.confirm(`Remove the download client ${c.id}? Downloads it already finished are kept.`)) return
+    if (!window.confirm(W.removeQuestion.replace('{id}', c.id))) return
     setBusy(c.id)
     setNote('')
     try {
@@ -159,115 +228,22 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   if (error && !list) return <Text variant="muted">{error}</Text>
   if (!list) return <Text variant="muted">loading…</Text>
 
-  const columns: TableColumn<DownloadClient>[] = [
-    {
-      key: 'id',
-      header: W.columns.client,
-      render: (c) => (
-        <div>
-          <span className="acq__mono">{c.id}</span>
-          {c.managed && (
-            <>
-              {' '}
-              <Badge tone="blue">{W.managed}</Badge>
-            </>
-          )}
-        </div>
-      ),
-    },
-    { key: 'type', header: W.columns.type, render: (c) => c.type },
-    { key: 'baseUrl', header: W.columns.address, render: (c) => <span className="acq__sub">{c.baseUrl}</span> },
-    {
-      key: 'protocols',
-      header: W.columns.handles,
-      render: (c) => (
-        <div className="acq__actions" style={{ justifyContent: 'flex-start' }}>
-          {c.protocols.map((p) => (
-            <Badge key={p} tone={p === 'usenet' ? 'green' : 'blue'}>
-              {protocolName(p)}
-            </Badge>
-          ))}
-        </div>
-      ),
-    },
-    { key: 'remotePath', header: W.columns.saveFolder, render: (c) => (c.remotePath ? <span className="acq__sub">{c.remotePath}</span> : <Empty read={W.noFolder} />) },
-    {
-      key: 'localPath',
-      header: W.columns.acquireFolder,
-      render: (c) => (c.localPath ? <span className="acq__sub">{c.localPath}</span> : c.remotePath ? W.same : <Empty read={W.noFolder} />),
-    },
-    { key: 'priority', header: W.columns.priority, align: 'right', render: (c) => <span className="acq__sub">{c.priority}</span> },
-    {
-      key: 'secret',
-      header: W.columns.credentials,
-      render: (c) =>
-        c.auth === 'none' ? (
-          <Text variant="muted">{W.credentials.none}</Text>
-        ) : c.secret.set ? (
-          <Badge tone="green">{W.credentials.stored}</Badge>
-        ) : (
-          <Badge tone="amber">{W.credentials.missing}</Badge>
-        ),
-    },
-    {
-      key: 'createdAt',
-      header: W.columns.stored,
-      render: (c) => (c.auth !== 'none' && c.secret.set ? <DateOrEmpty value={c.secret.updatedAt} read={W.noDate} /> : <Empty read={W.noSecret} />),
-    },
-    {
-      key: 'enabled',
-      header: W.columns.state,
-      render: (c) => (
-        <div>
-          <Live c={c} />
-          {tests[c.id] && <TestFacts facts={tests[c.id]} />}
-        </div>
-      ),
-    },
-    {
-      key: 'updatedAt',
-      header: '',
-      align: 'right',
-      render: (c) =>
-        c.managed ? (
-          // Configured by the addon's deployment (its clients values): nothing
-          // to change here.
-          <div className="acq__actions">
-            <Text variant="muted" as="span">
-              {W.setByAddon}
-            </Text>
-            <Button size="sm" variant="ghost" leading={<Plug size={14} />} onClick={() => void test(c)}>
-              test
-            </Button>
-          </div>
-        ) : (
-          <div className="acq__actions">
-            <Switch
-              size="sm"
-              checked={c.enabled}
-              disabled={busy === c.id}
-              onChange={() => void toggle(c)}
-              aria-label={c.enabled ? `disable ${c.id}` : `enable ${c.id}`}
-            />
-            <Button size="sm" variant="ghost" leading={<Plug size={14} />} onClick={() => void test(c)}>
-              test
-            </Button>
-            <Button size="sm" variant="ghost" leading={<Pencil size={14} />} onClick={() => setEditing(c)}>
-              edit
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={busy === c.id}
-              leading={<Trash2 size={14} />}
-              onClick={() => void remove(c)}
-            >
-              remove
-            </Button>
-          </div>
-        ),
-    },
-  ]
+  const columns = clientColumns({
+    busy,
+    onToggle: (c) => void toggle(c),
+    onTest: (c) => void test(c),
+    onEdit: setEditing,
+    onRemove: (c) => void remove(c),
+  })
+  const details = (c: DownloadClient): ReactNode => (
+    <Facts
+      items={[
+        ...clientFacts(c).map((f) => ({ id: f.id, name: f.name, value: f.value })),
+        { id: 'stored', name: W.columns.stored, value: <DateOrEmpty value={c.auth !== 'none' && c.secret.set ? c.secret.updatedAt : null} read={W.noSecret} /> },
+        ...(tests[c.id] ?? []).map((f) => ({ id: 'test-' + f.id, name: f.name, value: f.value })),
+      ]}
+    />
+  )
 
   return (
     <>
@@ -282,10 +258,17 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
       </Text>
       {error && <Text variant="muted">{error}</Text>}
       {note && <Text variant="muted">{note}</Text>}
-      <Table
+      <DataTable<DownloadClient>
+        aria-label={W.tableLabel}
         columns={columns}
         rows={list.clients}
         rowKey={(c) => c.id}
+        manualSort
+        popinBelow={CLIENTS_POPIN}
+        rowDetails={details}
+        hasRowDetails={() => true}
+        dense
+        className="acq-list"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
       {editing && (

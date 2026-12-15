@@ -226,7 +226,11 @@ export const words = {
     onlyAdmin: 'download clients are managed by an admin',
     gateway: { status: 'gateway', revision: 'revision', gatewayRevision: 'gateway revision', refused: 'refused', key: 'ACQUIRE_CONFIG_KEY', set: 'set', notSet: 'not set' },
     test: { result: 'result', version: 'version', error: 'error', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
-    columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'state' },
+    tableLabel: 'download clients',
+    columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'state', reason: 'reason', actions: 'actions' },
+    actions: { enable: 'enable', disable: 'disable', test: 'test', edit: 'edit', remove: 'remove' },
+    /** The question of the dialog that asks before a client is removed. */
+    removeQuestion: 'Remove the download client {id}? Downloads it already finished are kept.',
     /** Read for what the empty mark stands for. */
     noFolder: 'client default',
     noDate: 'no date',
@@ -256,7 +260,18 @@ export const words = {
     enabled: { usenet: 'usenet enabled', torrent: 'torrent enabled' },
     test: { result: 'result', answers: 'answers', failed: 'failed', releases: 'releases', titles: 'titles', note: 'note', error: 'error' },
     health: { until: 'until', failures: 'failures' },
-    definition: { name: 'name', id: 'id', type: 'type', login: 'login', description: 'description' },
+    definition: { name: 'name', id: 'id', type: 'type', login: 'login', description: 'description', site: 'site' },
+    tableLabel: 'search sources',
+    columns: { source: 'source', protocol: 'protocol', type: 'type', health: 'health', priority: 'priority', credentials: 'credentials', stored: 'stored', actions: 'actions' },
+    type: { newznab: 'search api', definition: 'site definition' },
+    credentials: { stored: 'stored', none: 'none' },
+    actions: { enable: 'enable', disable: 'disable', test: 'test', edit: 'edit', remove: 'remove' },
+    /** The names of the facts in a row's details. */
+    facts: { address: 'address', reason: 'reason' },
+    /** The line of the empty list. */
+    empty: 'no search source yet',
+    /** The question of the dialog that asks before a source is removed. */
+    removeQuestion: 'Remove the search source {name}? Grabs made from it keep their history.',
     caps: { server: 'server', read: 'caps read', tvSearch: 'tv search', movieSearch: 'movie search' },
     /** The one sentence over the definition's form. */
     addIntro: 'paste a site definition, or pick its .yml file; its settings come next.',
@@ -268,7 +283,6 @@ export const words = {
     /** Read for what the empty mark stands for. */
     noSecrets: 'none needed',
     noDate: 'no date',
-    columns: { stored: 'stored' },
     hints: { priority: 'lower is asked first', limit: 'empty: no limit', newDefinition: 'its secret settings are typed again' },
   },
   requests: {
