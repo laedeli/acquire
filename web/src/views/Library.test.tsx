@@ -154,6 +154,7 @@ describe('the statuses', () => {
       notMonitored: 'neutral',
       notRead: 'neutral',
       unknown: 'warning',
+      packaging: 'information',
       failed: 'error',
       missing: 'warning',
       onTheWay: 'information',
@@ -165,7 +166,7 @@ describe('the statuses', () => {
   test('every id the server gives has its words, from the one place for them', () => {
     for (const id of STATUS_IDS) expect(TITLE_STATES[id].text).toBe(titleStatusWords[id])
     expect(Object.keys(TITLE_STATES).sort()).toEqual([...STATUS_IDS].sort())
-    expect(Object.values(titleStatusWords)).toEqual(['not monitored', 'not read', 'unknown', 'failed', 'missing', 'on the way', 'upcoming', 'complete'])
+    expect(Object.values(titleStatusWords)).toEqual(['not monitored', 'not read', 'unknown', 'packaging', 'failed', 'missing', 'on the way', 'upcoming', 'complete'])
   })
 })
 

@@ -606,6 +606,11 @@ export const HOLDING_STATES = defineStates<ShownStatus>({
   packaging: { state: 'information', text: holdingStatusWords.packaging },
 })
 
+/** A status as the design system's Status shows it; the empty mark where the answer gives none (or a term this console does not know). */
+function HoldingCell({ status }: { status: ShownStatus | null }) {
+  return status !== null && status in HOLDING_STATES ? <StatusCell {...HOLDING_STATES[status]} /> : <Empty read={W.noStatus} />
+}
+
 /** How many episodes of a series are held, on the way, missing, upcoming and failed (its episodes stand in the head's facts). */
 export function partFacts(x: TitlePart): { id: string; name: string; value: string }[] {
   const F = W.facts
@@ -681,7 +686,7 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
             {holdingStatusWords.cantRead}
           </Banner>
         ) : (
-          <StatusCell {...HOLDING_STATES[status]} />
+          <HoldingCell status={status} />
         )}
       </div>
       {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
@@ -754,7 +759,7 @@ export function pageSeasonColumns(acquire: TitleState | null, named: boolean): D
             header: C.status,
             importance: 'high' as const,
             sortable: false,
-            cell: (s: PageSeason) => <StatusCell {...HOLDING_STATES[seasonHolding(s, acquire)!]} />,
+            cell: (s: PageSeason) => <HoldingCell status={seasonHolding(s, acquire)} />,
           },
           {
             id: 'progress',

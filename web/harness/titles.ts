@@ -2,7 +2,7 @@
 // what a title's page says, with pictures drawn here — posters, backdrops,
 // faces — so nothing is fetched and nothing shown is anyone's. Every title,
 // person, network and line is invented.
-import type { DiscoverHit, PageRequest, PageSeason, RelatedTitle, TitlePage, TitlePart, TitleState } from '../src/lib/api'
+import type { DiscoverHit, LibraryStatus, PageRequest, PageSeason, RelatedTitle, TitlePage, TitlePart, TitleState } from '../src/lib/api'
 
 const svg = (w: number, h: number, body: string) =>
   'data:image/svg+xml;charset=utf-8,' +
@@ -88,7 +88,21 @@ const untracked: TitleState = { tracked: false, monitored: false, followed: fals
 /** A title acquire tracks because it was just requested: followed once approved, held for the approval until then, its holdings not asked yet. */
 const requestedTitle = (titleId: string, r: PageRequest): TitleState => {
   const approved = r.approval !== 'awaiting'
-  return { ...untracked, tracked: true, titleId, monitored: approved, followed: approved, heldForApproval: !approved }
+  return { ...untracked, tracked: true, titleId, monitored: approved, followed: approved, heldForApproval: !approved, status: approved ? 'notRead' : 'notMonitored' }
+}
+
+/**
+ * Series whose page shows a status of the title and of its seasons that their counts cannot tell, or that no other
+ * page shows: what the server answers (its one rule), written out here. parts are the seasons' counts (null: acquire
+ * has none), statuses the seasons' and status the title's.
+ */
+const SERIES_CASES: Record<number, { parts: (TitlePart | null)[]; statuses: LibraryStatus[]; status: LibraryStatus; monitored?: boolean; holdingsKnown?: boolean }> = {
+  // an aired episode added since the holdings were read (season 3: its counts say complete), a season none of whose targets is monitored (season 2: its counts say missing)
+  7101: { parts: [part(10, 10), part(8, 5, { missing: 3 }), part(8, 8), part(8, 2, { unaired: 6 })], statuses: ['complete', 'notMonitored', 'unknown', 'upcoming'], status: 'unknown' },
+  7102: { parts: [part(10, 10), part(8, 6, { onTheWay: 2 }), part(8, 8), part(8, 8)], statuses: ['complete', 'onTheWay', 'complete', 'complete'], status: 'onTheWay' },
+  7103: { parts: [part(10, 10), part(8, 5, { missing: 3 }), part(8, 8), part(8, 8)], statuses: ['notMonitored', 'notMonitored', 'notMonitored', 'notMonitored'], status: 'notMonitored', monitored: false },
+  7104: { parts: [null, null, null, null], statuses: ['notRead', 'notRead', 'notRead', 'notRead'], status: 'notRead' },
+  7105: { parts: [part(10, 10), part(8, 3, { missing: 5 }), part(8, 8), part(8, 8)], statuses: ['unknown', 'unknown', 'unknown', 'unknown'], status: 'unknown', holdingsKnown: false },
 }
 
 /** The search's other hits as a title's page points to them, each opening its own page here. */
@@ -163,13 +177,21 @@ export function titlePage(
       page.canRequest = false
       page.acquire = {
         ...untracked, ...part(1, 0, { unaired: 1 }), tracked: true, titleId: `movie:${id}`, monitored: true, followed: true, holdingsKnown: true,
-        movie: { state: 'wanted', playable: false, releasePending: true },
+        movie: { state: 'wanted', playable: false, releasePending: true }, status: 'upcoming',
       }
+    } else if (id === 7106 || id === 7107) {
+      // held and not played by the library yet; wanted, aired
+      const held = id === 7106
+      page.acquire = {
+        ...untracked, ...part(1, held ? 1 : 0, held ? { playable: 0 } : { missing: 1 }), tracked: true, titleId: `movie:${id}`, monitored: true, holdingsKnown: true,
+        movie: { state: held ? 'held' : 'wanted', playable: false }, status: held ? 'packaging' : 'missing',
+      }
+      page.canRequest = false
     } else if (page.request) page.acquire = requestedTitle(`movie:${id}`, page.request)
     else if (page.inLibrary) {
       page.acquire = {
         ...untracked, ...part(1, 1), tracked: true, titleId: `movie:${id}`, monitored: true, holdingsKnown: true,
-        movie: { state: 'held', playable: true },
+        movie: { state: 'held', playable: true }, status: 'complete',
       }
     }
     return page
@@ -184,20 +206,25 @@ export function titlePage(
     { number: 4, episodeCount: 8, airDate: `${year + 3}-11-14` },
   ]
   const following = i === 2 || !hit
-  const held = following
-    ? [part(10, 10), part(8, 5, { onTheWay: 1, missing: 2, failed: 1 }), part(8, 0, { missing: 8 }), part(8, 2, { playable: 1, unaired: 6 })]
-    : base.inLibrary
-      ? [part(10, 10), part(8, 8), part(8, 8), part(8, 8)]
-      : null
+  const made = SERIES_CASES[id]
+  const held: (TitlePart | null)[] | null = made
+    ? made.parts
+    : following
+      ? [part(10, 10), part(8, 5, { onTheWay: 1, missing: 2, failed: 1 }), part(8, 0, { missing: 8 }), part(8, 2, { playable: 1, unaired: 6 })]
+      : base.inLibrary
+        ? [part(10, 10), part(8, 8), part(8, 8), part(8, 8)]
+        : null
+  const statuses: LibraryStatus[] | null = made ? made.statuses : following ? ['complete', 'failed', 'missing', 'upcoming'] : base.inLibrary ? ['complete', 'complete', 'complete', 'complete'] : null
   const seasons: PageSeason[] = tmdbSeasons.map((s, n) => ({
     ...s,
     name: n === 2 ? 'The Long Night' : `Season ${s.number}`,
     posterUrl: n === 3 ? undefined : poster(`${title} ${s.number}`, (hue + n * 25) % 360, 185, 278),
     acquire: held ? held[n] : null,
+    ...(statuses ? { status: statuses[n] } : {}),
   }))
   seasons.push({ number: 0, name: 'Specials', episodeCount: 2, airDate: `${year + 1}-12-24`, special: true, acquire: null })
-  const total = held?.reduce(
-    (t, x) => ({
+  const total = held?.reduce<TitlePart>(
+    (t, x) => !x ? t : ({
       episodes: t.episodes + x.episodes, held: t.held + x.held, playable: t.playable + x.playable, onTheWay: t.onTheWay + x.onTheWay,
       missing: t.missing + x.missing, failed: t.failed + x.failed, unaired: t.unaired + x.unaired,
     }),
@@ -237,7 +264,8 @@ export function titlePage(
     acquire:
       total && held
         ? {
-            ...total, tracked: true, titleId: `series:${id}`, monitored: true, followed: following, holdingsKnown: true,
+            ...total, tracked: true, titleId: `series:${id}`, monitored: made?.monitored ?? true, followed: following, holdingsKnown: made?.holdingsKnown ?? true,
+            status: made ? made.status : following ? 'failed' : 'complete',
             next: following ? { season: 4, episode: 3, airDate: new Date(Date.now() + 5 * 86_400_000).toISOString() } : undefined,
           }
         : base.request

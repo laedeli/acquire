@@ -234,6 +234,8 @@ export interface PageSeason {
   special?: boolean
   /** What acquire tracks of the season; null: nothing. */
   acquire: TitlePart | null
+  /** The season's one status, the server's (the library's rule told of the season); none for the specials, for a title acquire does not track and from a server that does not say it. */
+  status?: LibraryStatus
 }
 
 /** Of a season, or a title: its targets, held (and playable), on the way, missing, whose last grab failed, not aired yet. */
@@ -264,6 +266,8 @@ export interface PageRequest {
 export interface TitleState extends TitlePart {
   tracked: boolean
   titleId?: string
+  /** The title's one status, the server's: the same as its row of the library's list. None from a server that does not say it. */
+  status?: LibraryStatus
   monitored: boolean
   followed: boolean
   holdingsKnown: boolean
@@ -959,7 +963,7 @@ export type SeriesRow = {
 }
 
 /** A title's one status, the first that holds, in this order. */
-export type LibraryStatus = 'notMonitored' | 'notRead' | 'unknown' | 'failed' | 'missing' | 'onTheWay' | 'upcoming' | 'complete'
+export type LibraryStatus = 'notMonitored' | 'notRead' | 'unknown' | 'packaging' | 'failed' | 'missing' | 'onTheWay' | 'upcoming' | 'complete'
 
 /**
  * TitleRow is one tracked title, a movie or a series, as the library view

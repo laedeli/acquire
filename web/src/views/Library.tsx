@@ -64,6 +64,7 @@ export const TITLE_STATES = defineStates<LibraryStatus>({
   notMonitored: { state: 'neutral', text: titleStatusWords.notMonitored },
   notRead: { state: 'neutral', text: titleStatusWords.notRead },
   unknown: { state: 'warning', text: titleStatusWords.unknown },
+  packaging: { state: 'information', text: titleStatusWords.packaging },
   failed: { state: 'error', text: titleStatusWords.failed },
   missing: { state: 'warning', text: titleStatusWords.missing },
   onTheWay: { state: 'information', text: titleStatusWords.onTheWay },

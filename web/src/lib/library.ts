@@ -21,7 +21,7 @@ export type LibraryQuery = {
 
 /** The status ids, in the order the server tries them: the facet's options. */
 export const STATUS_IDS: readonly LibraryStatus[] = [
-  'notMonitored', 'notRead', 'unknown', 'failed', 'missing', 'onTheWay', 'upcoming', 'complete',
+  'notMonitored', 'notRead', 'unknown', 'packaging', 'failed', 'missing', 'onTheWay', 'upcoming', 'complete',
 ]
 const TABS: readonly LibraryTab[] = ['all', 'series', 'movies']
 export const SORTS: readonly LibrarySort[] = ['title', 'year', 'missing', 'nextAir']

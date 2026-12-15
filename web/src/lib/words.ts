@@ -7,6 +7,7 @@ export const titleStatusWords = {
   notMonitored: 'not monitored',
   notRead: 'not read',
   unknown: 'unknown',
+  packaging: 'packaging',
   failed: 'failed',
   missing: 'missing',
   onTheWay: 'on the way',
@@ -77,7 +78,7 @@ export const holdingStatusWords = {
   onTheWay: titleStatusWords.onTheWay,
   upcoming: titleStatusWords.upcoming,
   complete: titleStatusWords.complete,
-  packaging: requestStatusWords.packaging,
+  packaging: titleStatusWords.packaging,
 } as const
 
 /** Who grabs what a request waits for. */
@@ -670,6 +671,7 @@ export const words = {
     noRuns: 'no value',
     noRequester: 'no name',
     noDate: 'no date',
+    noStatus: 'no status',
     seasons: {
       tableLabel: 'seasons',
       columns: {
