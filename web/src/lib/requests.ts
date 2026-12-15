@@ -54,9 +54,9 @@ export function heldBackOf(w: Wanted): keyof typeof heldBackWords | null {
   return w.progress!.handsOff ? 'unnumbered' : 'off'
 }
 
-/** The row's progress in per cent: the download's where one is under way, else a series' share held; nothing for a movie not downloading. */
-export function progressOf(w: Wanted, d: Download | undefined): number | null {
-  if (d) return Math.max(0, Math.min(100, Math.round(d.progressPct || 0)))
+/** The row's progress in per cent: that of its downloads under way (downloadsPercent), else a series' share held; nothing for a movie not downloading. */
+export function progressOf(w: Wanted, downloadsPct: number | null): number | null {
+  if (downloadsPct != null) return Math.max(0, Math.min(100, Math.round(downloadsPct)))
   const p = w.progress
   if (p?.kind === 'series' && p.episodes > 0) return Math.round((p.held / p.episodes) * 100)
   return null

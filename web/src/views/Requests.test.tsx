@@ -18,8 +18,8 @@ const want = (more: Partial<Wanted> = {}): Wanted => ({
   status: 'following', detail: '', itemId: '', updatedAt: '', approval: 'approved', autoGrab: true, autoGrabAired: true,
   progress: { kind: 'series', running: true, inventoryAt: null, holdingsKnown: true, episodes: 20, held: 15, playable: 15, onTheWay: 1, missing: 2, failed: 0, unaired: 2 }, ...more,
 })
-const a = (admin: boolean, downloadOf: (w: Wanted) => Download | undefined = () => undefined) => ({
-  admin, autoGrab: true, busy: '', downloadOf, onApprove: noop, onDecline: noop, onFindGrab: noop, onReleases: noop, onMagnet: noop, onRemove: noop,
+const a = (admin: boolean, downloadsOf: (w: Wanted) => Download[] = () => []) => ({
+  admin, autoGrab: true, busy: '', downloadsOf, onApprove: noop, onDecline: noop, onFindGrab: noop, onReleases: noop, onMagnet: noop, onRemove: noop,
 })
 const table = (rows: Wanted[], admin = true) =>
   renderToStaticMarkup(<DataTable<Wanted> columns={requestColumns(a(admin))} rows={rows} rowKey={(w) => w.id} aria-label="requests" />)
@@ -58,9 +58,31 @@ describe('the requests table', () => {
   test('shows the share held as the progress of a series, and the download’s where there is one', () => {
     expect(cells(table([want()]))[0][7]).toBe('75%')
     const withJob = renderToStaticMarkup(
-      <DataTable<Wanted> columns={requestColumns(a(true, () => ({ progressPct: 40 }) as Download))} rows={[want()]} rowKey={(w) => w.id} aria-label="requests" />,
+      <DataTable<Wanted> columns={requestColumns(a(true, () => [{ state: 'downloading', progressPct: 40 } as Download]))} rows={[want()]} rowKey={(w) => w.id} aria-label="requests" />,
     )
     expect(cells(withJob)[0][7]).toBe('40%')
+  })
+  test('a downloading request with a queued download listed before a running one is downloading, and its bar has no status text', () => {
+    const queued = { state: 'queued', speedBps: 0, progressPct: 0, bytesDone: 0, bytesTotal: 1000 } as Download
+    const running = { state: 'downloading', speedBps: 9e6, progressPct: 50, bytesDone: 1000, bytesTotal: 1000 } as Download
+    const html = renderToStaticMarkup(
+      <DataTable<Wanted> columns={requestColumns(a(true, () => [queued, running]))} rows={[want({ status: 'downloading' })]} rowKey={(w) => w.id} aria-label="requests" />,
+    )
+    const row = cells(html)[0]
+    expect(row[4]).toBe('downloading')
+    const el = dom(html)
+    expect(el.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('running')
+    expect(el.querySelector('progress')?.getAttribute('aria-valuetext')).toBe('50%')
+  })
+  test('a downloading request whose downloads all wait says queued, and one whose downloads move at no speed says stalled', () => {
+    const say = (downloads: Partial<Download>[]) =>
+      cells(
+        renderToStaticMarkup(
+          <DataTable<Wanted> columns={requestColumns(a(true, () => downloads as Download[]))} rows={[want({ status: 'downloading' })]} rowKey={(w) => w.id} aria-label="requests" />,
+        ),
+      )[0][4]
+    expect(say([{ state: 'queued', speedBps: 0 }])).toBe('queued')
+    expect(say([{ state: 'downloading', speedBps: 0 }, { state: 'queued', speedBps: 0 }])).toContain('stalled')
   })
   test('pins the widths at which it moves columns under the row', () => {
     expect(REQUESTS_POPIN).toEqual({ low: 881, medium: 738 })

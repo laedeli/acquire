@@ -368,8 +368,8 @@ export const words = {
     noLeft: 'no estimate',
     noFinish: 'not finished',
     empty: 'no downloads',
-    /** A download's bar: what it says where it does not run. */
-    progress: { stalled: 'stalled', queued: 'queued' },
+    /** A downloading download that moves at no speed: its status in the state column, in place of "downloading". */
+    progress: { stalled: 'stalled' },
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },
     /** The names of the facts in a row's details, and of a request's under way. */
     facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },

@@ -7,7 +7,7 @@ import { ActionMenu, DataTable, Facts, StatusCell, defineStates, type DataTableC
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
-import { downloadBar } from '../lib/progress'
+import { downloadBar, isStalled } from '../lib/progress'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
 import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { eta, speed } from '../lib/format'
@@ -29,6 +29,9 @@ export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
   failed: { state: 'error', text: downloadStateWords.failed },
   unknown: { state: 'warning', text: downloadStateWords.unknown },
 })
+
+/** The state of a download that downloads at no speed. */
+const STALLED = { state: 'warning', text: words.downloads.progress.stalled } as const
 
 /** A download's state as the list has it: a state the list does not know is "unknown". */
 export const downloadStateOf = (state: string): keyof typeof downloadStateWords =>
@@ -68,7 +71,14 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
       ),
     },
     { id: 'client', header: C.client, importance: 'medium', sortable: false, cell: (d) => d.adapter },
-    { id: 'state', header: C.state, importance: 'high', sortable: false, cell: (d) => <StatusCell {...DOWNLOAD_STATES[downloadStateOf(d.state)]} /> },
+    {
+      id: 'state',
+      header: C.state,
+      importance: 'high',
+      sortable: false,
+      // one term: a download that downloads at no speed is stalled, as the server says it, not "downloading"
+      cell: (d) => <StatusCell {...(isStalled(d) ? STALLED : DOWNLOAD_STATES[downloadStateOf(d.state)])} />,
+    },
     {
       id: 'progress',
       header: C.progress,

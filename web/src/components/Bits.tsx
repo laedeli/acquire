@@ -15,7 +15,7 @@ import { percent, type Bar } from '../lib/progress'
  * their own, not in the bar.
  */
 export function Progress({ name, value, bar = { state: 'running' } }: { name: string; value: number; bar?: Bar }) {
-  return <ProgressBar aria-label={name} value={percent(value)} state={bar.state} valueText={bar.valueText} />
+  return <ProgressBar aria-label={name} value={percent(value)} state={bar.state} message={bar.message} />
 }
 
 /**

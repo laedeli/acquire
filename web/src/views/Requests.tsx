@@ -12,13 +12,13 @@ import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, defineStates, t
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
-import { requestBar } from '../lib/progress'
+import { downloadsPercent, howFarOf, requestBar } from '../lib/progress'
 import { magnetProblem } from '../lib/dialog'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
 import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { followsSeries, fromOf, grabbedOf, hasRequestDetails, progressOf, requestFacts, requestStatusOf } from '../lib/requests'
-import { grabbedFromWords, grabbedWords, requestStatusWords, words } from '../lib/words'
+import { downloadStateWords, grabbedFromWords, grabbedWords, requestStatusWords, words } from '../lib/words'
 
 const W = words.requests
 
@@ -39,11 +39,18 @@ export const REQUEST_STATES = defineStates<keyof typeof requestStatusWords>({
   unknown: { state: 'warning', text: requestStatusWords.unknown },
 })
 
+/** What a downloading request says instead when all of its downloads wait or none moves. */
+const WAITING_STATES = defineStates<'queued' | 'stalled'>({
+  queued: { state: 'neutral', text: downloadStateWords.queued },
+  stalled: { state: 'warning', text: words.downloads.progress.stalled },
+})
+
 type Actions = {
   admin: boolean
   autoGrab: boolean
   busy: string
-  downloadOf: (w: Wanted) => Download | undefined
+  /** All the downloads under way for the request, the server's own set. */
+  downloadsOf: (w: Wanted) => Download[]
   onApprove: (w: Wanted) => void
   onDecline: (w: Wanted) => void
   onFindGrab: (w: Wanted) => void
@@ -68,7 +75,18 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
     ...(a.admin
       ? [{ id: 'requestedBy', header: C.requestedBy, importance: 'medium' as const, sortable: false, cell: (w: Wanted) => w.requestedByName || <Empty read={W.noName} /> }]
       : []),
-    { id: 'status', header: C.status, importance: 'high', sortable: false, cell: (w) => <StatusCell {...REQUEST_STATES[requestStatusOf(w.status)]} /> },
+    {
+      id: 'status',
+      header: C.status,
+      importance: 'high',
+      sortable: false,
+      cell: (w) => {
+        // a request downloading says what its downloads say together (the server's rule): queued or stalled, else downloading
+        const how = w.status === 'downloading' ? howFarOf(a.downloadsOf(w)) : null
+        if (how === 'queued' || how === 'stalled') return <StatusCell {...WAITING_STATES[how]} />
+        return <StatusCell {...REQUEST_STATES[requestStatusOf(w.status)]} />
+      },
+    },
     {
       id: 'grabbed',
       header: C.grabbed,
@@ -95,12 +113,8 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
       importance: 'medium',
       sortable: false,
       cell: (w) => {
-        const pct = progressOf(w, a.downloadOf(w))
-        return pct == null ? (
-          <Empty read={W.noProgress} />
-        ) : (
-          <Progress name={w.title} value={pct} bar={requestBar(w.status, a.downloadOf(w))} />
-        )
+        const pct = progressOf(w, downloadsPercent(a.downloadsOf(w)))
+        return pct == null ? <Empty read={W.noProgress} /> : <Progress name={w.title} value={pct} bar={requestBar(w.status)} />
       },
     },
     ...(a.admin
@@ -223,8 +237,8 @@ export function Requests({
   const [asking, setAsking] = useState<{ kind: 'remove' | 'magnet'; w: Wanted } | null>(null)
 
   // A followed movie downloads as its target's grab: the download names the grab.
-  const downloadOf = (w: Wanted) =>
-    downloads.find(
+  const downloadsOf = (w: Wanted) =>
+    downloads.filter(
       (d) =>
         (d.wantedId === w.id || (!!w.progress?.movie?.grabId && d.wantedId === w.progress.movie.grabId)) &&
         (d.state === 'downloading' || d.state === 'queued'),
@@ -250,11 +264,14 @@ export function Requests({
     }
   }
 
+  // the numbers of one of them, for the row's details
+  const downloadOf = (w: Wanted): Download | undefined => downloadsOf(w)[0]
+
   const columns = requestColumns({
     admin,
     autoGrab,
     busy,
-    downloadOf,
+    downloadsOf,
     onApprove: (w) => void act(w.id + ':approve', () => api.approve(w.id, w.approval)),
     onDecline: (w) => void act(w.id + ':decline', () => api.decline(w.id, w.approval)),
     onFindGrab: (w) => void act(w.id, () => api.autograb(w.id)),

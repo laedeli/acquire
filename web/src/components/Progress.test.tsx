@@ -3,12 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { Download } from '../lib/api'
-import { downloadBar, percent, requestBar } from '../lib/progress'
-import { downloadStateWords, words } from '../lib/words'
+import { downloadBar, downloadsPercent, howFarOf, percent, requestBar } from '../lib/progress'
+import { downloadStateWords } from '../lib/words'
 import { Progress } from './Bits'
 import { downloadColumns } from '../views/Downloads'
 
-const P = words.downloads.progress
 const job = (more: Partial<Download> = {}): Download => ({
   adapter: 'client-a', clientJobId: 'j1', wantedId: 'w1', title: 'Sample', state: 'downloading', nativeState: '', progressPct: 40, bytesDone: 400, bytesTotal: 1000,
   speedBps: 1000, etaSec: 60, seeders: 3, leechers: 1, health: null, error: '', startedAt: '', updatedAt: '', finishedAt: null, ...more,
@@ -24,13 +23,13 @@ describe('what a download’s bar says from its row', () => {
   test('a running download runs', () => {
     expect(downloadBar(job())).toEqual({ state: 'running' })
   })
-  test('a download with no speed is stalled, and a queued one waits: both the design system’s paused state', () => {
-    expect(downloadBar(job({ speedBps: 0 }))).toEqual({ state: 'paused', valueText: P.stalled })
-    expect(downloadBar(job({ state: 'queued', speedBps: 0 }))).toEqual({ state: 'paused', valueText: P.queued })
+  test('a download with no speed and a queued one run too: their status is the state column’s', () => {
+    expect(downloadBar(job({ speedBps: 0 }))).toEqual({ state: 'running' })
+    expect(downloadBar(job({ state: 'queued', speedBps: 0 }))).toEqual({ state: 'running' })
   })
-  test('a failed download is failed, whatever its speed', () => {
-    expect(downloadBar(job({ state: 'failed', speedBps: 0 }))).toEqual({ state: 'failed' })
-    expect(downloadBar(job({ state: 'failed' }))).toEqual({ state: 'failed' })
+  test('a failed download is failed with no text of its own, whatever its speed', () => {
+    expect(downloadBar(job({ state: 'failed', speedBps: 0 }))).toEqual({ state: 'failed', message: '' })
+    expect(downloadBar(job({ state: 'failed' }))).toEqual({ state: 'failed', message: '' })
   })
   test('a finished download has a full bar that runs', () => {
     expect(downloadBar(job({ state: 'completed', speedBps: 0 }))).toEqual({ state: 'running' })
@@ -42,10 +41,41 @@ describe('what a download’s bar says from its row', () => {
 })
 
 describe('what a request’s bar says', () => {
-  test('its download’s, else failed where the request failed, else running', () => {
-    expect(requestBar('downloading', job({ speedBps: 0 }))).toEqual({ state: 'paused', valueText: P.stalled })
-    expect(requestBar('failed', undefined)).toEqual({ state: 'failed' })
-    expect(requestBar('following', undefined)).toEqual({ state: 'running' })
+  test('failed where the request failed, else running', () => {
+    expect(requestBar('failed')).toEqual({ state: 'failed', message: '' })
+    expect(requestBar('downloading')).toEqual({ state: 'running' })
+    expect(requestBar('following')).toEqual({ state: 'running' })
+  })
+})
+
+describe('how far a request is by all of its downloads', () => {
+  const running = job({ speedBps: 9e6 })
+  const queued = job({ state: 'queued', speedBps: 0 })
+  test('one running and one queued: running, whichever is listed first', () => {
+    expect(howFarOf([queued, running])).toBe('running')
+    expect(howFarOf([running, queued])).toBe('running')
+  })
+  test('all queued: queued', () => {
+    expect(howFarOf([queued, job({ state: 'queued' })])).toBe('queued')
+  })
+  test('downloading with a summed speed of 0: stalled; one moving among them: running', () => {
+    expect(howFarOf([job({ speedBps: 0 })])).toBe('stalled')
+    expect(howFarOf([job({ speedBps: 0 }), queued])).toBe('stalled')
+    expect(howFarOf([job({ speedBps: 0 }), job({ speedBps: 10 })])).toBe('running')
+  })
+  test('one failed and one running: what the running one says; a failed one alone: none', () => {
+    expect(howFarOf([job({ state: 'failed' }), running])).toBe('running')
+    expect(howFarOf([job({ state: 'failed' }), queued])).toBe('queued')
+    expect(howFarOf([job({ state: 'failed' })])).toBeNull()
+  })
+  test('no download: none', () => {
+    expect(howFarOf([])).toBeNull()
+  })
+  test('its per cent is of the bytes of all under way where each reports its size, else the first one’s', () => {
+    expect(downloadsPercent([job({ state: 'queued', bytesDone: 0, bytesTotal: 1000 }), job({ bytesDone: 1000, bytesTotal: 1000 })])).toBe(50)
+    expect(downloadsPercent([job({ state: 'failed', bytesDone: 0, bytesTotal: 9000 }), job({ bytesDone: 500, bytesTotal: 1000 })])).toBe(50)
+    expect(downloadsPercent([job({ bytesTotal: 0, progressPct: 33 }), job({ bytesDone: 500, bytesTotal: 1000 })])).toBe(33)
+    expect(downloadsPercent([])).toBeNull()
   })
 })
 
@@ -63,18 +93,19 @@ describe('the progress bar', () => {
     expect(percent(140)).toBe(100)
     expect(percent(Number.NaN)).toBe(0)
   })
-  test('a stalled bar is paused and says stalled; a queued one says queued', () => {
+  test('a stalled or queued bar gives the name and the per cent alone: the status is the state column’s', () => {
     const stalled = dom(renderToStaticMarkup(<Progress name="Sample" value={40} bar={downloadBar(job({ speedBps: 0 }))} />))
-    expect(stalled.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('paused')
-    expect(bar(stalled).getAttribute('aria-valuetext')).toBe(`${P.stalled}, 40%`)
+    expect(bar(stalled).getAttribute('aria-valuetext')).toBe('40%')
+    expect(stalled.querySelector('.nc-progress__words:not(.nc-progress__percent)')).toBeNull()
     const queued = dom(renderToStaticMarkup(<Progress name="Sample" value={0} bar={downloadBar(job({ state: 'queued', speedBps: 0, progressPct: 0 }))} />))
-    expect(bar(queued).getAttribute('aria-valuetext')).toBe(`${P.queued}, 0%`)
+    expect(bar(queued).getAttribute('aria-valuetext')).toBe('0%')
   })
-  test('a failed bar is failed, and keeps its name and value', () => {
+  test('a failed bar is failed, keeps its name and value, and writes no "stopped at" text', () => {
     const el = dom(renderToStaticMarkup(<Progress name="Sample" value={40} bar={downloadBar(job({ state: 'failed' }))} />))
     expect(el.querySelector('.nc-progress')?.getAttribute('data-state')).toBe('failed')
     expect(bar(el).getAttribute('aria-label')).toBe('Sample')
     expect(bar(el).value).toBe(40)
+    expect(el.querySelector('.nc-progress__message')?.textContent).toBe('')
   })
   test('has no animation of its own: the console’s own bar and its classes are gone', () => {
     const el = dom(renderToStaticMarkup(<Progress name="Sample" value={40} />))
@@ -89,6 +120,13 @@ describe('the progress column of the downloads table', () => {
     const el = dom(html([job(), job({ clientJobId: 'j2', title: 'Second', speedBps: 0 }), job({ clientJobId: 'j3', title: 'Third', state: 'failed' })]))
     const bars = [...el.querySelectorAll('.nc-progress')]
     expect(bars.map((b) => b.querySelector('progress')?.getAttribute('aria-label'))).toEqual(['Sample', 'Second', 'Third'])
-    expect(bars.map((b) => b.getAttribute('data-state'))).toEqual(['running', 'paused', 'failed'])
+    expect(bars.map((b) => b.getAttribute('data-state'))).toEqual(['running', 'running', 'failed'])
+  })
+  test('one status per row: the state column says stalled or failed, the bar writes no status text', () => {
+    const el = dom(html([job({ state: 'queued', speedBps: 0 }), job({ clientJobId: 'j2', speedBps: 0 }), job({ clientJobId: 'j3', state: 'failed' })]))
+    const rows = [...el.querySelectorAll('tbody tr')]
+    expect(rows.map((r) => r.querySelector('.nc-status')?.textContent?.replace(/^.*?:/, '').trim())).toEqual(['queued', 'stalled', 'failed'])
+    expect(el.querySelector('.nc-progress__message')?.textContent).toBe('')
+    expect(el.querySelector('.nc-progress--paused')).toBeNull()
   })
 })
