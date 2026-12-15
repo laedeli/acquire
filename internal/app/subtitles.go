@@ -368,7 +368,7 @@ func (s *Service) spendSubtitleBudget(ctx context.Context, set SubtitleSettings,
 		var c subtitles.Candidate
 		if json.Unmarshal(m.Want.Found, &c) != nil || c.FileID == 0 {
 			_ = s.st.RecordSubtitleSearch(ctx, k, store.SubtitleSearchOutcome{State: store.SubtitleWanted,
-				Trouble: "the last result couldn't be read", Detail: "the last result couldn't be read; searched again"})
+				Trouble: TroubleResultUnread, Detail: "the last result couldn't be read; searched again"})
 			continue
 		}
 		cat, t, err := s.readSubtitleCatalog(ctx, m.SubtitleTitle, langs)
@@ -609,7 +609,7 @@ func (s *Service) searchSubtitles(ctx context.Context, d store.DueSubtitle, set 
 		next := time.Now().Add(subtitleFailWait)
 		for _, l := range want {
 			_ = s.st.RecordSubtitleSearch(ctx, store.SubtitleKey{ItemID: t.ItemID, Language: l}, store.SubtitleSearchOutcome{
-				State: store.SubtitleWanted, Trouble: "the search failed", Detail: "the search failed: " + err.Error(), Next: &next})
+				State: store.SubtitleWanted, Trouble: TroubleSearchFailed, Detail: "the search failed: " + err.Error(), Next: &next})
 		}
 		return 0, 0, err
 	}
@@ -660,7 +660,7 @@ func usable(ranked []subtitles.Candidate) int {
 func notFoundWords(ranked []subtitles.Candidate) (trouble, detail string) {
 	detail = notFoundDetail(ranked)
 	if len(ranked) == 0 {
-		return "nothing found", detail
+		return TroubleNothingFound, detail
 	}
 	machine := 0
 	for _, c := range ranked {
@@ -669,9 +669,9 @@ func notFoundWords(ranked []subtitles.Candidate) (trouble, detail string) {
 		}
 	}
 	if machine == len(ranked) {
-		return "only machine translations", detail
+		return TroubleOnlyMachine, detail
 	}
-	return "nothing usable found", detail
+	return TroubleNothingUsable, detail
 }
 
 // foundDetail says what a search found, in words: how many, and how the best
@@ -764,7 +764,7 @@ func (s *Service) attachCandidate(ctx context.Context, t store.SubtitleTitle, la
 	case errors.As(err, &qe):
 		return err
 	case errors.As(err, &oe) && oe.Status >= 400 && oe.Status < 500 && !sourceRefusesAcquire(oe.Status):
-		return fail("the source refused the file", fmt.Errorf("the download was refused: %w", err), true) // gone, or not to be had
+		return fail(TroubleSourceRefused, fmt.Errorf("the download was refused: %w", err), true) // gone, or not to be had
 	case err != nil:
 		return &unavailableError{fmt.Errorf("the download was refused: %w", err)}
 	}
@@ -772,15 +772,15 @@ func (s *Service) attachCandidate(ctx context.Context, t store.SubtitleTitle, la
 	var fe *opensubtitles.FileError
 	switch {
 	case errors.As(err, &fe):
-		return fail("the file can't be used", err, true)
+		return fail(TroubleFileUnusable, err, true)
 	case errors.As(err, &oe) && oe.Status >= 400 && oe.Status < 500:
-		return fail("the file's link didn't work", err, false)
+		return fail(TroubleLinkFailed, err, false)
 	case err != nil:
 		return &unavailableError{err}
 	}
 	text, err := subtitles.UTF8(body, c.Language)
 	if err != nil {
-		return fail("can't read the file", err, true)
+		return fail(TroubleFileUnreadable, err, true)
 	}
 	res, err := s.kc.AttachSubtitle(ctx, t.ItemID, katalog.AttachRequest{Language: c.Tag, Forced: false,
 		SDH: c.HearingImpaired, Origin: "provider", Content: string(text)})
@@ -789,7 +789,7 @@ func (s *Service) attachCandidate(ctx context.Context, t store.SubtitleTitle, la
 	case err == nil:
 	case errors.As(err, &se) && (se.Code == http.StatusBadRequest || se.Code == http.StatusRequestEntityTooLarge ||
 		se.Code == http.StatusUnprocessableEntity):
-		return fail("the catalog refused it", fmt.Errorf("the catalog did not take it: %w", err), true) // what the file holds
+		return fail(TroubleCatalogRefused, fmt.Errorf("the catalog did not take it: %w", err), true) // what the file holds
 	case errors.As(err, &se) && se.Code == http.StatusConflict:
 		_ = s.st.SubtitleTitleNotAttachable(ctx, t.ItemID, se.Message())
 		return fmt.Errorf("the catalog did not take it: %w", err)
@@ -803,7 +803,7 @@ func (s *Service) attachCandidate(ctx context.Context, t store.SubtitleTitle, la
 	if cat, err := s.kc.ItemSubtitles(ctx, res.ItemID, false); err != nil {
 		log.Printf("acquire: subtitles: %s %s: the catalog took it, and could not be asked whether it lists it: %v", t.ItemID, lang, err)
 	} else if !slices.ContainsFunc(cat.Subtitles, func(sub katalog.CatalogSubtitle) bool { return sub.ID == res.Subtitle.ID }) {
-		return fail("the catalog doesn't list it", errors.New("the catalog took it, and does not list it"), false)
+		return fail(TroubleNotListed, errors.New("the catalog took it, and does not list it"), false)
 	}
 	kind := "attached"
 	switch {

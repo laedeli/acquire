@@ -137,7 +137,32 @@ type SubtitleItem struct {
 	// LanguageName is the language as people say it ("German").
 	LanguageName string `json:"languageName"`
 	Status       string `json:"status"`
-	Detail       string `json:"detail"`
+	// Detail is the status line, the facts below in one string joined with " · ".
+	//
+	// Deprecated: read the facts below. Detail goes with the next minor version
+	// of the API.
+	Detail string `json:"detail"`
+	// Trouble is what keeps the language from the title, in acquire's own words
+	// (the Trouble… constants), at most 120 characters, or empty.
+	Trouble string `json:"trouble,omitempty"`
+	// Retry is the kind of the next try of a failed want: SubRetrySame,
+	// SubRetryAnother or SubRetryNone; empty when nothing is tried again. The
+	// time is NextAt.
+	Retry string `json:"retry,omitempty"`
+	// Failures is how many tries in a row failed, 0 included.
+	Failures int `json:"failures"`
+	// Source is where the subtitle a title has came from (the SubSource…
+	// constants); empty on a row without one.
+	Source string `json:"source,omitempty"`
+	// OtherScript is the script (SubScriptHans, SubScriptHant) of a subtitle the
+	// title has in the other characters than the language names, or empty.
+	OtherScript string `json:"otherScript,omitempty"`
+	// Queue is what a found match waits for (the SubQueue… constants); empty on
+	// a row that is not a found match.
+	Queue string `json:"queue,omitempty"`
+	// QueueWaitDays is the days a match waits for the daily limit, with
+	// SubQueueDailyLimit alone; absent otherwise.
+	QueueWaitDays *int `json:"queueWaitDays,omitempty"`
 	// Why is what the details say: the source's or the catalog's own words.
 	Why     string     `json:"why,omitempty"`
 	NextAt  *time.Time `json:"nextAt"`
@@ -192,7 +217,7 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 	it := SubtitleItem{ItemID: r.ItemID, Kind: r.Kind, Title: r.Title, TitleID: r.TitleID, Year: r.Year, Season: r.Season,
 		Episode: r.Episode, AiredAt: r.AiredAt, Language: w.Language, LanguageName: subtitles.Name(w.Language),
 		NextAt: w.NextAt, HasKind: w.HasKind, Asked: w.AskedAt != nil, Release: w.Release, Match: w.Match,
-		AttachedAt: w.AttachedAt, Preview: w.Preview != "", Removable: w.SubtitleID != ""}
+		AttachedAt: w.AttachedAt, Preview: w.Preview != "", Removable: w.SubtitleID != "", Failures: w.Failures}
 	if r.Kind == "episode" && r.TitleID == "" {
 		it.TitleID = "series:" + strings.ToLower(r.Title)
 	}
@@ -208,6 +233,7 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 	switch w.State {
 	case store.SubtitleHas:
 		it.Status = SubStatusHas
+		it.Source = hasSource(w)
 		switch {
 		case w.HasKind == "traditional" && w.SubtitleID != "":
 			it.Detail = "added by acquire · in Traditional characters"
@@ -230,21 +256,22 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 		inToday := queued && pos < left && (auto || w.AskedAt != nil)
 		it.Why = w.Detail
 		if inToday {
-			it.Status, it.Detail = SubStatusWay, "found · in today's downloads"
+			it.Status, it.Detail, it.Queue = SubStatusWay, "found · in today's downloads", SubQueueToday
 		} else {
 			it.Status = SubStatusWaiting
 			switch {
 			case !queued:
-				it.Detail = "found · can't be added to this title yet"
+				it.Detail, it.Queue = "found · can't be added to this title yet", SubQueueNotAttachable
 				if r.NotAttachable != "" {
 					it.Why = r.NotAttachable
 				}
 			case !auto && w.AskedAt == nil:
-				it.Detail = "found · automatic downloads are off: pick it to download"
+				it.Detail, it.Queue = "found · automatic downloads are off: pick it to download", SubQueueDownloadsOff
 			case s.cfg.SubtitleDailyBudget <= 0:
-				it.Detail = "found · automatic downloads are set to 0 a day"
+				it.Detail, it.Queue = "found · automatic downloads are set to 0 a day", SubQueueDownloadsOff
 			default:
 				days := 1 + (pos-left)/s.cfg.SubtitleDailyBudget
+				it.Queue, it.QueueWaitDays = SubQueueDailyLimit, &days
 				it.Detail = fmt.Sprintf("found · waits for the daily download limit (about %d %s)", days, plural(days, "day", "days"))
 			}
 		}
@@ -258,30 +285,33 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 			it.Status, it.Detail = SubStatusWay, "asked for · searched next"
 		case w.Trouble != "":
 			it.Status, it.Detail = SubStatusWaiting, w.Trouble+" · "+nextInLine(w.NextAt)
+			it.Trouble = troubleWords(w.Trouble)
 		default:
 			it.Status, it.Detail = SubStatusWaiting, "not searched yet"
 		}
 	case store.SubtitleNotFound:
 		trouble := w.Trouble
 		if trouble == "" {
-			trouble = "nothing found"
+			trouble = TroubleNothingFound
 		}
 		it.Status, it.Detail, it.Why = SubStatusNotFound, trouble+" · "+again(w.NextAt), w.Detail
+		it.Trouble = troubleWords(trouble)
 	case store.SubtitleFailed:
 		trouble := w.Trouble
 		if trouble == "" {
-			trouble = "it failed"
+			trouble = TroubleFailed
 		}
 		it.Status, it.Why = SubStatusAttention, w.Detail
+		it.Trouble = troubleWords(trouble)
 		switch {
 		case w.NextAt == nil:
 			it.Detail = fmt.Sprintf("%s · failed %d times in a row", trouble, w.Failures)
 		case w.Retry == store.SubtitleRetryAnother:
-			it.Detail = trouble + " · tries another version " + inWords(time.Until(*w.NextAt))
+			it.Detail, it.Retry = trouble+" · tries another version "+inWords(time.Until(*w.NextAt)), SubRetryAnother
 		case w.Retry == store.SubtitleRetryNone:
-			it.Detail = trouble + " · no other version yet · " + again(w.NextAt)
+			it.Detail, it.Retry = trouble+" · no other version yet · "+again(w.NextAt), SubRetryNone
 		default:
-			it.Detail = trouble + " · " + again(w.NextAt)
+			it.Detail, it.Retry = trouble+" · "+again(w.NextAt), SubRetrySame
 		}
 	}
 	// a Chinese language of one script, the title having a subtitle in the
@@ -289,6 +319,7 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 	// happens next ("nothing found · has one in Traditional characters · again
 	// in 14 days")
 	if w.State != store.SubtitleHas && w.OtherScript != "" {
+		it.OtherScript = otherScript(w.OtherScript)
 		has := "has one in " + characters(w.OtherScript)
 		if first, rest, ok := strings.Cut(it.Detail, " · "); ok {
 			it.Detail = first + " · " + has + " · " + rest

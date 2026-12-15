@@ -1414,7 +1414,7 @@ in **settings**.
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | `GET` | `/api/subtitles/overview?language=` | any signed-in | whether it runs and why not, the languages with their coverage, the day's downloads, the settings, the tabs' counts |
-| `GET` | `/api/subtitles?tab=&language=&q=&limit=` | any signed-in | a tab's titles and languages (`attention`, `notfound`, `waiting`, `way`, `has`), each with its status, its line and its details |
+| `GET` | `/api/subtitles?tab=&language=&q=&limit=` | any signed-in | a tab's titles and languages (`attention`, `notfound`, `waiting`, `way`, `has`), each with its status and its facts apart: `trouble`, `retry` (`same`, `another`, `none`), `failures`, `source` (`acquire`, `file`, `separately`, `ai`), `otherScript` (`hans`, `hant`), `queue` (`today`, `daily limit`, `downloads off`, `not attachable`) with `queueWaitDays`; `detail`, the same in one line, goes with the next minor version of the API |
 | `GET` | `/api/subtitles/{itemId}/{language}/search` | **admin** | a search for one title and language: every version found, ranked, saying how it fits and why one is never downloaded automatically |
 | `POST` | `/api/subtitles/{itemId}/{language}/pick` | **admin** | download one of them and add it, at once (sends back the version) |
 | `DELETE` | `/api/subtitles/{itemId}/{language}` | **admin** | remove the subtitle acquire added |
