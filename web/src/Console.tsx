@@ -40,6 +40,7 @@ import { Missing } from './views/Missing'
 import { Subtitles } from './views/Subtitles'
 import { Library } from './views/Library'
 import { parseLibrary } from './lib/library'
+import { keepView } from './lib/viewstate'
 import { parseTrackedAddress } from './lib/tracked'
 import { TitleLinks } from './components/Bits'
 import { words } from './lib/words'
@@ -207,6 +208,8 @@ export function Console({
   const openTracked = useCallback((href: string) => {
     listTop.current = scrolled()
     listView.current = viewRef.current
+    // the list's place goes in its own history entry, before the title's page makes the next
+    keepView(href)
     window.location.hash = href
     recordOrigin({ from: 'view', view: viewRef.current })
   }, [])
@@ -426,99 +429,99 @@ export function Console({
         >
           {/* No main landmark: the shell's page has one around the app. */}
           <TitleLinks.Provider value={openTracked}>
-          <div className="acq__main" ref={content}>
-            {/* Requests and search are where a missing setup step bites. */}
-            {(shown === 'requests' || shown === 'search') && <SetupBanner api={api} admin={admin} onNavigate={open} />}
-            {shown === 'requests' && (
-              <Requests
-                api={api}
-                rows={wanted}
-                downloads={downloads}
-                admin={admin}
-                autoGrab={!!config?.autoGrab}
-                refresh={() => void loadLists()}
-              />
-            )}
-            {shown === 'downloads' && (
-              <Downloads
-                api={api}
-                rows={downloads}
-                clients={clients}
-                admin={admin}
-                refresh={() => void loadLists()}
-              />
-            )}
-            {shown === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
-            {shown === 'library' && !route.trackedId && (
-              <Library key={libraryKey} api={api} tick={tick} start={parseLibrary(window.location.hash)} onAddress={libraryAddressed} />
-            )}
-            {shown === 'library' && route.trackedId && (
-              <Title
-                key={titleKey}
-                api={api}
-                trackedId={route.trackedId}
-                tick={tick}
-                query=""
-                from={route.from ?? null}
-                admin={admin}
-                onBack={back}
-                onOpen={openFromTitle}
-                onShown={titleShown}
-                onNavigate={open}
-                refresh={() => void loadLists()}
-              />
-            )}
-            {/* its way to settings is an admin's, as the setup group is */}
-            {shown === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={admin ? open : undefined} />}
-            {shown === 'search' && (
-              <Search
-                api={api}
-                sources={sources}
-                wanted={wanted}
-                admin={admin}
-                refresh={() => void loadLists()}
-              />
-            )}
-            {shown === 'discover' && !route.title && (
-              <Discover
-                api={api}
-                initialQuery={queryFromAddress()}
-                refresh={() => void loadLists()}
-                onOpen={openTitle}
-                onSearched={searched}
-              />
-            )}
-            {shown === 'discover' && route.title && (
-              <Title
-                key={titleKey}
-                api={api}
-                at={route.title}
-                tick={tick}
-                query={queryFromAddress()}
-                from={route.from ?? null}
-                admin={admin}
-                onBack={back}
-                onOpen={openFromTitle}
-                onShown={titleShown}
-                onNavigate={open}
-                refresh={() => void loadLists()}
-              />
-            )}
-            {shown === 'indexers' && (
-              <Indexers api={api} admin={admin} preferProtocol={preferProtocol} onChanged={() => void loadSide()} />
-            )}
-            {shown === 'clients' && <Clients api={api} admin={admin} />}
-            {shown === 'settings' && <Settings api={api} admin={admin} />}
-            {/* A setup view waits for the role; when the config cannot be read, it says so instead of staying blank. */}
-            {setup && role === undefined && configFailed && (
-              <EmptyState
-                illustration="error"
-                title="acquire doesn't answer"
-                description="who may change the setup isn't known until acquire answers. this view opens then; it asks again every few seconds."
-                headingLevel={2}
-              />
-            )}
-          </div>
+            <div className="acq__main" ref={content}>
+              {/* Requests and search are where a missing setup step bites. */}
+              {(shown === 'requests' || shown === 'search') && <SetupBanner api={api} admin={admin} onNavigate={open} />}
+              {shown === 'requests' && (
+                <Requests
+                  api={api}
+                  rows={wanted}
+                  downloads={downloads}
+                  admin={admin}
+                  autoGrab={!!config?.autoGrab}
+                  refresh={() => void loadLists()}
+                />
+              )}
+              {shown === 'downloads' && (
+                <Downloads
+                  api={api}
+                  rows={downloads}
+                  clients={clients}
+                  admin={admin}
+                  refresh={() => void loadLists()}
+                />
+              )}
+              {shown === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
+              {shown === 'library' && !route.trackedId && (
+                <Library key={libraryKey} api={api} tick={tick} start={parseLibrary(window.location.hash)} onAddress={libraryAddressed} />
+              )}
+              {shown === 'library' && route.trackedId && (
+                <Title
+                  key={titleKey}
+                  api={api}
+                  trackedId={route.trackedId}
+                  tick={tick}
+                  query=""
+                  from={route.from ?? null}
+                  admin={admin}
+                  onBack={back}
+                  onOpen={openFromTitle}
+                  onShown={titleShown}
+                  onNavigate={open}
+                  refresh={() => void loadLists()}
+                />
+              )}
+              {/* its way to settings is an admin's, as the setup group is */}
+              {shown === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={admin ? open : undefined} />}
+              {shown === 'search' && (
+                <Search
+                  api={api}
+                  sources={sources}
+                  wanted={wanted}
+                  admin={admin}
+                  refresh={() => void loadLists()}
+                />
+              )}
+              {shown === 'discover' && !route.title && (
+                <Discover
+                  api={api}
+                  initialQuery={queryFromAddress()}
+                  refresh={() => void loadLists()}
+                  onOpen={openTitle}
+                  onSearched={searched}
+                />
+              )}
+              {shown === 'discover' && route.title && (
+                <Title
+                  key={titleKey}
+                  api={api}
+                  at={route.title}
+                  tick={tick}
+                  query={queryFromAddress()}
+                  from={route.from ?? null}
+                  admin={admin}
+                  onBack={back}
+                  onOpen={openFromTitle}
+                  onShown={titleShown}
+                  onNavigate={open}
+                  refresh={() => void loadLists()}
+                />
+              )}
+              {shown === 'indexers' && (
+                <Indexers api={api} admin={admin} preferProtocol={preferProtocol} onChanged={() => void loadSide()} />
+              )}
+              {shown === 'clients' && <Clients api={api} admin={admin} />}
+              {shown === 'settings' && <Settings api={api} admin={admin} />}
+              {/* A setup view waits for the role; when the config cannot be read, it says so instead of staying blank. */}
+              {setup && role === undefined && configFailed && (
+                <EmptyState
+                  illustration="error"
+                  title="acquire doesn't answer"
+                  description="who may change the setup isn't known until acquire answers. this view opens then; it asks again every few seconds."
+                  headingLevel={2}
+                />
+              )}
+            </div>
           </TitleLinks.Provider>
         </AppLayout>
       </div>

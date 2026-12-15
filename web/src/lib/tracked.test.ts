@@ -3,8 +3,8 @@ import { idPath } from './api'
 import type { LibraryStatus, TargetStatus, TitleRow, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import { originOf } from './discover'
 import {
-  GRAB_LIMIT, backLabel, chunks, detailItems, factRows, grabbable, hasDetails, hasEpisodes, missingIds, needsConfirm, numberText,
-  openSeasonKeys, opensOfItself, parseTrackedAddress, progressText, queuedLabel, replaceable, resultText, seasonKey, seasonName,
+  GRAB_LIMIT, backLabel, grabChanged, grabNotice, offersRequest, selectionAfterGrab, sendGrab, chunks, detailItems, factRows, grabbable, hasDetails, hasEpisodes, missingIds, needsConfirm, numberText,
+  openSeasonKeys, opensOfItself, parseTrackedAddress, progressText, replaceable, resultText, seasonKey, seasonName,
   seasonStatusText, targetName, targetStatusText, targetsOfSeason, trackedAddress, trackedIdOf,
 } from './tracked'
 import { routeFromHash } from '../Console'
@@ -133,10 +133,14 @@ describe('the seasons', () => {
     expect(hasEpisodes(season(1, { episodes: 0 }))).toBe(false)
     expect(hasEpisodes(season(1, { read: false, episodes: 8 }))).toBe(false)
   })
-  test('a season whose status is not complete is open; a complete one is closed', () => {
+  test('a season with something to look at is open; a complete one and one not monitored are closed', () => {
     const statuses: LibraryStatus[] = ['notMonitored', 'unknown', 'failed', 'missing', 'onTheWay', 'upcoming', 'complete']
     const open = statuses.filter((status) => opensOfItself(season(2, { status })))
-    expect(open).toEqual(['notMonitored', 'unknown', 'failed', 'missing', 'onTheWay', 'upcoming'])
+    expect(open).toEqual(['unknown', 'failed', 'missing', 'onTheWay', 'upcoming'])
+  })
+  test('a season not monitored stays closed when the page opens, with its neighbours that need a look open', () => {
+    const seasons = [season(3, { status: 'missing' }), season(2, { status: 'notMonitored' }), season(1)]
+    expect(openSeasonKeys(seasons)).toEqual(['3'])
   })
   test('the specials stay closed, whatever their status', () => {
     expect(opensOfItself(season(0, { special: true, status: 'missing' }))).toBe(false)
@@ -196,13 +200,68 @@ describe('the actions', () => {
     expect(chunks(['a', 'b', 'c'], 2)).toEqual([['a', 'b'], ['c']])
     expect(chunks(ids).flat()).toEqual(ids)
   })
-  test('what a grab queued is said as the missing view says it', () => {
-    expect(queuedLabel(0, 1)).toBe('1 episode queued')
-    expect(queuedLabel(0, 8)).toBe('8 episodes queued')
-    expect(queuedLabel(1, 0)).toBe('1 movie queued')
-    expect(queuedLabel(2, 0)).toBe('2 movies queued')
-    expect(queuedLabel(1, 3)).toBe('3 episodes and 1 movie queued')
-    expect(queuedLabel(0, 0)).toBe('0 episodes queued')
+  test('a grab goes in calls of the limit, and what each queued and skipped is added up', async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `t${i}`)
+    const sizes: number[] = []
+    const out = await sendGrab(async (part) => {
+      sizes.push(part.length)
+      return { queued: part.slice(1), skipped: 1 }
+    }, ids)
+    expect(sizes).toEqual([200, 200, 50])
+    expect(out).toEqual({ queued: ids.filter((_, i) => ![0, 200, 400].includes(i)), skipped: 3, notSent: [], error: '' })
+  })
+  test('a call that fails ends the grab: what went before it stands, the rest is not sent', async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `t${i}`)
+    let calls = 0
+    const out = await sendGrab(async (part) => {
+      if (++calls === 2) throw new Error('the server did not answer')
+      return { queued: part, skipped: 0 }
+    }, ids)
+    expect(calls).toBe(2)
+    expect(out.queued).toEqual(ids.slice(0, 200))
+    expect(out.notSent).toEqual(ids.slice(200))
+    expect(out.notSent).toHaveLength(250)
+    expect(out.skipped).toBe(0)
+    expect(out.error).toBe('the server did not answer')
+    expect(grabChanged(out, 450)).toBe(true)
+  })
+  test('a grab whose first call fails changed nothing', async () => {
+    const out = await sendGrab(async () => Promise.reject(new Error('refused')), ['a', 'b'])
+    expect(out).toEqual({ queued: [], skipped: 0, notSent: ['a', 'b'], error: 'refused' })
+    expect(grabChanged(out, 2)).toBe(false)
+  })
+  test('all sent and none skipped is one fact in a toast', () => {
+    expect(grabNotice({ queued: Array.from({ length: 8 }, (_, i) => `t${i}`), skipped: 0, notSent: [], error: '' })).toEqual({ kind: 'toast', text: '8 queued' })
+    expect(grabNotice({ queued: [], skipped: 0, notSent: [], error: '' })).toEqual({ kind: 'toast', text: '0 queued' })
+    expect(grabNotice({ queued: Array.from({ length: 1200 }, (_, i) => `t${i}`), skipped: 0, notSent: [], error: '' })).toEqual({ kind: 'toast', text: '1,200 queued' })
+  })
+  test('some skipped or not sent is a banner with a short title and the counts, a zero shown', () => {
+    const queued = ['a', 'b', 'c']
+    const skipped = grabNotice({ queued, skipped: 2, notSent: [], error: '' })
+    expect(skipped).toEqual({
+      kind: 'banner', state: 'warning', title: 'grab partly queued', details: '',
+      facts: [{ id: 'queued', name: 'queued', value: 3 }, { id: 'skipped', name: 'skipped', value: 2 }, { id: 'notSent', name: 'not sent', value: 0 }],
+    })
+    const failed = grabNotice({ queued, skipped: 0, notSent: ['d', 'e'], error: 'no answer' })
+    expect(failed).toMatchObject({
+      kind: 'banner', state: 'warning', title: 'grab partly queued', details: 'no answer',
+      facts: [{ name: 'queued', value: 3 }, { name: 'skipped', value: 0 }, { name: 'not sent', value: 2 }],
+    })
+    // nothing went: not "partly"
+    expect(grabNotice({ queued: [], skipped: 0, notSent: ['d', 'e'], error: 'refused' })).toMatchObject({ kind: 'banner', state: 'error', title: 'grab not queued' })
+    expect(grabNotice({ queued: [], skipped: 4, notSent: [], error: '' })).toMatchObject({ kind: 'banner', title: 'grab not queued' })
+  })
+  test('no banner holds a sentence, a joined phrase or a reason outside its details', () => {
+    const n = grabNotice({ queued: ['a'], skipped: 2, notSent: ['b'], error: 'raw error' })
+    if (n.kind !== 'banner') throw new Error('a banner')
+    for (const text of [n.title, ...n.facts.map((f) => f.name)]) {
+      expect(text).not.toMatch(/[·:.,]/)
+      expect(text.split(' ').length).toBeLessThanOrEqual(3)
+    }
+  })
+  test('only the targets not sent stay selected, so that a repeat sends only those', () => {
+    expect([...selectionAfterGrab({ queued: ['a'], skipped: 0, notSent: ['b', 'c'], error: 'x' })]).toEqual(['b', 'c'])
+    expect(selectionAfterGrab({ queued: ['a', 'b'], skipped: 1, notSent: [], error: '' }).size).toBe(0)
   })
   test('a target is named by its episode, or as the movie', () => {
     expect(targetName({ season: 4, episode: 7 })).toBe('S04E07')
@@ -246,5 +305,23 @@ describe('the cells of a target', () => {
     ])
     expect(detailItems(target('a', 'failed', { detail: 'gone' }))).toEqual([{ name: 'reason', value: 'gone' }])
     expect(detailItems(target('a', 'held'))).toEqual([])
+  })
+})
+
+describe('the request on a tracked title’s page', () => {
+  const can = { request: null, inLibrary: false, canRequest: true }
+  test('is offered where a request is possible', () => {
+    expect(offersRequest(page(row({ status: 'missing' })), can)).toBe(true)
+    expect(offersRequest(page(row({ status: 'unknown' })), can)).toBe(true)
+  })
+  test('is not offered for a title that holds all it tracks', () => {
+    expect(offersRequest(page(row({ kind: 'movie', status: 'complete' })), can)).toBe(false)
+  })
+  test('is not offered where there is a request, where the library holds the title, or for an account that may not ask', () => {
+    const asked = { id: 'w1', status: 'following', detail: '', requestedAt: '2026-12-01T10:00:00Z', mine: false }
+    expect(offersRequest(page(row({ status: 'missing' }), { request: asked }), can)).toBe(false)
+    expect(offersRequest(page(row({ status: 'missing' })), { ...can, request: asked })).toBe(false)
+    expect(offersRequest(page(row({ status: 'missing' })), { ...can, inLibrary: true })).toBe(false)
+    expect(offersRequest(page(row({ status: 'missing' })), { ...can, canRequest: false })).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 // Small shared pieces: the console's own progress bar, status tones, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { Badge } from '@nalet/design-system'
+import { Badge, DateCell } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus, Download } from '../lib/api'
 import { bytes, eta, health, pct, speed } from '../lib/format'
@@ -18,8 +18,8 @@ export function ProgressBar({ value }: { value: number }) {
 }
 
 /**
- * "Nothing here", said one way across the views: the table's empty mark, the
- * em dash DateCell shows for no date, read as what it means in this column.
+ * "Nothing here", said one way across the views: the table's empty mark, an
+ * em dash, read as what it means in this column.
  */
 export function Empty({ read }: { read: string }) {
   return (
@@ -28,6 +28,14 @@ export function Empty({ read }: { read: string }) {
       <span className="acq__sr">{read}</span>
     </>
   )
+}
+
+/**
+ * A date, or no date: DateCell draws a date, and where there is none this is
+ * the one mark, Empty's — DateCell's own mark for none is a different dash.
+ */
+export function DateOrEmpty({ value, read, relative = false }: { value: string | null | undefined; read: string; relative?: boolean }) {
+  return value ? <DateCell value={value} relative={relative} /> : <Empty read={read} />
 }
 
 type Tone = 'green' | 'amber' | 'blue' | 'neutral'

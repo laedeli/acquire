@@ -117,8 +117,9 @@ describe('the library table', () => {
     expect(harbour[8]).toBe('2, 3')
     expect(east[8]).toBe('—none')
     expect(east[9]).toBe('—no date')
-    // the mark is the one DateCell shows for no date: the same markup in every empty cell
+    // the same markup in every empty cell, the date's too: Empty's, not DateCell's own
     const html = table([ROWS[2]])
+    expect(html).not.toContain('nc-cell-date--empty')
     const marks = html.match(/<span aria-hidden="true">—<\/span>/g) ?? []
     expect(marks.length).toBe(3) // year, seasons missing, next air date; a count is never one
   })

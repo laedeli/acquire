@@ -202,3 +202,24 @@ describe('the facts', () => {
     }
   })
 })
+
+describe('no value', () => {
+  test('is one mark in every cell of a date: Empty’s, never DateCell’s own', () => {
+    const none = target('x', 'missing', { airDate: null, lastSearchAt: null })
+    const html = targetsTable([none])
+    const seasonHtml = renderToStaticMarkup(
+      <DataTable<TrackedSeason> columns={seasonColumns(false, '', noop, () => 0)} rows={[season(5, { read: false, airDate: '', episodes: 0, status: 'notRead' })]} rowKey={(s) => String(s.season)} aria-label="seasons" manualSort />,
+    )
+    const noDates: TitleRow = {
+      titleId: 'series:7', kind: 'series', tmdbId: 7, tvdbId: 0, title: 'The Hollow Compass', year: 2020, runs: 'running', monitored: true, followed: true,
+      episodes: 20, held: 12, missing: 3, onTheWay: 2, upcoming: 0, failed: 0, holdingsKnown: true, holdingsAt: '2026-12-01T10:00:00Z',
+      nextAirAt: null, seasonsMissing: [], status: 'missing',
+    }
+    const facts = renderToStaticMarkup(<TitleFacts title={{ title: noDates, seasons: [], targets: [], request: null, page: null, pageState: 'none' }} admin={false} />)
+    for (const [name, markup] of [['episodes', html], ['seasons', seasonHtml], ['facts', facts]] as const) {
+      expect(markup, name).toContain('<span aria-hidden="true">—</span><span class="acq__sr">')
+      // DateCell's own empty mark is another one (smaller, dimmer)
+      expect(markup, name).not.toContain('nc-cell-date--empty')
+    }
+  })
+})

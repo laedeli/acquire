@@ -31,11 +31,12 @@ import {
 } from '@nalet/design-system'
 import { Download } from 'lucide-react'
 import type { Api, TargetStatus, TrackedGrab, TrackedSeason, TrackedTarget, TrackedTitle } from '../lib/api'
-import { Empty } from '../components/Bits'
+import { DateOrEmpty, Empty } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import {
-  chunks,
   detailItems,
+  grabChanged,
+  grabNotice,
   factRows,
   grabbable,
   hasDetails,
@@ -45,14 +46,16 @@ import {
   numberText,
   openSeasonKeys,
   progressText,
-  queuedLabel,
   replaceable,
   resultText,
   seasonKey,
   seasonName,
+  selectionAfterGrab,
+  sendGrab,
   targetName,
   targetsOfSeason,
   type FactRow,
+  type GrabNotice,
 } from '../lib/tracked'
 import { targetStatusWords, words } from '../lib/words'
 import { TITLE_STATES } from './Library'
@@ -100,7 +103,7 @@ function factValue(v: FactRow['value']): ReactNode {
     case 'count':
       return <Count n={v.n} />
     case 'date':
-      return <DateCell value={v.at} relative={false} />
+      return <DateOrEmpty value={v.at} read={W.noDate} />
     case 'empty':
       return <Empty read={v.read} />
   }
@@ -167,7 +170,7 @@ export function targetColumns(a: RowActions): DataTableColumn<TrackedTarget>[] {
       cell: (t) => <IdentifierCell title={numberText(t) ?? <Empty read={E.noNumber} />} />,
     },
     { id: 'title', header: E.columns.title, importance: 'medium', sortable: false, cell: (t) => (t.title ? <span className="acq-tracked__wrap">{t.title}</span> : <Empty read={E.noTitle} />) },
-    { id: 'aired', header: E.columns.aired, importance: 'low', sortable: false, cell: (t) => <DateCell value={t.airDate} relative={false} /> },
+    { id: 'aired', header: E.columns.aired, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.airDate} read={E.noAired} /> },
     { id: 'status', header: E.columns.status, importance: 'high', sortable: false, cell: (t) => <StatusCell {...TARGET_STATES[t.status]} /> },
     {
       id: 'progress',
@@ -177,7 +180,7 @@ export function targetColumns(a: RowActions): DataTableColumn<TrackedTarget>[] {
       sortable: false,
       cell: (t) => progressText(t) ?? <Empty read={E.noProgress} />,
     },
-    { id: 'lastSearch', header: E.columns.lastSearch, importance: 'low', sortable: false, cell: (t) => <DateCell value={t.lastSearchAt} relative={false} /> },
+    { id: 'lastSearch', header: E.columns.lastSearch, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.lastSearchAt} read={E.noSearch} /> },
     { id: 'result', header: E.columns.result, importance: 'medium', sortable: false, cell: (t) => resultText(t) ?? <Empty read={E.noResult} /> },
     {
       id: 'releases',
@@ -255,7 +258,7 @@ export function seasonColumns(admin: boolean, busy: string, onGrabSeason: (s: Tr
   return [
     { id: 'season', header: S.columns.season, align: 'right', importance: 'high', sortable: false, cell: (s) => <IdentifierCell title={String(s.season)} /> },
     { id: 'name', header: S.columns.name, importance: 'medium', sortable: false, cell: (s) => (seasonName(s) ? <span className="acq-tracked__wrap">{seasonName(s)}</span> : <Empty read={S.noName} />) },
-    { id: 'aired', header: S.columns.aired, importance: 'low', sortable: false, cell: (s) => <DateCell value={s.airDate || null} relative={false} /> },
+    { id: 'aired', header: S.columns.aired, importance: 'low', sortable: false, cell: (s) => <DateOrEmpty value={s.airDate} read={S.noAired} /> },
     counts<TrackedSeason>('episodes', S.columns.episodes, (s) => s.episodes, 'low'),
     counts<TrackedSeason>('held', S.columns.held, (s) => s.held, 'low'),
     counts<TrackedSeason>('missing', S.columns.missing, (s) => s.missing, 'medium'),
@@ -293,7 +296,9 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
   const series = title.title.kind === 'series'
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
+  const [notice, setNotice] = useState<Extract<GrabNotice, { kind: 'banner' }> | null>(null)
+  // a grab under way: a second one waits for it (state alone would not show it to two clicks in one tick)
+  const grabbing = useRef(false)
   const [confirm, setConfirm] = useState<{ ids: string[]; key: string } | null>(null)
   const [picking, setPicking] = useState<{ t: TrackedTarget; replace: boolean } | null>(null)
 
@@ -330,26 +335,21 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
   }, [])
 
   async function grab(ids: string[], key: string) {
+    if (grabbing.current) return
+    grabbing.current = true
     setBusy(key)
-    setError('')
+    setNotice(null)
     try {
-      const queued = new Set<string>()
-      let skipped = 0
-      for (const part of chunks(ids)) {
-        const r = await api.grabTargets(part)
-        r.queued.forEach((id) => queued.add(id))
-        skipped += r.skipped
-      }
-      const rows = [...queued].map((id) => byId.get(id)).filter((t): t is TrackedTarget => !!t)
-      const movies = rows.filter((t) => t.season == null).length
-      toast(`${queuedLabel(movies, rows.length - movies)}${skipped ? ` · ${W.toast.skipped.replace('{n}', formatCount(skipped))}` : ''}`, {
-        state: queued.size ? 'success' : 'neutral',
-      })
-      setSelected(new Set())
-      onChanged()
-    } catch (e) {
-      setError(String((e as Error).message || e))
+      // in the calls the server takes; one that fails ends it, and what went before it stands
+      const outcome = await sendGrab((part) => api.grabTargets(part), ids)
+      const said = grabNotice(outcome)
+      if (said.kind === 'toast') toast(said.text, { state: 'success' })
+      else setNotice(said)
+      // only what was not sent stays selected, so that a repeat sends only that
+      setSelected(selectionAfterGrab(outcome))
+      if (grabChanged(outcome, ids.length)) onChanged()
     } finally {
+      grabbing.current = false
       setBusy('')
     }
   }
@@ -420,9 +420,10 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
         <TitleFacts title={title} admin={admin} />
       </section>
 
-      {error && (
-        <Banner state="error" details={error} onDismiss={() => setError('')}>
-          {W.actionFailed}
+      {notice && (
+        <Banner state={notice.state} details={notice.details || undefined} onDismiss={() => setNotice(null)}>
+          <span>{notice.title}</span>
+          <Facts aria-label={W.grabOutcome.label} items={notice.facts.map((f) => ({ id: f.id, name: f.name, value: <Count n={f.value} /> }))} columns={3} />
         </Banner>
       )}
 

@@ -24,7 +24,7 @@
 // pick a release, grab now), per group (grab all), and for a selection — the
 // one emphasized action, "grab 8 selected". Grabs are queued and done one at a
 // time; a toast says what was queued, the rows follow.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
   Banner,
@@ -53,6 +53,7 @@ import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow
 import { Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { ago } from '../lib/format'
+import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { words } from '../lib/words'
 
 const W = words.missing
@@ -73,6 +74,32 @@ const DAY = 86_400_000
 const POPIN = { low: 757, medium: 578 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
+const TABS: readonly Tab[] = ['missing', 'way', 'attention', 'unaired', 'unknown']
+const KINDS = ['', 'series', 'movie'] as const
+const AIRED = ['', 'week', 'month', 'older'] as const
+
+/** What the view keeps for the way back from a title's page: its tab, search, facets and sort. */
+export type MissingView = { tab: Tab; q: string; kind: string; aired: string; sort: DataTableSort | null }
+
+export const DEFAULT_VIEW: MissingView = { tab: 'missing', q: '', kind: '', aired: '', sort: { columnId: 'aired', direction: 'descending' } }
+
+/** The view's state from what a history entry kept of it; what is not known is the default. */
+export function viewFrom(saved: Record<string, unknown> | undefined): MissingView {
+  const o = saved ?? {}
+  const sort = o.sort as { columnId?: unknown; direction?: unknown } | null | undefined
+  return {
+    tab: TABS.includes(o.tab as Tab) ? (o.tab as Tab) : DEFAULT_VIEW.tab,
+    q: typeof o.q === 'string' ? o.q : DEFAULT_VIEW.q,
+    kind: (KINDS as readonly unknown[]).includes(o.kind) ? (o.kind as string) : DEFAULT_VIEW.kind,
+    aired: (AIRED as readonly unknown[]).includes(o.aired) ? (o.aired as string) : DEFAULT_VIEW.aired,
+    sort:
+      o.sort === null
+        ? null
+        : sort && typeof sort.columnId === 'string' && (sort.direction === 'ascending' || sort.direction === 'descending')
+          ? { columnId: sort.columnId, direction: sort.direction }
+          : DEFAULT_VIEW.sort,
+  }
+}
 
 function coords(r: MissingRow) {
   if (r.season == null || r.episode == null) return 'movie'
@@ -234,11 +261,16 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   const [loading, setLoading] = useState(true)
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
 
-  const [tab, setTab] = useState<Tab>('missing')
-  const [q, setQ] = useState('')
-  const [kind, setKind] = useState('')
-  const [aired, setAired] = useState('')
-  const [sort, setSort] = useState<DataTableSort | null>({ columnId: 'aired', direction: 'descending' })
+  // the place a title's page was opened from: back from it brings this view as it was left (lib/viewstate.ts)
+  const root = useRef<HTMLDivElement>(null)
+  const kept = useRef(keptOf(window.history.state, 'missing')).current
+  const start = useRef(viewFrom(kept?.state)).current
+  const [tab, setTab] = useState<Tab>(start.tab)
+  const [q, setQ] = useState(start.q)
+  const [kind, setKind] = useState(start.kind)
+  const [aired, setAired] = useState(start.aired)
+  const [sort, setSort] = useState<DataTableSort | null>(start.sort)
+  useKeepView('missing', root, () => ({ tab, q, kind, aired, sort }))
   const [dismissedUnknown, setDismissedUnknown] = useState<number | null>(null)
   const [unknownTitles, setUnknownTitles] = useState<SeriesRow[] | null>(null)
   const [unknownError, setUnknownError] = useState('')
@@ -304,8 +336,9 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   // ---- what the tabs, the search and the facets keep ----------------------
   const unknownCount = holdings?.unknown ?? 0
   useEffect(() => {
-    if (tab === 'unknown' && unknownCount === 0) setTab('missing')
-  }, [tab, unknownCount])
+    // not before the holdings are read: a tab kept for the way back would be dropped for want of the count
+    if (holdings && tab === 'unknown' && unknownCount === 0) setTab('missing')
+  }, [holdings, tab, unknownCount])
 
   // The titles that can't be checked: GET /api/series lists them; read on demand.
   useEffect(() => {
@@ -678,11 +711,12 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   }
 
   const listShown = tab !== 'unaired' && tab !== 'unknown' && rows.length > 0
+  useRestorePlace(root, kept, listShown && filtered.length > 0)
   // a partial selection can always be widened to everything grabbable the filters keep.
   const canSelectAll = admin && selectedInView.size > 0 && selectedInView.size < grabbableInView.length
 
   return (
-    <div className="acq__view">
+    <div className="acq__view" ref={root}>
       <Worklist
         title="missing"
         subtitle="aired, monitored, and not in the library"

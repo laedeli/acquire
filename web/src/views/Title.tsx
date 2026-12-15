@@ -15,7 +15,7 @@ import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
 import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
 import { ago, requestedLine } from '../lib/format'
-import { backLabel, trackedIdOf } from '../lib/tracked'
+import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { words } from '../lib/words'
 import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
 import { Tracked } from './Tracked'
@@ -296,7 +296,16 @@ export function Title({
             )}
             {p.tagline && <p className="acq-title__tagline">{p.tagline}</p>}
             <div className="acq-title__actions">
-              <RequestAction p={p} admin={admin} asking={asking} onRequest={() => void request(p)} />
+              {/* a tracked title's request is in the head's facts and in the requests view: the head offers one only where it is possible */}
+              {tracked ? (
+                offersRequest(tracked, p) && (
+                  <Button variant="primary" loading={asking} onClick={() => void request(p)}>
+                    {W.request}
+                  </Button>
+                )
+              ) : (
+                <RequestAction p={p} admin={admin} asking={asking} onRequest={() => void request(p)} />
+              )}
               {p.trailerKey && (
                 <Button
                   leading={<Play size={15} />}

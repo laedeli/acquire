@@ -52,7 +52,7 @@ const ORIGIN = 'acquireFrom'
 const TOP = 'acquireTop'
 
 /** Set a key of the current history entry's state, keeping what else it holds. */
-function remember(key: string, value: unknown) {
+export function remember(key: string, value: unknown) {
   const state = window.history.state
   window.history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [key]: value }, '')
 }

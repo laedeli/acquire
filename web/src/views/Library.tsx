@@ -8,12 +8,11 @@
 // (lib/library.ts), so a filtered list can be linked and survives a reload.
 // About 2,500 rows on a real installation: they are read in one call and
 // filtered and sorted in memory.
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Banner,
   Button,
   DataTable,
-  DateCell,
   EmptyState,
   FilterBar,
   IdentifierCell,
@@ -43,8 +42,9 @@ import {
   type LibraryQuery,
   type LibraryTab,
 } from '../lib/library'
-import { Empty, TitleLink, TitleLinks } from '../components/Bits'
+import { DateOrEmpty, Empty, TitleLink, TitleLinks } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
+import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 
 const PAGE = 100
 
@@ -141,8 +141,7 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
     id: 'nextAir',
     ...stacked(W.columns.nextAirDate),
     importance: 'low',
-    // no date: DateCell's own empty mark, read as "no date"
-    cell: (r) => <DateCell value={r.nextAirAt} relative={false} />,
+    cell: (r) => <DateOrEmpty value={r.nextAirAt} read={W.noDate} />,
   },
   { id: 'status', header: W.columns.status, importance: 'high', sortable: false, cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
 ]
@@ -200,6 +199,11 @@ export function Library({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [s, setS] = useState<LibraryQuery>(start)
+  // how many rows were shown and where the content was scrolled, for the way back from a title's page: the filter is in
+  // the address, this is in the history entry (lib/viewstate.ts)
+  const root = useRef<HTMLDivElement>(null)
+  const kept = useRef(keptOf(window.history.state, 'library')).current
+  useKeepView('library', root, () => ({}))
 
   const load = useCallback(async () => {
     try {
@@ -225,6 +229,7 @@ export function Library({
   }, [address, onAddress])
 
   const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
+  useRestorePlace(root, kept, shown.length > 0)
   const count = resultCount(rows, shown.length, s.tab)
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
   const clearFilters = () => setS(cleared)
@@ -291,7 +296,7 @@ export function Library({
 
   const any = { value: '', label: W.facets.any }
   return (
-    <div className="acq__view">
+    <div className="acq__view" ref={root}>
       <Worklist
         title={W.title}
         headingLevel={2}

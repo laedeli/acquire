@@ -4,7 +4,7 @@
 // cell. Pure functions, so each is tested on its own. The statuses are the
 // server's (GET /api/titles/{id}): nothing here decides one.
 import { formatCount } from '@nalet/design-system'
-import type { LibraryStatus, TargetStatus, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
+import type { LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import type { TitleRef } from './discover'
 import { targetStatusWords, titleStatusWords, words } from './words'
 
@@ -78,6 +78,14 @@ export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {
   ]
 }
 
+/**
+ * Whether the tracked page offers "request": where a request is possible. Not where there is one (its status is in the
+ * requests view, and who asked in the head's facts), not where the library holds the title, not for an account that may
+ * not ask, and not for a title that holds all it tracks.
+ */
+export const offersRequest = (t: Pick<TrackedTitle, 'title' | 'request'>, p: Pick<TitlePage, 'request' | 'inLibrary' | 'canRequest'>): boolean =>
+  !t.request && !p.request && !p.inLibrary && p.canRequest && t.title.status !== 'complete'
+
 // ── seasons ──────────────────────────────────────────────────────────────────
 
 export const seasonKey = (s: TrackedSeason) => String(s.season)
@@ -91,8 +99,11 @@ export function seasonName(s: TrackedSeason): string {
 /** Whether a season has episodes to open to: one acquire has read, with some. */
 export const hasEpisodes = (s: TrackedSeason) => s.read && s.episodes > 0
 
-/** The seasons that open of themselves: those whose status is not complete. The specials stay closed. */
-export const opensOfItself = (s: TrackedSeason) => hasEpisodes(s) && !s.special && s.status !== 'complete'
+/**
+ * The seasons that open of themselves: those with something to look at. Complete seasons, seasons not monitored, the
+ * specials and seasons not read stay closed.
+ */
+export const opensOfItself = (s: TrackedSeason) => hasEpisodes(s) && !s.special && s.status !== 'complete' && s.status !== 'notMonitored'
 
 /** The keys of the seasons open when the page is first drawn. */
 export const openSeasonKeys = (seasons: readonly TrackedSeason[]): string[] => seasons.filter(opensOfItself).map(seasonKey)
@@ -126,13 +137,71 @@ export function chunks<T>(items: readonly T[], size = GRAB_LIMIT): T[][] {
   return out
 }
 
-/** "8 episodes queued", "1 movie queued": what a grab queued, as the missing view says it. */
-export function queuedLabel(movies: number, episodes: number): string {
-  const part = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`
-  if (movies && episodes) return `${part(episodes, 'episode', 'episodes')} and ${part(movies, 'movie', 'movies')} queued`
-  if (movies) return `${part(movies, 'movie', 'movies')} queued`
-  return `${part(episodes, 'episode', 'episodes')} queued`
+/** What a grab came to: the targets queued, those skipped (held already or under way), and those not sent. */
+export type GrabOutcome = {
+  queued: string[]
+  skipped: number
+  /** The ids of the calls that were not made or failed, in order. */
+  notSent: string[]
+  /** What the call that failed said; "" when none did. */
+  error: string
 }
+
+/** One call of the server's grab: the ids it queued and how many it skipped. */
+export type GrabCall = (ids: string[]) => Promise<{ queued: string[]; skipped: number }>
+
+/**
+ * Sends a grab in the calls the server takes. A call that fails ends it: what the calls before it queued stands, and
+ * the targets of that call and of the calls after it are not sent.
+ */
+export async function sendGrab(call: GrabCall, ids: readonly string[], size = GRAB_LIMIT): Promise<GrabOutcome> {
+  const parts = chunks(ids, size)
+  const out: GrabOutcome = { queued: [], skipped: 0, notSent: [], error: '' }
+  for (let i = 0; i < parts.length; i++) {
+    try {
+      const r = await call(parts[i])
+      out.queued.push(...r.queued)
+      out.skipped += r.skipped
+    } catch (e) {
+      out.notSent = parts.slice(i).flat()
+      out.error = String((e as Error).message || e)
+      return out
+    }
+  }
+  return out
+}
+
+/** Whether a grab sent at least one call: what the page shows has changed. */
+export const grabChanged = (o: GrabOutcome, asked: number) => o.notSent.length < asked
+
+/** What the page says of a grab: one fact in a toast, or a banner titled by a short term with its counts. */
+export type GrabNotice =
+  | { kind: 'toast'; text: string }
+  | { kind: 'banner'; state: 'warning' | 'error'; title: string; facts: { id: string; name: string; value: number }[]; details: string }
+
+/**
+ * All sent and none skipped: the toast "8 queued". Otherwise a banner — "grab partly queued", or "grab not queued"
+ * where nothing was — with the counts queued, skipped and not sent (a zero shown as 0) and, in its details, what the
+ * failed call said.
+ */
+export function grabNotice(o: GrabOutcome): GrabNotice {
+  const G = W.grabOutcome
+  if (!o.notSent.length && !o.skipped) return { kind: 'toast', text: W.toast.queued.replace('{n}', formatCount(o.queued.length)) }
+  return {
+    kind: 'banner',
+    state: o.queued.length ? 'warning' : 'error',
+    title: o.queued.length ? G.partly : G.none,
+    facts: [
+      { id: 'queued', name: G.queued, value: o.queued.length },
+      { id: 'skipped', name: G.skipped, value: o.skipped },
+      { id: 'notSent', name: G.notSent, value: o.notSent.length },
+    ],
+    details: o.error,
+  }
+}
+
+/** The selection after a grab: only the targets not sent, so that a repeat sends only those. */
+export const selectionAfterGrab = (o: GrabOutcome): Set<string> => new Set(o.notSent)
 
 /** What a target is called in an action's name: "S04E07", or the movie. */
 export function targetName(t: Pick<TrackedTarget, 'season' | 'episode'>): string {

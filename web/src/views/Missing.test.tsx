@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { MissingRow } from '../lib/api'
 import { words } from '../lib/words'
-import { detailItems, groupName, grabOf, hasDetails, searchAgainAt, searchOf } from './Missing'
+import { DEFAULT_VIEW, detailItems, groupName, grabOf, hasDetails, searchAgainAt, searchOf, viewFrom } from './Missing'
 
 const W = words.missing
 
@@ -96,5 +96,22 @@ describe('the group header', () => {
     expect(groupName(rows, 'x1:4')).toBe('The Quiet Harbour S04')
     expect(groupName(rows, 'x1:4')).not.toMatch(/\d{2}\D+\d|·|\b3\b/)
     expect(groupName([row({ kind: 'movie', season: null, episode: null })], 'movies')).toBe('movies')
+  })
+})
+
+describe('the view kept for the way back from a title’s page', () => {
+  test('is the tab, the search, the facets and the sort, as they were left', () => {
+    const left = { tab: 'way', q: 'harbour S04', kind: 'series', aired: 'month', sort: { columnId: 'item', direction: 'ascending' } }
+    expect(viewFrom(left)).toEqual(left)
+    expect(viewFrom({ ...left, tab: 'unknown', sort: null })).toMatchObject({ tab: 'unknown', sort: null })
+  })
+  test('is the default where nothing was kept', () => {
+    expect(viewFrom(undefined)).toEqual(DEFAULT_VIEW)
+    expect(viewFrom({})).toEqual(DEFAULT_VIEW)
+    expect(DEFAULT_VIEW).toEqual({ tab: 'missing', q: '', kind: '', aired: '', sort: { columnId: 'aired', direction: 'descending' } })
+  })
+  test('takes nothing it does not know', () => {
+    const odd = { tab: 'gone', q: 5, kind: 'book', aired: 'never', sort: { columnId: 3, direction: 'sideways' } }
+    expect(viewFrom(odd)).toEqual(DEFAULT_VIEW)
   })
 })

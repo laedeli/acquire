@@ -77,12 +77,15 @@ export const words = {
     /** Read for what the table's empty mark stands for: no year, no season missing. */
     noYear: 'no year',
     noSeasons: 'none',
+    noDate: 'no date',
   },
   /** A tracked title's page (views/Title.tsx, views/Tracked.tsx). */
   titlePage: {
     /** The way back: where the page was opened from. */
     backTo: 'back to {place}',
     backToLibrary: 'back to library',
+    /** The head's button where a request is possible. */
+    request: 'request',
     loading: 'loading the title…',
     notFound: 'no such title',
     notFoundLine: 'acquire does not track it.',
@@ -191,8 +194,20 @@ export const words = {
       yes: 'grab {n}',
       no: 'cancel',
     },
-    toast: { skipped: '{n} skipped: held already or under way', asked: 'asking the catalog…' },
-    actionFailed: "couldn't queue the grab.",
+    /** A grab that sent everything and skipped nothing: one fact, "8 queued". */
+    toast: { queued: '{n} queued' },
+    /**
+     * A grab that skipped or did not send some: a banner titled with one of two terms, and what it came to as
+     * names and counts. Its reason, where there is one, is in the banner's details.
+     */
+    grabOutcome: {
+      partly: 'grab partly queued',
+      none: 'grab not queued',
+      label: 'what the grab came to',
+      queued: 'queued',
+      skipped: 'skipped',
+      notSent: 'not sent',
+    },
     picked: 'picked a release for {name}',
     replaced: 'picked a release to replace the file of {name}',
     /** Why discover's part of the page is not there. */
