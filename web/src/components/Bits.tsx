@@ -39,6 +39,23 @@ export function DateOrEmpty({ value, read, relative = false, time = false }: { v
   return value ? <DateCell value={value} relative={relative} format={time ? DATE_WITH_TIME : undefined} /> : <Empty read={read} />
 }
 
+/**
+ * A card's facts on one line: the values side by side, each name kept for a screen reader only. A description list
+ * with its names hidden, not a joined text and no mark between the values.
+ */
+export function CardFacts({ items, label }: { items: { id: string; name: string; value: ReactNode }[]; label: string }) {
+  return (
+    <dl className="acq__card-facts" aria-label={label}>
+      {items.map((f) => (
+        <div key={f.id}>
+          <dt className="acq__sr">{f.name}</dt>
+          <dd>{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /** The console's one form for a date with its time of day: "15 dec 2026, 14:05". */
 export const DATE_WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }
 
@@ -84,7 +101,7 @@ export const clientDetailValue = (c: ClientStatus, key: string): string | undefi
 
 /** What a client's row says beyond its columns: the error it reports, free text in the details alone. */
 export const clientErrorFacts = (c: ClientStatus): { id: string; name: string; value: string }[] =>
-  c.error ? [{ id: 'error', name: words.downloads.clients.error, value: c.error }] : []
+  c.error ? [{ id: 'reason', name: words.downloads.clients.reason, value: c.error }] : []
 
 /** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 547 px show all, 358 all but the numbers (each the need less 1; a name keeps 7rem, 4.5rem on a narrow table). */
 export const CLIENT_POPIN = { low: 546, medium: 357 } as const

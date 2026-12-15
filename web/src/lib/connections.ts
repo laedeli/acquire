@@ -55,7 +55,7 @@ export function clientTestFacts(r: Pick<ClientTestResult, 'reachable' | 'version
   const T = words.clients.test
   const out: Fact[] = [{ id: 'result', name: T.result, value: r.reachable ? T.reachable : T.unreachable }]
   if (r.reachable && r.version) out.push({ id: 'version', name: T.version, value: r.version })
-  if (!r.reachable && r.error) out.push({ id: 'error', name: T.error, value: r.error })
+  if (!r.reachable && r.error) out.push({ id: 'reason', name: T.reason, value: r.error })
   return out
 }
 
@@ -69,7 +69,7 @@ export function sourceTestFacts(r: SourceTestResult): Fact[] {
   if (!r.message && r.ok) out.push({ id: 'releases', name: T.releases, value: formatCount(r.items) })
   if (r.titles?.length) out.push({ id: 'titles', name: T.titles, value: r.titles.slice(0, 3).join(', ') })
   const why = r.message || (r.ok ? '' : r.error || r.capsError || '')
-  if (why) out.push({ id: 'why', name: r.ok ? T.note : T.error, value: why })
+  if (why) out.push({ id: 'why', name: r.ok ? T.note : T.reason, value: why })
   return out
 }
 

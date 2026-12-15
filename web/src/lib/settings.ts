@@ -33,7 +33,7 @@ export function airTimesFacts(st: AirTimesStatus | undefined): Fact[] {
   return out
 }
 
-/** The subtitle source's one status: switched off, not set up, not working, signed in, or set up. */
+/** The subtitle source's one status: disabled, not set up, not working, signed in, or set up. */
 export function subtitleSourceStatusOf(o: SubtitleOverview): keyof typeof subtitleSourceWords {
   if (!o.enabled) return 'off'
   if (!o.configured) return 'notSetUp'

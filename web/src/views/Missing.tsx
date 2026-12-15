@@ -110,7 +110,7 @@ const rowName = (r: MissingRow) => (r.kind === 'movie' ? r.title : `${r.title} $
 const grabbable = (r: MissingRow) => (r.state === 'wanted' || r.state === 'failed') && !r.grabQueued
 
 // The status vocabulary of a missing row, written once. A grab asked for in
-// this view (grabQueued) reads as on its way, like one the worker has taken.
+// this view (grabQueued) reads as on the way, like one the worker has taken.
 const STATES = defineStates({
   missing: { state: 'neutral', text: 'missing' },
   way: { state: 'information', text: 'on the way' },
@@ -421,7 +421,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       },
       {
         id: 'state',
-        header: 'state',
+        header: W.columns.status,
         cell: (r) => <StatusCell {...statusOf(r)} />,
         importance: 'medium',
         // most urgent first
@@ -763,7 +763,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         tabs={tabs}
         activeTab={tab}
         onTabChange={(id) => setTab(id as Tab)}
-        tabsLabel="filter missing by state"
+        tabsLabel={W.tabsLabel}
         messages={banners.length ? banners : undefined}
         filterBar={
           listShown ? (

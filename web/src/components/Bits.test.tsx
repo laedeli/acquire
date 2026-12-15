@@ -18,7 +18,7 @@ describe('the clients’ own numbers over the downloads', () => {
     expect(html).not.toContain(words.downloads.noSize)
   })
   test('the error a client reports is a fact of its row’s details, and a client without one has none', () => {
-    expect(clientErrorFacts(client({ reachable: false, error: 'connection refused' }))).toEqual([{ id: 'error', name: 'error', value: 'connection refused' }])
+    expect(clientErrorFacts(client({ reachable: false, error: 'connection refused' }))).toEqual([{ id: 'reason', name: 'reason', value: 'connection refused' }])
     expect(clientErrorFacts(client())).toEqual([])
     expect(clientErrorFacts(client({ error: '' }))).toEqual([])
   })

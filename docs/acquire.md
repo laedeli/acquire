@@ -1581,7 +1581,7 @@ The views, in the navigation's groups.
 **work**:
 
 - **requests** — a table: **title**, **year**, **requested**, **requested by**
-  (an admin's), **status**, **grabbed**, **from**, **progress**, and an action
+  (an admin's), **status**, **grab**, **from**, **progress**, and an action
   menu. **Status** is one of *following*, *waiting*, *pending*, *downloading*,
   *packaging*, *fulfilled*, *failed*, *awaiting* and *declined*. A request that
   follows a series is *following*; its **progress** is the share of its episodes
@@ -1607,8 +1607,8 @@ The views, in the navigation's groups.
   search — see below), **magnet** (paste a magnet/`.torrent` URL) — none for
   a series request, whose episodes are grabbed one by one — and **remove**.
 - **downloads** — every client job, one fact per column: **title**, **client**,
-  **state** (*queued*, *downloading*, *completed*, *imported*, *failed*,
-  *unknown*), **progress**, **speed**, **left**, **finished**; its size, the
+  **status** (*queued*, *downloading*, *completed*, *imported*, *failed*,
+  *unknown*), **progress**, **speed**, **time left**, **finished**; its size, the
   people it comes from and a failure's reason are in the row's details. Admins
   pause, resume, cancel, or start again one whose import stopped, from the
   row's menu. Over the list, a table of the clients says each one's speed, free
@@ -1616,7 +1616,7 @@ The views, in the navigation's groups.
   value; an error a client reports is in its row's details. **finished** is a
   date with its time of day.
 - **missing** — the backlog as a worklist. Tabs with counts filter it:
-  *missing* (all of it), *on their way* (queued, grabbed, downloaded, waiting
+  *missing* (all of it), *on the way* (queued, grabbed, downloaded, waiting
   for the catalog), *needs attention* (the last grab failed, with the reason),
   *not yet aired*, and — while the catalog cannot say what the library holds of
   some titles — *can't be checked*, which lists those titles. Rows are grouped
@@ -1627,7 +1627,7 @@ The views, in the navigation's groups.
   search, facets and sort it had, the rows it showed and its place (kept in the
   history entry; a link opens it fresh, a reload keeps it as the entry kept it,
   and the rows it showed are drawn at once, not grown to a page at a time).
-  Each row says its state in words — missing, on its way, needs attention —
+  Each row says its **status** in words — missing, on the way, needs attention —
   and why: not searched yet, found a release, nothing found and when it is
   looked at again, search failed, seen in a source's newest releases — searched
   first once its wait is over, the release and when on hover —, no id a source
@@ -1677,7 +1677,7 @@ The views, in the navigation's groups.
   discover's own head (backdrop, poster, tagline, overview) where TMDB has the
   title, a plain title where it has none, and then the **facts**, one name and
   one value each, in this order: **status**, **kind**, **year**, **runs**,
-  **monitored**, **requested by** (admins only), **holdings checked** (a
+  **monitored**, **requested by** (admins only), **holdings asked** (a
   date, or *unknown*), **episodes**, **held**, **missing**, **on the way**,
   **upcoming**, **failed**, **next air date**. A zero is shown as `0`; a fact
   that has no value is the table's empty mark, read as what it stands for.
@@ -1721,7 +1721,7 @@ The views, in the navigation's groups.
   570 (episodes) and 480 (seasons) the medium ones too.
 - **subtitles** — subtitles from OpenSubtitles.com in the configured
   languages, a worklist that opens on what needs you: tabs with counts (*needs attention*, *not
-  found*, *waiting*, *on its way*, *with subtitles*), a language facet, rows grouped
+  found*, *waiting*, *on the way*, *with subtitles*), a language facet, rows grouped
   by series and season, **pick a version**, **preview**, **details** and
   **remove** per row, and **find German for N selected** (see
   [subtitles](#in-the-console)).
@@ -1739,9 +1739,11 @@ The views, in the navigation's groups.
   (their search, their place; the last search's results are kept while the
   console is open, so TMDB is not asked again). The page shows, from TMDB, the
   backdrop dimmed across the top with the poster over it (above the title in
-  a narrow column), the title and year, a line of facts — length (of a series
-  an episode's), seasons and episodes, genres, TMDB's rating, status and the
-  certification of the language's country —, the tagline and overview, the
+  a narrow column), the title and year, the facts, one name and one value
+  each — a movie's **runtime**; a series' **first aired** and **last aired**
+  (each a day), **seasons**, **episodes** and **episode length** —, **genres**,
+  **rating** and **status**, and the certification of the language's country as
+  a badge, the tagline and overview, the
   seasons, the cast (ten, a row that scrolls sideways), the titles TMDB
   recommends with it and the ones it finds alike (**recommended** and
   **similar**, twenty each at the most, rows that scroll sideways too; a row
@@ -1755,17 +1757,18 @@ The views, in the navigation's groups.
   new tab goes back to the results. A page opened from another starts at its
   top; one gone back to comes back where it was left, once its details are
   read again. **in acquire**
-  says, from acquire's own records, what it holds or wants of the title: the
-  request there is and its state (*awaiting* approval, *following*,
-  *pending*, *fulfilled*, *declined* …), and of a title acquire tracks how
-  many of its episodes the library holds, are on the way, missing (as the
-  missing view says it) and not aired yet, with the next to air — of a movie
+  says, from acquire's own records, what it holds or wants of the title: of a
+  title acquire tracks how many of its episodes the library holds (**held**),
+  are **on the way**, **missing** (as the missing view says it), **upcoming**
+  and **failed**, each a fact and a zero shown as `0` (its **episodes** stand
+  in the head's facts), with the next to air — of a movie
   its one target —, or *not tracked*; each season says the same of itself.
   Specials are listed only once some of them aired, and only as TMDB's:
   acquire does not track them. The request action is the card's — the same
   call, the user role or an admin, and *in library* for a title the catalog
-  holds —, and once a request exists its state stands in the button's place,
-  with when it was asked for — for an admin, by whom and via where ([who
+  holds —, and once a request exists its status (the requests list's) stands
+  once on the page, in the button's place, with the facts **requested** (a day
+  and time) and, for an admin, **requested by** and **via** ([who
   asked](#who-asked-for-a-request)). TMDB is asked once per title in six
   hours, whoever opens it, its recommended and similar titles in the same
   call; acquire's state is read on every visit. TMDB's notice stands under

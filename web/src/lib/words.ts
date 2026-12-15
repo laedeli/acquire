@@ -69,7 +69,7 @@ export const grabbedFromWords = { new: 'new episodes', all: 'every episode' } as
 
 /** Why nothing of a request is grabbed on its own. */
 export const heldBackWords = {
-  off: 'switched off in settings',
+  off: 'disabled in settings',
   cinema: 'dated in cinemas only',
   unnumbered: 'releases not numbered',
 } as const
@@ -119,7 +119,7 @@ export const sourceHealthWords = {
 
 /** The subtitle source's one status. */
 export const subtitleSourceWords = {
-  off: 'switched off',
+  off: 'disabled',
   notSetUp: 'not set up',
   notWorking: 'not working',
   signedIn: 'signed in',
@@ -242,7 +242,7 @@ export const words = {
     add: 'add client',
     onlyAdmin: 'download clients are managed by an admin',
     gateway: { status: 'gateway', revision: 'revision', gatewayRevision: 'gateway revision', refused: 'refused', key: 'ACQUIRE_CONFIG_KEY', set: 'set', notSet: 'not set' },
-    test: { result: 'result', version: 'version', error: 'error', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
+    test: { result: 'result', version: 'version', reason: 'reason', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
     tableLabel: 'download clients',
     columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'status', reason: 'reason', actions: 'actions' },
     actions: { enable: 'enable', disable: 'disable', test: 'test', edit: 'edit', remove: 'remove' },
@@ -271,7 +271,7 @@ export const words = {
     intro: 'within a protocol, a source with a lower priority is asked first.',
     asked: { name: 'asked first', usenet: 'usenet', torrent: 'torrent' },
     enabled: { usenet: 'usenet enabled', torrent: 'torrent enabled' },
-    test: { result: 'result', answers: 'answers', failed: 'failed', releases: 'releases', titles: 'titles', note: 'note', error: 'error' },
+    test: { result: 'result', answers: 'answers', failed: 'failed', releases: 'releases', titles: 'titles', note: 'note', reason: 'reason' },
     health: { until: 'until', failures: 'failures' },
     definition: { name: 'name', id: 'id', type: 'type', login: 'login', description: 'description', site: 'site' },
     tableLabel: 'search sources',
@@ -333,7 +333,7 @@ export const words = {
   requests: {
     title: 'requests',
     tableLabel: 'requests',
-    columns: { title: 'title', requested: 'requested', requestedBy: 'requested by', status: 'status', grabbed: 'grabbed', from: 'from', progress: 'progress', actions: 'actions' },
+    columns: { title: 'title', requested: 'requested', requestedBy: 'requested by', status: 'status', grab: 'grab', from: 'from', progress: 'progress', actions: 'actions' },
     /** Read for what the empty mark stands for. */
     noDate: 'no date',
     noName: 'no name',
@@ -360,7 +360,7 @@ export const words = {
   },
   downloads: {
     title: 'downloads',
-    columns: { title: 'title', client: 'client', state: 'status', progress: 'progress', speed: 'speed', left: 'left', finished: 'finished', actions: 'actions' },
+    columns: { title: 'title', client: 'client', state: 'status', progress: 'progress', speed: 'speed', left: 'time left', finished: 'finished', actions: 'actions' },
     noDate: 'no date',
     noSize: 'no size',
     noValue: 'no value',
@@ -372,9 +372,9 @@ export const words = {
     progress: { stalled: 'stalled' },
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },
     /** The names of the facts in a row's details, and of a request's under way. */
-    facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client status' },
+    facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'time left', seeders: 'seeders', health: 'health', clientState: 'client status' },
     /** The client's own numbers, over the list. */
-    clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused', error: 'error' },
+    clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused', reason: 'reason' },
   },
   library: {
     /** The view's name, in the navigation and as its heading. */
@@ -578,7 +578,7 @@ export const words = {
   search: {
     placeholder: 'title or release name',
     search: 'search',
-    columns: { release: 'release', protocol: 'protocol', source: 'source', size: 'size', seeds: 'seeds', score: 'score' },
+    columns: { release: 'release', protocol: 'protocol', source: 'source', size: 'size', seeders: 'seeders', score: 'score' },
     rejected: 'rejected',
     /** Read for what the empty mark stands for. */
     noSeeders: 'not a torrent',
@@ -589,7 +589,8 @@ export const words = {
   },
   missing: {
     groupMovies: 'movies',
-    columns: { grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
+    columns: { status: 'status', grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
+    tabsLabel: 'filter missing by status',
     /** What the toolbar counts on a tab: "12 missing". */
     heading: { missing: 'missing', way: 'on the way', attention: 'need attention' },
     /** Where a grab stands, one word. */
@@ -640,11 +641,12 @@ export const words = {
   subtitles: {
     groupMovies: 'movies',
     columns: { nextTry: 'next try', version: 'version' },
+    tabsLabel: 'filter subtitles by status',
     version: { ai: 'AI', traditional: 'Traditional' },
     noVersion: 'plain',
     header: {
       label: 'titles and downloads',
-      left: 'downloads left today',
+      left: 'left today',
       automatic: 'automatic today',
       renews: 'renews',
       languagesSet: 'languages set',

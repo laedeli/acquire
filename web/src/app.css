@@ -127,6 +127,25 @@ div.acq__no-picture {
   gap: var(--s-1);
 }
 
+/* A card's facts on one line: the values only, their names are for a screen reader. */
+.acq__card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
+  margin: 0;
+  color: var(--fg-dim);
+  font-family: var(--ff-mono);
+  font-size: 11px;
+}
+
+.acq__card-facts > div {
+  position: relative;
+}
+
+.acq__card-facts dd {
+  margin: 0;
+}
+
 .acq__card-title {
   font-size: 13px;
   overflow: hidden;

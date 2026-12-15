@@ -51,8 +51,8 @@ const count = (n: number): FactValue => ({ type: 'count', n })
 
 /**
  * The head's facts, in the order they are read. A series': status, kind, year, runs, monitored, requested by (an admin's
- * alone), holdings checked (a date, or "unknown"), episodes, held, missing, on the way, upcoming, failed, next air date.
- * A movie's: status, kind, year, monitored, requested by (an admin's alone), holdings checked; the rest count episodes
+ * alone), holdings asked (a date, or "unknown"), episodes, held, missing, on the way, upcoming, failed, next air date.
+ * A movie's: status, kind, year, monitored, requested by (an admin's alone), holdings asked; the rest count episodes
  * and seasons, which a movie has none of. One fact each, and a count of zero is a count.
  */
 export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {

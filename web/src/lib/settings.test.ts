@@ -49,7 +49,7 @@ describe('the subtitle source', () => {
     expect(subtitleSourceStatusOf(overview({ problem: 'HTTP 401' }))).toBe('notWorking')
     expect(subtitleSourceStatusOf(overview())).toBe('signedIn')
     expect(subtitleSourceStatusOf(overview({ budget: { ...overview().budget, account: undefined } }))).toBe('setUp')
-    expect(Object.values(subtitleSourceWords)).toEqual(['switched off', 'not set up', 'not working', 'signed in', 'set up'])
+    expect(Object.values(subtitleSourceWords)).toEqual(['disabled', 'not set up', 'not working', 'signed in', 'set up'])
   })
   test('says its name and status, then what each status needs: the account’s numbers, the settings missed, the problem', () => {
     expect(subtitleSourceFacts(overview()).map((f) => `${f.name}=${f.value}`)).toEqual([

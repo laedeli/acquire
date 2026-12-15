@@ -132,7 +132,7 @@ export function Search({
     { key: 'size', header: W.columns.size, align: 'right', render: (c) => bytes(c.size) },
     {
       key: 'seeders',
-      header: W.columns.seeds,
+      header: W.columns.seeders,
       align: 'right',
       render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : <Empty read={W.noSeeders} />),
     },

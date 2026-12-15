@@ -5,7 +5,7 @@
 // asked for, then the rest of the library, within the day's download limit.
 // So the view leads with the exceptions: what needs attention, what no source
 // has, what waits for a later day. One status per title and language, in
-// words — has subtitles, on its way, waiting, not found, needs attention —
+// words — has subtitles, on the way, waiting, not found, needs attention —
 // and the line under it says why or what happens next. The source, how a
 // subtitle fits the file and the file's name are a row's details: shown on a
 // row that needs attention, in the row's menu on the others.
@@ -450,7 +450,7 @@ export function Subtitles({
     if (!overview.enabled) {
       banners.push(
         <Banner key="off" state="information" details="subtitles.enabled is off" actions={settingsButton}>
-          Subtitles are switched off, so nothing new is searched for.
+          Subtitles are disabled, so nothing new is searched for.
         </Banner>,
       )
     } else if (!overview.configured) {
@@ -555,7 +555,7 @@ export function Subtitles({
         description={
           overview.enabled
             ? 'Settings shows what’s missing.'
-            : 'Subtitles are switched off, so nothing is searched for.'
+            : 'Subtitles are disabled, so nothing is searched for.'
         }
         headingLevel={3}
         actions={onNavigate ? <Button onClick={() => onNavigate('settings')}>open settings</Button> : undefined}
@@ -617,7 +617,7 @@ export function Subtitles({
           setTab(id as SubtitleStatus)
           setSelected(new Set())
         }}
-        tabsLabel="filter subtitles by state"
+        tabsLabel={W.tabsLabel}
         messages={banners.length ? banners : undefined}
         filterBar={
           listShown || filtersActive ? (

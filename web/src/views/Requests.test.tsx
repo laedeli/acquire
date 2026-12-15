@@ -36,7 +36,7 @@ describe('the requests table', () => {
   test('has one fact per column, in this order, and a column of actions and of who asked for an admin alone', () => {
     expect(requestColumns(a(true)).map((c) => c.id)).toEqual(['title', 'year', 'requested', 'requestedBy', 'status', 'grabbed', 'from', 'progress', 'actions'])
     expect(requestColumns(a(false)).map((c) => c.id)).toEqual(['title', 'year', 'requested', 'status', 'grabbed', 'from', 'progress'])
-    expect(headers(table([want()]))).toEqual(['title', 'year', 'requested', 'requested by', 'status', 'grabbed', 'from', 'progress', 'actions'])
+    expect(headers(table([want()]))).toEqual(['title', 'year', 'requested', 'requested by', 'status', 'grab', 'from', 'progress', 'actions'])
   })
   test('says who grabs it and from where in the words of the lists, and no sentence in a row', () => {
     const row = cells(table([want()]))[0]

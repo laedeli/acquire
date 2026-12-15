@@ -89,7 +89,7 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
     },
     {
       id: 'grabbed',
-      header: C.grabbed,
+      header: C.grab,
       importance: 'medium',
       sortable: false,
       cell: (w) => {

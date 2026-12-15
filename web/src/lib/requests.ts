@@ -32,7 +32,7 @@ const movieGrabbable = (w: Wanted) => w.status === 'waiting' || w.status === 'pe
 
 /**
  * Who grabs what the request waits for: on its own as the server says (autoGrab), else an admin. Nothing for a request
- * that is fulfilled, declined or awaiting approval, and nothing for a movie that is on its way already.
+ * that is fulfilled, declined or awaiting approval, and nothing for a movie that is on the way already.
  */
 export function grabbedOf(w: Wanted): keyof typeof grabbedWords | null {
   if (!open(w)) return null

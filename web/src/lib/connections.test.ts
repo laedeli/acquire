@@ -45,7 +45,7 @@ describe('a client’s state', () => {
   test('a test is a result, a version where there is one, and the error where it failed', () => {
     expect(clientTestFacts({ reachable: true, version: '4.6', error: '' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=reachable', 'version=4.6'])
     expect(clientTestFacts({ reachable: true, version: '', error: '' }).map((f) => f.name)).toEqual(['result'])
-    expect(clientTestFacts({ reachable: false, version: '', error: 'connection refused' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=unreachable', 'error=connection refused'])
+    expect(clientTestFacts({ reachable: false, version: '', error: 'connection refused' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=unreachable', 'reason=connection refused'])
     // an error string next to a reachable result is not shown: the client answered
     expect(clientTestFacts({ reachable: true, version: '4.6', error: 'stale warning' }).map((f) => f.name)).toEqual(['result', 'version'])
   })
@@ -87,7 +87,7 @@ describe('a source', () => {
   })
   test('a test is a result, the releases found, the first titles and the reason', () => {
     expect(sourceTestFacts({ ok: true, items: 12 }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=answers', 'releases=12'])
-    expect(sourceTestFacts({ ok: false, items: 0, error: 'HTTP 401' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=failed', 'releases=0'.replace('releases=0', 'error=HTTP 401')])
+    expect(sourceTestFacts({ ok: false, items: 0, error: 'HTTP 401' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=failed', 'releases=0'.replace('releases=0', 'reason=HTTP 401')])
     const d = sourceTestFacts({ ok: true, items: 0, message: 'login ok, 3 found', titles: ['A', 'B', 'C', 'D'] })
     expect(d.map((f) => `${f.name}=${f.value}`)).toEqual(['result=answers', 'titles=A, B, C', 'note=login ok, 3 found'])
     for (const f of [...d, ...sourceTestFacts({ ok: false, items: 0, capsError: 'x' })]) expect(f.value).not.toContain('·')

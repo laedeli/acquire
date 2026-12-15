@@ -230,7 +230,7 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
       const r = await api.testClient({ ...toInput(c, {}), id: c.id })
       setTests((t) => ({ ...t, [c.id]: clientTestFacts(r) }))
     } catch (e) {
-      setTests((t) => ({ ...t, [c.id]: [{ id: 'error', name: W.test.error, value: errText(e) }] }))
+      setTests((t) => ({ ...t, [c.id]: [{ id: 'reason', name: W.test.reason, value: errText(e) }] }))
     }
   }
 
@@ -445,7 +445,7 @@ function ClientDialog({
       setTestResult(clientTestFacts(r))
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setTestResult([{ id: 'error', name: W.test.error, value: errText(e) }])
+      setTestResult([{ id: 'reason', name: W.test.reason, value: errText(e) }])
     } finally {
       setTesting(false)
     }

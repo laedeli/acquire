@@ -17,7 +17,7 @@ import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type Ti
 import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { words } from '../lib/words'
-import { DateOrEmpty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
+import { CardFacts, DateOrEmpty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
 import { REQUEST_STATES } from './Requests'
 import { Tracked } from './Tracked'
 
@@ -402,7 +402,8 @@ export function Title({
               </dd>
             </>
           )}
-          {p.firstAirDate && (
+          {/* an untracked series says these two days in its head's facts; a tracked page's head has no such facts */}
+          {tracked && p.firstAirDate && (
             <>
               <dt>first aired</dt>
               <dd className="acq__mono">
@@ -410,7 +411,7 @@ export function Title({
               </dd>
             </>
           )}
-          {p.lastAirDate && (
+          {tracked && p.lastAirDate && (
             <>
               <dt>last aired</dt>
               <dd className="acq__mono">
@@ -534,7 +535,7 @@ function Related({
                   <NoPicture of={r.mediaType === 'movie' ? 'movie' : 'series'} className="acq-title__related-blank" />
                 )}
                 <span className="acq-title__related-name">{r.title}</span>
-                <Facts items={discoverFacts(r)} aria-label={`${words.discover.facts.label} ${r.title}`} />
+                <CardFacts items={discoverFacts(r)} label={`${words.discover.facts.label} ${r.title}`} />
               </a>
             </li>
           )
@@ -545,22 +546,23 @@ function Related({
 }
 
 /**
- * The facts under the title, a name and a value each: a movie's runtime; a series' first and last year it aired,
+ * The facts under the title, a name and a value each: a movie's runtime; a series' first and last day it aired,
  * seasons, episodes and the length of an episode; the genres, the rating and the status. A fact the page's data does
- * not give is left out.
+ * not give is left out. The days are said here and nowhere else on the page, in the console's date form.
  */
-export function pageFacts(p: TitlePage): { id: string; name: string; value: string }[] {
+export function pageFacts(p: TitlePage): { id: string; name: string; value: ReactNode }[] {
   const F = W.page
-  const out: { id: string; name: string; value: string }[] = []
-  const add = (id: keyof typeof F, value: string) => out.push({ id, name: F[id], value })
+  const out: { id: string; name: string; value: ReactNode }[] = []
+  const add = (id: keyof typeof F, value: ReactNode) => out.push({ id, name: F[id], value })
+  const day = (at: string) => <DateOrEmpty value={at} read={W.noDate} relative={false} />
   const status = (p.status || '').toLowerCase()
   if (p.mediaType === 'movie') {
     if (p.runtime) add('runtime', duration(p.runtime))
   } else {
-    const ended = status === 'ended' || status === 'canceled'
-    const last = Number((p.lastAirDate || '').slice(0, 4))
-    if (p.year) add('firstAired', String(p.year))
-    if (ended && last && last !== p.year) add('lastAired', String(last))
+    // the day where TMDB gives one; else the year, which is all the page's data has
+    if (p.firstAirDate) add('firstAired', day(p.firstAirDate))
+    else if (p.year) add('firstAired', String(p.year))
+    if (p.lastAirDate && p.lastAirDate !== p.firstAirDate) add('lastAired', day(p.lastAirDate))
     if (p.seasonCount) add('seasons', formatCount(p.seasonCount))
     if (p.episodeCount) add('episodes', formatCount(p.episodeCount))
     if (p.runtime) add('episodeLength', duration(p.runtime))
@@ -600,11 +602,14 @@ function holding(p: TitlePage): { tone: BadgeTone; text: string } {
   return { tone: 'neutral', text: a.held > 0 ? 'partly in the library' : 'none in the library' }
 }
 
-/** Of a season, or a series: how many episodes it has, and how many of them are held, on the way, missing, upcoming and failed. */
-export function partFacts(x: TitlePart): { id: string; name: string; value: string }[] {
+/**
+ * Of a season, or a series: how many episodes it has (unless the page says that elsewhere), and how many of them are
+ * held, on the way, missing, upcoming and failed.
+ */
+export function partFacts(x: TitlePart, withEpisodes = true): { id: string; name: string; value: string }[] {
   const F = W.facts
   return [
-    { id: 'episodes', name: F.episodes, value: formatCount(x.episodes) },
+    ...(withEpisodes ? [{ id: 'episodes', name: F.episodes, value: formatCount(x.episodes) }] : []),
     { id: 'held', name: F.held, value: formatCount(x.held) },
     { id: 'onTheWay', name: F.onTheWay, value: formatCount(x.onTheWay) },
     { id: 'missing', name: F.missing, value: formatCount(x.missing) },
@@ -649,15 +654,12 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
         <Badge tone={h.tone} dot>
           {h.text}
         </Badge>
-        {p.request && (
-          <>
-            <span className="acq__sub">request</span>
-            <RequestStatus status={p.request.status} />
-          </>
-        )}
       </div>
       {p.mediaType === 'series' && a.tracked && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
-      {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Facts items={partFacts(a)} columns={3} aria-label={W.sections.episodes} />}
+      {/* the episodes' count stands once on the page: in the head's facts */}
+      {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && (
+        <Facts items={partFacts(a, false)} columns={3} aria-label={W.sections.episodes} />
+      )}
       {lines.map((l) => (
         <div className="acq__sub" key={l}>
           {l}

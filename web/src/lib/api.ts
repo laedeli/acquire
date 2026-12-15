@@ -235,7 +235,7 @@ export interface PageSeason {
   acquire: TitlePart | null
 }
 
-/** Of a season, or a title: its targets, held (and playable), on their way, missing, whose last grab failed, not aired yet. */
+/** Of a season, or a title: its targets, held (and playable), on the way, missing, whose last grab failed, not aired yet. */
 export interface TitlePart {
   episodes: number
   held: number
@@ -1091,7 +1091,7 @@ export type Counts = {
   unknownTargets: number
 }
 
-/** has · on its way · waiting · not found · needs attention: one per title and language. */
+/** has · on the way · waiting · not found · needs attention: one per title and language. */
 export type SubtitleStatus = 'has' | 'way' | 'waiting' | 'notfound' | 'attention'
 
 export type SubtitleKey = { itemId: string; language: string }

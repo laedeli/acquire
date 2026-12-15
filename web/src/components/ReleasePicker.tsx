@@ -86,7 +86,7 @@ export function ReleasePicker({
     { key: 'size', header: 'size', align: 'right', render: (c) => bytes(c.size) },
     {
       key: 'seeders',
-      header: 'seeds',
+      header: 'seeders',
       align: 'right',
       render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : '—'),
     },

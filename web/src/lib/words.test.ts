@@ -24,7 +24,21 @@ describe('the words of the console', () => {
   })
 
   test('have no middle dot in any text', () => {
-    expect(EVERYTHING.filter((t) => t.text.includes('·')).map((t) => t.path.join('.'))).toEqual([])
+    expect(EVERYTHING.filter((t) => t.text.includes('·') || t.text.includes('•')).map((t) => t.path.join('.'))).toEqual([])
+  })
+
+  test('say each thing with one word: reason, disabled, seeders, status, time left, left today', () => {
+    for (const old of [/^error$/, /switched off/, /\bseeds\b/, /\bstate\b/, /on (its|their) way/, /holdings checked/]) {
+      expect(EVERYTHING.filter((t) => old.test(t.text)).map((t) => `${t.path.join('.')}: ${t.text}`), String(old)).toEqual([])
+    }
+    const w = all.words
+    expect(w.requests.columns.grab).toBe('grab')
+    expect(w.downloads.facts.left).toBe('time left')
+    expect(w.downloads.columns.left).toBe('time left')
+    expect(w.subtitles.header.left).toBe('left today')
+    expect(w.missing.columns.status).toBe('status')
+    expect(w.search.columns.seeders).toBe('seeders')
+    expect([w.clients.test.reason, w.sources.test.reason, w.downloads.clients.reason]).toEqual(['reason', 'reason', 'reason'])
   })
 
   test('have no label over 32 characters', () => {
@@ -77,12 +91,24 @@ describe('the console’s own source files', () => {
     expect(found).toEqual([])
   })
 
+  test('have no bullet joining facts: the password placeholder (eight bullets in a row) is the one exception', () => {
+    const PASSWORD_PLACEHOLDER = '••••••••'
+    const found = files.flatMap((f) =>
+      textsOf(f)
+        .split(PASSWORD_PLACEHOLDER)
+        .join('')
+        .split('\n')
+        .flatMap((l, i) => (l.includes('•') ? [`${f}:${i + 1}`] : [])),
+    )
+    expect(found).toEqual([])
+  })
+
   test('list a file that may keep a middle dot only while it does', () => {
     for (const f of Object.keys(MAY_KEEP_A_MIDDLE_DOT)) expect(lines(f, /·/).length, f).toBeGreaterThan(0)
   })
 
-  test('show no date as "3h ago" or "in 3h": a date is drawn through DateOrEmpty', () => {
-    const found = files.flatMap((f) => lines(f, /\b(ago|until)\(|\d+[mhd] ago|\bin \d+[mhd]\b/))
+  test('show no date as "3h ago", "in 3h" or "just now": a date is drawn through DateOrEmpty', () => {
+    const found = files.flatMap((f) => lines(f, /\b(ago|until)\(|\bago\b|\bjust now\b|\bin \d+[mhd]\b/))
     expect(found).toEqual([])
   })
 })

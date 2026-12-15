@@ -64,12 +64,12 @@ describe('who grabs a request, and from where', () => {
 })
 
 describe('why nothing is grabbed on its own', () => {
-  test('is one term of the list: switched off, dated in cinemas only, releases not numbered', () => {
+  test('is one term of the list: disabled, dated in cinemas only, releases not numbered', () => {
     expect(heldBackOf(want())).toBe('off')
     expect(heldBackOf(want({ progress: series({ handsOff: true }) }))).toBe('unnumbered')
     expect(heldBackOf(want({ status: 'pending', autoGrab: true, progress: movie({ state: 'wanted', releaseKind: 'theatrical' }) }))).toBe('cinema')
     expect(heldBackOf(want({ status: 'pending', autoGrab: false, progress: movie() }))).toBe('off')
-    expect(Object.values(heldBackWords)).toEqual(['switched off in settings', 'dated in cinemas only', 'releases not numbered'])
+    expect(Object.values(heldBackWords)).toEqual(['disabled in settings', 'dated in cinemas only', 'releases not numbered'])
   })
   test('is nothing where something is grabbed on its own', () => {
     expect(heldBackOf(want({ autoGrab: true }))).toBeNull()
@@ -94,7 +94,7 @@ describe('a row’s progress', () => {
 describe('the facts of a download’s numbers', () => {
   test('are one each: what is done, the size, the speed, what is left, the seeders or the health, the client’s state', () => {
     const f = telemetryFacts(job({ seeders: 14, nativeState: 'Downloading' }))
-    expect(f.map((x) => x.name)).toEqual(['done', 'size', 'speed', 'left', 'seeders', 'client status'])
+    expect(f.map((x) => x.name)).toEqual(['done', 'size', 'speed', 'time left', 'seeders', 'client status'])
     expect(f.find((x) => x.id === 'seeders')?.value).toBe('14')
     expect(telemetryFacts(job({ health: 980 })).map((x) => x.name)).toContain('health')
   })

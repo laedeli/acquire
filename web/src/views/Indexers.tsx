@@ -210,7 +210,7 @@ export function Indexers({
       setTests((t) => ({ ...t, [s.id]: sourceTestFacts(r) }))
       await load()
     } catch (e) {
-      setTests((t) => ({ ...t, [s.id]: [{ id: 'error', name: W.test.error, value: errText(e) }] }))
+      setTests((t) => ({ ...t, [s.id]: [{ id: 'reason', name: W.test.reason, value: errText(e) }] }))
     }
   }
 
@@ -504,7 +504,7 @@ function SourceDialog({
       setTestResult(sourceTestFacts(r))
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setTestResult([{ id: 'error', name: W.test.error, value: errText(e) }])
+      setTestResult([{ id: 'reason', name: W.test.reason, value: errText(e) }])
     } finally {
       setTesting(false)
     }
@@ -927,7 +927,7 @@ function DefinitionDialog({
       // The secrets not typed are the stored ones, at the stored link and definition.
       setTestResult(sourceTestFacts(await api.testDefinitionSource({ ...body(), id: source.id })))
     } catch (e) {
-      failed(e, (msg) => setTestResult([{ id: 'error', name: W.test.error, value: msg }]))
+      failed(e, (msg) => setTestResult([{ id: 'reason', name: W.test.reason, value: msg }]))
     } finally {
       setTesting(false)
     }

@@ -52,7 +52,7 @@ const FALLBACK_POLL_MS = 30_000
 const CONFIG_RETRY_MS = 5_000
 
 // The console's views, in the groups of its side navigation: work — what was
-// asked for, what is on its way and what is still owed —, find, and setup,
+// asked for, what is on the way and what is still owed —, find, and setup,
 // which only an admin gets. Each view has its own address, so a link, a row of
 // the portal's search or the back button leads straight to it: a hash route
 // inside the portal's route for the app (/portal/app/acquire#/downloads), which
