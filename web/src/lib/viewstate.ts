@@ -19,6 +19,10 @@ export type Kept = {
   top: number
   /** The address of the title's page that was opened: its row is brought into view. */
   opened: string
+  /** How far the opened title's row was below the top of the scrolled box: the place is kept by this row, not by `top` alone. */
+  offset?: number
+  /** Which of the rows that link to that title was opened (a title can have many rows: its episodes), counted from the first. */
+  which?: number
 }
 
 type Keeper = { view: string; root: () => HTMLElement | null; state: () => Record<string, unknown> }
@@ -40,19 +44,40 @@ export function useKeepView(view: string, root: RefObject<HTMLElement | null>, s
   useEffect(() => {
     const me: Keeper = { view, root: () => root.current, state: () => latest.current() }
     keeper = me
+    // the link pressed last: its handler runs after this one, and asks which row it was
+    const pressed = (e: Event) => {
+      pressedLink = e.target instanceof Element ? e.target.closest('a') : null
+    }
+    document.addEventListener('click', pressed, true)
     return () => {
+      document.removeEventListener('click', pressed, true)
       if (keeper === me) keeper = null
     }
   }, [view, root])
 }
+let pressedLink: Element | null = null
 
 /** Keep the place of the view on show in the current history entry: called as a title's page is opened from it. */
 export function keepView(opened: string) {
   const k = keeper
   const root = k?.root()
   if (!k || !root) return
-  const kept: Kept = { view: k.view, state: k.state(), shown: rowsShown(root), top: scrollBoxOf(root)?.scrollTop ?? 0, opened }
+  const box = scrollBoxOf(root)
+  const which = Math.max(0, linksTo(root, opened).findIndex((a) => a === pressedLink))
+  const link = openedLink(root, opened, which)
+  const offset = box && link ? Math.round(link.getBoundingClientRect().top - box.getBoundingClientRect().top) : undefined
+  const kept: Kept = { view: k.view, state: k.state(), shown: rowsShown(root), top: box?.scrollTop ?? 0, opened, offset, which }
   remember(KEY, kept)
+}
+
+/** The links of the rows that open the title's page. */
+const linksTo = (root: HTMLElement, opened: string) =>
+  opened ? [...root.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.endsWith(opened)) : []
+
+/** The link of the opened title's row. */
+const openedLink = (root: HTMLElement, opened: string, which = 0) => {
+  const all = linksTo(root, opened)
+  return all[which] ?? all[0]
 }
 
 const num = (v: unknown, or = 0) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : or)
@@ -69,6 +94,8 @@ export function keptOf(state: unknown, view: string): Kept | null {
     shown: num(o.shown),
     top: num(o.top),
     opened: typeof o.opened === 'string' ? o.opened : '',
+    offset: typeof o.offset === 'number' && Number.isFinite(o.offset) ? Math.round(o.offset) : undefined,
+    which: num(o.which),
   }
 }
 
@@ -83,13 +110,73 @@ export function restorePlace(root: HTMLElement, kept: Kept) {
   const box = scrollBoxOf(root)
   if (!box) return
   box.scrollTop = kept.top
-  const link = kept.opened ? [...root.querySelectorAll('a')].find((a) => a.getAttribute('href')?.endsWith(kept.opened)) : undefined
-  if (link) {
-    const at = link.getBoundingClientRect()
-    const within = box.getBoundingClientRect()
-    if (at.top < within.top || at.bottom > within.bottom) link.scrollIntoView({ block: 'center' })
+  const link = openedLink(root, kept.opened, kept.which)
+  if (!link) return
+  if (kept.offset !== undefined) {
+    anchorOn(root, kept)
+    return
   }
+  const at = link.getBoundingClientRect()
+  const within = box.getBoundingClientRect()
+  if (at.top < within.top || at.bottom > within.bottom) link.scrollIntoView({ block: 'center' })
 }
+
+/**
+ * Scroll so that the opened title's row is as far below the top of the box as when the list was left. The row, not the
+ * scroll top, is what is kept: a table lays its rows out again once it knows its width (on a narrow box its columns
+ * fold under the row), and the same scroll top is then another row.
+ */
+export function anchorOn(root: HTMLElement, kept: Kept) {
+  const box = scrollBoxOf(root)
+  const link = openedLink(root, kept.opened, kept.which)
+  if (!box || !link || kept.offset === undefined) return
+  const now = link.getBoundingClientRect().top - box.getBoundingClientRect().top
+  if (Math.abs(now - kept.offset) >= 1) box.scrollTop += now - kept.offset
+}
+
+/** How long the place is held on its row after coming back, at most, and the frames the table gets to lay itself out. */
+const HOLD_MS = 1500
+
+/**
+ * Hold the restored place while the table settles its layout, with the view hidden (its place in the page kept) until
+ * then, so the first thing painted is the final layout at the place: no wide layout flashing before the narrow one. The
+ * row stays anchored on every later change of the view's size until the admin scrolls, or `HOLD_MS` pass.
+ */
+export function holdPlace(root: HTMLElement, kept: Kept) {
+  const box = scrollBoxOf(root)
+  if (!box || typeof ResizeObserver === 'undefined') return
+  root.style.visibility = 'hidden'
+  let stopped = false
+  let shown = false
+  const reveal = () => {
+    if (shown) return
+    shown = true
+    root.style.visibility = ''
+  }
+  const watcher = new ResizeObserver(() => {
+    if (!stopped) anchorOn(root, kept)
+  })
+  const stop = () => {
+    stopped = true
+    watcher.disconnect()
+    for (const e of INPUT) box.removeEventListener(e, stop)
+    clearTimeout(timer)
+    reveal()
+  }
+  const timer = setTimeout(stop, HOLD_MS)
+  for (const e of INPUT) box.addEventListener(e, stop, { passive: true, once: true })
+  watcher.observe(root)
+  // the table's first layout, its width, and its second layout with the folded columns: three frames at most
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!stopped) anchorOn(root, kept)
+        reveal()
+      }),
+    ),
+  )
+}
+const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown']
 
 /**
  * Restore the place once, before the browser paints the view's rows (`ready`). Returns the row count to give the table
@@ -102,6 +189,7 @@ export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept 
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
     restorePlace(root.current, kept)
+    if (kept.offset !== undefined) holdPlace(root.current, kept)
     setSettled(true)
   }, [root, kept, ready])
   return settled || !kept ? page : initialRows(kept, page)

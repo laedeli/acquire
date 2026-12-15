@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
-import { initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
+import { anchorOn, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
 import { useRef } from 'react'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -69,7 +69,7 @@ describe('the place of a list, kept in its history entry', () => {
     scrollBoxOf(view)!.scrollTop = 4200
     keepView('#/library/r149')
     const kept = keptOf(window.history.state, 'demo')
-    expect(kept).toEqual({ view: 'demo', state: { tab: 'way', q: 'harbour' }, shown: 250, top: 4200, opened: '#/library/r149' })
+    expect(kept).toEqual({ view: 'demo', state: { tab: 'way', q: 'harbour' }, shown: 250, top: 4200, opened: '#/library/r149', offset: 0, which: 0 })
   })
 
   test('is read back by its view alone, and nothing else is believed', () => {
@@ -79,7 +79,9 @@ describe('the place of a list, kept in its history entry', () => {
     expect(keptOf(null, 'demo')).toBeNull()
     expect(keptOf('x', 'demo')).toBeNull()
     expect(keptOf({ acquireView: 'no' }, 'demo')).toBeNull()
-    expect(keptOf({ acquireView: { view: 'demo', state: [1], shown: -5, top: 'far', opened: 3 } }, 'demo')).toEqual({ view: 'demo', state: {}, shown: 0, top: 0, opened: '' })
+    expect(keptOf({ acquireView: { view: 'demo', state: [1], shown: -5, top: 'far', opened: 3 } }, 'demo')).toEqual({ view: 'demo', state: {}, shown: 0, top: 0, opened: '', which: 0 })
+    expect(keptOf({ acquireView: { view: 'demo', offset: -40.4, which: 2 } }, 'demo')).toMatchObject({ offset: -40, which: 2 })
+    expect(keptOf({ acquireView: { view: 'demo', offset: 'x' } }, 'demo')?.offset).toBeUndefined()
   })
 
   test('a list that opens again shows the rows it showed at once, with no press, and is scrolled where it was', async () => {
@@ -114,6 +116,38 @@ describe('the place of a list, kept in its history entry', () => {
     const view = await draw({ view: 'demo', state: {}, shown: 100, top: 0, opened: '' })
     await new Promise((r) => setTimeout(r, 30))
     expect(rowsShown(view)).toBe(100)
+  })
+
+  test('the row that was pressed is kept with its distance from the top, also among rows of one title', async () => {
+    const view = await draw(null)
+    const again = document.createElement('a')
+    again.href = '/app#/library/r3'
+    again.textContent = 'again'
+    view.append(again)
+    const box = scrollBoxOf(view)!
+    box.getBoundingClientRect = () => ({ top: 100, bottom: 900 }) as DOMRect
+    again.getBoundingClientRect = () => ({ top: 460, bottom: 480 }) as DOMRect
+    again.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    keepView('#/library/r3')
+    expect(keptOf(window.history.state, 'demo')).toMatchObject({ opened: '#/library/r3', which: 1, offset: 360 })
+  })
+
+  test('coming back, the pressed row is put at its distance whatever the rows above it measure now', async () => {
+    const view = await draw(null)
+    const box = scrollBoxOf(view)!
+    const link = view.querySelectorAll('a')[3] as HTMLAnchorElement
+    box.getBoundingClientRect = () => ({ top: 100, bottom: 900 }) as DOMRect
+    // the rows above are taller than when the list was left: the row sits 700 px lower than the kept distance says
+    link.getBoundingClientRect = () => ({ top: 100 + 300 + 700, bottom: 100 + 300 + 720 }) as DOMRect
+    box.scrollTop = 5000
+    anchorOn(view, { view: 'demo', state: {}, shown: 100, top: 5000, opened: '#/library/r3', offset: 300, which: 0 })
+    expect(box.scrollTop).toBe(5700)
+    // nothing to do where it is already there, and nothing kept, nothing done
+    link.getBoundingClientRect = () => ({ top: 400, bottom: 420 }) as DOMRect
+    anchorOn(view, { view: 'demo', state: {}, shown: 100, top: 5000, opened: '#/library/r3', offset: 300, which: 0 })
+    expect(box.scrollTop).toBe(5700)
+    anchorOn(view, { view: 'demo', state: {}, shown: 100, top: 5000, opened: '#/library/r3' })
+    expect(box.scrollTop).toBe(5700)
   })
 
   test('the opened title’s row is brought into view where the place does not show it', async () => {
