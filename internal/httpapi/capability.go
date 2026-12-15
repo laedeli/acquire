@@ -218,6 +218,7 @@ func capabilityDoc(cfg config.Config) capability {
 			{Name: "reconcile", Summary: "ask the catalog what the library holds of every tracked title", Method: "POST", Path: "/api/holdings/reconcile", Role: "admin"},
 			{Name: "series", Summary: "tracked series with acquisition progress", Method: "GET", Path: "/api/series"},
 			{Name: "titles", Summary: "every tracked title, movies and series: counts, seasons missing, next air date, status", Method: "GET", Path: "/api/titles"},
+			{Name: "title", Summary: "a tracked title's page: its facts, a series' seasons, its targets with their statuses and searches, and what discover has of it", Method: "GET", Path: "/api/titles/{id}"},
 			{Name: "calendar", Summary: "upcoming and recent episodes", Method: "GET", Path: "/api/calendar"},
 			{Name: "status", Summary: "counts and pipeline state", Method: "GET", Path: "/api/status"},
 			{Name: "subtitles", Summary: "subtitles in the configured languages: coverage, today's downloads, what needs attention", Method: "GET", Path: "/api/subtitles/overview"},

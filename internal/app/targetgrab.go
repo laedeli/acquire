@@ -435,23 +435,14 @@ func (s *Service) recordSearch(ctx context.Context, t store.Target, cands []Cand
 		// Nothing usable is also not proof of absence — a typed query to an
 		// indexer without id support returns zero with no error — so this
 		// backs off too and will be asked again later.
-		detail := "nothing found"
-		switch n := preAiredCount(cands); {
-		case n > 0 && n == len(cands):
-			detail = fmt.Sprintf("%d release(s), every one published before it aired — most likely fakes, skipped", n)
-		case n > 0:
-			detail = fmt.Sprintf("%d release(s): %d published before it aired — most likely fakes, skipped —, none other an automatic grab takes",
-				len(cands), n)
-		case len(cands) > 0:
-			detail = fmt.Sprintf("%d release(s), none an automatic grab takes", len(cands))
-		}
+		detail := searchNone(len(cands), preAiredCount(cands))
 		_ = s.st.RecordSearch(ctx, t.ID, store.SearchRecord{Outcome: store.SearchNone,
 			Detail: detail, Base: backoffBase, Max: backoffCeiling})
 		return nil
 	}
 	best := usable[0]
 	_ = s.st.RecordSearch(ctx, t.ID, store.SearchRecord{Outcome: store.SearchFound, Again: foundAgain,
-		Detail: clip(fmt.Sprintf("%d release(s); best %s via %s (score %d)", len(usable), best.Title, best.Indexer, best.Score), 300)})
+		Detail: clip(fmt.Sprintf(searchFoundFormat, len(usable), best.Title, best.Indexer, best.Score), 300)})
 	_ = s.st.RecordHistory(ctx, store.HistoryEntry{
 		Kind: "searched", Subject: t.ID, Title: best.Title,
 		Indexer: best.Indexer, Protocol: best.Protocol,

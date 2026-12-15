@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // SeriesRow is one series with its acquisition progress, for the Series view.
@@ -191,8 +193,10 @@ const upcomingSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmd
 // unreadSQL is the condition behind TitleRow.unread.
 const unreadSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmdb_gone_at IS NULL AND NOT (` + knownSQL + `) AND ` + airedSQL
 
-// titlesOverviewSQL is TitlesOverview's one query.
-const titlesOverviewSQL = `
+// titleRowsSQL is the one query of TitlesOverview and TitleRowByID: every
+// title the where clause keeps, with what acquire tracks of it.
+func titleRowsSQL(where string) string {
+	return `
 		SELECT t.id, t.kind, t.tmdb_id, COALESCE(t.tvdb_id,0), t.title, COALESCE(t.year,0),
 		       t.tmdb_status, t.status, t.monitored, ` + followedSQL + `,
 		       count(a.id),
@@ -210,39 +214,67 @@ const titlesOverviewSQL = `
 		                FILTER (WHERE a.season_number IS NOT NULL AND ` + missingSQL + ` AND a.state IN ('wanted','failed')), '{}')
 		  FROM titles t
 		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
+		 ` + where + `
 		 GROUP BY t.id
 		 ORDER BY t.sort_title, t.title`
+}
+
+// scanTitleRow reads a row of titleRowsSQL and tells its status.
+func scanTitleRow(rows pgx.Rows) (TitleRow, error) {
+	var r TitleRow
+	var tmdbStatus, status string
+	var seasons []int32
+	if err := rows.Scan(&r.TitleID, &r.Kind, &r.TMDBID, &r.TVDBID, &r.Title, &r.Year,
+		&tmdbStatus, &status, &r.Monitored, &r.Followed,
+		&r.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
+		&r.unread, &r.heldForApproval, &r.HoldingsAt, &r.NextAirAt, &seasons); err != nil {
+		return r, err
+	}
+	r.HoldingsKnown = r.HoldingsAt != nil
+	r.Runs = seriesRuns(r.Kind, tmdbStatus, status)
+	r.SeasonsMissing = make([]int, len(seasons))
+	for i, n := range seasons {
+		r.SeasonsMissing[i] = int(n)
+	}
+	r.Status = LibraryStatus(r)
+	return r, nil
+}
 
 // TitlesOverview lists every tracked title, movies and series, with what
 // acquire tracks of each, in ONE query, ordered by sort title: what the
 // library view shows. A query per title would be 2,500 of them.
 func (s *Store) TitlesOverview(ctx context.Context) ([]TitleRow, error) {
-	rows, err := s.pool.Query(ctx, titlesOverviewSQL)
+	rows, err := s.pool.Query(ctx, titleRowsSQL(""))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []TitleRow{}
 	for rows.Next() {
-		var r TitleRow
-		var tmdbStatus, status string
-		var seasons []int32
-		if err := rows.Scan(&r.TitleID, &r.Kind, &r.TMDBID, &r.TVDBID, &r.Title, &r.Year,
-			&tmdbStatus, &status, &r.Monitored, &r.Followed,
-			&r.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
-			&r.unread, &r.heldForApproval, &r.HoldingsAt, &r.NextAirAt, &seasons); err != nil {
+		r, err := scanTitleRow(rows)
+		if err != nil {
 			return nil, err
 		}
-		r.HoldingsKnown = r.HoldingsAt != nil
-		r.Runs = seriesRuns(r.Kind, tmdbStatus, status)
-		r.SeasonsMissing = make([]int, len(seasons))
-		for i, n := range seasons {
-			r.SeasonsMissing[i] = int(n)
-		}
-		r.Status = LibraryStatus(r)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// TitleRowByID is one tracked title as the library lists it: ErrNotFound for
+// one acquire does not track.
+func (s *Store) TitleRowByID(ctx context.Context, id string) (TitleRow, error) {
+	rows, err := s.pool.Query(ctx, titleRowsSQL("WHERE t.id = $1"), id)
+	if err != nil {
+		return TitleRow{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return TitleRow{}, err
+		}
+		return TitleRow{}, ErrNotFound
+	}
+	return scanTitleRow(rows)
 }
 
 // TitlePart is what acquire tracks of one season of a series, or of a movie

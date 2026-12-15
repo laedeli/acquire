@@ -267,6 +267,7 @@ func (s *Server) Handler() http.Handler {
 		// handler is reachable.
 		r.Get("/api/series", s.listSeries)
 		r.Get("/api/titles", s.listTitles)
+		r.Get("/api/titles/{id}", s.getTitle)
 		r.Get("/api/calendar", s.calendar)
 		r.Get("/api/missing", s.missing)
 		r.Get("/api/counts", s.counts)
@@ -1139,6 +1140,36 @@ func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"titles": out})
+}
+
+// titleFailed is what GET /api/titles/{id} answers when the title cannot be read.
+const titleFailed = "couldn't read the title"
+
+// getTitle is a tracked title's page, for anyone signed in: the title as the
+// library lists it, a series' seasons, its targets — an episode or a movie
+// each — with their statuses, last searches and downloads under way, the
+// request there is, and the page discover has of it (TMDB's details of it,
+// kept six hours; none for a title without a TMDB id, or while TMDB cannot be
+// read: pageState says which). Who asked for the request, and each target's
+// newest grabs, are an admin's to see. 404 for a title acquire does not track.
+//
+//	GET /api/titles/{id} -> {title, seasons, targets, request, page, pageState}
+func (s *Server) getTitle(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	by := s.requester(ctx)
+	mayRequest := by.Admin || hasRole(ctx, s.cfg.UserRole)
+	page, err := s.svc.TrackedTitleByID(ctx, chi.URLParam(r, "id"), by, mayRequest)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "no such title", http.StatusNotFound)
+	case err != nil:
+		// the database's own words can name its user and address: they go
+		// to the log, the client gets a fixed sentence
+		log.Printf("acquire: a tracked title's page: %v", err)
+		http.Error(w, titleFailed, http.StatusInternalServerError)
+	default:
+		writeJSON(w, http.StatusOK, page)
+	}
 }
 
 // calendar answers "what airs when" — a capability nothing in the stack has
