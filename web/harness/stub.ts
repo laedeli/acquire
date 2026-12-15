@@ -110,8 +110,8 @@ function downloads(): Download[] {
   const name = (title: string, at: string) => `${title.replace(/ /g, '.')}.${at}.1080p.WEB`
   return [
     job(3, name(MOVIES[0], '2019'), 'downloading', 62),
-    job(1, name(SERIES[0].title, 'S03E05'), 'downloading', 31, { titleId: 'series:1022' }),
-    job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88, { titleId: SERIES[8].titleId }),
+    job(1, name(SERIES[0].title, 'S03E05'), 'downloading', 31, { wantedId: 'tg_1', titleId: 'series:1022' }),
+    job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88, { wantedId: 'tg_2', titleId: SERIES[8].titleId }),
     job(4, name(SERIES[8].title, 'S01E03'), 'queued', 0),
     job(5, name(SERIES[10].title, 'S02E11'), 'queued', 0),
     job(6, name(SERIES[10].title, 'S02E10'), 'completed', 100),
@@ -267,8 +267,6 @@ export type StubOptions = {
   writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422'
   /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
   removes?: boolean
-  /** Hold every write until the page calls `window.__release()` (a send that stays under way). */
-  hold?: boolean
 }
 
 /**
@@ -371,7 +369,6 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       // every write the page made, for the harness's scripts to compare
       ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
       if (options.delay) await pause(options.delay)
-      if (options.hold) await new Promise<void>((r) => ((window as unknown as { __release?: () => void }).__release = r))
       if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
       if ((options.writes === 'confirm' || options.writes === 'confirmfail' || options.writes === 'confirm422') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
         return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {

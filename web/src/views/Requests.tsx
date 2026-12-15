@@ -134,8 +134,18 @@ export function requestActions(w: Wanted, a: Pick<Actions, 'autoGrab' | 'onAppro
   ]
 }
 
-/** The dialog before a request is removed: its title and its status. */
-export function RemoveRequestDialog({ w, onClose, onConfirm }: { w: Wanted; onClose: () => void; onConfirm: () => Promise<unknown> }) {
+/**
+ * Whether removing a request ends the following of its title, as far as the list proves it: the server ends it only
+ * for an approved request, with a title, when no other approved request follows that title. A row of the list whose
+ * approval is not known counts as one that follows.
+ */
+export function endsFollowing(w: Wanted, rows: Wanted[]): boolean {
+  if (!w.titleId || w.approval !== 'approved') return false
+  return !rows.some((o) => o.id !== w.id && o.titleId === w.titleId && o.approval !== 'awaiting' && o.approval !== 'declined')
+}
+
+/** The dialog before a request is removed: its title and its status, and the end of the following where the list proves it. */
+export function RemoveRequestDialog({ w, rows, onClose, onConfirm }: { w: Wanted; rows: Wanted[]; onClose: () => void; onConfirm: () => Promise<unknown> }) {
   const D = words.dialog
   return (
     <ActionDialog
@@ -143,8 +153,8 @@ export function RemoveRequestDialog({ w, onClose, onConfirm }: { w: Wanted; onCl
       facts={[
         { id: 'title', name: D.names.title, value: w.title },
         { id: 'status', name: D.names.status, value: requestStatusWords[requestStatusOf(w.status)] },
-        // the last request of a title that is followed ends the following: said where the request has a title
-        ...(w.titleId ? [{ id: 'following', name: D.names.following, value: D.removeRequest.ends }] : []),
+        // the last approved request of a title ends its following: said only where the list proves it
+        ...(endsFollowing(w, rows) ? [{ id: 'following', name: D.names.following, value: D.removeRequest.ends }] : []),
       ]}
       verb={D.removeRequest.verb}
       danger
@@ -274,6 +284,7 @@ export function Requests({
       {asking?.kind === 'remove' && (
         <RemoveRequestDialog
           w={asking.w}
+          rows={rows}
           onClose={() => setAsking(null)}
           onConfirm={() => run(asking.w.id, () => api.remove(asking.w.id))}
         />

@@ -32,7 +32,17 @@ export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
 export const downloadStateOf = (state: string): keyof typeof downloadStateWords =>
   state in downloadStateWords && state !== 'unknown' ? (state as keyof typeof downloadStateWords) : 'unknown'
 
-const keyOf = (d: Download) => d.adapter + ':' + d.clientJobId
+/**
+ * Whether removing a download makes its targets wanted again and blocks its release, as far as the row proves it: the
+ * server does both only for a target grab's download (its id starts with "tg_", and the list names the grab's title)
+ * while the grab is pending, grabbed or downloaded. The row has no grab state; a download still queued or running is
+ * one whose grab is in flight. A download with no grab, or a request's own, gets neither.
+ */
+export function removeFreesTargets(d: Download): boolean {
+  return d.wantedId.startsWith('tg_') && !!d.titleId && (d.state === 'queued' || d.state === 'downloading')
+}
+
+const keyOf =(d: Download) => d.adapter + ':' + d.clientJobId
 
 /** What a download's row says beyond its columns: the reason of a failure, then the facts of its numbers. */
 export function downloadFacts(d: Download): Fact[] {
@@ -164,9 +174,13 @@ export function Downloads({
           title={D.cancelDownload.title}
           facts={[
             { id: 'download', name: D.names.download, value: cancelling.title || cancelling.clientJobId },
-            // what the server does besides: the request is wanted again, and the release is not taken for it again
-            { id: 'request', name: D.names.request, value: D.cancelDownload.request },
-            { id: 'release', name: D.names.release, value: D.cancelDownload.release },
+            // what the server does besides, said only where the row proves it: the request is wanted again, and the release is not taken for it again
+            ...(removeFreesTargets(cancelling)
+              ? [
+                  { id: 'request', name: D.names.request, value: D.cancelDownload.request },
+                  { id: 'release', name: D.names.release, value: D.cancelDownload.release },
+                ]
+              : []),
           ]}
           verb={D.cancelDownload.verb}
           danger

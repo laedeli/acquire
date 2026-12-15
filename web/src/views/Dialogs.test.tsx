@@ -6,7 +6,7 @@
 import { act, useEffect, useState, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { makeApi } from '../lib/api'
+import { makeApi, type Download, type Wanted } from '../lib/api'
 import { words } from '../lib/words'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
 import { Clients } from './Clients'
@@ -99,8 +99,8 @@ const CASES: Case[] = [
   {
     name: 'removing a request',
     title: D.removeRequest.title,
-    // an awaiting request has a title it follows, so the last request's end of the following is said
-    shown: 'title The Copper Lantern status awaiting following ends',
+    // an awaiting request follows nothing yet, so no end of a following is said
+    shown: 'title The Copper Lantern status awaiting cancel',
     verb: D.removeRequest.verb,
     request: 'DELETE wanted/request-1',
     show: async (o) => {
@@ -112,7 +112,8 @@ const CASES: Case[] = [
   {
     name: 'cancelling a download',
     title: D.cancelDownload.title,
-    shown: `download Lunar.Circuit.2019.1080p.WEB request ${D.cancelDownload.request} release ${D.cancelDownload.release}`,
+    // a request's own download is no target grab's: the dialog shows the download alone
+    shown: 'download Lunar.Circuit.2019.1080p.WEB cancel',
     verb: D.cancelDownload.verb,
     request: 'POST downloads/client-1/job-3/cancel',
     show: async (o) => {
@@ -494,6 +495,91 @@ describe('the focus after a confirm that removes the row', () => {
     expect(rowsOf(downloads).length).toBe(had - 1)
     expect(where()?.isRow).toBe(true)
     expect(tableOf(downloads)?.contains(document.activeElement)).toBe(true)
+  })
+})
+
+describe('the facts of the remove-download dialog are the ones the row proves', () => {
+  const shownFor = async (change: (rows: Download[]) => Download[], jobId: string) => {
+    const a = api()
+    const rows = change(await a.downloads())
+    const row = rows.find((d) => d.clientJobId === jobId)!
+    await mount(<Downloads api={a} rows={rows} clients={[]} admin refresh={() => undefined} />)
+    await choose(row.title, words.downloads.actions.cancel)
+    return { shown: text(dialog()), title: row.title }
+  }
+  const same = (d: Download[]) => d
+  const edit = (jobId: string, more: Partial<Download>) => (rows: Download[]) => rows.map((d) => (d.clientJobId === jobId ? { ...d, ...more } : d))
+
+  test('a target grab’s download that runs: the request is wanted again and the release blocked', async () => {
+    const { shown, title } = await shownFor(same, 'job-1')
+    expect(shown).toContain(`download ${title} request ${D.cancelDownload.request} release ${D.cancelDownload.release}`)
+  })
+
+  test('a download with no request names neither', async () => {
+    const { shown, title } = await shownFor(edit('job-3', { wantedId: '' }), 'job-3')
+    expect(shown).toContain(`download ${title} cancel`)
+    expect(shown).not.toContain(D.names.request)
+    expect(shown).not.toContain(D.names.release)
+  })
+
+  test('a manual magnet grab, bound to the request’s own id, names neither', async () => {
+    const { shown, title } = await shownFor(edit('job-3', { wantedId: 'request-4' }), 'job-3')
+    expect(shown).toContain(`download ${title} cancel`)
+    expect(shown).not.toContain(D.names.request)
+    expect(shown).not.toContain(D.names.release)
+  })
+
+  test('a target grab’s download that is no longer queued or running names neither', async () => {
+    const { shown, title } = await shownFor(edit('job-1', { state: 'completed' }), 'job-1')
+    expect(shown).toContain(`download ${title} cancel`)
+    expect(shown).not.toContain(D.names.request)
+  })
+
+  test('an id with the prefix but no grab’s title in the row names neither', async () => {
+    const { shown } = await shownFor(edit('job-1', { titleId: undefined }), 'job-1')
+    expect(shown).not.toContain(D.names.request)
+  })
+})
+
+describe('the following of the remove-request dialog is said only where the list proves it', () => {
+  const shownFor = async (change: (rows: Wanted[]) => Wanted[]) => {
+    const a = api()
+    const rows = change(await a.wanted())
+    await mount(<Requests api={a} rows={rows} downloads={[]} admin autoGrab refresh={() => undefined} />)
+    await choose('The Copper Lantern', 'remove')
+    return text(dialog())
+  }
+  const lantern = (rows: Wanted[]) => rows.find((w) => w.title === 'The Copper Lantern')!
+
+  test('an approved request that is the only approved one of its title: the following ends', async () => {
+    const shown = await shownFor((rows) => rows.map((w) => (w === lantern(rows) ? { ...w, approval: 'approved' as const } : w)))
+    expect(shown).toContain(`following ${D.removeRequest.ends}`)
+  })
+
+  test('another approved request of the same title: nothing is said', async () => {
+    const shown = await shownFor((rows) => {
+      const w = lantern(rows)
+      return [...rows.map((r) => (r === w ? { ...r, approval: 'approved' as const } : r)), { ...w, id: 'request-other', approval: 'approved' as const }]
+    })
+    expect(shown).not.toContain(D.names.following)
+  })
+
+  test('another request of the title that is awaiting or declined does not hold it: the following ends', async () => {
+    const shown = await shownFor((rows) => {
+      const w = lantern(rows)
+      return [...rows.map((r) => (r === w ? { ...r, approval: 'approved' as const } : r)), { ...w, id: 'request-other', approval: 'declined' as const }]
+    })
+    expect(shown).toContain(`following ${D.removeRequest.ends}`)
+  })
+
+  test('a request not approved follows nothing: nothing is said', async () => {
+    const shown = await shownFor((rows) => rows)
+    expect(shown).not.toContain(D.names.following)
+  })
+
+  test('a request with no title: nothing is said', async () => {
+    const shown = await shownFor((rows) => rows.map((w) => (w === lantern(rows) ? { ...w, approval: 'approved' as const, titleId: undefined } : w)))
+    expect(shown).not.toContain(D.names.following)
   })
 })
 
