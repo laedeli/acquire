@@ -347,7 +347,7 @@ export function Title({
               </h3>
               <ul className="acq-title__seasons">
                 {p.seasons!.map((s) => (
-                  <Season key={s.number} s={s} tracked={p.acquire.tracked} title={p.title} />
+                  <Season key={s.number} s={s} tracked={p.acquire.tracked} />
                 ))}
               </ul>
             </section>
@@ -656,7 +656,7 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /** One season: TMDB's poster, name and episodes, and what acquire holds of it. */
-function Season({ s, tracked, title }: { s: PageSeason; tracked: boolean; title: string }) {
+function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
   // TMDB names most seasons "Season 3"; a name of its own is shown beside the number.
   const named = s.name && !/^season \d+$/i.test(s.name) && !s.special ? s.name : ''
   const x = s.acquire
@@ -672,7 +672,7 @@ function Season({ s, tracked, title }: { s: PageSeason; tracked: boolean; title:
   else if (x)
     state = (
       <>
-        <Progress name={`${title} ${s.special ? 'specials' : `season ${s.number}`}`} value={x.episodes ? (x.held / x.episodes) * 100 : 0} />
+        <Progress name={`${W.seasons.columns.season} ${s.number}`} value={x.episodes ? (x.held / x.episodes) * 100 : 0} />
         <div className="acq__sub">{partWords(x)}</div>
       </>
     )

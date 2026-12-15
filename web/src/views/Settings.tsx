@@ -52,6 +52,16 @@ function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: Rea
   )
 }
 
+/** A section whose first read failed: its heading stays, the failed state stands under it. */
+function SectionFailed({ title, docs, failure, onRetry }: { title: ReactNode; docs: string; failure: Failure; onRetry: () => void }) {
+  return (
+    <div className="acq__settings">
+      <SectionHead title={title} docs={docs} saving={false} saved={false} />
+      <LoadFailed failure={failure} onRetry={onRetry} />
+    </div>
+  )
+}
+
 /** A switch's two states, as the setting's value: "on" and "off", or the two values where they are not that. */
 const onOff = (on: boolean, values: readonly [string, string] = [W.on, W.off]) => (on ? values[0] : values[1])
 
@@ -95,7 +105,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
   }, [api])
   useEffect(load, [load])
 
-  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (error && !draft) return <SectionFailed title={W.searchAndGrab.title} docs={W.searchAndGrab.docs} failure={error} onRetry={load} />
   if (!draft) return <Loading />
 
   function done() {
@@ -280,7 +290,7 @@ function Requests({ api }: { api: Api }) {
   }, [api])
   useEffect(load, [load])
 
-  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (error && !draft) return <SectionFailed title={W.requests.title} docs={W.requests.docs} failure={error} onRetry={load} />
   if (!draft) return <Loading />
 
   async function save() {
@@ -491,7 +501,7 @@ function Subtitles({ api }: { api: Api }) {
   }, [api])
   useEffect(load, [load])
 
-  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (error && !draft) return <SectionFailed title={W.subtitles.title} docs={W.subtitles.docs} failure={error} onRetry={load} />
   if (!draft) return <Loading />
 
   async function save() {
@@ -559,7 +569,7 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   }, [api])
   useEffect(load, [load])
 
-  if (error && !read) return <LoadFailed failure={error} onRetry={load} />
+  if (error && !read) return <SectionFailed title={W.profile.profiles} docs={W.profile.docs} failure={error} onRetry={load} />
   if (!read) return <Loading />
   if (!draft) return <NothingYet title={W.profile.none} />
 

@@ -276,16 +276,7 @@ export function Indexers({
         hasRowDetails={() => true}
         dense
         className="acq-list acq-list--tight"
-        empty={
-          <NothingYet
-            title={W.empty}
-            action={
-              <Button leading={<Plus size={14} />} onClick={() => setEditing('new')}>
-                {W.add}
-              </Button>
-            }
-          />
-        }
+        empty={<NothingYet title={W.empty} />}
       />
       {removing && (
         <ActionDialog

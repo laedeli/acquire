@@ -80,6 +80,17 @@ const api = (o: StubOptions = {}) => {
   stubFetch('/stub/', o)
   return makeApi('/stub/', stubToken(true), () => undefined)
 }
+/** Counts the reads of each path after this call: `asked('wanted')` is how many GETs of it went out since. */
+function counting() {
+  const seen: string[] = []
+  const inner = window.fetch.bind(window)
+  window.fetch = (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://x/')
+    if ((init?.method ?? 'GET') === 'GET') seen.push(url.pathname.replace(/^\/stub\/api\//, ''))
+    return inner(input, init)
+  }
+  return (path: string) => seen.filter((p) => p === path).length
+}
 const busyTable = () => host!.querySelector('.nc-dt--loading, [aria-busy="true"]')
 const rowCount = () => host!.querySelectorAll('tr[data-kind="row"]').length
 
@@ -202,13 +213,24 @@ describe('clients', () => {
     await mount(<Clients api={api({ fail: ['download-clients'] })} admin />)
     expectLoadFailed()
   })
-  test('empty: no clients, and the step that adds the first one as its button', async () => {
+  test('try again reads the clients once more, one request', async () => {
+    stubFetch('/stub/', { fail: ['download-clients'] })
+    const asked = counting()
+    const a = makeApi('/stub/', stubToken(true), () => undefined)
+    await mount(<Clients api={a} admin />)
+    const before = asked('download-clients')
+    expect(before).toBeGreaterThan(0)
+    await click(button(S.tryAgain))
+    await wait(100)
+    expect(asked('download-clients')).toBe(before + 1)
+  })
+  test('empty: no clients, and the page head’s one button adds the first one', async () => {
     await mount(<Clients api={api({ empty: ['download-clients'] })} admin />)
     expect(host!.querySelector('.nc-empty, [class*="empty"]')).not.toBeNull()
     expect(shown()).toContain(words.clients.empty)
     const adds = [...host!.querySelectorAll('button')].filter((b) => text(b) === words.clients.add)
-    expect(adds.length).toBe(2)
-    await click(adds[1])
+    expect(adds.length).toBe(1)
+    await click(adds[0])
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
   })
   test('data: the rows', async () => {
@@ -236,10 +258,10 @@ describe('search sources', () => {
     await mountIt({ fail: ['indexers'] })
     expectLoadFailed()
   })
-  test('empty: no search sources, and the step that adds the first one', async () => {
+  test('empty: no search sources, and the page head’s one add button', async () => {
     await mountIt({ empty: ['indexers'] })
     expect(shown()).toContain(words.sources.empty)
-    expect([...host!.querySelectorAll('button')].filter((b) => text(b) === words.sources.add).length).toBe(2)
+    expect([...host!.querySelectorAll('button')].filter((b) => text(b) === words.sources.add).length).toBe(1)
   })
   test('data: the rows', async () => {
     await mountIt({})
@@ -265,6 +287,13 @@ describe('settings', () => {
     expect(heading()).toBe(SERVER)
     expect(button(S.tryAgain)).not.toBeNull()
     expect(shown()).toContain('upstream connect error')
+  })
+  test('a section that failed keeps its heading, with the failed state under it', async () => {
+    await mount(<Settings api={api({ fail: ['settings/search'] })} admin />)
+    const failed = [...host!.querySelectorAll('.acq__settings')].find((s) => s.querySelector('.nc-illu'))!
+    expect(text(failed.querySelector('.acq__settings-head'))).toContain(words.settings.searchAndGrab.title)
+    expect(failed.querySelector('.acq__settings-head + .nc-illu, .acq__settings-head ~ .nc-illu')).not.toBeNull()
+    expect(text(failed.querySelector('.nc-illu__title'))).toBe(SERVER)
   })
   test('data: the sections', async () => {
     await mount(<Settings api={api()} admin />)
@@ -389,6 +418,31 @@ describe('the console reads the requests and the downloads for their views', () 
     host!.remove()
     await at('requests', {})
     expect(rowCount()).toBeGreaterThan(3)
+  })
+  test('a refresh that fails after a good read keeps the list on screen and shows the banner; try again is one read', async () => {
+    stubFetch('/stub/', { fail: ['wanted'], failFrom: 3 })
+    const asked = counting()
+    window.location.hash = '#/requests'
+    await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
+    await wait(300)
+    const shownRows = rowCount()
+    expect(shownRows).toBeGreaterThan(3)
+    // the mount reads the requests twice (the console's lists and the setup checklist's count): the third read is the first to fail
+    expect(asked('wanted')).toBe(2)
+    const failure = () => [...host!.querySelectorAll('.nc-strip')].find((b) => text(b).includes(SERVER))
+    expect(failure()).toBeUndefined()
+    // an action that went through reads the lists again: that read fails
+    await click(host!.querySelector<HTMLElement>('button[aria-label="actions The Copper Lantern"]'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === words.requests.actions.approve) ?? null)
+    await wait(300)
+    expect(rowCount()).toBe(shownRows)
+    expect(failure()).toBeDefined()
+    const before = asked('wanted')
+    await click(button(S.tryAgain))
+    await wait(150)
+    expect(asked('wanted')).toBe(before + 1)
+    expect(rowCount()).toBe(shownRows)
+    expect(failure()).toBeDefined()
   })
   test('downloads: loading, failed load, empty, data', async () => {
     await at('downloads', { hold: ['downloads'] })
