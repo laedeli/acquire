@@ -1479,6 +1479,15 @@ authenticated. Clients read it with **fetch-streaming** rather than
 | `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped}` |
 | `POST` | `/api/holdings/reconcile` | **admin** | ask the catalog now what the library holds; `202` |
 
+The big list reads (`GET /api/wanted`, `/api/series`, `/api/titles`,
+`/api/missing`, `/api/calendar`, `/api/history`) are sent gzip-compressed to a
+client that sends `Accept-Encoding: gzip`, and carry a weak `ETag` over the
+body, `Cache-Control: private, no-cache` and `Vary: Authorization,
+Accept-Encoding`. A read whose `If-None-Match` names the tag answers `304` with
+no body. The query still runs on every read; what is saved is the bytes on the
+wire. Nothing else is compressed: not the event stream, not the settings and
+configuration reads (they can hold keys), not the small reads.
+
 ### Configuration API
 
 Search sources, download clients and the search and grab policy are acquire's

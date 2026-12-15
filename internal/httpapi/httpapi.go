@@ -273,7 +273,11 @@ func (s *Server) Handler() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.ver.middleware)
 		r.Get("/api/events", s.br.Handler)
-		r.Get("/api/wanted", s.listWanted)
+		// The big list reads the console polls are compressed and answer
+		// "not changed" (listread.go): requests, series, titles, missing,
+		// calendar, history. Nothing else is: not the event stream, not the
+		// settings and configuration (they can hold keys), not the small reads.
+		r.With(listRead).Get("/api/wanted", s.listWanted)
 		r.Post("/api/wanted", s.createWanted)                    // user role
 		r.Delete("/api/wanted/{id}", s.deleteWanted)             // admin
 		r.Post("/api/wanted/{id}/grab", s.grabWanted)            // admin (manual magnet)
@@ -303,13 +307,13 @@ func (s *Server) Handler() http.Handler {
 		// unused methods compile, so nothing caught it until the console got a
 		// 301 to the SPA instead of JSON. A test now asserts every exported
 		// handler is reachable.
-		r.Get("/api/series", s.listSeries)
-		r.Get("/api/titles", s.listTitles)
+		r.With(listRead).Get("/api/series", s.listSeries)
+		r.With(listRead).Get("/api/titles", s.listTitles)
 		r.Get("/api/titles/{id}", s.getTitle)
-		r.Get("/api/calendar", s.calendar)
-		r.Get("/api/missing", s.missing)
+		r.With(listRead).Get("/api/calendar", s.calendar)
+		r.With(listRead).Get("/api/missing", s.missing)
 		r.Get("/api/counts", s.counts)
-		r.Get("/api/history", s.history)
+		r.With(listRead).Get("/api/history", s.history)
 		r.Get("/api/targets/{id}/search", s.searchTarget) // admin — TYPED search
 		// Grabs bound to targets (targetsapi.go): a search and grab queued per
 		// target or for a selection, a pick among a target's results — or one
