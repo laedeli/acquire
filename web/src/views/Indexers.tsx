@@ -80,7 +80,7 @@ function healthLine(s: Source): string {
 export function secretsOf(s: Source): string {
   const secret = s.definition?.settings.filter((f) => f.secret) ?? []
   if (!secret.length) return ''
-  return `${secret.filter((f) => f.set).length} of ${secret.length} stored`
+  return W.form.secrets.replace('{n}', String(secret.filter((f) => f.set).length)).replace('{total}', String(secret.length))
 }
 
 /** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 684 px to show every column, 591 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (4.5rem on a narrow table) and breaks where its cell ends past that. */
@@ -250,7 +250,7 @@ export function Indexers({
         />
         <div className="acq__actions">
           <Button variant="ghost" leading={<FileCode size={14} />} onClick={() => setAdding(true)}>
-            add from a site definition
+            {W.form.addDefinition}
           </Button>
           <Button variant="primary" leading={<Plus size={14} />} onClick={() => setEditing('new')}>
             {W.add}
@@ -323,7 +323,7 @@ export function Indexers({
           onClose={() => setAdding(false)}
           onAdded={(created) => {
             setAdding(false)
-            void changed(`${created.name} added from its site definition — fill in its settings and test it.`)
+            void changed(W.form.added.replace('{name}', created.name))
             setAdded(created.id)
             setEditing(created)
           }}
@@ -395,7 +395,7 @@ function CategoryField({
     <Field
       label={label}
       error={error}
-      hint={options.length ? 'from the source’s caps; empty searches every category' : 'category ids, comma separated; test to list the source’s own'}
+      hint={options.length ? W.form.categoriesFromCaps : W.form.categoriesFree}
     >
       <div className="acq__form">
         <Input value={text} onChange={(e) => onText(e.currentTarget.value)} />
@@ -478,13 +478,13 @@ function SourceDialog({
       setClearKey(false)
       onSaved(
         res.capsError
-          ? `${res.name} saved, but its caps could not be read: ${res.capsError}`
-          : `${res.name} saved.`,
+          ? W.form.savedNoCaps.replace('{name}', res.name).replace('{error}', res.capsError)
+          : W.form.saved.replace('{name}', res.name),
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
         setFields(e.fields)
-        setError('check the highlighted fields.')
+        setError(words.form.checkFields)
       } else {
         setError(errText(e))
       }
@@ -517,18 +517,18 @@ function SourceDialog({
       open
       onClose={onClose}
       width={680}
-      title={creating ? 'add search source' : `edit ${source!.name}`}
+      title={creating ? W.form.addTitle : W.form.editTitle.replace('{name}', source!.name)}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
-            test
+            {W.actions.test}
           </Button>
           <Button variant="ghost" onClick={onClose}>
-            cancel
+            {D.cancel}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void save()}>
-            save
+            {words.settings.save}
           </Button>
         </div>
       }
@@ -536,41 +536,41 @@ function SourceDialog({
       <div className="acq__form">
         {error && <Text variant="muted">{error}</Text>}
         <div className="acq__settings-row">
-          <Field label="name" error={fields.name}>
+          <Field label={W.definition.name} error={fields.name}>
             <Input value={name} onChange={(e) => setName(e.currentTarget.value)} />
           </Field>
-          <Field label="protocol" error={fields.protocol}>
+          <Field label={W.columns.protocol} error={fields.protocol}>
             <Select
               value={protocol}
               onChange={(e) => setProtocol(e.currentTarget.value)}
               options={[
-                { label: 'usenet (newznab)', value: 'usenet' },
-                { label: 'torrent (torznab)', value: 'torrent' },
+                { label: W.form.protocolUsenet, value: 'usenet' },
+                { label: W.form.protocolTorrent, value: 'torrent' },
               ]}
             />
           </Field>
         </div>
 
         <div className="acq__settings-row">
-          <Field label="address" error={fields.baseUrl} hint="the source’s base address, without the API path or key">
-            <Input value={baseUrl} placeholder="https://" onChange={(e) => setBaseUrl(e.currentTarget.value)} />
+          <Field label={W.facts.address} error={fields.baseUrl} hint={W.form.addressHint}>
+            <Input value={baseUrl} placeholder={W.form.addressPlaceholder} onChange={(e) => setBaseUrl(e.currentTarget.value)} />
           </Field>
-          <Field label="api path" error={fields.apiPath} hint="/api for most sources">
+          <Field label={W.form.apiPath} error={fields.apiPath} hint={W.form.apiPathHint}>
             <Input value={apiPath} onChange={(e) => setApiPath(e.currentTarget.value)} />
           </Field>
         </div>
 
         <Field
-          label="api key"
+          label={W.form.apiKey}
           error={fields.apiKey}
-          hint={stored ? 'a key is stored — type to replace it' : 'stored encrypted; never shown again; empty for a public source'}
+          hint={stored ? W.form.keyStored : W.form.keyNew}
         >
           <Input
             type="password"
             autoComplete="new-password"
             value={apiKey}
             placeholder={stored ? '••••••••' : ''}
-            trailing={stored && !apiKey && !clearKey ? <Badge tone="green">stored</Badge> : undefined}
+            trailing={stored && !apiKey && !clearKey ? <Badge tone="green">{W.columns.stored}</Badge> : undefined}
             onChange={(e) => {
               setApiKey(e.currentTarget.value)
               if (e.currentTarget.value) setClearKey(false)
@@ -578,7 +578,7 @@ function SourceDialog({
           />
         </Field>
         {stored && !apiKey && (
-          <Checkbox checked={clearKey} onChange={(e) => setClearKey(e.currentTarget.checked)} label="remove the stored key" />
+          <Checkbox checked={clearKey} onChange={(e) => setClearKey(e.currentTarget.checked)} label={W.form.removeKey} />
         )}
 
         {caps && (
@@ -590,21 +590,21 @@ function SourceDialog({
             ]}
           />
         )}
-        <CategoryField label="movie categories" text={movie} onText={setMovie} options={movieOptions} error={fields.categories} />
-        <CategoryField label="tv categories" text={tv} onText={setTv} options={tvOptions} />
+        <CategoryField label={W.form.movieCategories}text={movie} onText={setMovie} options={movieOptions} error={fields.categories} />
+        <CategoryField label={W.form.tvCategories}text={tv} onText={setTv} options={tvOptions} />
 
         <div className="acq__settings-row">
-          <Field label="priority" error={fields.priority} hint="lower is asked first">
+          <Field label={W.columns.priority} error={fields.priority} hint={W.hints.priority}>
             <Input type="number" value={priority} onChange={(e) => setPriority(e.currentTarget.value)} />
           </Field>
-          <Field label="queries per day" error={fields.queryLimitDay} hint="empty for no limit">
+          <Field label={W.form.queriesPerDay} error={fields.queryLimitDay} hint={W.form.limitHint}>
             <Input type="number" value={queryLimit} onChange={(e) => setQueryLimit(e.currentTarget.value)} />
           </Field>
-          <Field label="downloads per day" error={fields.grabLimitDay} hint="empty for no limit">
+          <Field label={W.form.downloadsPerDay} error={fields.grabLimitDay} hint={W.form.limitHint}>
             <Input type="number" value={grabLimit} onChange={(e) => setGrabLimit(e.currentTarget.value)} />
           </Field>
         </div>
-        <Switch checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} label="enabled" />
+        <Switch checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} label={words.form.enabled} />
       </div>
     </Modal>
   )
@@ -641,7 +641,7 @@ function AddDefinitionDialog({
   async function pick(f: File | undefined) {
     if (!f) return
     if (f.size > 1 << 20) {
-      setError('the file is larger than 1 MiB — that is no site definition.')
+      setError(W.form.fileTooLarge)
       return
     }
     setYaml(await f.text())
@@ -657,7 +657,7 @@ function AddDefinitionDialog({
       onAdded(await api.createDefinitionSource({ definition: yaml }))
     } catch (e) {
       if (e instanceof ApiError && e.status === 400) {
-        setError('the site definition cannot be read:')
+        setError(W.form.notReadable)
         setProblems(e.problems)
       } else if (e instanceof ApiError && e.status === 422) {
         setError(Object.values(e.fields).join('; ') || errText(e))
@@ -674,14 +674,14 @@ function AddDefinitionDialog({
       open
       onClose={onClose}
       width={760}
-      title="add from a site definition"
+      title={W.form.addDefinition}
       footer={
         <div className="acq__actions">
           <Button variant="ghost" onClick={onClose}>
-            cancel
+            {D.cancel}
           </Button>
           <Button variant="primary" loading={saving} disabled={!yaml.trim()} onClick={() => void add()}>
-            add
+            {W.form.add}
           </Button>
         </div>
       }
@@ -702,12 +702,12 @@ function AddDefinitionDialog({
             )}
           </Banner>
         )}
-        <Field label="definition" hint="YAML, as the community's collection writes it">
+        <Field label={W.form.definition} hint={W.form.definitionHint}>
           <Textarea
             rows={14}
             value={yaml}
             spellCheck={false}
-            placeholder={'id: …\nname: …\nlinks:\n  - https://…'}
+            placeholder={W.form.definitionPlaceholder}
             onChange={(e) => setYaml(e.currentTarget.value)}
           />
         </Field>
@@ -720,7 +720,7 @@ function AddDefinitionDialog({
             onChange={(e) => void pick(e.currentTarget.files?.[0])}
           />
           <Button variant="ghost" size="sm" leading={<FileCode size={14} />} onClick={() => file.current?.click()}>
-            pick a .yml file
+            {W.form.pickFile}
           </Button>
         </div>
       </div>
@@ -780,12 +780,13 @@ function SettingField({
           hint={
             f.set ? (
               <>
-                {f.updatedAt ? 'stored ' : ''}
+                {f.updatedAt ? `${W.columns.stored} ` : ''}
                 {f.updatedAt && <DateOrEmpty value={f.updatedAt} read={W.noDate} time />}
-                {f.updatedAt ? ' — ' : ''}type to replace it
+                {f.updatedAt ? ' — ' : ''}
+                {W.form.typeToReplace}
               </>
             ) : (
-              'stored encrypted; never shown again'
+              W.form.secretNew
             )
           }
         >
@@ -794,7 +795,7 @@ function SettingField({
             autoComplete="new-password"
             value={typed}
             placeholder={f.set ? '••••••••' : ''}
-            trailing={f.set && !typed && !clear ? <Badge tone="green">stored</Badge> : undefined}
+            trailing={f.set && !typed && !clear ? <Badge tone="green">{W.columns.stored}</Badge> : undefined}
             onChange={(e) => {
               onValue(e.currentTarget.value)
               if (e.currentTarget.value) onClear(false)
@@ -802,7 +803,7 @@ function SettingField({
           />
         </Field>
         {f.set && !typed && (
-          <Checkbox checked={clear} onChange={(e) => onClear(e.currentTarget.checked)} label={`remove the stored ${label.toLowerCase()}`} />
+          <Checkbox checked={clear} onChange={(e) => onClear(e.currentTarget.checked)} label={W.form.removeStored.replace('{name}', label.toLowerCase())} />
         )}
       </>
     )
@@ -894,10 +895,10 @@ function DefinitionDialog({
   function failed(e: unknown, to: (msg: string) => void) {
     if (e instanceof ApiError && e.status === 422) {
       setFields(e.fields)
-      to('check the highlighted fields.')
+      to(words.form.checkFields)
     } else if (e instanceof ApiError && e.status === 400) {
       setProblems(e.problems)
-      to('the new definition cannot be read:')
+      to(W.form.newNotReadable)
     } else {
       to(errText(e))
     }
@@ -910,7 +911,7 @@ function DefinitionDialog({
     setProblems([])
     try {
       const res = await api.updateDefinitionSource(source.id, body(), source.revision)
-      onSaved(`${res.name} saved.`)
+      onSaved(W.form.saved.replace('{name}', res.name))
     } catch (e) {
       failed(e, setError)
     } finally {
@@ -938,18 +939,18 @@ function DefinitionDialog({
       open
       onClose={onClose}
       width={720}
-      title={`edit ${source.name}`}
+      title={W.form.editTitle.replace('{name}', source.name)}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
-            test
+            {W.actions.test}
           </Button>
           <Button variant="ghost" onClick={onClose}>
-            cancel
+            {D.cancel}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void save()}>
-            save
+            {words.settings.save}
           </Button>
         </div>
       }
@@ -957,7 +958,7 @@ function DefinitionDialog({
       <div className="acq__form">
         {cannotRun && (
           <Banner state="warning" details={def?.reasons?.join('\n')}>
-            {`cannot run here: ${cannotRun}. the source stays off; a newer version of the definition may run.`}
+            {W.form.cannotRunLine.replace('{reason}', cannotRun)}
           </Banner>
         )}
         {(error || problems.length > 0) && (
@@ -978,17 +979,17 @@ function DefinitionDialog({
             items={[
               { id: 'name', name: W.definition.name, value: def.name },
               { id: 'id', name: W.definition.id, value: def.id },
-              { id: 'type', name: W.definition.type, value: def.type || 'site' },
+              { id: 'type', name: W.definition.type, value: def.type || W.definition.site },
               { id: 'login', name: W.definition.login, value: def.login },
               ...(def.description ? [{ id: 'description', name: W.definition.description, value: def.description }] : []),
             ]}
           />
         )}
         <div className="acq__settings-row">
-          <Field label="name" error={fields.name}>
+          <Field label={W.definition.name} error={fields.name}>
             <Input value={name} onChange={(e) => setName(e.currentTarget.value)} />
           </Field>
-          <Field label="link" error={fields.link} hint="the site's address to use, of the ones the definition names">
+          <Field label={W.form.link} error={fields.link} hint={W.form.linkHint}>
             <Select
               value={link}
               onChange={(e) => setLink(e.currentTarget.value)}
@@ -1009,17 +1010,17 @@ function DefinitionDialog({
           />
         ))}
 
-        <CategoryField label="movie categories" text={movie} onText={setMovie} options={movieOptions} error={fields.categories} />
-        <CategoryField label="tv categories" text={tv} onText={setTv} options={tvOptions} />
+        <CategoryField label={W.form.movieCategories}text={movie} onText={setMovie} options={movieOptions} error={fields.categories} />
+        <CategoryField label={W.form.tvCategories}text={tv} onText={setTv} options={tvOptions} />
 
         <div className="acq__settings-row">
-          <Field label="priority" error={fields.priority} hint="lower is asked first">
+          <Field label={W.columns.priority} error={fields.priority} hint={W.hints.priority}>
             <Input type="number" value={priority} onChange={(e) => setPriority(e.currentTarget.value)} />
           </Field>
-          <Field label="queries per day" error={fields.queryLimitDay} hint="empty for no limit">
+          <Field label={W.form.queriesPerDay} error={fields.queryLimitDay} hint={W.form.limitHint}>
             <Input type="number" value={queryLimit} onChange={(e) => setQueryLimit(e.currentTarget.value)} />
           </Field>
-          <Field label="downloads per day" error={fields.grabLimitDay} hint="empty for no limit">
+          <Field label={W.form.downloadsPerDay} error={fields.grabLimitDay} hint={W.form.limitHint}>
             <Input type="number" value={grabLimit} onChange={(e) => setGrabLimit(e.currentTarget.value)} />
           </Field>
         </div>
@@ -1027,11 +1028,11 @@ function DefinitionDialog({
           checked={enabled && !cannotRun}
           disabled={!!cannotRun}
           onChange={(e) => setEnabled(e.currentTarget.checked)}
-          label={fields.enabled ? `enabled — ${fields.enabled}` : 'enabled'}
+          label={fields.enabled ? W.form.enabledWith.replace('{reason}', fields.enabled) : words.form.enabled}
         />
-        <Checkbox checked={replacing} onChange={(e) => setReplacing(e.currentTarget.checked)} label="replace the definition with a newer version" />
+        <Checkbox checked={replacing} onChange={(e) => setReplacing(e.currentTarget.checked)} label={W.form.replace} />
         {replacing && (
-          <Field label="new definition" hint={W.hints.newDefinition}>
+          <Field label={W.form.newDefinition} hint={W.hints.newDefinition}>
             <Textarea rows={10} value={yaml} spellCheck={false} onChange={(e) => setYaml(e.currentTarget.value)} />
           </Field>
         )}

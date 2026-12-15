@@ -65,12 +65,13 @@ export const DATE_WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', mont
  * not look like one that failed to load. The words are left out where the box
  * is too small for them (a season's).
  */
-export function NoPicture({ of, className, words = true }: { of: 'movie' | 'series' | 'person'; className: string; words?: boolean }) {
+export function NoPicture({ of, className, words: showWords = true }: { of: 'movie' | 'series' | 'person'; className: string; words?: boolean }) {
   const Icon = of === 'person' ? User : of === 'series' ? Tv : Film
+  const W = words.noPicture
   return (
     <div className={`${className} acq__no-picture`} aria-hidden="true">
-      <Icon size={words ? 28 : 18} strokeWidth={1.5} />
-      {words && <span>{of === 'person' ? 'no photo' : 'no poster'}</span>}
+      <Icon size={showWords ? 28 : 18} strokeWidth={1.5} />
+      {showWords && <span>{of === 'person' ? W.noPhoto : W.noPoster}</span>}
     </div>
   )
 }
@@ -78,9 +79,7 @@ export function NoPicture({ of, className, words = true }: { of: 'movie' | 'seri
 /** Where discover's titles come from, as TMDB's terms ask wherever its data is shown. */
 export function TmdbNotice() {
   return (
-    <p className="acq__note">
-      Titles, pictures and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
-    </p>
+    <p className="acq__note">{words.tmdbNoticeLine}</p>
   )
 }
 

@@ -59,9 +59,14 @@ describe('the subtitle source', () => {
     expect(subtitleSourceFacts(overview({ problem: 'HTTP 401' })).find((f) => f.id === 'problem')?.value).toBe('HTTP 401')
     expect(subtitleSourceFacts(null)).toEqual([])
   })
-  test('the languages are named, and where they are set', () => {
-    expect(languageFacts(overview()).map((f) => `${f.name}=${f.value}`)).toEqual(['languages=German, French', 'languages set=for acquire (subtitles.languages)'])
-    expect(languageFacts(overview({ from: { scope: 'platform', setting: 'x' } })).pop()?.value).toBe('for the platform (x)')
+  test('the languages are named, where they are set is one fact of two terms, and the setting’s key is a fact of its own', () => {
+    expect(languageFacts(overview()).map((f) => `${f.name}=${f.value}`)).toEqual([
+      'languages=German, French',
+      'languages from=acquire',
+      'languages setting=subtitles.languages',
+    ])
+    const platform = languageFacts(overview({ from: { scope: 'platform', setting: 'Some.Key_x' } }))
+    expect(platform.map((f) => `${f.name}=${f.value}`).slice(1)).toEqual(['languages from=platform', 'languages setting=Some.Key_x'])
     expect(languageFacts(overview({ from: { scope: '', setting: '' } }))).toHaveLength(1)
   })
 })

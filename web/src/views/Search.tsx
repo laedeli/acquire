@@ -19,6 +19,7 @@ import { Empty } from '../components/Bits'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
 import { bytes } from '../lib/format'
+import { protocolName } from '../lib/connections'
 import { words } from '../lib/words'
 
 const W = words.search
@@ -124,7 +125,7 @@ export function Search({
       header: W.columns.protocol,
       render: (c) => (
         <Badge tone={c.protocol === 'usenet' ? 'green' : 'blue'}>
-          {c.protocol === 'usenet' ? 'NZB' : 'torrent'}
+          {protocolName(c.protocol)}
         </Badge>
       ),
     },
@@ -183,7 +184,7 @@ export function Search({
               key={i.id}
               checked={scope.has(i.id)}
               onChange={() => toggle(i.id)}
-              label={`${i.name}${i.protocol === 'usenet' ? ' (NZB)' : ''}`}
+              label={`${i.name}${i.protocol === 'usenet' ? ` (${words.sources.nzb})` : ''}`}
             />
           ))}
         </div>

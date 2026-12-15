@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import ts from 'typescript'
 import { describe, expect, test } from 'vitest'
 import * as all from './words'
 
@@ -148,6 +149,120 @@ describe('the console’s own source files', () => {
     expect(found).toEqual([])
   })
 })
+
+/**
+ * The words of the views and the components: no text a person reads is written in a file under src/views or
+ * src/components, it stands in lib/words.ts. The files are read as syntax, not as lines.
+ *
+ * SEEN, in a view or a component (a test file is not read):
+ *   1. text in the markup: any JSX text with two letters in a row;
+ *   2. a string or a template with two letters in a row (the `${…}` parts left out) as the value of a prop that
+ *      carries visible text (TEXT_PROPS), also behind a `?:`, `||`, `&&` or `??`;
+ *   3. such a string or template as the value of an object key that carries visible text (TEXT_KEYS: a column's
+ *      header, an action's label, a state's text, an empty state's title and description);
+ *   4. such a string or template as the first argument of a call that shows text (TEXT_CALLS: a toast, an error, a note);
+ *   5. such a string or template in the place of a child of a piece of markup (`{ok ? 'yes' : 'no'}`);
+ *   6. any other string or template of two words or more (a letter, a space, a letter), wherever it stands.
+ * NOT SEEN: a one-word string kept in a variable and drawn later; a string with no two letters in a row (a dash, an
+ * ellipsis, a separator, `S` and a number); text made by a function from lib/ (that file's words are in the lists);
+ * text in a `.ts` helper of lib/ (its own guards are above); a string built from parts with `+`; and what is not a
+ * string, such as a regular expression. NOT FLAGGED on purpose: class names, ids, keys, hrefs, test ids, roles, types,
+ * tones, variants and sizes (a prop not in TEXT_PROPS), an operand of a comparison or a `case`, an import, a type, and
+ * the argument of a call that looks a string up (includes, startsWith, querySelector, addEventListener, open …).
+ */
+describe('the views and the components keep no text of their own', () => {
+  const found = import.meta.glob(['/src/views/*.{ts,tsx}', '/src/components/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>
+  const TEXT_PROPS = new Set(['label', 'hint', 'title', 'description', 'placeholder', 'heading', 'alt', 'aria-label', 'details', 'name'])
+  const TEXT_KEYS = new Set(['label', 'header', 'text', 'title', 'description', 'placeholder', 'heading', 'hint', 'name'])
+  const TEXT_CALLS = new Set(['toast', 'setError', 'setNote'])
+  const LOOKUPS = /\.(includes|startsWith|endsWith|test|exec|match|querySelector|querySelectorAll|closest|addEventListener|removeEventListener|open|padStart|split|join|has|get|indexOf)$/
+  const COMPARES = new Set([ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.InKeyword])
+  const letters = (s: string) => /[A-Za-z]{2}/.test(s)
+  const twoWords = (s: string) => /[A-Za-z]+\s+[A-Za-z]+/.test(s)
+
+  /** The texts a file writes where a person reads them, each with the line and the shape that found it. */
+  function ownTexts(file: string, code: string): { at: string; text: string; shape: string }[] {
+    const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const out: { at: string; text: string; shape: string }[] = []
+    const at = (n: ts.Node) => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`
+    const literal = (n: ts.Node): string | null =>
+      ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)
+        ? n.text
+        : ts.isTemplateExpression(n)
+          ? n.head.text + n.templateSpans.map((s) => s.literal.text).join('')
+          : null
+    const calleeOf = (c: ts.CallExpression) => c.expression.getText(sf)
+
+    const visit = (n: ts.Node) => {
+      if (ts.isJsxText(n)) {
+        const t = n.text.replace(/\s+/g, ' ').trim()
+        if (letters(t)) out.push({ at: at(n), text: t, shape: 'markup text' })
+      }
+      const text = literal(n)
+      if (text !== null && letters(text) && !ts.isImportDeclaration(n.parent) && !ts.isExportDeclaration(n.parent)) {
+        // up through the choices that pick the text: `a ? 'x' : 'y'`, `a || 'x'`, `(…)`
+        let top: ts.Node = n
+        while (
+          (ts.isConditionalExpression(top.parent) && top.parent.condition !== top) ||
+          ts.isParenthesizedExpression(top.parent) ||
+          ts.isAsExpression(top.parent) ||
+          ts.isNonNullExpression(top.parent) ||
+          (ts.isBinaryExpression(top.parent) &&
+            [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.QuestionQuestionToken].includes(top.parent.operatorToken.kind))
+        ) {
+          top = top.parent
+        }
+        const p = top.parent
+        let shape: string | null = null
+        if (ts.isJsxAttribute(p)) shape = TEXT_PROPS.has(p.name.getText(sf)) ? 'text prop' : null
+        else if (ts.isJsxExpression(p) && ts.isJsxAttribute(p.parent)) shape = TEXT_PROPS.has(p.parent.name.getText(sf)) ? 'text prop' : null
+        else if (ts.isJsxExpression(p) && (ts.isJsxElement(p.parent) || ts.isJsxFragment(p.parent))) shape = 'markup child'
+        else if (ts.isPropertyAssignment(p) && p.initializer === top && TEXT_KEYS.has(p.name.getText(sf))) shape = 'text key'
+        else if (ts.isCallExpression(p) && p.arguments[0] === top && TEXT_CALLS.has(calleeOf(p))) shape = 'text call'
+        else if (twoWords(text)) {
+          const compares = ts.isBinaryExpression(p) && COMPARES.has(p.operatorToken.kind)
+          const lookup = ts.isCallExpression(p) && LOOKUPS.test(calleeOf(p))
+          const inType = ts.isLiteralTypeNode(p) || ts.isCaseClause(p) || ts.isPropertyAssignment(p) && p.name === top
+          if (!compares && !lookup && !inType) shape = 'sentence'
+        }
+        if (shape) out.push({ at: at(n), text, shape })
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    return out
+  }
+
+  test('are read: every view and every component, and no test', () => {
+    const names = Object.keys(found).map((f) => f.replace('/src/', ''))
+    expect(names.length).toBeGreaterThan(15)
+    expect(names).toEqual(expect.arrayContaining(['views/Missing.tsx', 'views/Subtitles.tsx', 'views/Title.tsx', 'components/SubtitlePicker.tsx', 'components/ReleasePicker.tsx']))
+    expect(names.filter((f) => f.includes('.test.'))).toEqual([])
+  })
+
+  test('write no text a person reads: it stands in the word lists', () => {
+    const own = Object.entries(found).flatMap(([f, code]) => ownTexts(f.replace('/src/', ''), code).map((t) => `${t.at} ${t.shape}: ${t.text}`))
+    expect(own).toEqual([])
+  })
+
+  test('see the shapes it names, and leave class names, keys, comparisons and lookups alone', () => {
+    const seen = (code: string) => ownTexts('x.tsx', code).map((t) => t.shape)
+    expect(seen(`const A = () => <p>nothing here</p>`)).toEqual(['markup text'])
+    expect(seen(`const A = () => <Field label="name" />`)).toEqual(['text prop'])
+    expect(seen('const A = () => <Field hint={ok ? `some ${b}` : "other"} />')).toEqual(['text prop', 'text prop'])
+    expect(seen(`const c = { header: 'title', align: 'right' }`)).toEqual(['text key'])
+    expect(seen(`toast('queued', { state: 'success' })`)).toEqual(['text call'])
+    expect(seen(`const A = () => <p>{ok ? 'yes' : 'no'}</p>`)).toEqual(['markup child', 'markup child'])
+    expect(seen(`const s = 'a short sentence'`)).toEqual(['sentence'])
+    expect(seen(`const A = () => <p className="acq__note acq-title__x" id="some-id" role="status" data-testid="a-b">{W.x}</p>`)).toEqual([])
+    expect(seen(`if (a === 'two words' || r.includes('some words') || x in y) {}; const t = { state: 'error', tone: 'green' }`)).toEqual([])
+    expect(seen(`const A = () => <Banner state="error" illustration="empty" variant="ghost" title={W.x}>{W.y}</Banner>`)).toEqual([])
+  })
+});
 
 describe('the fixed lists', () => {
   const lists = Object.entries(all).filter(([name]) => name.endsWith('Words'))

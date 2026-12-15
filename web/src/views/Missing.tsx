@@ -52,7 +52,7 @@ import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow
 import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
-import { words } from '../lib/words'
+import { targetStatusWords, titleStatusWords, words } from '../lib/words'
 
 const W = words.missing
 
@@ -100,7 +100,7 @@ export function viewFrom(saved: Record<string, unknown> | undefined): MissingVie
 }
 
 function coords(r: MissingRow) {
-  if (r.season == null || r.episode == null) return 'movie'
+  if (r.season == null || r.episode == null) return words.library.kind.movie
   return `S${String(r.season).padStart(2, '0')}E${String(r.episode).padStart(2, '0')}`
 }
 
@@ -112,10 +112,10 @@ const grabbable = (r: MissingRow) => (r.state === 'wanted' || r.state === 'faile
 // The status vocabulary of a missing row, written once. A grab asked for in
 // this view (grabQueued) reads as on the way, like one the worker has taken.
 const STATES = defineStates({
-  missing: { state: 'neutral', text: 'missing' },
-  way: { state: 'information', text: 'on the way' },
-  attention: { state: 'error', text: 'needs attention' },
-  held: { state: 'success', text: 'held' },
+  missing: { state: 'neutral', text: titleStatusWords.missing },
+  way: { state: 'information', text: titleStatusWords.onTheWay },
+  attention: { state: 'error', text: W.needsAttention },
+  held: { state: 'success', text: targetStatusWords.held },
 })
 
 function statusOf(r: MissingRow): StateSpec {
@@ -201,13 +201,14 @@ export const groupOf = (r: MissingRow) => (r.kind === 'movie' ? 'movies' : `${r.
  */
 function holdingsReason(reason: string | undefined, one = false): string {
   const r = (reason ?? '').toLowerCase()
-  const them = one ? 'it' : 'them'
-  if (!r) return one ? "it hasn't been asked of the catalog yet" : "they haven't been asked of the catalog yet"
-  if (r.includes('without an identity')) return `the catalog holds ${them} without an identity`
-  if (r.includes('does not answer holdings')) return "the catalog doesn't answer holdings by identity yet"
-  if (r.includes('refused')) return "the catalog refused acquire's sign-in"
-  if (/http \d{3}|could not be read|unreachable|timeout|deadline/.test(r)) return "the catalog didn't answer"
-  return `the catalog couldn't say what the library holds of ${them}`
+  const H = W.holdings
+  const them = one ? H.it : H.them
+  if (!r) return one ? H.notAskedOne : H.notAskedMany
+  if (r.includes('without an identity')) return H.withoutIdentity.replace('{them}', them)
+  if (r.includes('does not answer holdings')) return H.noIdentityAnswer
+  if (r.includes('refused')) return H.refused
+  if (/http \d{3}|could not be read|unreachable|timeout|deadline/.test(r)) return H.noAnswer
+  return H.cannotSay.replace('{them}', them)
 }
 
 /** What is grabbed on its own, as the search and grab settings say: the header's facts. */
@@ -257,7 +258,7 @@ export function headerFacts(counts: Counts | null, holdings: HoldingsSummary | n
     )
   }
   if (holdings?.lastAt) out.push({ id: 'holdingsAsked', name: H.holdingsAsked, value: { date: holdings.lastAt } })
-  if (counts && shownRows < counts.missing) out.push({ id: 'listed', name: H.listed, value: { text: `${formatCount(shownRows)} of ${formatCount(counts.missing)}` } })
+  if (counts && shownRows < counts.missing) out.push({ id: 'listed', name: H.listed, value: { text: words.library.resultCount.replace('{shown}', formatCount(shownRows)).replace('{total}', formatCount(counts.missing)) } })
   if (policy) out.push(...policyFacts(policy))
   return out
 }
@@ -267,9 +268,12 @@ function queuedLabel(rows: MissingRow[]): string {
   const movies = rows.filter((r) => r.kind === 'movie').length
   const episodes = rows.length - movies
   const part = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`
-  if (movies && episodes) return `${part(episodes, 'episode', 'episodes')} and ${part(movies, 'movie', 'movies')} queued`
-  if (movies) return `${part(movies, 'movie', 'movies')} queued`
-  return `${part(episodes, 'episode', 'episodes')} queued`
+  const Q = W.queued
+  const E = part(episodes, Q.episode, words.titlePage.sections.episodes)
+  const M = part(movies, words.library.kind.movie, words.library.tabs.movies)
+  if (movies && episodes) return Q.both.replace('{episodes}', E).replace('{movies}', M)
+  if (movies) return Q.one.replace('{what}', M)
+  return Q.one.replace('{what}', E)
 }
 
 export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: number }) {
@@ -406,14 +410,14 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     () => [
       {
         id: 'item',
-        header: 'episode',
+        header: W.columns.episode,
         // a movie's name opens its page; a series' is the group's heading above its episodes
         cell: (r) => <IdentifierCell title={r.kind === 'movie' ? <TitleLink id={r.titleId}>{r.title}</TitleLink> : coords(r)} />,
         sortValue: (r) => rowName(r),
       },
       {
         id: 'aired',
-        header: 'aired',
+        header: words.titlePage.episodes.columns.aired,
         cell: (r) => <DateOrEmpty value={r.airDate} read={W.noDate} />,
         sortValue: (r) => r.airDate,
         firstSortDirection: 'descending',
@@ -452,16 +456,16 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         ? [
             {
               id: 'actions',
-              header: <span className="acq__sr">actions</span>,
+              header: <span className="acq__sr">{W.columns.actions}</span>,
               align: 'right' as const,
               width: 44,
               cell: (r: MissingRow) => (
                 <ActionMenu
-                  label={`actions for ${rowName(r)}`}
+                  label={W.actionsFor.replace('{name}', rowName(r))}
                   loading={busy === r.targetId}
                   items={[
-                    { id: 'pick', label: 'pick a release', disabled: !grabbable(r), onSelect: () => setPicking(r) },
-                    { id: 'grab', label: 'grab now', disabled: !grabbable(r), onSelect: () => void grab([r.targetId], r.targetId) },
+                    { id: 'pick', label: words.titlePage.actions.pick, disabled: !grabbable(r), onSelect: () => setPicking(r) },
+                    { id: 'grab', label: words.titlePage.actions.grab, disabled: !grabbable(r), onSelect: () => void grab([r.targetId], r.targetId) },
                   ]}
                 />
               ),
@@ -489,7 +493,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         leading={<Download size={14} aria-hidden />}
         onClick={() => void grab(can.map((r) => r.targetId), `group:${g.key}`)}
       >
-        {`grab all ${formatCount(can.length)}`}
+        {W.grabAll.replace('{n}', formatCount(can.length))}
       </Button>
     )
   }
@@ -500,16 +504,16 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   const wayCount = rows.filter(onItsWay).length
   const failedCount = rows.filter((r) => r.state === 'failed').length
   const tabs: FilterTab[] = [
-    { id: 'missing', label: 'missing', count: known ? rows.length : undefined },
-    { id: 'way', label: 'on the way', count: known ? wayCount : undefined, state: wayCount ? 'information' : undefined },
+    { id: 'missing', label: W.heading.missing, count: known ? rows.length : undefined },
+    { id: 'way', label: W.heading.way, count: known ? wayCount : undefined, state: wayCount ? 'information' : undefined },
     {
       id: 'attention',
-      label: 'needs attention',
+      label: W.needsAttention,
       count: known ? failedCount : undefined,
       state: failedCount ? 'error' : undefined,
     },
-    { id: 'unaired', label: 'not yet aired', count: counts?.unaired },
-    ...(unknownCount > 0 ? [{ id: 'unknown', label: "can't be checked", count: unknownCount, state: 'warning' as const }] : []),
+    { id: 'unaired', label: W.tabs.unaired, count: counts?.unaired },
+    ...(unknownCount > 0 ? [{ id: 'unknown', label: W.tabs.unknown, count: unknownCount, state: 'warning' as const }] : []),
   ]
 
   const banners: ReactNode[] = []
@@ -523,12 +527,12 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         details={loadError}
         actions={
           <Button size="sm" variant="ghost" onClick={() => void load()}>
-            try again
+            {words.states.tryAgain}
           </Button>
         }
       >
         <>
-          {"couldn't refresh the list; it shows what was loaded "}
+          {W.staleRefresh}{' '}
           <DateOrEmpty value={loadedAt} read={W.noDate} time />.
         </>
       </Banner>,
@@ -551,7 +555,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         actions={
           <>
             <Button size="sm" variant="ghost" onClick={() => setTab('unknown')}>
-              show them
+              {W.showThem}
             </Button>
             {admin && (
               <Button
@@ -561,19 +565,18 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
                 leading={<RefreshCw size={14} aria-hidden />}
                 onClick={() => void reconcile()}
               >
-                ask the catalog again
+                {W.askAgain}
               </Button>
             )}
           </>
         }
-        details={
-          holdings.reason
-            ? `what most of them say: ${holdings.reason}`
-            : 'acquire has not asked the catalog about them yet.'
-        }
+        details={holdings.reason ? W.unknown.reason.replace('{reason}', holdings.reason) : W.unknown.notAsked}
       >
-        {`${formatCount(unknownCount)} ${unknownCount === 1 ? "title can't" : "titles can't"} be checked: ${holdingsReason(holdings.reason)}.`}
-        {left > 0 ? ` ${formatCount(left)} of their aired episodes are not in this list.` : ''}
+        {W.unknown.line
+          .replace('{n}', formatCount(unknownCount))
+          .replace('{what}', unknownCount === 1 ? W.unknown.one : W.unknown.many)
+          .replace('{reason}', holdingsReason(holdings.reason))}
+        {left > 0 ? ` ${W.unknown.left.replace('{n}', formatCount(left))}` : ''}
       </Banner>,
     )
   }
@@ -587,8 +590,8 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = (
       <EmptyState
         illustration="empty"
-        title={`${formatCount(counts?.unaired ?? 0)} not yet aired`}
-        description="episodes that haven't aired and requested movies that aren't out yet aren't missing. each joins this list on the day it comes out."
+        title={W.states.unairedTitle.replace('{n}', formatCount(counts?.unaired ?? 0))}
+        description={W.states.unairedLine}
         headingLevel={3}
       />
     )
@@ -596,16 +599,16 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     const listed = unknownTitles?.length ?? 0
     body = unknownError ? (
       <Banner state="error" details={unknownError}>
-        couldn&apos;t load the titles.
+        {W.unknown.loadFailed}
       </Banner>
     ) : (
       <>
         <DataTable<SeriesRow>
-          aria-label="titles that can't be checked"
+          aria-label={W.unknown.tableLabel}
           columns={[
             {
               id: 'title',
-              header: 'title',
+              header: words.library.columns.title,
               cell: (s) => <IdentifierCell title={s.title} text={s.year > 0 ? String(s.year) : undefined} />,
               sortValue: (s) => s.title,
             },
@@ -630,11 +633,13 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
           rowKey={(s) => s.titleId}
           loading={unknownTitles == null}
           growing={PAGE}
-          empty={<EmptyState size="sm" illustration="done" title="every series can be checked" headingLevel={3} />}
+          empty={<EmptyState size="sm" illustration="done" title={W.unknown.none} headingLevel={3} />}
         />
         {unknownTitles && unknownCount > listed ? (
           <p className="acq__note">
-            {`${formatCount(unknownCount - listed)} more ${unknownCount - listed === 1 ? 'is a movie' : 'are movies'}, which this list doesn't show.`}
+            {W.unknown.movies
+              .replace('{n}', formatCount(unknownCount - listed))
+              .replace('{what}', unknownCount - listed === 1 ? W.unknown.movieOne : W.unknown.movieMany)}
           </p>
         ) : null}
       </>
@@ -643,26 +648,25 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = (
       <DataTable<MissingRow>
         popinBelow={POPIN}
-        aria-label="missing episodes and movies"
+        aria-label={W.tableLabel}
         columns={columns}
         rows={[]}
         rowKey={(r) => r.targetId}
         loading
-        empty={<p className="acq__note">loading the backlog…</p>}
       />
     )
   } else if (!rows.length && loadError) {
     body = (
       <EmptyState
         illustration="error"
-        title="couldn't load the missing list"
-        description="the backlog could not be read. the list fills in once it can."
+        title={W.states.loadFailedTitle}
+        description={W.states.loadFailedLine}
         headingLevel={3}
         actions={
           <>
-            <Button onClick={() => void load()}>try again</Button>
+            <Button onClick={() => void load()}>{words.states.tryAgain}</Button>
             <details className="acq__details">
-              <summary>details</summary>
+              <summary>{words.dialog.details}</summary>
               <span className="acq__sub">{loadError}</span>
             </details>
           </>
@@ -673,13 +677,13 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = holdings && holdings.known === 0 && unknownCount > 0 ? (
       <EmptyState
         illustration="unknown"
-        title="nothing can be checked yet"
-        description={`the library's holdings are unknown for all ${formatCount(unknownCount)} titles, so nothing is known to be missing.`}
+        title={W.states.uncheckableTitle}
+        description={W.states.uncheckableLine.replace('{n}', formatCount(unknownCount))}
         headingLevel={3}
         actions={
           admin ? (
             <Button variant="primary" loading={busy === 'reconcile'} onClick={() => void reconcile()}>
-              ask the catalog again
+              {W.askAgain}
             </Button>
           ) : undefined
         }
@@ -687,11 +691,11 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     ) : (
       <EmptyState
         illustration="done"
-        title="nothing missing"
+        title={W.states.doneTitle}
         description={
           unknownCount > 0
-            ? `nothing is missing of the titles whose holdings are known. ${formatCount(unknownCount)} can't be checked.`
-            : 'every aired, monitored episode and movie is in the library — or nothing is monitored yet.'
+            ? W.states.doneSomeUnknownLine.replace('{n}', formatCount(unknownCount))
+            : W.states.doneLine
         }
         headingLevel={3}
       />
@@ -700,16 +704,16 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = filtersActive ? (
       <EmptyState
         illustration="search"
-        title="no matches"
-        description="nothing in this list fits the search and filters."
+        title={W.states.noMatches}
+        description={words.library.noMatchLine}
         headingLevel={3}
-        actions={<Button onClick={clearFilters}>clear filters</Button>}
+        actions={<Button onClick={clearFilters}>{words.library.clearFilters}</Button>}
       />
     ) : (
       <EmptyState
         illustration="done"
-        title={tab === 'attention' ? 'nothing needs attention' : 'nothing on the way'}
-        description={tab === 'attention' ? 'no grab has failed.' : 'no grab is under way right now.'}
+        title={tab === 'attention' ? W.states.noAttentionTitle : W.states.noWayTitle}
+        description={tab === 'attention' ? W.states.noAttentionLine : W.states.noWayLine}
         headingLevel={3}
       />
     )
@@ -717,7 +721,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = (
       <DataTable<MissingRow>
         popinBelow={POPIN}
-        aria-label="missing episodes and movies"
+        aria-label={W.tableLabel}
         columns={columns}
         rows={filtered}
         rowKey={(r) => r.targetId}
@@ -769,35 +773,39 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         filterBar={
           listShown ? (
             <FilterBar
-              search={{ value: q, onChange: setQ, placeholder: 'search titles or S04E07', label: 'search titles' }}
+              search={{ value: q, onChange: setQ, placeholder: W.filters.placeholder, label: words.library.search.label }}
               filters={[
                 {
                   type: 'select',
                   id: 'kind',
-                  label: 'kind',
+                  label: words.library.columns.kind,
                   value: kind,
                   onChange: setKind,
                   options: [
-                    { value: '', label: 'all' },
-                    { value: 'series', label: 'series' },
-                    { value: 'movie', label: 'movies' },
+                    { value: '', label: words.library.tabs.all },
+                    { value: 'series', label: words.library.kind.series },
+                    { value: 'movie', label: words.library.tabs.movies },
                   ],
                 },
                 {
                   type: 'select',
                   id: 'aired',
-                  label: 'aired',
+                  label: W.filters.aired,
                   value: aired,
                   onChange: setAired,
                   options: [
-                    { value: '', label: 'any time' },
-                    { value: 'week', label: 'this week' },
-                    { value: 'month', label: 'this month' },
-                    { value: 'older', label: 'older' },
+                    { value: '', label: W.filters.anyTime },
+                    { value: 'week', label: W.filters.week },
+                    { value: 'month', label: W.filters.month },
+                    { value: 'older', label: W.filters.older },
                   ],
                 },
               ]}
-              resultCount={filtersActive ? `${formatCount(filtered.length)} of ${formatCount(inTab.length)}` : undefined}
+              resultCount={
+                filtersActive
+                  ? words.library.resultCount.replace('{shown}', formatCount(filtered.length)).replace('{total}', formatCount(inTab.length))
+                  : undefined
+              }
               onClearAll={clearFilters}
             />
           ) : undefined
@@ -805,14 +813,14 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         toolbar={
           listShown && filtered.length > 0 ? (
             <SelectionToolbar
-              label="missing episodes and movies"
+              label={W.tableLabel}
               heading={`${formatCount(filtered.length)} ${noun}`}
               selectedCount={selectedInView.size}
               onClearSelection={() => setSelected(new Set())}
               selectAll={
                 canSelectAll
                   ? {
-                      label: `select all ${formatCount(grabbableInView.length)}`,
+                      label: words.titlePage.actions.selectAll.replace('{n}', formatCount(grabbableInView.length)),
                       onSelect: () => setSelected(new Set(grabbableInView.map((r) => r.targetId))),
                     }
                   : null
@@ -820,7 +828,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               primaryAction={(n) =>
                 admin && n > 0
                   ? {
-                      label: `grab ${formatCount(n)} selected`,
+                      label: words.titlePage.actions.grabSelected.replace('{n}', formatCount(n)),
                       icon: <Download size={14} aria-hidden />,
                       loading: busy === 'bulk',
                       onSelect: () => void grab([...selectedInView], 'bulk'),
@@ -832,7 +840,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
                   ? [
                       {
                         id: 'reconcile',
-                        label: 'ask the catalog again',
+                        label: W.askAgain,
                         icon: <RefreshCw size={14} aria-hidden />,
                         overflow: true,
                         loading: busy === 'reconcile',
@@ -854,7 +862,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
           pick={(c) => api.pickTarget(picking.targetId, c)}
           onClose={() => setPicking(null)}
           onGrabbed={() => {
-            toast(`picked a release for ${rowName(picking)}`, { state: 'success' })
+            toast(words.titlePage.picked.replace('{name}', rowName(picking)),{ state: 'success' })
             void load()
           }}
         />

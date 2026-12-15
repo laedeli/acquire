@@ -100,12 +100,12 @@ export function Discover({
       <div className="acq__searchbar">
         <Input
           value={q}
-          placeholder="search a movie or show to request…"
+          placeholder={words.discover.placeholder}
           onChange={(e) => setQ(e.currentTarget.value)}
           onKeyDown={(e) => e.key === 'Enter' && void search()}
         />
         <Button variant="primary" loading={loading} leading={<Search size={15} />} onClick={() => void search()}>
-          search
+          {words.search.search}
         </Button>
       </div>
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
@@ -136,7 +136,7 @@ export function Discover({
                     </Button>
                   ) : (
                     <Button size="sm" variant="primary" block disabled={requested} onClick={() => void request(h)}>
-                      {requested ? 'requested' : 'request'}
+                      {requested ? words.titlePage.asked.requested : words.titlePage.request}
                     </Button>
                   )}
                 </div>

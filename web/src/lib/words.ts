@@ -161,7 +161,51 @@ export const words = {
       failed: 'failed',
     },
   },
-  discover: { empty: 'no titles', facts: { label: 'title', year: 'year', kind: 'kind' } },
+  discover: { empty: 'no titles', placeholder: 'search a movie or show to request…', facts: { label: 'title', year: 'year', kind: 'kind' } },
+  /** What stands in a picture's place where a title has none (components/Bits.tsx). */
+  noPicture: { noPhoto: 'no photo', noPoster: 'no poster' },
+  /** The credit the catalog's terms ask for wherever its data is shown (components/Bits.tsx). */
+  tmdbNoticeLine: 'Titles, pictures and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.',
+  /** The release picker's dialog (components/ReleasePicker.tsx); its columns and its button are the search view's. */
+  releasePicker: {
+    title: 'releases for {title}',
+    seasonPack: 'season pack',
+    incomplete: 'incomplete — no answer from',
+    empty: 'no releases found.',
+    noSeeders: '—',
+  },
+  /** The subtitle picker's dialog (components/SubtitlePicker.tsx); its columns are the subtitles' facts. */
+  subtitlePicker: {
+    comesInParts: 'comes in {n} parts',
+    foreignPartsOnly: 'only parts in another language',
+    unusable: 'unusable',
+    traditional: 'traditional',
+    useThisOne: 'use this one',
+    noRating: '—',
+    /** The languages whose name the data gives otherwise, by tag. */
+    languages: { 'zh-Hans': 'Chinese (Simplified)', 'zh-Hant': 'Chinese (Traditional)', 'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese' },
+    /** How the search was made, under details; `{original}`, `{release}`, `{source}`, `{left}` and `{allowed}` are filled in. */
+    how: {
+      byFile: "searched by the file's fingerprint, the title and the language",
+      byTitle: 'searched by the title and the language',
+      noFingerprint: ' — no fingerprint: {original}',
+      release: 'the release: {release}',
+      account: 'the {source} account: {left} of {allowed} downloads left today',
+    },
+    /** What using a version costs: `{n}` is what the account has left. */
+    using: {
+      unknown: ' Using one takes 1 of today’s downloads.',
+      none: ' None of today’s downloads are left.',
+      some: ' Using one takes 1 of the {n} {what} left today.',
+      download: 'download',
+      downloads: 'downloads',
+    },
+    addFailed: 'Couldn’t add it.',
+    searchFailed: 'Couldn’t search.',
+    foundForFile: 'Versions found for this file.',
+    foundForTitle: 'Versions found for this title.',
+    nothingIn: 'Nothing in {language} for this title.',
+  },
   settings: {
     save: 'save',
     saved: 'saved',
@@ -222,9 +266,11 @@ export const words = {
       docs: 'the-daily-limit-and-what-waits',
       facts: {
         languages: 'languages',
-        languagesSet: 'languages set',
-        forAcquire: 'for acquire',
-        forPlatform: 'for the platform',
+        /** Where the languages come from: the scope as one of two terms, and (in settings only) the setting's key as the server sends it. */
+        languagesFrom: 'languages from',
+        languagesSetting: 'languages setting',
+        fromPlatform: 'platform',
+        fromAcquire: 'acquire',
         source: 'source',
         noName: 'the subtitle source',
         status: 'status',
@@ -282,7 +328,28 @@ export const words = {
       priority: 'lower is tried first',
     },
     labels: { saveFolder: "save folder, client's view", acquireFolder: "same folder, acquire's view" },
+    /** What a save says of the gateway: `{id}` and `{error}` are filled in. */
+    sync: {
+      saved: '{id} saved and live on the gateway.',
+      savedNotApplied: '{id} saved, but the gateway has not applied it yet: {error}',
+      notApplied: 'saved, but the gateway has not applied it: {error}',
+      unknown: 'unknown',
+    },
+    /** The names of the fields of the client's dialog that its table has no column for. */
+    form: {
+      addTitle: 'add download client',
+      editTitle: 'edit {id}',
+      id: 'id',
+      authentication: 'authentication',
+      username: 'username',
+      token: 'token',
+      password: 'password',
+      removeSecret: 'remove the stored secret',
+      category: 'category',
+    },
   },
+  /** What the clients' and the search sources' dialogs say alike. */
+  form: { checkFields: 'check the highlighted fields.', enabled: 'enabled' },
   sources: {
     nzb: 'NZB',
     onlyAdmin: 'search sources are managed by an admin',
@@ -315,6 +382,50 @@ export const words = {
     noSecrets: 'none needed',
     noDate: 'no date',
     hints: { priority: 'lower is asked first', limit: 'empty: no limit', newDefinition: 'its secret settings are typed again' },
+    /** The dialogs that add and edit a source; `{name}`, `{error}`, `{reason}`, `{n}` and `{total}` are filled in. */
+    form: {
+      addTitle: 'add search source',
+      editTitle: 'edit {name}',
+      addDefinition: 'add from a site definition',
+      add: 'add',
+      protocolUsenet: 'usenet (newznab)',
+      protocolTorrent: 'torrent (torznab)',
+      addressHint: 'the source’s base address, without the API path or key',
+      addressPlaceholder: 'https://',
+      apiPath: 'api path',
+      apiPathHint: '/api for most sources',
+      apiKey: 'api key',
+      keyStored: 'a key is stored — type to replace it',
+      keyNew: 'stored encrypted; never shown again; empty for a public source',
+      removeKey: 'remove the stored key',
+      movieCategories: 'movie categories',
+      tvCategories: 'tv categories',
+      categoriesFromCaps: 'from the source’s caps; empty searches every category',
+      categoriesFree: 'category ids, comma separated; test to list the source’s own',
+      queriesPerDay: 'queries per day',
+      downloadsPerDay: 'downloads per day',
+      limitHint: 'empty for no limit',
+      enabledWith: 'enabled — {reason}',
+      definition: 'definition',
+      definitionHint: "YAML, as the community's collection writes it",
+      definitionPlaceholder: 'id: …\nname: …\nlinks:\n  - https://…',
+      pickFile: 'pick a .yml file',
+      fileTooLarge: 'the file is larger than 1 MiB — that is no site definition.',
+      notReadable: 'the site definition cannot be read:',
+      newNotReadable: 'the new definition cannot be read:',
+      typeToReplace: 'type to replace it',
+      secretNew: 'stored encrypted; never shown again',
+      removeStored: 'remove the stored {name}',
+      link: 'link',
+      linkHint: "the site's address to use, of the ones the definition names",
+      replace: 'replace the definition with a newer version',
+      newDefinition: 'new definition',
+      cannotRunLine: 'cannot run here: {reason}. the source stays off; a newer version of the definition may run.',
+      added: '{name} added from its site definition — fill in its settings and test it.',
+      saved: '{name} saved.',
+      savedNoCaps: '{name} saved, but its caps could not be read: {error}',
+      secrets: '{n} of {total} stored',
+    },
   },
   /**
    * The console's dialogs: a title that is the action and the thing, facts as
@@ -449,7 +560,16 @@ export const words = {
     backToLibrary: 'back to library',
     /** The head's button where a request is possible. */
     request: 'request',
-    loading: 'loading the title…',
+    cannotRequest: 'your account may not request titles',
+    previousTitle: 'the previous title',
+    backToQuery: 'back to “{query}”',
+    backToDiscover: 'back to discover',
+    posterOf: 'poster of {title}',
+    originalTitle: 'original title:',
+    trailer: 'trailer on youtube',
+    noOverview: 'TMDB has no overview of it.',
+    /** The names of the lines under "about". */
+    about: { directedBy: 'directed by', createdBy: 'created by', network: 'network', networks: 'networks', released: 'released', tmdb: 'tmdb', tv: 'tv' },
     notFound: 'no such title',
     notFoundLine: 'acquire does not track it.',
     loadFailed: "this title can't be shown",
@@ -457,7 +577,17 @@ export const words = {
     refreshFailed: "couldn't refresh the title",
     /** The kind of a title, over its name. */
     kind: { series: 'series', movie: 'movie' },
-    sections: { facts: 'facts', seasons: 'seasons', episodes: 'episodes', target: 'target', inAcquire: 'in acquire' },
+    sections: {
+      facts: 'facts',
+      seasons: 'seasons',
+      episodes: 'episodes',
+      target: 'target',
+      inAcquire: 'in acquire',
+      cast: 'cast',
+      about: 'about',
+      recommended: 'recommended',
+      similar: 'similar',
+    },
     /** The names of the facts of the "in acquire" box that the head's facts do not have, and its buttons. */
     box: {
       label: 'what acquire holds of the title',
@@ -623,8 +753,68 @@ export const words = {
   },
   missing: {
     groupMovies: 'movies',
-    columns: { status: 'status', grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
+    columns: { episode: 'episode', status: 'status', grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked', actions: 'actions' },
     tabsLabel: 'filter missing by status',
+    /** The status a row needs attention for; the others are the title statuses'. */
+    needsAttention: 'needs attention',
+    /** The tabs that no count heading has a word for. */
+    tabs: { unaired: 'not yet aired', unknown: "can't be checked" },
+    /** The label of the table, the list's own and the selection's. */
+    tableLabel: 'missing episodes and movies',
+    actionsFor: 'actions for {name}',
+    grabAll: 'grab all {n}',
+    askAgain: 'ask the catalog again',
+    showThem: 'show them',
+    /** Why the catalog cannot say what the library holds; `{them}` is `it` or `them`. */
+    holdings: {
+      notAskedOne: "it hasn't been asked of the catalog yet",
+      notAskedMany: "they haven't been asked of the catalog yet",
+      withoutIdentity: 'the catalog holds {them} without an identity',
+      noIdentityAnswer: "the catalog doesn't answer holdings by identity yet",
+      refused: "the catalog refused acquire's sign-in",
+      noAnswer: "the catalog didn't answer",
+      cannotSay: "the catalog couldn't say what the library holds of {them}",
+      it: 'it',
+      them: 'them',
+    },
+    /** What a grab queued, by the kind and the count: "8 episodes and 2 movies queued". */
+    queued: { episode: 'episode', both: '{episodes} and {movies} queued', one: '{what} queued' },
+    /** The banner of a refresh that failed over the list on screen; the time it was loaded follows. */
+    staleRefresh: "couldn't refresh the list; it shows what was loaded",
+    /** The banner of the titles that can't be checked. */
+    unknown: {
+      reason: 'what most of them say: {reason}',
+      notAsked: 'acquire has not asked the catalog about them yet.',
+      one: "title can't",
+      many: "titles can't",
+      line: '{n} {what} be checked: {reason}.',
+      left: '{n} of their aired episodes are not in this list.',
+      loadFailed: "couldn't load the titles.",
+      tableLabel: "titles that can't be checked",
+      none: 'every series can be checked',
+      movieOne: 'is a movie',
+      movieMany: 'are movies',
+      movies: "{n} more {what}, which this list doesn't show.",
+    },
+    /** The empty states of the list. */
+    states: {
+      unairedTitle: '{n} not yet aired',
+      unairedLine: "episodes that haven't aired and requested movies that aren't out yet aren't missing. each joins this list on the day it comes out.",
+      loadFailedTitle: "couldn't load the missing list",
+      loadFailedLine: 'the backlog could not be read. the list fills in once it can.',
+      uncheckableTitle: 'nothing can be checked yet',
+      uncheckableLine: "the library's holdings are unknown for all {n} titles, so nothing is known to be missing.",
+      doneTitle: 'nothing missing',
+      doneSomeUnknownLine: "nothing is missing of the titles whose holdings are known. {n} can't be checked.",
+      doneLine: 'every aired, monitored episode and movie is in the library — or nothing is monitored yet.',
+      noMatches: 'no matches',
+      noAttentionTitle: 'nothing needs attention',
+      noAttentionLine: 'no grab has failed.',
+      noWayTitle: 'nothing on the way',
+      noWayLine: 'no grab is under way right now.',
+    },
+    /** The search and the facets over the list. */
+    filters: { placeholder: 'search titles or S04E07', aired: 'aired', anyTime: 'any time', week: 'this week', month: 'this month', older: 'older' },
     /** What the toolbar counts on a tab: "12 missing". */
     heading: { missing: 'missing', way: 'on the way', attention: 'need attention' },
     /** Where a grab stands, one word. */
@@ -674,17 +864,64 @@ export const words = {
   },
   subtitles: {
     groupMovies: 'movies',
-    columns: { nextTry: 'next try', version: 'version' },
+    columns: { language: 'language', nextTry: 'next try', version: 'version' },
     tabsLabel: 'filter subtitles by status',
+    /** The status a row with subtitles has; the others are the lists' words. */
+    hasSubtitles: 'has subtitles',
+    /** What a movie is called in a row's name where it has no title. */
+    aMovie: 'a movie',
+    allLanguages: 'all languages',
+    settings: 'settings',
+    openSettings: 'open settings',
+    pickVersion: 'pick a version',
+    /** The label of the table, the list's own and the selection's. */
+    tableLabel: 'titles and their subtitles',
+    /** What the selection's button and a group's button say; `{language}` keeps its case. */
+    find: { subtitles: 'find subtitles for {n} selected', language: 'find {language} for {n} selected', all: 'find all {n}' },
+    added: 'Added {name}.',
+    nothingToPreview: 'Nothing to preview.',
+    errors: {
+      queue: 'Couldn’t queue them.',
+      remove: 'Couldn’t remove the {language} subtitle.',
+      preview: 'Couldn’t load it: {reason}',
+      refresh: 'Couldn’t refresh the list. It shows what was loaded before.',
+      loadFailedTitle: "couldn't load the subtitles",
+      loadFailedLine: 'The list couldn’t be read. It fills in once it can.',
+    },
+    /** The banners over the list. */
+    banners: {
+      off: 'Subtitles are disabled, so nothing new is searched for.',
+      offDetails: 'subtitles.enabled is off',
+      notSetUp: '{source} isn’t set up, so nothing is downloaded. Settings shows what’s missing.',
+      missingDetails: 'missing: subtitles.opensubtitles.{keys}',
+      problem: 'Subtitles can’t be looked for right now.',
+      manual: 'Automatic downloads are off. Only what you find or pick is downloaded.',
+    },
+    /** The empty states of the list, by tab and by setup. */
+    empty: {
+      attentionTitle: 'nothing needs attention',
+      attentionManualLine: 'Automatic downloads are off, so subtitles are downloaded when you find or pick them. Titles that no source has are under “not found”; found ones wait for you under “waiting”.',
+      attentionAutoLine: 'Subtitles are downloaded on their own. Titles that no source has are under “not found”; found ones that wait for a later day are under “waiting”.',
+      notfoundTitle: 'every search found one',
+      notfoundLine: 'Every title searched so far has a match in each language.',
+      waitingTitle: 'nothing waiting',
+      waitingLine: 'Everything found so far is downloaded or on the way.',
+      wayTitle: 'nothing on the way',
+      wayLine: 'Nothing is downloading right now.',
+      hasTitle: 'no subtitles yet',
+      hasLine: 'Titles show up here, one row per language, once they have a subtitle.',
+      notSetUpTitle: "subtitles aren't set up",
+      notSetUpLine: 'Settings shows what’s missing.',
+      disabledTitle: 'subtitles are disabled',
+      disabledLine: 'Subtitles are disabled, so nothing is searched for.',
+      noMatchesLine: 'Nothing in this list fits the search and the language.',
+    },
     version: { ai: 'AI', traditional: 'Traditional' },
     noVersion: 'plain',
     header: {
       label: 'titles and downloads',
       left: 'account left today',
       renews: 'renews',
-      languagesSet: 'languages set',
-      forAcquire: 'for acquire',
-      forPlatform: 'for the platform',
       listed: 'listed',
     },
     toast: { queued: 'queued', skipped: 'have subtitles already', removed: 'removed' },

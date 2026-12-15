@@ -106,7 +106,13 @@ describe('the subtitles view', () => {
     } as unknown as SubtitleOverview
     const f = subtitlesHeader(o, 100, 250)
     expect(f.map((x) => x.id)).toEqual(['language:de', 'left', 'daily', 'used', 'from', 'listed'])
-    expect(f.map((x) => x.value)).toEqual(['33%', '7', '20', '4', `${words.subtitles.header.forAcquire} (languages)`, '100 of 250'])
+    expect(f.map((x) => x.value)).toEqual(['33%', '7', '20', '4', words.settings.subtitles.facts.fromAcquire, '100 of 250'])
+    // the header names the scope only: the setting's key is shown in settings
+    expect(f.find((x) => x.id === 'from')?.name).toBe(words.settings.subtitles.facts.languagesFrom)
+    expect(f.some((x) => x.value.includes('languages)'))).toBe(false)
+    expect(subtitlesHeader({ ...o, from: { scope: 'platform', setting: 'languages' } } as unknown as SubtitleOverview, 100, 250).find((x) => x.id === 'from')?.value).toBe(
+      words.settings.subtitles.facts.fromPlatform,
+    )
     // the allowance and what was used are two facts, named as settings names them; no value joins two numbers
     expect(f.filter((x) => x.id === 'daily' || x.id === 'used').map((x) => x.name)).toEqual([
       words.settings.subtitles.facts.daily,

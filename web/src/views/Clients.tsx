@@ -197,7 +197,7 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
     setFailure(null)
     try {
       const res = await api.updateClient(c.id, toInput(c, { enabled: !c.enabled }), c.revision)
-      if (!res.sync.applied) setNote(`saved, but the gateway has not applied it: ${res.sync.error || 'unknown'}`)
+      if (!res.sync.applied) setNote(W.sync.notApplied.replace('{error}', res.sync.error || W.sync.unknown))
       await load()
       onChanged?.()
     } catch (e) {
@@ -421,13 +421,13 @@ function ClientDialog({
       setClearSecret(false)
       onSaved(
         res.sync.applied
-          ? `${res.id} saved and live on the gateway.`
-          : `${res.id} saved, but the gateway has not applied it yet: ${res.sync.error || 'unknown'}`,
+          ? W.sync.saved.replace('{id}', res.id)
+          : W.sync.savedNotApplied.replace('{id}', res.id).replace('{error}', res.sync.error || W.sync.unknown),
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
         setFields(e.fields)
-        setError('check the highlighted fields.')
+        setError(words.form.checkFields)
       } else {
         setError(errText(e))
       }
@@ -459,18 +459,18 @@ function ClientDialog({
       open
       onClose={onClose}
       width={640}
-      title={creating ? 'add download client' : `edit ${client!.id}`}
+      title={creating ? W.form.addTitle : W.form.editTitle.replace('{id}', client!.id)}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
-            test
+            {W.actions.test}
           </Button>
           <Button variant="ghost" onClick={onClose}>
-            cancel
+            {D.cancel}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void save()}>
-            save
+            {words.settings.save}
           </Button>
         </div>
       }
@@ -478,7 +478,7 @@ function ClientDialog({
       <div className="acq__form">
         {error && <Text variant="muted">{error}</Text>}
         <div className="acq__settings-row">
-          <Field label="type" error={fields.type}>
+          <Field label={W.columns.type} error={fields.type}>
             <Select
               value={type}
               disabled={!creating}
@@ -487,7 +487,7 @@ function ClientDialog({
             />
           </Field>
           <Field
-            label="id"
+            label={W.form.id}
             error={fields.id}
             hint={creating ? W.hints.id : W.hints.idSaved}
           >
@@ -500,12 +500,12 @@ function ClientDialog({
           </Field>
         </div>
 
-        <Field label="address" error={fields.baseUrl} hint={W.hints.address}>
+        <Field label={W.columns.address} error={fields.baseUrl} hint={W.hints.address}>
           <Input value={baseUrl} onChange={(e) => setBaseUrl(e.currentTarget.value)} />
         </Field>
 
         <div className="acq__settings-row">
-          <Field label="authentication" error={fields.auth}>
+          <Field label={W.form.authentication} error={fields.auth}>
             <Select
               value={auth}
               onChange={(e) => setAuth(e.currentTarget.value)}
@@ -516,7 +516,7 @@ function ClientDialog({
             />
           </Field>
           {auth === 'basic' && (
-            <Field label="username" error={fields.username}>
+            <Field label={W.form.username} error={fields.username}>
               <Input value={username} autoComplete="off" onChange={(e) => setUsername(e.currentTarget.value)} />
             </Field>
           )}
@@ -524,7 +524,7 @@ function ClientDialog({
 
         {auth !== 'none' && (
           <Field
-            label={auth === 'token' ? 'token' : 'password'}
+            label={auth === 'token' ? W.form.token : W.form.password}
             error={fields.secret}
             hint={stored ? W.hints.secretStored : W.hints.secretNew}
           >
@@ -533,7 +533,7 @@ function ClientDialog({
               autoComplete="new-password"
               value={secret}
               placeholder={stored ? '••••••••' : ''}
-              trailing={stored && !secret && !clearSecret ? <Badge tone="green">stored</Badge> : undefined}
+              trailing={stored && !secret && !clearSecret ? <Badge tone="green">{W.columns.stored}</Badge> : undefined}
               onChange={(e) => {
                 setSecret(e.currentTarget.value)
                 if (e.currentTarget.value) setClearSecret(false)
@@ -545,11 +545,11 @@ function ClientDialog({
           <Checkbox
             checked={clearSecret}
             onChange={(e) => setClearSecret(e.currentTarget.checked)}
-            label="remove the stored secret"
+            label={W.form.removeSecret}
           />
         )}
 
-        <Field label="handles" error={fields.protocols}>
+        <Field label={W.columns.handles} error={fields.protocols}>
           <div className="acq__actions" style={{ justifyContent: 'flex-start' }}>
             {(typeInfo?.protocols || protocols).map((p) => (
               <Checkbox
@@ -582,14 +582,14 @@ function ClientDialog({
         </Field>
 
         <div className="acq__settings-row">
-          <Field label="category" error={fields.category}>
+          <Field label={W.form.category} error={fields.category}>
             <Input value={category} onChange={(e) => setCategory(e.currentTarget.value)} />
           </Field>
-          <Field label="priority" error={fields.priority} hint={W.hints.priority}>
+          <Field label={W.columns.priority} error={fields.priority} hint={W.hints.priority}>
             <Input type="number" value={priority} onChange={(e) => setPriority(e.currentTarget.value)} />
           </Field>
         </div>
-        <Switch checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} label="enabled" />
+        <Switch checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} label={words.form.enabled} />
       </div>
     </Modal>
   )

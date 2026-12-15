@@ -20,7 +20,6 @@ import {
   Heading,
   IdentifierCell,
   KeepCase,
-  Spinner,
   StatusCell,
   Text,
   defineStates,
@@ -35,6 +34,7 @@ import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
 import { CardFacts, DateOrEmpty, Empty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
+import { Loading } from '../components/States'
 import { REQUEST_STATES } from './Requests'
 import { Tracked } from './Tracked'
 
@@ -189,12 +189,12 @@ export function Title({
     from?.from === 'view'
       ? backLabel(from.view)
       : from?.from === 'title'
-        ? `back to ${from.name || 'the previous title'}`
+        ? W.backTo.replace('{place}', from.name || W.previousTitle)
         : trackedId
           ? backLabel('library')
           : query.trim()
-            ? `back to “${query.trim()}”`
-            : 'back to discover'
+            ? W.backToQuery.replace('{query}', query.trim())
+            : W.backToDiscover
   const back = (
     <div className="acq-title__bar">
       <Button
@@ -216,12 +216,12 @@ export function Title({
         ? W.notFound
         : W.loadFailed
       : status === 404
-        ? "TMDB doesn't know this title"
+        ? W.pageState.unknown
         : status === 503
-          ? "TMDB isn't set up"
+          ? W.pageState.off
           : status === 502
-            ? "TMDB doesn't answer"
-            : "this title can't be shown"
+            ? W.pageState.unreachable
+            : W.loadFailed
     return (
       <div className="acq-title">
         {back}
@@ -233,7 +233,7 @@ export function Title({
           actions={
             status === 404 || status === 503 ? undefined : (
               <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
-                try again
+                {W.tryAgain}
               </Button>
             )
           }
@@ -245,10 +245,7 @@ export function Title({
     return (
       <div className="acq-title">
         {back}
-        <div className="acq-title__loading" role="status">
-          <Spinner />
-          <Text variant="muted">{trackedId ? W.loading : 'reading it from TMDB…'}</Text>
-        </div>
+        <Loading />
       </div>
     )
   }
@@ -282,7 +279,7 @@ export function Title({
         <div className="acq-title__shade" />
         <div className="acq-title__head">
           {p.posterUrl ? (
-            <img className="acq-title__poster" src={p.posterUrl} alt={`poster of ${p.title}`} />
+            <img className="acq-title__poster" src={p.posterUrl} alt={W.posterOf.replace('{title}', p.title)} />
           ) : (
             <NoPicture of={p.mediaType} className="acq-title__poster" />
           )}
@@ -292,7 +289,7 @@ export function Title({
               {p.title}
               {p.year > 0 && <span className="acq-title__year">{p.year}</span>}
             </Heading>
-            {p.originalTitle && <div className="acq__sub">original title: {p.originalTitle}</div>}
+            {p.originalTitle && <div className="acq__sub">{W.originalTitle} {p.originalTitle}</div>}
             {/* a tracked title's facts are names and values under its head (views/Tracked.tsx) */}
             {tracked ? (
               p.certification && (
@@ -332,7 +329,7 @@ export function Title({
                     window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(p.trailerKey!), '_blank', 'noopener,noreferrer')
                   }
                 >
-                  trailer on youtube
+                  {W.trailer}
                 </Button>
               )}
             </div>
@@ -344,7 +341,7 @@ export function Title({
       {tracked ? (
         p.overview && <p className="acq-title__overview">{p.overview}</p>
       ) : (
-        <p className="acq-title__overview">{p.overview || 'TMDB has no overview of it.'}</p>
+        <p className="acq-title__overview">{p.overview || W.noOverview}</p>
       )}
 
       {tracked ? (
@@ -372,7 +369,7 @@ export function Title({
       {p.cast.length > 0 && (
         <section className="acq-title__section" aria-labelledby="acq-title-cast">
           <h3 className="acq-title__h" id="acq-title-cast">
-            cast
+            {W.sections.cast}
           </h3>
           {/* a row that scrolls sideways, by keyboard too */}
           <ul className="acq-title__cast" tabIndex={0} aria-labelledby="acq-title-cast">
@@ -387,29 +384,29 @@ export function Title({
         </section>
       )}
 
-      <Related id="acq-title-recommended" heading="recommended" titles={p.recommendations} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
-      <Related id="acq-title-similar" heading="similar" titles={p.similar} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
+      <Related id="acq-title-recommended" heading={W.sections.recommended} titles={p.recommendations} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
+      <Related id="acq-title-similar" heading={W.sections.similar} titles={p.similar} query={query} onOpen={(ref) => onOpen(ref, p.title)} />
 
       <section className="acq-title__section" aria-labelledby="acq-title-about">
         <h3 className="acq-title__h" id="acq-title-about">
-          about
+          {W.sections.about}
         </h3>
         <dl className="acq-title__about">
           {people && people.length > 0 && (
             <>
-              <dt>{p.mediaType === 'movie' ? 'directed by' : 'created by'}</dt>
+              <dt>{p.mediaType === 'movie' ? W.about.directedBy : W.about.createdBy}</dt>
               <dd>{people.join(', ')}</dd>
             </>
           )}
           {p.networks && p.networks.length > 0 && (
             <>
-              <dt>{p.networks.length === 1 ? 'network' : 'networks'}</dt>
+              <dt>{p.networks.length === 1 ? W.about.network : W.about.networks}</dt>
               <dd>{p.networks.join(', ')}</dd>
             </>
           )}
           {p.releaseDate && (
             <>
-              <dt>released</dt>
+              <dt>{W.about.released}</dt>
               <dd className="acq__mono">
                 <DateOrEmpty value={p.releaseDate} read={W.noDate} relative={false} />
               </dd>
@@ -418,7 +415,7 @@ export function Title({
           {/* an untracked series says these two days in its head's facts; a tracked page's head has no such facts */}
           {tracked && p.firstAirDate && (
             <>
-              <dt>first aired</dt>
+              <dt>{W.page.firstAired}</dt>
               <dd className="acq__mono">
                 <DateOrEmpty value={p.firstAirDate} read={W.noDate} relative={false} />
               </dd>
@@ -426,15 +423,15 @@ export function Title({
           )}
           {tracked && p.lastAirDate && (
             <>
-              <dt>last aired</dt>
+              <dt>{W.page.lastAired}</dt>
               <dd className="acq__mono">
                 <DateOrEmpty value={p.lastAirDate} read={W.noDate} relative={false} />
               </dd>
             </>
           )}
-          <dt>tmdb</dt>
+          <dt>{W.about.tmdb}</dt>
           <dd className="acq__mono">
-            {p.mediaType === 'movie' ? 'movie' : 'tv'} {p.tmdbId}
+            {p.mediaType === 'movie' ? W.kind.movie : W.about.tv} {p.tmdbId}
           </dd>
         </dl>
       </section>
@@ -487,15 +484,15 @@ function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: b
     return (
       <span className="acq-title__requested">
         <Button variant="primary" disabled>
-          request
+          {W.request}
         </Button>
-        <Text variant="muted">your account may not request titles</Text>
+        <Text variant="muted">{W.cannotRequest}</Text>
       </span>
     )
   }
   return (
     <Button variant="primary" loading={asking} onClick={onRequest}>
-      request
+      {W.request}
     </Button>
   )
 }

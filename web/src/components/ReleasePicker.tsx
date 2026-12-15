@@ -8,6 +8,12 @@ import { Badge, Button, Modal, Table, Text, type TableColumn } from '@nalet/desi
 import type { Candidate, SearchResult } from '../lib/api'
 import { bytes } from '../lib/format'
 import { candidateKey } from '../views/Search'
+import { protocolName } from '../lib/connections'
+import { words } from '../lib/words'
+import { Loading } from './States'
+
+const W = words.releasePicker
+const S = words.search
 
 export function ReleasePicker({
   title,
@@ -61,13 +67,13 @@ export function ReleasePicker({
   const columns: TableColumn<Candidate>[] = [
     {
       key: 'title',
-      header: 'release',
+      header: S.columns.release,
       render: (c) => (
         <div>
           <div className="acq__mono">
             {c.title}{' '}
             {c.covers && <Badge tone={c.pack ? 'amber' : 'neutral'}>{c.covers}</Badge>}{' '}
-            {c.covers && c.pack && <Badge tone="amber">season pack</Badge>}
+            {c.covers && c.pack && <Badge tone="amber">{W.seasonPack}</Badge>}
           </div>
           <div className="acq__sub">{c.reason}</div>
         </div>
@@ -75,20 +81,20 @@ export function ReleasePicker({
     },
     {
       key: 'protocol',
-      header: 'protocol',
+      header: S.columns.protocol,
       render: (c) => (
         <Badge tone={c.protocol === 'usenet' ? 'green' : 'blue'}>
-          {c.protocol === 'usenet' ? 'NZB' : 'torrent'}
+          {protocolName(c.protocol)}
         </Badge>
       ),
     },
-    { key: 'indexer', header: 'source' },
-    { key: 'size', header: 'size', align: 'right', render: (c) => bytes(c.size) },
+    { key: 'indexer', header: S.columns.source },
+    { key: 'size', header: S.columns.size, align: 'right', render: (c) => bytes(c.size) },
     {
       key: 'seeders',
-      header: 'seeders',
+      header: S.columns.seeders,
       align: 'right',
-      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : '—'),
+      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : W.noSeeders),
     },
     {
       key: 'source',
@@ -101,18 +107,18 @@ export function ReleasePicker({
           loading={grabbing === candidateKey(c)}
           onClick={() => void grab(c)}
         >
-          grab
+          {S.grab.button}
         </Button>
       ),
     },
   ]
 
   return (
-    <Modal open onClose={onClose} width={900} title={`releases for ${title}`}>
+    <Modal open onClose={onClose} width={900} title={W.title.replace('{title}', title)}>
       {error && <Text variant="muted">{error}</Text>}
-      {!rows && !error && <Text variant="muted">searching the sources…</Text>}
+      {!rows && !error && <Loading />}
       {rows && incomplete.length > 0 && (
-        <Text variant="muted">incomplete — no answer from {incomplete.join(', ')}.</Text>
+        <Text variant="muted">{W.incomplete} {incomplete.join(', ')}.</Text>
       )}
       {rows && (
         <Table
@@ -120,7 +126,7 @@ export function ReleasePicker({
           rows={rows}
           rowKey={candidateKey}
           dense
-          empty={<Text variant="muted">no releases found.</Text>}
+          empty={<Text variant="muted">{W.empty}</Text>}
         />
       )}
     </Modal>

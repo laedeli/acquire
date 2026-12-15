@@ -47,7 +47,9 @@ import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus }
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { fitWords } from '../lib/format'
-import { words } from '../lib/words'
+import { languageScope } from '../lib/settings'
+import { Loading } from '../components/States'
+import { requestStatusWords, titleStatusWords, words } from '../lib/words'
 
 const W = words.subtitles
 
@@ -65,21 +67,21 @@ export const POPIN = { low: 794, medium: 498 } as const
 
 // The status vocabulary, written once.
 const STATES = defineStates({
-  has: { state: 'success', text: 'has subtitles' },
-  way: { state: 'information', text: 'on the way' },
-  waiting: { state: 'neutral', text: 'waiting' },
-  notfound: { state: 'neutral', text: 'not found' },
-  attention: { state: 'error', text: 'needs attention' },
+  has: { state: 'success', text: W.hasSubtitles },
+  way: { state: 'information', text: titleStatusWords.onTheWay },
+  waiting: { state: 'neutral', text: requestStatusWords.waiting },
+  notfound: { state: 'neutral', text: W.heading.notfound },
+  attention: { state: 'error', text: words.missing.needsAttention },
 })
 
 const TAB_ORDER: SubtitleStatus[] = ['attention', 'notfound', 'waiting', 'way', 'has']
 
 const TAB_LABEL: Record<SubtitleStatus, string> = {
-  attention: 'needs attention',
-  notfound: 'not found',
-  waiting: 'waiting',
-  way: 'on the way',
-  has: 'with subtitles',
+  attention: words.missing.needsAttention,
+  notfound: W.heading.notfound,
+  waiting: W.heading.waiting,
+  way: W.heading.way,
+  has: W.heading.has,
 }
 
 const statusOf = (r: SubtitleItem): StateSpec => STATES[r.status] ?? STATES.waiting
@@ -87,7 +89,7 @@ const statusOf = (r: SubtitleItem): StateSpec => STATES[r.status] ?? STATES.wait
 const key = (r: SubtitleItem) => `${r.itemId}|${r.language}`
 
 function coords(r: SubtitleItem) {
-  if (r.kind === 'movie') return r.title || 'a movie'
+  if (r.kind === 'movie') return r.title || W.aMovie
   return `S${String(r.season).padStart(2, '0')}E${String(r.episode).padStart(2, '0')}`
 }
 
@@ -114,7 +116,7 @@ export function versionOf(r: SubtitleItem): string {
 }
 
 /** The source's name when nothing names it yet. */
-const SOURCE = 'the subtitle source'
+const SOURCE = words.settings.subtitles.facts.noName
 
 /** One fact of a row's details: its name and its value. */
 export type FactItem = { name: string; value: string; date?: string }
@@ -196,8 +198,8 @@ export function headerFacts(o: SubtitleOverview | null, shown: number, total: nu
       }
     }
   }
-  if (o?.from?.setting) out.push({ id: 'from', name: H.languagesSet, value: `${o.from.scope === 'deployment' ? H.forAcquire : H.forPlatform} (${o.from.setting})` })
-  if (total > shown) out.push({ id: 'listed', name: H.listed, value: `${formatCount(shown)} of ${formatCount(total)}` })
+  if (o?.from?.setting) out.push({ id: 'from', name: words.settings.subtitles.facts.languagesFrom, value: languageScope(o) })
+  if (total > shown) out.push({ id: 'listed', name: H.listed, value: words.library.resultCount.replace('{shown}', formatCount(shown)).replace('{total}', formatCount(total)) })
   return out
 }
 
@@ -213,10 +215,13 @@ function oneLanguage(rows: SubtitleItem[]): string {
  */
 function findLabel(rows: SubtitleItem[], n: number): ReactNode {
   const lang = oneLanguage(rows)
-  if (!lang) return `find subtitles for ${formatCount(n)} selected`
+  if (!lang) return W.find.subtitles.replace('{n}', formatCount(n))
+  const [head, tail] = W.find.language.split('{language}')
   return (
     <>
-      find <KeepCase>{lang}</KeepCase> for {formatCount(n)} selected
+      {head}
+      <KeepCase>{lang}</KeepCase>
+      {tail.replace('{n}', formatCount(n))}
     </>
   )
 }
@@ -300,7 +305,7 @@ export function Subtitles({
   }
 
   const find = (keys: SubtitleKey[], k: string) =>
-    act(k, 'Couldn’t queue them.', async () => {
+    act(k, W.errors.queue, async () => {
       const r = await api.findSubtitles(keys)
       setSelected(new Set())
       toast(`${formatCount(r.queued.length)} ${W.toast.queued}`, { state: r.queued.length ? 'success' : 'neutral' })
@@ -308,7 +313,7 @@ export function Subtitles({
     })
 
   const remove = (r: SubtitleItem) =>
-    act(key(r), `Couldn’t remove the ${r.languageName} subtitle.`, async () => {
+    act(key(r), W.errors.remove.replace('{language}', r.languageName), async () => {
       await api.removeSubtitle(r.itemId, r.language)
       toast(`${W.toast.removed} ${rowName(r)}`, { state: 'information' })
     })
@@ -318,7 +323,7 @@ export function Subtitles({
     api
       .subtitlePreview(r.itemId, r.language)
       .then((text) => setPreviewing({ row: r, text }))
-      .catch((e) => setPreviewing({ row: r, text: `Couldn’t load it: ${String((e as Error).message || e)}` }))
+      .catch((e) => setPreviewing({ row: r, text: W.errors.preview.replace('{reason}', String((e as Error).message || e)) }))
   }
 
   // ---- what the search keeps --------------------------------------------
@@ -341,13 +346,13 @@ export function Subtitles({
     () => [
       {
         id: 'item',
-        header: 'episode',
+        header: words.missing.columns.episode,
         cell: (r) => <IdentifierCell title={coords(r)} text={r.kind === 'movie' && r.year > 0 ? String(r.year) : undefined} />,
         sortValue: (r) => `${r.title} ${coords(r)}`,
       },
       {
         id: 'language',
-        header: 'language',
+        header: W.columns.language,
         cell: (r) => r.languageName,
         sortValue: (r) => r.languageName,
         importance: 'medium',
@@ -361,7 +366,7 @@ export function Subtitles({
       },
       {
         id: 'state',
-        header: 'status',
+        header: words.missing.columns.status,
         cell: (r) => <StatusCell {...statusOf(r)} />,
         sortValue: (r) => TAB_ORDER.indexOf(r.status),
         importance: 'medium',
@@ -375,7 +380,7 @@ export function Subtitles({
       },
       {
         id: 'aired',
-        header: 'aired',
+        header: words.titlePage.episodes.columns.aired,
         cell: (r) => <DateOrEmpty value={r.airedAt} read={W.noAired} />,
         sortValue: (r) => r.airedAt,
         firstSortDirection: 'descending',
@@ -383,21 +388,21 @@ export function Subtitles({
       },
       {
         id: 'actions',
-        header: <span className="acq__sr">actions</span>,
+        header: <span className="acq__sr">{words.missing.columns.actions}</span>,
         align: 'right' as const,
         width: 44,
         cell: (r: SubtitleItem) => (
           <ActionMenu
-            label={`actions for ${rowName(r)}`}
+            label={words.missing.actionsFor.replace('{name}', rowName(r))}
             loading={busy === key(r)}
             items={[
-              ...(admin ? [{ id: 'pick', label: 'pick a version', onSelect: () => setPicking(r) }] : []),
-              { id: 'preview', label: 'preview', disabled: !r.preview, onSelect: () => preview(r) },
+              ...(admin ? [{ id: 'pick', label: W.pickVersion, onSelect: () => setPicking(r) }] : []),
+              { id: 'preview', label: W.dialog.preview, disabled: !r.preview, onSelect: () => preview(r) },
               ...(r.status === 'attention'
                 ? []
-                : [{ id: 'details', label: 'details', disabled: detailItems(r, source, true).length === 0, onSelect: () => setDetailing(r) }]),
+                : [{ id: 'details', label: W.dialog.details, disabled: detailItems(r, source, true).length === 0, onSelect: () => setDetailing(r) }]),
               ...(admin
-                ? [{ id: 'remove', label: 'remove', danger: true, disabled: !r.removable, onSelect: () => void remove(r) }]
+                ? [{ id: 'remove', label: words.requests.actions.remove, danger: true, disabled: !r.removable, onSelect: () => void remove(r) }]
                 : []),
             ]}
           />
@@ -422,7 +427,7 @@ export function Subtitles({
         leading={<Search size={14} aria-hidden />}
         onClick={() => void find(can.map((r) => ({ itemId: r.itemId, language: r.language })), `group:${g.key}`)}
       >
-        {`find all ${formatCount(can.length)}`}
+        {W.find.all.replace('{n}', formatCount(can.length))}
       </Button>
     )
   }
@@ -442,7 +447,7 @@ export function Subtitles({
   }))
   const settingsButton = onNavigate ? (
     <Button size="sm" variant="ghost" onClick={() => onNavigate('settings')}>
-      settings
+      {W.settings}
     </Button>
   ) : undefined
 
@@ -450,8 +455,8 @@ export function Subtitles({
   if (overview && !setupOnly) {
     if (!overview.enabled) {
       banners.push(
-        <Banner key="off" state="information" details="subtitles.enabled is off" actions={settingsButton}>
-          Subtitles are disabled, so nothing new is searched for.
+        <Banner key="off" state="information" details={W.banners.offDetails} actions={settingsButton}>
+          {W.banners.off}
         </Banner>,
       )
     } else if (!overview.configured) {
@@ -459,22 +464,22 @@ export function Subtitles({
         <Banner
           key="setup"
           state="warning"
-          details={`missing: subtitles.opensubtitles.${(overview.missing ?? []).join(', ')}`}
+          details={W.banners.missingDetails.replace('{keys}', (overview.missing ?? []).join(', '))}
           actions={settingsButton}
         >
-          {`${source.charAt(0).toUpperCase() + source.slice(1)} isn’t set up, so nothing is downloaded. Settings shows what’s missing.`}
+          {W.banners.notSetUp.replace('{source}', source.charAt(0).toUpperCase() + source.slice(1))}
         </Banner>,
       )
     } else if (overview.problem) {
       banners.push(
         <Banner key="problem" state="error" details={overview.problem}>
-          Subtitles can’t be looked for right now.
+          {W.banners.problem}
         </Banner>,
       )
     } else if (!overview.settings.auto) {
       banners.push(
         <Banner key="manual" state="information" actions={settingsButton}>
-          Automatic downloads are off. Only what you find or pick is downloaded.
+          {W.banners.manual}
         </Banner>,
       )
     }
@@ -487,11 +492,11 @@ export function Subtitles({
         details={loadError}
         actions={
           <Button size="sm" variant="ghost" onClick={() => void load()}>
-            try again
+            {words.states.tryAgain}
           </Button>
         }
       >
-        Couldn’t refresh the list. It shows what was loaded before.
+        {W.errors.refresh}
       </Banner>,
     )
   }
@@ -505,16 +510,13 @@ export function Subtitles({
 
   const EMPTY: Record<SubtitleStatus, { title: string; description: string }> = {
     attention: {
-      title: 'nothing needs attention',
-      description:
-        overview && !overview.settings.auto
-          ? 'Automatic downloads are off, so subtitles are downloaded when you find or pick them. Titles that no source has are under “not found”; found ones wait for you under “waiting”.'
-          : 'Subtitles are downloaded on their own. Titles that no source has are under “not found”; found ones that wait for a later day are under “waiting”.',
+      title: W.empty.attentionTitle,
+      description: overview && !overview.settings.auto ? W.empty.attentionManualLine : W.empty.attentionAutoLine,
     },
-    notfound: { title: 'every search found one', description: 'Every title searched so far has a match in each language.' },
-    waiting: { title: 'nothing waiting', description: 'Everything found so far is downloaded or on the way.' },
-    way: { title: 'nothing on the way', description: 'Nothing is downloading right now.' },
-    has: { title: 'no subtitles yet', description: 'Titles show up here, one row per language, once they have a subtitle.' },
+    notfound: { title: W.empty.notfoundTitle, description: W.empty.notfoundLine },
+    waiting: { title: W.empty.waitingTitle, description: W.empty.waitingLine },
+    way: { title: W.empty.wayTitle, description: W.empty.wayLine },
+    has: { title: W.empty.hasTitle, description: W.empty.hasLine },
   }
 
   let body: ReactNode
@@ -522,26 +524,25 @@ export function Subtitles({
     body = (
       <DataTable<SubtitleItem>
         popinBelow={POPIN}
-        aria-label="titles and their subtitles"
+        aria-label={W.tableLabel}
         columns={columns}
         rows={[]}
         rowKey={key}
         loading
-        empty={<p className="acq__note">loading…</p>}
       />
     )
   } else if (!rows.length && loadError) {
     body = (
       <EmptyState
         illustration="error"
-        title="couldn't load the subtitles"
-        description="The list couldn’t be read. It fills in once it can."
+        title={W.errors.loadFailedTitle}
+        description={W.errors.loadFailedLine}
         headingLevel={3}
         actions={
           <>
-            <Button onClick={() => void load()}>try again</Button>
+            <Button onClick={() => void load()}>{words.states.tryAgain}</Button>
             <details className="acq__details">
-              <summary>details</summary>
+              <summary>{W.dialog.details}</summary>
               <span className="acq__sub">{loadError}</span>
             </details>
           </>
@@ -552,24 +553,20 @@ export function Subtitles({
     body = (
       <EmptyState
         illustration="unknown"
-        title={overview.enabled ? "subtitles aren't set up" : 'subtitles are disabled'}
-        description={
-          overview.enabled
-            ? 'Settings shows what’s missing.'
-            : 'Subtitles are disabled, so nothing is searched for.'
-        }
+        title={overview.enabled ? W.empty.notSetUpTitle : W.empty.disabledTitle}
+        description={overview.enabled ? W.empty.notSetUpLine : W.empty.disabledLine}
         headingLevel={3}
-        actions={onNavigate ? <Button onClick={() => onNavigate('settings')}>open settings</Button> : undefined}
+        actions={onNavigate ? <Button onClick={() => onNavigate('settings')}>{W.openSettings}</Button> : undefined}
       />
     )
   } else if (!filtered.length) {
     body = filtersActive && rows.length ? (
       <EmptyState
         illustration="search"
-        title="no matches"
-        description="Nothing in this list fits the search and the language."
+        title={words.missing.states.noMatches}
+        description={W.empty.noMatchesLine}
         headingLevel={3}
-        actions={<Button onClick={clearFilters}>clear filters</Button>}
+        actions={<Button onClick={clearFilters}>{words.library.clearFilters}</Button>}
       />
     ) : (
       <EmptyState illustration="done" title={EMPTY[tab].title} description={EMPTY[tab].description} headingLevel={3} />
@@ -578,7 +575,7 @@ export function Subtitles({
     body = (
       <DataTable<SubtitleItem>
         popinBelow={POPIN}
-        aria-label="titles and their subtitles"
+        aria-label={W.tableLabel}
         columns={columns}
         rows={filtered}
         rowKey={key}
@@ -603,13 +600,13 @@ export function Subtitles({
 
   const listShown = rows.length > 0
   const canSelectAll = admin && selectedInView.size > 0 && selectedInView.size < findableInView.length
-  const languageOptions = [{ value: '', label: 'all languages' }, ...(overview?.languages ?? []).map((l) => ({ value: l.tag, label: l.name }))]
+  const languageOptions = [{ value: '', label: W.allLanguages }, ...(overview?.languages ?? []).map((l) => ({ value: l.tag, label: l.name }))]
   const header = headerFacts(overview, rows.length, rows.length >= LIMIT ? (counts[tab] ?? 0) : 0)
 
   return (
     <div className="acq__view">
       <Worklist
-        title="subtitles"
+        title={words.settings.subtitles.title}
         headingLevel={2}
         headerInfo={header.length > 0 ? <Facts className="acq__header-facts" aria-label={W.header.label} columns={3} items={header.map(drawn)} /> : undefined}
         tabs={setupOnly ? undefined : tabs}
@@ -623,11 +620,15 @@ export function Subtitles({
         filterBar={
           listShown || filtersActive ? (
             <FilterBar
-              search={{ value: q, onChange: setQ, placeholder: 'search titles or S04E07', label: 'search titles' }}
+              search={{ value: q, onChange: setQ, placeholder: words.missing.filters.placeholder, label: words.library.search.label }}
               filters={[
-                { type: 'select', id: 'language', label: 'language', value: language, onChange: setLanguage, options: languageOptions },
+                { type: 'select', id: 'language', label: W.columns.language, value: language, onChange: setLanguage, options: languageOptions },
               ]}
-              resultCount={filtersActive ? `${formatCount(filtered.length)} of ${formatCount(rows.length)}` : undefined}
+              resultCount={
+                filtersActive
+                  ? words.library.resultCount.replace('{shown}', formatCount(filtered.length)).replace('{total}', formatCount(rows.length))
+                  : undefined
+              }
               onClearAll={clearFilters}
             />
           ) : undefined
@@ -635,14 +636,14 @@ export function Subtitles({
         toolbar={
           listShown && filtered.length > 0 ? (
             <SelectionToolbar
-              label="titles and their subtitles"
+              label={W.tableLabel}
               heading={`${formatCount(filtered.length)} ${W.heading[tab]}`}
               selectedCount={selectedInView.size}
               onClearSelection={() => setSelected(new Set())}
               selectAll={
                 canSelectAll
                   ? {
-                      label: `select all ${formatCount(findableInView.length)}`,
+                      label: words.titlePage.actions.selectAll.replace('{n}', formatCount(findableInView.length)),
                       onSelect: () => setSelected(new Set(findableInView.map(key))),
                     }
                   : null
@@ -677,7 +678,7 @@ export function Subtitles({
           source={source}
           onClose={() => setPicking(null)}
           onPicked={() => {
-            toast(`Added ${rowName(picking)}.`, { state: 'success' })
+            toast(W.added.replace('{name}', rowName(picking)),{ state: 'success' })
             void load()
           }}
         />
@@ -694,11 +695,11 @@ export function Subtitles({
           }
         >
           {previewing.text == null ? (
-            <Text variant="muted">Loading…</Text>
+            <Loading />
           ) : previewing.text ? (
             <pre className="acq__preview">{previewing.text}</pre>
           ) : (
-            <Text variant="muted">Nothing to preview.</Text>
+            <Text variant="muted">{W.nothingToPreview}</Text>
           )}
           {previewing.row.release && (
             <Facts

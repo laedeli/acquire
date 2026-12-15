@@ -22,6 +22,10 @@ import { Requests } from './Requests'
 import { Search } from './Search'
 import { Settings } from './Settings'
 import { Subtitles } from './Subtitles'
+import { Missing } from './Missing'
+import { Title } from './Title'
+import { ReleasePicker } from '../components/ReleasePicker'
+import { SubtitlePicker } from '../components/SubtitlePicker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -460,6 +464,62 @@ describe('the console reads the requests and the downloads for their views', () 
     host!.remove()
     await at('downloads', {})
     expect(rowCount()).toBeGreaterThan(3)
+  })
+})
+
+describe('loading: the design system’s own state, in no text of the view’s own', () => {
+  const NEVER = () => new Promise<never>(() => undefined)
+  const noLoadingText = () => expect(shown()).not.toMatch(/loading|reading|searching/i)
+
+  test('missing: the table’s own line while the backlog is read', async () => {
+    await mount(<Missing api={api({ hold: ['missing'] })} admin tick={0} />)
+    expect(busyTable()).not.toBeNull()
+    expect(rowCount()).toBe(0)
+    noLoadingText()
+  })
+  test('subtitles: the table’s own line while the list is read', async () => {
+    await mount(<Subtitles api={api({ hold: ['subtitles/overview'] })} admin tick={0} />)
+    expect(busyTable()).not.toBeNull()
+    noLoadingText()
+  })
+  test('subtitles: the spinner in the preview while the text is read', async () => {
+    const a = api()
+    // every row can be previewed, and the text never arrives
+    const rows = async (...x: Parameters<typeof a.subtitles>) => (await a.subtitles(...x)).map((r) => ({ ...r, preview: true }))
+    await mount(<Subtitles api={{ ...a, subtitles: rows, subtitlePreview: NEVER }} admin tick={0} start={{ tab: 'has' }} />)
+    await click(host!.querySelector<HTMLElement>('button[aria-label^="actions for "]'))
+    await click([...document.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')].find((i) => text(i) === words.subtitles.dialog.preview) ?? null)
+    await wait(100)
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.querySelector('.acq__loading')).not.toBeNull()
+    expect(text(dialog)).not.toMatch(/loading/i)
+  })
+  test('a title’s page: the spinner while a tracked title is read, and while a discovery title is', async () => {
+    const a = api()
+    const props = { tick: 0, query: '', from: null, admin: true, onBack: NOTHING, onOpen: NOTHING, onShown: NOTHING, onNavigate: NOTHING, refresh: NOTHING }
+    await mount(<Title api={{ ...a, trackedTitle: NEVER }} trackedId="series:7" {...props} />)
+    expect(host!.querySelector('.acq__loading')).not.toBeNull()
+    noLoadingText()
+    expect(shown()).not.toContain('TMDB')
+    await act(async () => root!.unmount())
+    host!.remove()
+    await mount(<Title api={{ ...a, trackedTitle: () => Promise.reject(new ApiError(404, 'no such title')), title: NEVER }} at={{ kind: 'tv', id: 7 }} {...props} />)
+    expect(host!.querySelector('.acq__loading')).not.toBeNull()
+    noLoadingText()
+    expect(shown()).not.toContain('TMDB')
+  })
+  test('the release picker: the spinner while the sources are searched', async () => {
+    await mount(<ReleasePicker title="x" load={NEVER} pick={NEVER} onClose={NOTHING} onGrabbed={NOTHING} />)
+    expect(document.querySelector('.acq__loading')).not.toBeNull()
+    expect(text(document.querySelector('[role="dialog"]'))).not.toMatch(/searching/i)
+  })
+  test('the subtitle picker: the spinner while the source is searched, and the source is not named', async () => {
+    const a = api()
+    const row = (await a.subtitles('attention', ''))[0]
+    await mount(<SubtitlePicker api={{ ...a, subtitleSearch: NEVER }} row={row} name="x" source="a source" onClose={NOTHING} onPicked={NOTHING} />)
+    expect(document.querySelector('.acq__loading')).not.toBeNull()
+    expect(text(document.querySelector('[role="dialog"]'))).not.toMatch(/searching|a source/i)
   })
 })
 

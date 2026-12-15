@@ -62,11 +62,22 @@ export function subtitleSourceFacts(o: SubtitleOverview | null): Fact[] {
   return out
 }
 
-/** The languages every title is to have, as one fact: their names, and where they are set where the data says so. */
+/** Where the languages are set, as one term of two: acquire's own setting, or the platform's. */
+export const languageScope = (o: SubtitleOverview): string => {
+  const S = words.settings.subtitles.facts
+  return o.from.scope === 'deployment' ? S.fromAcquire : S.fromPlatform
+}
+
+/**
+ * The languages every title is to have: their names; where the data says where they are set, the scope as a fact
+ * of its own and the setting's key, as the server sends it, as another.
+ */
 export function languageFacts(o: SubtitleOverview | null): Fact[] {
   const S = words.settings.subtitles.facts
   if (!o) return []
   const out: Fact[] = [{ id: 'languages', name: S.languages, value: o.languages.map((l) => l.name).join(', ') }]
-  if (o.from?.setting) out.push({ id: 'languagesSet', name: S.languagesSet, value: `${o.from.scope === 'deployment' ? S.forAcquire : S.forPlatform} (${o.from.setting})` })
+  if (o.from?.setting) {
+    out.push({ id: 'languagesFrom', name: S.languagesFrom, value: languageScope(o) }, { id: 'languagesSetting', name: S.languagesSetting, value: o.from.setting })
+  }
   return out
 }
