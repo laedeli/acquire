@@ -820,7 +820,17 @@ div.acq__no-picture {
    the column asks for the width of the longest word. */
 .acq-list .acq__mono {
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+/* A name in the first column (requests, search sources, clients) keeps 8rem, as a title does: a normal word stays whole,
+   and a string with no space breaks where its cell ends instead of widening the table. */
+.acq-list .nc-dt__primary .acq__mono {
+  display: inline-block;
+  min-width: 8rem;
+}
+/* On a narrow table the cell keeps the floor its list had (6rem, 4.5rem in the tight lists): the state and the menu need the room. */
+.acq-list.nc-dt--narrow .nc-dt__primary .acq__mono {
+  min-width: 0;
 }
 /* A release or file name has no space in it: it breaks where the box ends, not past it. */
 .acq-list .acq__release {
