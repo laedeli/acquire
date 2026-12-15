@@ -5,7 +5,7 @@ import { CLIENTS_POPIN, CLIENT_STATES, clientActions, clientColumns } from './Cl
 import { SOURCES_POPIN, SOURCE_HEALTH, secretsOf, sourceActions, sourceColumns } from './Indexers'
 import { CLIENT_POPIN } from '../components/Bits'
 import { clientFacts, sourceFacts } from '../lib/connections'
-import { headerFacts as missingHeader, policyFacts } from './Missing'
+import { groupOf, headerFacts as missingHeader, policyFacts } from './Missing'
 import { grabNote, scopeOf } from './Search'
 import { headerFacts as subtitlesHeader, rowName, versionOf } from './Subtitles'
 import { clientStateWords, sourceHealthWords } from '../lib/words'
@@ -50,6 +50,13 @@ describe('the facts over the missing list', () => {
   })
   test('say nothing before the counts are in', () => {
     expect(missingHeader(null, null, 0, null)).toEqual([])
+  })
+  test('the worklist groups a series by season, and all movies together', () => {
+    const row = (more: Record<string, unknown>) => ({ kind: 'series', titleId: 'series:1', season: 1, ...more }) as never
+    expect(groupOf(row({ season: 1 }))).not.toBe(groupOf(row({ season: 2 })))
+    expect(groupOf(row({ season: 1 }))).toBe(groupOf(row({ season: 1, episode: 4 })))
+    expect(groupOf(row({ titleId: 'series:2' }))).not.toBe(groupOf(row({})))
+    expect(groupOf(row({ kind: 'movie', titleId: 'movie:1' }))).toBe(groupOf(row({ kind: 'movie', titleId: 'movie:2' })))
   })
 })
 
@@ -100,6 +107,9 @@ describe('the subtitles view', () => {
     const f = subtitlesHeader(o, 100, 250)
     expect(f.map((x) => x.id)).toEqual(['language:de', 'left', 'automatic', 'from', 'listed'])
     expect(f.map((x) => x.value)).toEqual(['33%', '7', '4 of 20', `${words.subtitles.header.forAcquire} (languages)`, '100 of 250'])
+    // a share is cut down, never rounded up: 7 of 8 is 87%
+    const seven = { ...o, languages: [{ tag: 'de', name: 'German', total: 8, has: 7 }] } as unknown as SubtitleOverview
+    expect(subtitlesHeader(seven, 5, 5)[0].value).toBe('87%')
     expect(subtitlesHeader(null, 5, 5)).toEqual([])
     expect(subtitlesHeader({ ...o, enabled: false } as SubtitleOverview, 5, 5).map((x) => x.id)).toEqual(['language:de', 'from'])
   })

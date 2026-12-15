@@ -7,8 +7,8 @@ import { grabbedWords, grabbedFromWords, heldBackWords, requestStatusWords, word
 
 const W = words.requests
 
-/** One fact of a row's details: its name, and its value as text. */
-export type Fact = { id: string; name: string; value: string }
+/** One fact of a row's details: its name, and its value as text; a date also names the moment, which the view draws in the console's date form. */
+export type Fact = { id: string; name: string; value: string; date?: string }
 
 /** A request's status as the list has it: a status the list does not know is "unknown". */
 export function requestStatusOf(status: string): keyof typeof requestStatusWords {
@@ -76,13 +76,16 @@ export function telemetryFacts(d: Download): Fact[] {
 }
 
 /**
- * What a request row says beyond its columns, each as a fact: the reason of a failure, where an admin's request came
- * from, why it is not grabbed on its own, how much of a series is held, and the numbers of its download.
+ * What a request row says beyond its columns, each as a fact: the server's note (the reason of a failure), where an
+ * admin's request came from, why it is not grabbed on its own, how much of a series is held, its failed grabs, its next
+ * episode and the day it airs, and the numbers of its download.
  */
 export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
   const F = W.facts
   const items: Fact[] = []
-  if (w.status === 'failed' && w.detail) items.push({ id: 'reason', name: F.reason, value: w.detail })
+  // the server's own explanation, free text, in the details alone: the reason of a failure, else a note (why it waits,
+  // the rule that approved it, the declined text, when a movie is searched from, what could not be read)
+  if (w.detail) items.push(w.status === 'failed' ? { id: 'reason', name: F.reason, value: w.detail } : { id: 'note', name: F.note, value: w.detail })
   if (admin && w.requestedVia) items.push({ id: 'via', name: F.via, value: w.requestedVia })
   const held = heldBackOf(w)
   if (held) items.push({ id: 'heldBack', name: F.heldBack, value: heldBackWords[held] })
@@ -93,6 +96,11 @@ export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
     items.push({ id: 'onTheWay', name: F.onTheWay, value: formatCount(p.onTheWay) })
     items.push({ id: 'missing', name: F.missing, value: formatCount(p.missing) })
     items.push({ id: 'upcoming', name: F.upcoming, value: formatCount(p.unaired) })
+    items.push({ id: 'failedGrabs', name: F.failedGrabs, value: formatCount(p.failed) })
+    if (p.next) {
+      items.push({ id: 'nextEpisode', name: F.nextEpisode, value: `S${String(p.next.season).padStart(2, '0')}E${String(p.next.episode).padStart(2, '0')}` })
+      items.push({ id: 'nextAir', name: F.nextAir, value: p.next.airDate, date: p.next.airDate })
+    }
   }
   if (d) items.push(...telemetryFacts(d))
   return items

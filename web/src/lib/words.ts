@@ -114,6 +114,7 @@ export const sourceHealthWords = {
   failing: 'failing',
   cannotRun: 'cannot run',
   loginFailed: 'login failed',
+  unknown: 'unknown',
 } as const
 
 /** The subtitle source's one status. */
@@ -147,7 +148,6 @@ export const words = {
       airTimes: { label: 'exact air times', hint: "off: the air date alone", tvmaze: 'TVmaze', off: 'off' },
       delayStamp: { label: 'delay after it airs (minutes)', hint: '0: from then on' },
       everything: { label: 'everything missing', hint: 'the backlog too; off: only searched' },
-      /** Confirmed before a switch goes on while air times are not read: the server's question is shown as it is. */
     },
     airTimes: {
       label: "TVmaze's air times",
@@ -232,13 +232,11 @@ export const words = {
     /** The question of the dialog that asks before a client is removed. */
     removeQuestion: 'Remove the download client {id}? Downloads it already finished are kept.',
     /** Read for what the empty mark stands for. */
-    noFolder: 'client default',
     noDate: 'no date',
     same: 'same',
     noSecret: 'no credentials',
     credentials: { stored: 'stored', missing: 'missing', none: 'none' },
     managed: 'managed',
-    setByAddon: 'set by the addon',
     hints: {
       id: 'fixed once saved; the first of a type is named after it',
       idSaved: 'fixed',
@@ -301,13 +299,27 @@ export const words = {
     /** The question of the dialog that asks before a request is removed. */
     removeQuestion: 'Remove the request for {title}?',
     /** The names of the facts in a row's details. */
-    facts: { reason: 'reason', via: 'via', heldBack: 'held back', episodes: 'episodes', held: 'held', onTheWay: 'on the way', missing: 'missing', upcoming: 'upcoming' },
+    facts: {
+      reason: 'reason',
+      note: 'note',
+      via: 'via',
+      heldBack: 'held back',
+      episodes: 'episodes',
+      held: 'held',
+      onTheWay: 'on the way',
+      missing: 'missing',
+      upcoming: 'upcoming',
+      failedGrabs: 'failed grabs',
+      nextEpisode: 'next episode',
+      nextAir: 'next air date',
+    },
   },
   downloads: {
     title: 'downloads',
     columns: { title: 'title', client: 'client', state: 'state', progress: 'progress', speed: 'speed', left: 'left', finished: 'finished', actions: 'actions' },
     noDate: 'no date',
     noSize: 'no size',
+    noValue: 'no value',
     noSpeed: 'not moving',
     noLeft: 'no estimate',
     noFinish: 'not finished',
@@ -318,7 +330,7 @@ export const words = {
     /** The names of the facts in a row's details, and of a request's under way. */
     facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },
     /** The client's own numbers, over the list. */
-    clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused' },
+    clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused', error: 'error' },
   },
   library: {
     /** The view's name, in the navigation and as its heading. */

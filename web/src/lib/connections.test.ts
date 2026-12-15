@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ClientList, DownloadClient, Source } from './api'
-import { clientReason, clientStateOf, clientTestFacts, enabledFacts, gatewayFacts, gatewayStatusOf, protocolName, sourceHealthFacts, sourceHealthOf, sourceTestFacts } from './connections'
+import { clientReason, clientStateOf, clientTestFacts, enabledFacts, gatewayFacts, gatewayStatusOf, keyStoredAt, protocolName, sourceHealthFacts, sourceHealthOf, sourceTestFacts } from './connections'
 import { clientStateWords, gatewayStatusWords, sourceHealthWords } from './words'
 
 const sync = (more: Partial<ClientList['sync']> = {}): ClientList['sync'] => ({ configured: true, checked: true, reachable: true, configApi: true, revision: 4, gatewayRevision: 4, applied: [], errors: null, ...more })
@@ -46,6 +46,8 @@ describe('a client’s state', () => {
     expect(clientTestFacts({ reachable: true, version: '4.6', error: '' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=reachable', 'version=4.6'])
     expect(clientTestFacts({ reachable: true, version: '', error: '' }).map((f) => f.name)).toEqual(['result'])
     expect(clientTestFacts({ reachable: false, version: '', error: 'connection refused' }).map((f) => `${f.name}=${f.value}`)).toEqual(['result=unreachable', 'error=connection refused'])
+    // an error string next to a reachable result is not shown: the client answered
+    expect(clientTestFacts({ reachable: true, version: '4.6', error: 'stale warning' }).map((f) => f.name)).toEqual(['result', 'version'])
   })
 })
 
@@ -62,7 +64,20 @@ describe('a source', () => {
     expect(by('failing')).toBe('failing')
     expect(by('cannot-run')).toBe('cannotRun')
     expect(by('login')).toBe('loginFailed')
-    expect(Object.keys(sourceHealthWords)).toHaveLength(8)
+    expect(Object.keys(sourceHealthWords)).toHaveLength(9)
+  })
+  test('a health state the list does not know reads "unknown", never "ok"', () => {
+    const by = (state: string) => sourceHealthOf(source({ health: { state: state as Source['health']['state'], failures: 0, backoffUntil: null, lastError: '' } }))
+    expect(by('something new')).toBe('unknown')
+    expect(by('')).toBe('unknown')
+    expect(sourceHealthWords.unknown).toBe('unknown')
+  })
+  test('its key is dated only where one is stored: a site definition needs none', () => {
+    const key = (kind: Source['kind'], set: boolean) => keyStoredAt({ kind, apiKey: { set, updatedAt: '2026-11-01T10:00:00Z' } } as Source)
+    expect(key('newznab', true)).toBe('2026-11-01T10:00:00Z')
+    expect(key('newznab', false)).toBeNull()
+    expect(key('definition', true)).toBeNull()
+    expect(key('definition', false)).toBeNull()
   })
   test('says until when it backs off and how often it failed, each a fact, with the time as the page reads times', () => {
     const t = (iso: string | null) => `at ${iso}`

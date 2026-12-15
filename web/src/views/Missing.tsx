@@ -194,7 +194,7 @@ function airedBucket(r: MissingRow): '' | 'week' | 'month' | 'older' {
 }
 
 /** A series and season, or the movies: the worklist's groups. */
-const groupOf = (r: MissingRow) => (r.kind === 'movie' ? 'movies' : `${r.titleId}:${r.season ?? 0}`)
+export const groupOf = (r: MissingRow) => (r.kind === 'movie' ? 'movies' : `${r.titleId}:${r.season ?? 0}`)
 
 /**
  * Why the catalog cannot say what the library holds, in words. The catalog's
@@ -610,7 +610,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
             {
               id: 'asked',
               header: W.columns.lastAsked,
-              cell: (s) => <DateOrEmpty value={s.holdingsAt} read={W.noAsked} />,
+              cell: (s) => <DateOrEmpty value={s.holdingsAt} read={W.noAsked} time />,
               sortValue: (s) => s.holdingsAt,
               importance: 'low',
             },
@@ -754,7 +754,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
             items={headerFacts(counts, holdings, rows.length, policy).map((f) => ({
               id: f.id,
               name: f.name,
-              value: 'text' in f.value ? f.value.text : <DateOrEmpty value={f.value.date} read={W.noDate} />,
+              value: 'text' in f.value ? f.value.text : <DateOrEmpty value={f.value.date} read={W.noDate} time />,
             }))}
           />
         }

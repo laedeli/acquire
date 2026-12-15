@@ -90,8 +90,10 @@ export function sourceHealthOf(s: Pick<Source, 'health'>): keyof typeof sourceHe
       return 'cannotRun'
     case 'login':
       return 'loginFailed'
+    case 'ok':
+      return 'ok'
   }
-  return 'ok'
+  return 'unknown'
 }
 
 /** The facts under a source's health: until when it backs off (a time, as the page reads times), and how often it failed. */
@@ -102,6 +104,9 @@ export function sourceHealthFacts(s: Pick<Source, 'health'>, time: (iso: string 
   if (s.health.state === 'failing') out.push({ id: 'failures', name: H.failures, value: formatCount(s.health.failures) })
   return out
 }
+
+/** When a source's API key was stored: nothing for a source that needs none (a site definition) or has none stored, so the details leave the fact out. */
+export const keyStoredAt = (s: Pick<Source, 'kind' | 'apiKey'>): string | null => (s.kind !== 'definition' && s.apiKey.set && s.apiKey.updatedAt ? s.apiKey.updatedAt : null)
 
 /** The enabled sources by protocol, as facts: how many of each, and none as 0. */
 export function enabledFacts(sources: Pick<Source, 'enabled' | 'protocol'>[]): Fact[] {

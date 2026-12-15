@@ -68,7 +68,7 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
     },
     { id: 'speed', header: C.speed, align: 'right', importance: 'low', sortable: false, cell: (d) => speed(d.speedBps) || <Empty read={W.noSpeed} /> },
     { id: 'left', header: C.left, align: 'right', importance: 'low', sortable: false, cell: (d) => eta(d.etaSec) || <Empty read={W.noLeft} /> },
-    { id: 'finished', header: C.finished, importance: 'low', sortable: false, cell: (d) => <DateOrEmpty value={d.finishedAt} read={W.noFinish} /> },
+    { id: 'finished', header: C.finished, importance: 'low', sortable: false, cell: (d) => <DateOrEmpty value={d.finishedAt} read={W.noFinish} time /> },
     ...(a.admin
       ? [
           {

@@ -104,15 +104,42 @@ describe('the facts of a download’s numbers', () => {
 })
 
 describe('what a request’s details say', () => {
-  test('the reason of a failure alone is a sentence; the rest are facts', () => {
+  test('the reason of a failure is the "reason" fact, once', () => {
     const f = requestFacts(want({ status: 'failed', detail: 'the release was removed by its source' }), true)
     expect(f[0]).toEqual({ id: 'reason', name: 'reason', value: 'the release was removed by its source' })
-    expect(requestFacts(want({ status: 'following', detail: '18 of 24 episodes in the library · 3 missing' }), true).map((x) => x.id)).not.toContain('reason')
+    expect(f.map((x) => x.id)).not.toContain('note')
+  })
+  test('the server’s own explanation is a "note" for every other status that has one, and none where it has none', () => {
+    const note = (status: string, detail: string, more: Partial<Wanted> = {}) => requestFacts(want({ status, detail, ...more }), true).find((x) => x.id === 'note')
+    const text = 'waiting for an admin’s approval (over the weekly limit): until then nothing of it is searched or grabbed'
+    for (const status of ['awaiting', 'declined', 'waiting', 'following', 'pending', 'downloading', 'packaging', 'fulfilled', 'unknown-new']) {
+      expect(note(status, text)).toEqual({ id: 'note', name: 'note', value: text })
+    }
+    expect(note('declined', 'an admin declined it', { approval: 'declined' })?.value).toBe('an admin declined it')
+    expect(note('waiting', 'approved by a rule: trusted friends')?.value).toBe('approved by a rule: trusted friends')
+    expect(note('following', '')).toBeUndefined()
+    expect(hasRequestDetails(want({ status: 'waiting', detail: 'comes out digitally on 2026-12-20; searched from 2026-12-21 on', progress: movie({ state: 'wanted' }) }), true)).toBe(true)
+  })
+  test('a series says its failed grabs as a count, 0 included', () => {
+    const f = (failed: number) => requestFacts(want({ progress: series({ failed }) }), false).find((x) => x.id === 'failedGrabs')
+    expect(f(0)).toEqual({ id: 'failedGrabs', name: 'failed grabs', value: '0' })
+    expect(f(3)?.value).toBe('3')
+    expect(requestFacts(want({ progress: movie() }), false).map((x) => x.id)).not.toContain('failedGrabs')
+  })
+  test('a series with an episode to come says which and the day, the day as a date for the view to draw; one without leaves both out', () => {
+    const next = { season: 2, episode: 5, title: 'The Bell', airDate: '2026-12-20T00:00:00Z' }
+    const f = requestFacts(want({ progress: series({ next }) }), false)
+    expect(f.find((x) => x.id === 'nextEpisode')).toEqual({ id: 'nextEpisode', name: 'next episode', value: 'S02E05' })
+    expect(f.find((x) => x.id === 'nextAir')).toEqual({ id: 'nextAir', name: 'next air date', value: '2026-12-20T00:00:00Z', date: '2026-12-20T00:00:00Z' })
+    const none = requestFacts(want({ progress: series() }), false).map((x) => x.id)
+    expect(none).not.toContain('nextEpisode')
+    expect(none).not.toContain('nextAir')
+    expect(requestFacts(want({ progress: movie() }), false).map((x) => x.id)).not.toContain('nextEpisode')
   })
   test('a series says its counts, each once, with zero as 0', () => {
     const f = requestFacts(want({ progress: series({ onTheWay: 0, missing: 0 }) }), false)
     expect(f.map((x) => `${x.name}=${x.value}`)).toContain('on the way=0')
-    expect(f.map((x) => x.name)).toEqual(expect.arrayContaining(['episodes', 'held', 'on the way', 'missing', 'upcoming', 'held back']))
+    expect(f.map((x) => x.name)).toEqual(expect.arrayContaining(['episodes', 'held', 'on the way', 'missing', 'upcoming', 'failed grabs', 'held back']))
   })
   test('where an admin’s request came from is an admin’s to read', () => {
     expect(requestFacts(want({ requestedVia: 'another request app' }), true).find((x) => x.id === 'via')?.value).toBe('another request app')

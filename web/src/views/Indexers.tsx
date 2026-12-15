@@ -41,7 +41,7 @@ import {
 } from '../lib/api'
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { ago } from '../lib/format'
-import { enabledFacts, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
+import { enabledFacts, keyStoredAt, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
 import { sourceHealthWords, words } from '../lib/words'
 
 const W = words.sources
@@ -64,6 +64,7 @@ export const SOURCE_HEALTH = defineStates<keyof typeof sourceHealthWords>({
   failing: { state: 'warning', text: sourceHealthWords.failing },
   cannotRun: { state: 'warning', text: sourceHealthWords.cannotRun },
   loginFailed: { state: 'warning', text: sourceHealthWords.loginFailed },
+  unknown: { state: 'warning', text: sourceHealthWords.unknown },
 })
 
 /** What a source's health says under its badge: why it cannot run, why its login failed, or its last error. */
@@ -221,7 +222,7 @@ export function Indexers({
     <Facts
       items={[
         ...sourceFacts(s).map((f) => ({ id: f.id, name: f.name, value: f.value })),
-        { id: 'stored', name: W.columns.stored, value: <DateOrEmpty value={s.kind !== 'definition' && s.apiKey.set ? s.apiKey.updatedAt : null} read={W.noSecrets} /> },
+        ...(keyStoredAt(s) ? [{ id: 'stored', name: W.columns.stored, value: <DateOrEmpty value={keyStoredAt(s)} read={W.noDate} /> }] : []),
         ...sourceHealthFacts(s, time).map((f) => ({ id: 'health-' + f.id, name: f.name, value: f.value })),
         ...(healthLine(s) ? [{ id: 'reason', name: W.facts.reason, value: healthLine(s) }] : []),
         ...(tests[s.id] ?? []).map((f) => ({ id: 'test-' + f.id, name: f.name, value: f.value })),

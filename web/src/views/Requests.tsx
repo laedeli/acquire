@@ -190,7 +190,9 @@ export function Requests({
     },
   })
 
-  const details = (w: Wanted): ReactNode => <Facts items={requestFacts(w, admin, downloadOf(w))} />
+  const details = (w: Wanted): ReactNode => (
+    <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} /> : f.value }))} />
+  )
 
   return (
     <>

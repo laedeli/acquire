@@ -1,7 +1,7 @@
 // Small shared pieces: the console's own progress bar, status tones, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { Badge, DataTable, DateCell, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { Badge, DataTable, DateCell, Facts, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus } from '../lib/api'
 import { bytes, speed } from '../lib/format'
@@ -35,9 +35,12 @@ export function Empty({ read }: { read: string }) {
  * A date, or no date: DateCell draws a date, and where there is none this is
  * the one mark, Empty's — DateCell's own mark for none is a different dash.
  */
-export function DateOrEmpty({ value, read, relative = false }: { value: string | null | undefined; read: string; relative?: boolean }) {
-  return value ? <DateCell value={value} relative={relative} /> : <Empty read={read} />
+export function DateOrEmpty({ value, read, relative = false, time = false }: { value: string | null | undefined; read: string; relative?: boolean; time?: boolean }) {
+  return value ? <DateCell value={value} relative={relative} format={time ? DATE_WITH_TIME : undefined} /> : <Empty read={read} />
 }
+
+/** The console's one form for a date with its time of day: "15 dec 2026, 14:05". */
+export const DATE_WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }
 
 type Tone = 'green' | 'amber' | 'blue' | 'neutral'
 
@@ -105,6 +108,13 @@ export const clientStatusOf = (c: ClientStatus): 'reachable' | 'unreachable' | '
 /** The names a client's own numbers have (a gateway's own keys), as columns: "active_news_servers" reads "active news servers". */
 export const clientDetailKeys = (clients: ClientStatus[]): string[] => [...new Set(clients.flatMap((c) => Object.keys(c.detail || {})))].sort()
 
+/** One of a client's own numbers, or nothing where it has none (a value of "" is none). */
+export const clientDetailValue = (c: ClientStatus, key: string): string | undefined => c.detail?.[key] || undefined
+
+/** What a client's row says beyond its columns: the error it reports, free text in the details alone. */
+export const clientErrorFacts = (c: ClientStatus): { id: string; name: string; value: string }[] =>
+  c.error ? [{ id: 'error', name: words.downloads.clients.error, value: c.error }] : []
+
 /** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 499 px show all, 349 all but the numbers (each the need less 1). */
 export const CLIENT_POPIN = { low: 498, medium: 349 } as const
 
@@ -119,14 +129,14 @@ export function ClientTable({ clients }: { clients: ClientStatus[] }) {
     { id: 'client', header: C.client, importance: 'high', sortable: false, cell: (c) => <span className="acq__mono">{c.id || c.name}</span> },
     { id: 'status', header: C.status, importance: 'high', sortable: false, cell: (c) => <StatusCell {...CLIENT_STATES[clientStatusOf(c)]} /> },
     { id: 'down', header: C.down, align: 'right', importance: 'medium', sortable: false, cell: (c) => (c.down_bps > 0 ? speed(c.down_bps) : <Empty read={words.downloads.noSpeed} />) },
-    { id: 'freeDisk', header: C.freeDisk, align: 'right', importance: 'medium', sortable: false, cell: (c) => (c.free_disk_bytes ? bytes(c.free_disk_bytes) : <Empty read={words.downloads.noSize} />) },
+    { id: 'freeDisk', header: C.freeDisk, align: 'right', importance: 'medium', sortable: false, cell: (c) => (c.free_disk_bytes ? bytes(c.free_disk_bytes) : <Empty read={words.downloads.noValue} />) },
     ...clientDetailKeys(clients).map((k) => ({
       id: k,
       header: k.replace(/_/g, ' '),
       align: 'right' as const,
       importance: 'low' as const,
       sortable: false,
-      cell: (c: ClientStatus) => c.detail?.[k] ?? <Empty read={words.downloads.noSize} />,
+      cell: (c: ClientStatus) => clientDetailValue(c, k) ?? <Empty read={words.downloads.noValue} />,
     })),
   ]
   return (
@@ -137,6 +147,8 @@ export function ClientTable({ clients }: { clients: ClientStatus[] }) {
       rowKey={(c) => c.id || c.name}
       manualSort
       popinBelow={CLIENT_POPIN}
+      rowDetails={(c) => <Facts items={clientErrorFacts(c)} />}
+      hasRowDetails={(c) => clientErrorFacts(c).length > 0}
       className="acq-list acq-list--tight"
       dense
       stickyHeader={false}
