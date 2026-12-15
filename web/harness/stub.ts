@@ -248,6 +248,10 @@ export type StubOptions = {
   tracked?: 'off'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
+  /** Every write waits this many ms before it is answered. */
+  delay?: number
+  /** fail: every write answers 500; confirm: saving the search settings answers 409 with a token until it is sent back. */
+  writes?: 'fail' | 'confirm'
 }
 
 /**
@@ -345,6 +349,16 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     }
     const method = init?.method ?? 'GET'
     if (method !== 'GET') {
+      // every write the page made, for the harness's scripts to compare
+      ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
+      if (options.delay) await pause(options.delay)
+      if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
+      if (options.writes === 'confirm' && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
+        return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
       if (`${method} ${path}` === 'POST targets/grab') {
         // the calls the page made, for the harness's scripts to count
         ;((window as unknown as { __grabCalls?: string[][] }).__grabCalls ??= []).push((JSON.parse(String(init?.body ?? '{}')) as { targetIds: string[] }).targetIds)
