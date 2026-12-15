@@ -189,8 +189,8 @@ export const words = {
       notFound: 'not found',
       serverError: 'server error',
       unreachable: 'unreachable',
-      /** A source the console reads from is not set up. */
-      switchedOff: 'switched off',
+      /** A source the console reads from is not set up (the list's word for off). */
+      disabled: 'disabled',
       failed: 'failed',
     },
   },

@@ -220,7 +220,7 @@ export function Title({
         <LoadFailed
           failure={failure}
           headingLevel={2}
-          onRetry={failure.cause === 'notFound' || failure.cause === 'switchedOff' ? undefined : () => setAttempt((n) => n + 1)}
+          onRetry={failure.cause === 'notFound' || failure.cause === 'disabled' ? undefined : () => setAttempt((n) => n + 1)}
         />
       </div>
     )

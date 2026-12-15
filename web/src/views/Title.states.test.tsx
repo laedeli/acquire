@@ -90,7 +90,7 @@ describe('a title that could not load', () => {
   const SERVER = 'upstream said: no route for movie 7'
   const cases: [string, number, string, boolean][] = [
     ['not found', 404, words.states.cause.notFound, false],
-    ['switched off', 503, words.states.cause.switchedOff, false],
+    ['disabled', 503, words.states.cause.disabled, false],
     ['unreachable', 502, words.states.cause.unreachable, true],
     ['other', 500, words.states.cause.serverError, true],
     ['refused', 400, words.states.cause.failed, true],

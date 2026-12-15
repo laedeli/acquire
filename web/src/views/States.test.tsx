@@ -7,7 +7,7 @@ import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { makeApi } from '../lib/api'
-import { failureOf, READ, LOADING, afterRead } from '../lib/states'
+import { failureOf, READ, LOADING, LOADING_DELAY_MS, afterRead } from '../lib/states'
 import { lastSearch } from '../lib/discover'
 import { words } from '../lib/words'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
@@ -498,13 +498,17 @@ describe('loading: the design system’s own state, in no text of the view’s o
   test('a title’s page: the spinner while a tracked title is read, and while a discovery title is', async () => {
     const a = api()
     const props = { tick: 0, query: '', from: null, admin: true, onBack: NOTHING, onOpen: NOTHING, onShown: NOTHING, onNavigate: NOTHING, refresh: NOTHING }
+    // the state shows after 0.4 s, not at once
     await mount(<Title api={{ ...a, trackedTitle: NEVER }} trackedId="series:7" {...props} />)
+    expect(host!.querySelector('.acq__loading')).toBeNull()
+    await wait(LOADING_DELAY_MS + 100)
     expect(host!.querySelector('.acq__loading')).not.toBeNull()
     noLoadingText()
     expect(shown()).not.toContain('TMDB')
     await act(async () => root!.unmount())
     host!.remove()
     await mount(<Title api={{ ...a, trackedTitle: () => Promise.reject(new ApiError(404, 'no such title')), title: NEVER }} at={{ kind: 'tv', id: 7 }} {...props} />)
+    await wait(LOADING_DELAY_MS + 100)
     expect(host!.querySelector('.acq__loading')).not.toBeNull()
     noLoadingText()
     expect(shown()).not.toContain('TMDB')
