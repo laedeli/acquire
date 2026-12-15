@@ -20,7 +20,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
-  Badge,
   Banner,
   Button,
   DataTable,
@@ -45,7 +44,7 @@ import {
 } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
-import { DateOrEmpty } from '../components/Bits'
+import { DateOrEmpty, Empty } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { ago, fitWords, until } from '../lib/format'
 import { words } from '../lib/words'
@@ -57,11 +56,11 @@ const PAGE = 100
 
 /**
  * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
- * what the table measures it needs, with the longest values the harness holds: 660 to show every column, 487 to show
- * all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so each is
- * the need less 3: a box of exactly the need still shows the column.
+ * what the table measures it needs, with the longest values the harness holds: 748 to show every column (the version
+ * column is one of the low ones), 487 to show all but the low ones. The component compares the width inside the table's
+ * border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1.
  */
-export const POPIN = { low: 657, medium: 484 } as const
+export const POPIN = { low: 747, medium: 484 } as const
 
 // The status vocabulary, written once.
 const STATES = defineStates({
@@ -91,9 +90,9 @@ function coords(r: SubtitleItem) {
   return `S${String(r.season).padStart(2, '0')}E${String(r.episode).padStart(2, '0')}`
 }
 
-/** How a row is named on its own: "The Quiet Harbour · S04E07 · German". */
-const rowName = (r: SubtitleItem) =>
-  (r.kind === 'movie' ? [r.title, r.languageName] : [r.title, coords(r), r.languageName]).join(' · ')
+/** How a row is named on its own: "The Quiet Harbour S04E07 German". */
+export const rowName = (r: SubtitleItem) =>
+  (r.kind === 'movie' ? [r.title, r.languageName] : [r.title, coords(r), r.languageName]).join(' ')
 
 const groupOf = (r: SubtitleItem) => (r.kind === 'movie' ? 'movies' : `${r.titleId}:${r.season}`)
 
@@ -105,19 +104,16 @@ const groupOf = (r: SubtitleItem) => (r.kind === 'movie' ? 'movies' : `${r.title
 const findable = (r: SubtitleItem) =>
   !r.asked && (r.status === 'attention' || r.status === 'notfound' || (r.status === 'waiting' && !r.found))
 
-/** The quiet word beside a language: how the subtitle there is, when it says more than the language. */
-function languageNote(r: SubtitleItem): string {
+/** What kind of subtitle a title has in a language, one term, where it is not the plain one: AI-translated, or the traditional script. */
+export function versionOf(r: SubtitleItem): string {
   if (r.status !== 'has') return ''
-  if (r.hasKind === 'ai') return 'AI'
-  if (r.hasKind === 'traditional') return 'Traditional'
+  if (r.hasKind === 'ai') return W.version.ai
+  if (r.hasKind === 'traditional') return W.version.traditional
   return ''
 }
 
 /** The source's name when nothing names it yet. */
 const SOURCE = 'the subtitle source'
-
-/** A text's first letter in capitals, as a sentence starts: "The subtitle source isn't set up, so nothing is downloaded." */
-const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
 /** One fact of a row's details: its name and its value. */
 export type FactItem = { name: string; value: string }
@@ -171,45 +167,31 @@ export function groupName(rows: SubtitleItem[], key: string): string {
   return key === 'movies' ? W.groupMovies : `${first.title} S${String(first.season).padStart(2, '0')}`
 }
 
-/** "German 92% · Chinese 12%": how many titles have each language. */
-function coverageLine(o: SubtitleOverview | null): string {
-  if (!o || !o.languages.some((l) => l.total > 0)) return ''
-  return o.languages.map((l) => `${l.name} ${l.total ? Math.floor((100 * l.has) / l.total) : 0}%`).join(' · ')
-}
+/** The facts over the list; a name and a value each, in the order they are read. */
+export type HeaderFact = { id: string; name: string; value: string }
 
 /**
- * "9 downloads left today": what the account has left today, the one number the console shows and what a pick takes
- * from; nothing while it is not known for today, rather than a guess.
+ * What the header says: how many titles have each language (a language is the name, its share the value), the downloads
+ * the account has left today, what the automatic downloads used of the day, when the account's allowance renews, where
+ * the languages are set, and how much of the list is drawn where it holds a part.
  */
-function budgetLine(o: SubtitleOverview | null): string {
-  if (!o || !o.configured || !o.enabled) return ''
-  const n = o.budget.accountLeft
-  if (n == null) return ''
-  if (n <= 0) return 'no downloads left today'
-  return `${formatCount(n)} ${n === 1 ? 'download' : 'downloads'} left today`
-}
-
-/** What the header's details say: the automatic downloads, the account, the setting the languages come from. */
-function headerDetails(o: SubtitleOverview | null): string[] {
-  if (!o) return []
-  const out: string[] = []
-  if (o.configured && o.enabled) {
+export function headerFacts(o: SubtitleOverview | null, shown: number, total: number): HeaderFact[] {
+  const H = W.header
+  const out: HeaderFact[] = []
+  if (o && o.languages.some((l) => l.total > 0)) {
+    for (const l of o.languages) out.push({ id: `language:${l.tag}`, name: l.name, value: `${l.total ? Math.floor((100 * l.has) / l.total) : 0}%` })
+  }
+  if (o && o.configured && o.enabled) {
     const b = o.budget
-    out.push(`automatic downloads: ${formatCount(b.used)} of ${formatCount(b.daily)} used today`)
+    if (b.accountLeft != null) out.push({ id: 'left', name: H.left, value: formatCount(Math.max(0, b.accountLeft)) })
+    out.push({ id: 'automatic', name: H.automatic, value: `${formatCount(b.used)} of ${formatCount(b.daily)}` })
     if (b.account?.known && b.accountLeft != null) {
       const renewed = b.account.resetAt ? until(b.account.resetAt) : ''
-      out.push(
-        `the ${o.source || 'subtitle source'} account: ${formatCount(b.accountLeft)} of ${formatCount(b.account.allowed)} downloads left today${
-          renewed && renewed !== 'now' ? ` · renewed ${renewed}` : ''
-        }`,
-      )
+      if (renewed && renewed !== 'now') out.push({ id: 'renews', name: H.renews, value: renewed })
     }
   }
-  if (o.from?.setting) {
-    out.push(
-      o.from.scope === 'deployment' ? `languages: set for acquire (${o.from.setting})` : `languages: set for the whole platform (${o.from.setting})`,
-    )
-  }
+  if (o?.from?.setting) out.push({ id: 'from', name: H.languagesSet, value: `${o.from.scope === 'deployment' ? H.forAcquire : H.forPlatform} (${o.from.setting})` })
+  if (total > shown) out.push({ id: 'listed', name: H.listed, value: `${formatCount(shown)} of ${formatCount(total)}` })
   return out
 }
 
@@ -232,9 +214,6 @@ function findLabel(rows: SubtitleItem[], n: number): ReactNode {
     </>
   )
 }
-
-/** What a toast says was asked for: "German for 12 selected". */
-const findWhat = (rows: SubtitleItem[], n: number) => `${oneLanguage(rows) || 'subtitles'} for ${formatCount(n)} selected`
 
 /** Where the view opens: a tab, a language, a search, and the picker on the first row (for review). */
 export type SubtitlesStart = { tab?: SubtitleStatus; language?: string; q?: string; pick?: boolean }
@@ -314,20 +293,18 @@ export function Subtitles({
     }
   }
 
-  const find = (keys: SubtitleKey[], k: string, what: string) =>
+  const find = (keys: SubtitleKey[], k: string) =>
     act(k, 'Couldn’t queue them.', async () => {
       const r = await api.findSubtitles(keys)
       setSelected(new Set())
-      toast(
-        `${what}: ${formatCount(r.queued.length)} queued${r.skipped ? ` · ${formatCount(r.skipped)} have subtitles already` : ''}`,
-        { state: r.queued.length ? 'success' : 'neutral' },
-      )
+      toast(`${formatCount(r.queued.length)} ${W.toast.queued}`, { state: r.queued.length ? 'success' : 'neutral' })
+      if (r.skipped) toast(`${formatCount(r.skipped)} ${W.toast.skipped}`, { state: 'neutral' })
     })
 
   const remove = (r: SubtitleItem) =>
     act(key(r), `Couldn’t remove the ${r.languageName} subtitle.`, async () => {
       await api.removeSubtitle(r.itemId, r.language)
-      toast(`Removed ${rowName(r)}. acquire searches for another in a day.`, { state: 'information' })
+      toast(`${W.toast.removed} ${rowName(r)}`, { state: 'information' })
     })
 
   const preview = (r: SubtitleItem) => {
@@ -365,17 +342,16 @@ export function Subtitles({
       {
         id: 'language',
         header: 'language',
-        cell: (r) => {
-          const note = languageNote(r)
-          return (
-            <span>
-              {r.languageName}
-              {note ? <span className="acq__quiet">{` · ${note}`}</span> : null}
-            </span>
-          )
-        },
+        cell: (r) => r.languageName,
         sortValue: (r) => r.languageName,
         importance: 'medium',
+      },
+      {
+        id: 'version',
+        header: W.columns.version,
+        cell: (r) => versionOf(r) || <Empty read={W.noVersion} />,
+        sortValue: (r) => versionOf(r),
+        importance: 'low',
       },
       {
         id: 'state',
@@ -438,7 +414,7 @@ export function Subtitles({
         variant="ghost"
         loading={busy === `group:${g.key}`}
         leading={<Search size={14} aria-hidden />}
-        onClick={() => void find(can.map((r) => ({ itemId: r.itemId, language: r.language })), `group:${g.key}`, groupHeader(g))}
+        onClick={() => void find(can.map((r) => ({ itemId: r.itemId, language: r.language })), `group:${g.key}`)}
       >
         {`find all ${formatCount(can.length)}`}
       </Button>
@@ -480,7 +456,7 @@ export function Subtitles({
           details={`missing: subtitles.opensubtitles.${(overview.missing ?? []).join(', ')}`}
           actions={settingsButton}
         >
-          {`${sentence(source)} isn’t set up, so nothing is downloaded. Settings shows what’s missing.`}
+          {`${source.charAt(0).toUpperCase() + source.slice(1)} isn’t set up, so nothing is downloaded. Settings shows what’s missing.`}
         </Banner>,
       )
     } else if (overview.problem) {
@@ -622,32 +598,14 @@ export function Subtitles({
   const listShown = rows.length > 0
   const canSelectAll = admin && selectedInView.size > 0 && selectedInView.size < findableInView.length
   const languageOptions = [{ value: '', label: 'all languages' }, ...(overview?.languages ?? []).map((l) => ({ value: l.tag, label: l.name }))]
-  const facts = [coverageLine(overview), budgetLine(overview)].filter(Boolean).join(' · ')
-  const more = headerDetails(overview)
+  const header = headerFacts(overview, rows.length, rows.length >= LIMIT ? (counts[tab] ?? 0) : 0)
 
   return (
     <div className="acq__view">
       <Worklist
         title="subtitles"
         headingLevel={2}
-        headerInfo={
-          <>
-            {facts && <span>{facts}</span>}
-            {rows.length >= LIMIT && (counts[tab] ?? 0) > rows.length && (
-              <span>{`showing the first ${formatCount(rows.length)} of ${formatCount(counts[tab] ?? 0)}, in download order`}</span>
-            )}
-            {more.length > 0 && (
-              <details className="acq__details acq__details--info">
-                <summary>details</summary>
-                {more.map((l) => (
-                  <span key={l} className="acq__sub">
-                    {l}
-                  </span>
-                ))}
-              </details>
-            )}
-          </>
-        }
+        headerInfo={header.length > 0 ? <Facts aria-label={W.header.label} columns={3} items={header.map((f) => ({ id: f.id, name: f.name, value: f.value }))} /> : undefined}
         tabs={setupOnly ? undefined : tabs}
         activeTab={tab}
         onTabChange={(id) => {
@@ -695,7 +653,6 @@ export function Subtitles({
                         void find(
                           selectedRows.map((r) => ({ itemId: r.itemId, language: r.language })),
                           'bulk',
-                          findWhat(selectedRows, n),
                         ),
                     }
                   : null
@@ -726,7 +683,7 @@ export function Subtitles({
           width={720}
           title={
             <span>
-              preview · <KeepCase>{rowName(previewing.row)}</KeepCase>
+              {W.dialog.preview} <KeepCase>{rowName(previewing.row)}</KeepCase>
             </span>
           }
         >
@@ -738,12 +695,14 @@ export function Subtitles({
             <Text variant="muted">Nothing to preview.</Text>
           )}
           {previewing.row.release && (
-            <p className="acq__note">
-              <Badge tone="neutral">
-                <KeepCase>{source}</KeepCase>
-              </Badge>{' '}
-              {previewing.row.release} · {fitWords(previewing.row.match)}
-            </p>
+            <Facts
+              columns={3}
+              items={[
+                { id: 'source', name: words.subtitles.facts.source, value: <KeepCase>{source}</KeepCase> },
+                { id: 'release', name: words.subtitles.facts.release, value: previewing.row.release },
+                { id: 'fit', name: words.subtitles.facts.fit, value: fitWords(previewing.row.match) },
+              ]}
+            />
           )}
         </Modal>
       )}
@@ -754,7 +713,7 @@ export function Subtitles({
           width={640}
           title={
             <span>
-              details · <KeepCase>{rowName(detailing)}</KeepCase>
+              {W.dialog.details} <KeepCase>{rowName(detailing)}</KeepCase>
             </span>
           }
         >

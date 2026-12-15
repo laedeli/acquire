@@ -1,16 +1,14 @@
-// Settings: how acquire searches and grabs, the quality profile that decides
-// which release wins, and the subtitles: their languages, their source and
-// whether they come on their own.
+// Settings: how acquire searches and grabs, how requests are approved, the subtitles (their languages, their source and
+// whether they come on their own) and the quality profile that decides which release wins.
 //
-// Everything in the profile feeds the scorer, and the scores it produces are
-// what the search and picker views show — so a change is visible immediately
-// in the "why" line next to each release.
-import { useEffect, useState } from 'react'
-import { Badge, Button, Checkbox, Divider, Field, Input, Select, Switch, Text } from '@nalet/design-system'
+// A setting is a name and its control: a switch's label is the setting's name and its two states read on and off, or
+// the two values where they are not that; a hint is one short line that says what the value means. What a section does
+// as a whole is one sentence under its heading, which leads to its part of the docs. Words are in lib/words.ts.
+import { useEffect, useState, type ReactNode } from 'react'
+import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text } from '@nalet/design-system'
 import { Save } from 'lucide-react'
 import {
   ApiError,
-  type AirTimesStatus,
   type Api,
   type QualityProfile,
   type RequestPerson,
@@ -20,6 +18,39 @@ import {
   type SubtitleOverview,
   type SubtitleSettings,
 } from '../lib/api'
+import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts } from '../lib/settings'
+import { words } from '../lib/words'
+
+const W = words.settings
+
+/**
+ * A section's head: its name, which leads to its part of the docs, the one sentence that says what the section does as
+ * a whole, and its save button.
+ */
+function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: ReactNode; intro?: string; docs: string; saving: boolean; saved: boolean; onSave?: () => void }) {
+  return (
+    <div className="acq__settings-head">
+      <div>
+        <a className="acq__mono" href={docsLink(docs)} target="_blank" rel="noreferrer">
+          {title}
+        </a>
+        {intro && (
+          <Text variant="muted" as="div">
+            {intro}
+          </Text>
+        )}
+      </div>
+      {onSave && (
+        <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={onSave}>
+          {saved ? W.saved : W.save}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** A switch's two states, as the setting's value: "on" and "off", or the two values where they are not that. */
+const onOff = (on: boolean, values: readonly [string, string] = [W.on, W.off]) => (on ? values[0] : values[1])
 
 const RESOLUTIONS = ['2160p', '1080p', '720p', '480p']
 
@@ -88,44 +119,34 @@ function SearchAndGrab({ api }: { api: Api }) {
     }
   }
 
-  const airTimes = draft.airTimes === 'tvmaze' ? airTimesLine(draft.airTimesStatus) : ''
+  const A = W.searchAndGrab
+  const airTimes = draft.airTimes === 'tvmaze' ? airTimesFacts(draft.airTimesStatus) : []
 
   return (
     <div className="acq__settings">
-      <div className="acq__settings-head">
-        <div>
-          <span className="acq__mono">search and grab</span>
-          <Text variant="muted" as="div">
-            which protocol is searched first, when acquire refuses to start a download, and what is
-            grabbed on its own.
-          </Text>
-        </div>
-        <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={() => void save()}>
-          {saved ? 'saved' : 'save'}
-        </Button>
-      </div>
+      <SectionHead title={A.title} intro={A.intro} docs={A.docs} saving={saving} saved={saved} onSave={() => void save()} />
       {error && <Text variant="muted">{error}</Text>}
       <div className="acq__settings-row">
-        <Field label="search first" error={fields.preferProtocol} hint="the other protocol is searched only when this finds nothing">
+        <Field label={A.searchFirst.label} error={fields.preferProtocol} hint={A.searchFirst.hint}>
           <Select
             value={draft.preferProtocol}
             onChange={(e) =>
               setDraft({ ...draft, preferProtocol: e.currentTarget.value as SearchSettings['preferProtocol'] })
             }
             options={[
-              { label: 'usenet (NZB first)', value: 'usenet' },
-              { label: 'torrent first', value: 'torrent' },
+              { label: A.searchFirst.usenet, value: 'usenet' },
+              { label: A.searchFirst.torrent, value: 'torrent' },
             ]}
           />
         </Field>
-        <Field label="free space floor (GB)" error={fields.storageFloorGb} hint="grabs are refused below this">
+        <Field label={A.floor.label} error={fields.storageFloorGb} hint={A.floor.hint}>
           <Input
             type="number"
             value={String(draft.storageFloorGb)}
             onChange={(e) => setDraft({ ...draft, storageFloorGb: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field label="downloads at once" error={fields.maxConcurrentGrabs} hint="in flight across all clients">
+        <Field label={A.concurrent.label} error={fields.maxConcurrentGrabs} hint={A.concurrent.hint}>
           <Input
             type="number"
             value={String(draft.maxConcurrentGrabs)}
@@ -134,29 +155,21 @@ function SearchAndGrab({ api }: { api: Api }) {
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field
-          label="new episodes and requests"
-          error={fields.autoGrabNew}
-          hint={`on: an episode that aired in the last ${newDays(draft)} days, every episode of a series a request made — of one acquire tracked before, the episodes TMDB lists after the request —, and a requested movie once it is out to watch at home are grabbed as soon as a release turns up after the wait below — in a source's newest releases, or when the backlog sweep finds one. Never on their own: what a request awaiting an admin's approval asks for, a movie TMDB dates in cinemas only, a series whose releases name no season and episode (an anime, a daily show), a series whose air times TVmaze has not given yet. off: they wait in the missing view like the rest.`}
-        >
+        <Field label={A.grabNew.label} error={fields.autoGrabNew} hint={A.grabNew.hint}>
           <Switch
             checked={draft.autoGrabNew}
             onChange={(e) => setDraft({ ...draft, autoGrabNew: e.currentTarget.checked })}
-            label={draft.autoGrabNew ? 'grabbed on their own' : 'grabbed from the missing view'}
+            label={onOff(draft.autoGrabNew)}
           />
         </Field>
-        <Field label="new means aired in the last (days)" error={fields.newWithinDays} hint="how recently an episode aired to count as new">
+        <Field label={A.newWithin.label} error={fields.newWithinDays} hint={A.newWithin.hint}>
           <Input
             type="number"
             value={String(draft.newWithinDays)}
             onChange={(e) => setDraft({ ...draft, newWithinDays: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field
-          label="wait after the air date (hours)"
-          error={fields.airDelayHours}
-          hint="TMDB dates the day an episode airs, not the hour: for an episode whose air time is not known, an automatic grab waits this long after 00:00 UTC of that day — but, with TVmaze's air times, for one a service of the United States streams, which waits the time after it airs from 03:00 in New York on its day, when most such services have put it out — and after the day a requested movie comes out to watch at home. A release published before the day began where the series comes from — of a series streamed from the United States, before 21:00 in New York the evening before — is taken for a fake and skipped; a person may still pick it. 0: from the air date on."
-        >
+        <Field label={A.delayDate.label} error={fields.airDelayHours} hint={A.delayDate.hint}>
           <Input
             type="number"
             value={String(draft.airDelayHours)}
@@ -165,25 +178,17 @@ function SearchAndGrab({ api }: { api: Api }) {
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field
-          label="exact air times"
-          error={fields.airTimes}
-          hint="TVmaze: acquire reads from TVmaze's public schedule how a series airs — broadcast on a network, or streamed — and when each episode airs and how long it runs, asking by the series' TVDB or IMDb id and nothing else; an automatic grab then takes nothing of a broadcast published before it ended — of one TVmaze gives no hour for, by its usual hour —, nothing of a streamed episode published more than 30 minutes before it streams, and nothing of a series before its air times are read. An episode TVmaze dates later than TMDB is told by TVmaze's date; one the two date apart and cannot tell the same is held until they agree. Off: an episode is told by its air date alone."
-        >
+        <Field label={A.airTimes.label} error={fields.airTimes} hint={A.airTimes.hint}>
           <Select
             value={draft.airTimes}
             onChange={(e) => setDraft({ ...draft, airTimes: e.currentTarget.value as SearchSettings['airTimes'] })}
             options={[
-              { label: "TVmaze's schedule", value: 'tvmaze' },
-              { label: 'off: the air date alone', value: 'off' },
+              { label: A.airTimes.tvmaze, value: 'tvmaze' },
+              { label: A.airTimes.off, value: 'off' },
             ]}
           />
         </Field>
-        <Field
-          label="wait after it airs (minutes)"
-          error={fields.airDelayAfterAirstampMinutes}
-          hint="how long an automatic grab waits after an episode's broadcast ends, or after it streams, when its air time is known — and, of one a service of the United States streams that TVmaze dates to the day alone, after 03:00 in New York on its day, when most such services have put it out. 0: from then on."
-        >
+        <Field label={A.delayStamp.label} error={fields.airDelayAfterAirstampMinutes} hint={A.delayStamp.hint}>
           <Input
             type="number"
             value={String(draft.airDelayAfterAirstampMinutes)}
@@ -191,25 +196,17 @@ function SearchAndGrab({ api }: { api: Api }) {
           />
         </Field>
       </div>
-      {airTimes && (
-        <Text variant="muted" as="div">
-          {airTimes}
-        </Text>
-      )}
+      {airTimes.length > 0 && <Facts aria-label={W.airTimes.label} items={airTimes} columns={3} />}
       {draft.airTimes === 'tvmaze' && draft.airTimesStatus?.on && draft.airTimesStatus.warning && (
         <Text variant="muted" as="div">
           {draft.airTimesStatus.warning}
         </Text>
       )}
-      <Field
-        label="everything missing"
-        error={fields.autoGrab}
-        hint="on: the backlog sweep and the sources' newest releases grab the best release of whatever is missing, the older backlog too, within the floor and the downloads at once above — never a season pack for one episode, a title whose holdings the catalog has not told, a movie in cinemas only, or an anime or a daily show. off: the sweep only searches, and the rest of the backlog is grabbed from the missing view."
-      >
+      <Field label={A.everything.label} error={fields.autoGrab} hint={A.everything.hint}>
         <Switch
           checked={draft.autoGrab}
           onChange={(e) => setDraft({ ...draft, autoGrab: e.currentTarget.checked })}
-          label={draft.autoGrab ? 'grabbed on its own' : 'only searched'}
+          label={onOff(draft.autoGrab)}
         />
       </Field>
       <Divider />
@@ -266,35 +263,18 @@ function Requests({ api }: { api: Api }) {
   const addRule = () => setDraft({ ...draft, rules: [...draft.rules, newRule()] })
   const removeRule = (i: number) => setDraft({ ...draft, rules: draft.rules.filter((_, j) => j !== i) })
 
+  const Q = W.requests
   return (
     <div className="acq__settings">
-      <div className="acq__settings-head">
-        <div>
-          <span className="acq__mono">requests</span>
-          <Text variant="muted" as="div">
-            whether a request from someone who is not an admin is approved at once, by a rule, or by an admin.
-          </Text>
-        </div>
-        <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={() => void save()}>
-          {saved ? 'saved' : 'save'}
-        </Button>
-      </div>
+      <SectionHead title={Q.title} intro={Q.intro} docs={Q.docs} saving={saving} saved={saved} onSave={() => void save()} />
       {error && <Text variant="muted">{error}</Text>}
-      <Field
-        label="approve requests"
-        hint="on: anyone's request made in the console is approved at once, with no limit, and what it asks for is grabbed as the search and grab settings say. off: a request from someone who is not an admin awaits an admin's approval in the requests view, unless a rule below approves it, and changes nothing until then — a title acquire tracks goes on as before, one it does not is only read from TMDB, nothing of it searched or grabbed. An admin's own request is always approved at once; turning this on does not approve the requests already waiting."
-      >
+      <Field label={Q.approval.label} hint={Q.approval.hint}>
         <Switch
           checked={draft.autoApprove}
           onChange={(e) => setDraft({ ...draft, autoApprove: e.currentTarget.checked })}
-          label={draft.autoApprove ? 'approved at once' : 'an admin approves each'}
+          label={onOff(draft.autoApprove, [Q.approval.at, Q.approval.admin])}
         />
       </Field>
-      <Text variant="muted" as="div">
-        rules approve a request within their limits; what is over a limit waits for an admin and says why. While
-        approve requests is on, it decides for every request made in the console, and the rules decide only for the
-        requests made in the apps. An admin can still decline a request a rule approved.
-      </Text>
       {draft.rules.map((rule, i) => (
         <RuleForm
           key={rule.id || 'new-' + i}
@@ -305,9 +285,12 @@ function Requests({ api }: { api: Api }) {
           onRemove={() => removeRule(i)}
         />
       ))}
+      <Text variant="muted" as="div">
+        {Q.overLimit}
+      </Text>
       <div>
         <Button variant="default" onClick={addRule}>
-          add a rule
+          {Q.rule.add}
         </Button>
       </div>
       <Divider />
@@ -359,46 +342,39 @@ function RuleForm({
     onChange({ kinds: rule.kinds.includes(k) ? rule.kinds.filter((x) => x !== k) : [...rule.kinds, k] })
   const togglePerson = (sub: string) =>
     onChange({ people: named.has(sub) ? rule.people.filter((p) => p !== sub) : [...rule.people, sub] })
+  const R = W.requests.rule
   return (
     <div className="acq__settings">
       <div className="acq__settings-row">
-        <Field label="rule" error={fields.name} hint="its name, shown on each request it approves">
+        <Field label={R.name.label} error={fields.name} hint={R.name.hint}>
           <Input value={rule.name} onChange={(e) => onChange({ name: e.currentTarget.value })} />
         </Field>
-        <Field label="on" error={fields.enabled}>
-          <Switch
-            checked={rule.enabled}
-            onChange={(e) => onChange({ enabled: e.currentTarget.checked })}
-            label={rule.enabled ? 'approves' : 'approves nothing'}
-          />
+        <Field label={R.active.label} error={fields.enabled}>
+          <Switch checked={rule.enabled} onChange={(e) => onChange({ enabled: e.currentTarget.checked })} label={onOff(rule.enabled, [W.yes, W.no])} />
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field
-          label="whose requests"
-          error={fields.who}
-          hint="everybody: anyone the portal gives a pass with the role of a user, in the apps and in the console"
-        >
+        <Field label={R.appliesTo.label} error={fields.who} hint={R.appliesTo.hint}>
           <Select
             value={rule.who}
             onChange={(e) => onChange({ who: e.currentTarget.value as RequestRule['who'] })}
             options={[
-              { label: 'the people named', value: 'people' },
-              { label: 'everybody with the role of a user', value: 'everybody' },
+              { label: R.appliesTo.people, value: 'people' },
+              { label: R.appliesTo.everybody, value: 'everybody' },
             ]}
           />
         </Field>
-        <Field label="for" error={fields.kinds}>
+        <Field label={R.kinds.label} error={fields.kinds}>
           <div className="acq__reslist">
-            <Checkbox checked={rule.kinds.includes('movie')} onChange={() => toggleKind('movie')} label="movies" />
-            <Checkbox checked={rule.kinds.includes('series')} onChange={() => toggleKind('series')} label="series" />
+            <Checkbox checked={rule.kinds.includes('movie')} onChange={() => toggleKind('movie')} label={R.kinds.movies} />
+            <Checkbox checked={rule.kinds.includes('series')} onChange={() => toggleKind('series')} label={R.kinds.series} />
           </div>
         </Field>
       </div>
       {rule.who === 'people' && (
-        <Field label="people" error={fields.people} hint="the people who asked for a request before">
+        <Field label={R.people.label} error={fields.people} hint={R.people.hint}>
           <div className="acq__reslist">
-            {listed.length === 0 && <Text variant="muted">nobody asked for a request yet</Text>}
+            {listed.length === 0 && <Text variant="muted">{R.people.none}</Text>}
             {listed.map((p) => (
               <Checkbox key={p.sub} checked={named.has(p.sub)} onChange={() => togglePerson(p.sub)} label={p.name || p.sub} />
             ))}
@@ -406,18 +382,14 @@ function RuleForm({
         </Field>
       )}
       <div className="acq__settings-row">
-        <Field
-          label="a week, for one person"
-          error={fields.perWeek}
-          hint="how many requests one person may have approved by a rule in seven days, counted over every rule"
-        >
+        <Field label={R.perPerson.label} error={fields.perWeek} hint={R.perPerson.hint}>
           <Input
             type="number"
             value={String(rule.perWeek)}
             onChange={(e) => onChange({ perWeek: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field label="seasons of a series" error={fields.maxSeasons} hint="at the most; 0 for any">
+        <Field label={R.maxSeasons.label} error={fields.maxSeasons} hint={R.maxSeasons.hint}>
           <Input
             type="number"
             value={String(rule.maxSeasons)}
@@ -426,32 +398,24 @@ function RuleForm({
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field
-          label="size of a release, GB"
-          error={fields.maxSizeGb}
-          hint="at the most, for a grab on its own; 0 for any. Where only larger releases are found, the request waits for an admin."
-        >
+        <Field label={R.maxSize.label} error={fields.maxSizeGb} hint={R.maxSize.hint}>
           <Input
             type="number"
             value={String(rule.maxSizeGb)}
             onChange={(e) => onChange({ maxSizeGb: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field
-          label="picture quality"
-          error={fields.maxResolution}
-          hint="at the most, for a grab on its own. Where only releases above it are found, the request waits for an admin."
-        >
+        <Field label={R.maxQuality.label} error={fields.maxResolution} hint={R.maxQuality.hint}>
           <Select
             value={rule.maxResolution}
             onChange={(e) => onChange({ maxResolution: e.currentTarget.value as RequestRule['maxResolution'] })}
-            options={[{ label: 'any', value: '' }, ...RESOLUTIONS.map((r) => ({ label: r, value: r }))]}
+            options={[{ label: R.maxQuality.any, value: '' }, ...RESOLUTIONS.map((r) => ({ label: r, value: r }))]}
           />
         </Field>
       </div>
       <div>
         <Button variant="ghost" onClick={onRemove}>
-          remove this rule
+          {R.remove}
         </Button>
       </div>
     </div>
@@ -502,75 +466,26 @@ function Subtitles({ api }: { api: Api }) {
   }
 
   const o = overview
-  // the source field: the source's name as the data gives it, then how it stands
-  const state = !o
-    ? ''
-    : !o.enabled
-      ? 'switched off (subtitles.enabled)'
-      : !o.configured
-        ? `not set up: missing subtitles.opensubtitles.${(o.missing ?? []).join(', ')}`
-        : o.problem
-          ? `not working: ${o.problem}`
-          : o.budget.account?.known
-            ? `signed in · ${o.budget.account.allowed} downloads a day, ${o.budget.account.remaining} left today`
-            : 'set up'
-  const account = o ? `${o.source || 'the subtitle source'} · ${state}` : ''
+  const Sx = W.subtitles
+  const facts = [...languageFacts(o), ...subtitleSourceFacts(o)]
 
   return (
     <div className="acq__settings">
-      <div className="acq__settings-head">
-        <div>
-          <span className="acq__mono">subtitles</span>
-          <Text variant="muted" as="div">
-            new arrivals first, then the rest of the library, up to the daily limit.
-          </Text>
-        </div>
-        <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={() => void save()}>
-          {saved ? 'saved' : 'save'}
-        </Button>
-      </div>
+      <SectionHead title={Sx.title} intro={Sx.intro} docs={Sx.docs} saving={saving} saved={saved} onSave={() => void save()} />
       {error && <Text variant="muted">{error}</Text>}
-      <div className="acq__settings-row">
-        <Field
-          label="languages"
-          hint={
-            o?.from?.setting
-              ? o.from.scope === 'deployment'
-                ? `set for acquire (${o.from.setting})`
-                : `set for the whole platform (${o.from.setting})`
-              : undefined
-          }
-        >
-          <Text as="div">{o?.languages.length ? o.languages.map((l) => l.name).join(', ') : '—'}</Text>
-        </Field>
-        <Field label="source" hint="set in subtitles.opensubtitles.*">
-          <Text as="div">{account || '—'}</Text>
-        </Field>
-        <Field
-          label="automatic downloads a day"
-          hint="the daily limit for automatic downloads (subtitles.dailyBudget); the rest of the account's downloads are for versions you pick"
-        >
-          <Text as="div">{o ? `${o.budget.daily} · ${o.budget.used} used today` : '—'}</Text>
-        </Field>
-      </div>
-      <Field
-        label="downloading"
-        hint="on: the best match in each language is downloaded, up to the daily limit. off: titles are still searched, and only what you find or pick is downloaded."
-      >
+      {facts.length > 0 && <Facts aria-label={Sx.title} items={facts} columns={3} />}
+      <Field label={Sx.downloading.label} hint={Sx.downloading.hint}>
         <Switch
           checked={draft.auto}
           onChange={(e) => setDraft({ ...draft, auto: e.currentTarget.checked })}
-          label={draft.auto ? 'downloads on its own' : 'downloads only what you ask for'}
+          label={onOff(draft.auto)}
         />
       </Field>
-      <Field
-        label="machine translations"
-        hint="subtitles a source marks as machine- or AI-translated. off: never downloaded automatically, but you can still pick one."
-      >
+      <Field label={Sx.machine.label} hint={Sx.machine.hint}>
         <Switch
           checked={draft.allowMachineTranslated}
           onChange={(e) => setDraft({ ...draft, allowMachineTranslated: e.currentTarget.checked })}
-          label={draft.allowMachineTranslated ? 'downloaded like any other' : 'never downloaded automatically'}
+          label={onOff(draft.allowMachineTranslated, [Sx.machine.allowed, Sx.machine.picked])}
         />
       </Field>
       <Divider />
@@ -596,7 +511,7 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   }, [api])
 
   if (error) return <Text variant="muted">{error}</Text>
-  if (!draft) return <Text variant="muted">no quality profile configured.</Text>
+  if (!draft) return <Text variant="muted">{W.profile.none}</Text>
 
   const cfg = draft.config
   const set = (patch: Partial<QualityProfile['config']>) =>
@@ -637,38 +552,29 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
 
   return (
     <div className="acq__settings">
-      <div className="acq__settings-head">
-        <div>
-          <span className="acq__mono">{draft.name}</span>{' '}
-          {draft.isDefault && <Badge tone="green">default</Badge>}
-          <Text variant="muted" as="div">
-            {profiles.length} profile{profiles.length === 1 ? '' : 's'} · this one decides what
-            auto-grab picks.
-          </Text>
-        </div>
-        {admin && (
-          <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={() => void save()}>
-            {saved ? 'saved' : 'save'}
-          </Button>
-        )}
-      </div>
+      <SectionHead title={draft.name} docs={W.profile.docs} saving={saving} saved={saved} onSave={admin ? () => void save() : undefined} />
+      <Facts
+        aria-label={draft.name}
+        items={[
+          { id: 'profiles', name: W.profile.profiles, value: String(profiles.length) },
+          { id: 'default', name: W.profile.default, value: draft.isDefault ? W.yes : W.no },
+        ]}
+        columns={3}
+      />
 
-      <Field label="prefer protocol" hint="which kind of source wins when both are available">
+      <Field label={W.profile.preferProtocol.label} hint={W.profile.preferProtocol.hint}>
         <Select
           value={cfg.preferProtocol}
           onChange={(e) => set({ preferProtocol: e.currentTarget.value })}
           options={[
-            { label: 'usenet (NZB first)', value: 'usenet' },
-            { label: 'torrent first', value: 'torrent' },
-            { label: 'no preference', value: 'any' },
+            { label: W.profile.preferProtocol.usenet, value: 'usenet' },
+            { label: W.profile.preferProtocol.torrent, value: 'torrent' },
+            { label: W.profile.preferProtocol.any, value: 'any' },
           ]}
         />
       </Field>
 
-      <Field
-        label="resolutions"
-        hint="ordered: the first one listed wins. unticked resolutions are allowed but never preferred."
-      >
+      <Field label={W.profile.resolutions.label} hint={W.profile.resolutions.hint}>
         <div className="acq__reslist">
           {RESOLUTIONS.map((r) => {
             const on = cfg.resolutions.includes(r)
@@ -693,14 +599,14 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
         </div>
       </Field>
 
-      <Field label="preferred codecs" hint="comma separated, e.g. x265, hevc">
+      <Field label={W.profile.codecs.label} hint={W.profile.codecs.hint}>
         <Input
           value={cfg.preferredCodecs.join(', ')}
           onChange={(e) => set({ preferredCodecs: splitList(e.currentTarget.value) })}
         />
       </Field>
 
-      <Field label="reject terms" hint="a release whose name contains one of these is never grabbed">
+      <Field label={W.profile.reject.label} hint={W.profile.reject.hint}>
         <Input
           value={cfg.rejectTerms.join(', ')}
           onChange={(e) => set({ rejectTerms: splitList(e.currentTarget.value) })}
@@ -708,21 +614,21 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
       </Field>
 
       <div className="acq__settings-row">
-        <Field label="min size (MB)" hint="anything smaller is treated as junk">
+        <Field label={W.profile.minSize.label} hint={W.profile.minSize.hint}>
           <Input
             type="number"
             value={String(cfg.minSizeMb)}
             onChange={(e) => set({ minSizeMb: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field label="max size (MB)" hint="keeps 70 GB remuxes out">
+        <Field label={W.profile.maxSize.label} hint={W.profile.maxSize.hint}>
           <Input
             type="number"
             value={String(cfg.maxSizeMb)}
             onChange={(e) => set({ maxSizeMb: Number(e.currentTarget.value) || 0 })}
           />
         </Field>
-        <Field label="min seeders" hint="torrents only">
+        <Field label={W.profile.minSeeders.label} hint={W.profile.minSeeders.hint}>
           <Input
             type="number"
             value={String(cfg.minSeeders)}
@@ -734,50 +640,10 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
       <Checkbox
         checked={cfg.preferHdr}
         onChange={(e) => set({ preferHdr: e.currentTarget.checked })}
-        label="prefer HDR / Dolby Vision when available"
+        label={W.profile.hdr}
       />
     </div>
   )
-}
-
-/**
- * How far TVmaze's air times are of the series that run, as the server counts
- * them: "TVmaze's air times: 790 of the 814 series that run read; 20 not known
- * to TVmaze …; 4 not read yet …". Nothing without a schedule source to ask.
- */
-function airTimesLine(st: AirTimesStatus | undefined): string {
-  if (!st || !st.on) return ''
-  const parts: string[] = []
-  if (st.running === 0) parts.push('no series that runs is tracked yet')
-  else parts.push(`${st.read} of the ${st.running} series that run read`)
-  if (st.unknown) parts.push(`${st.unknown} not known to TVmaze, told by their air date`)
-  if (st.pending) {
-    const earlier = st.earlier ?? 0
-    const never = st.pending - earlier
-    const what = [
-      never ? `${never} not read yet` : '',
-      earlier ? `${earlier} read by an earlier version of the rules, read again` : '',
-    ]
-      .filter(Boolean)
-      .join(', ')
-    parts.push(
-      `${what} — nothing of them is grabbed on its own until they are, on the next refreshes` +
-        (st.lastError ? ` (${st.lastError})` : ''),
-    )
-  }
-  if (st.held) {
-    const moved = st.heldMoved ? `, ${st.heldMoved} of them after TMDB moved ${st.heldMoved === 1 ? 'it' : 'them'}, until TVmaze is read again` : ''
-    parts.push(
-      `${st.held} ${st.held === 1 ? 'episode' : 'episodes'} held — not grabbed on ${st.held === 1 ? 'its' : 'their'} own until TVmaze dates ${st.held === 1 ? 'it' : 'them'} as TMDB does, or ${st.held === 1 ? 'it has' : 'they have'} an air time${moved}`,
-    )
-  }
-  if (st.failingEnded) parts.push(`TVmaze did not answer for ${st.failingEnded} series that ended, when last asked`)
-  return "TVmaze's air times: " + parts.join('; ')
-}
-
-/** How recently an episode aired to count as new, as the draft says or, while it says none, as the server does. */
-function newDays(s: SearchSettings): number {
-  return s.newWithinDays > 0 ? s.newWithinDays : 14
 }
 
 function splitList(v: string): string[] {

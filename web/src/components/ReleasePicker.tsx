@@ -66,7 +66,8 @@ export function ReleasePicker({
         <div>
           <div className="acq__mono">
             {c.title}{' '}
-            {c.covers && <Badge tone={c.pack ? 'amber' : 'neutral'}>{c.pack ? `${c.covers} · season pack` : c.covers}</Badge>}
+            {c.covers && <Badge tone={c.pack ? 'amber' : 'neutral'}>{c.covers}</Badge>}{' '}
+            {c.covers && c.pack && <Badge tone="amber">season pack</Badge>}
           </div>
           <div className="acq__sub">{c.reason}</div>
         </div>
@@ -107,7 +108,7 @@ export function ReleasePicker({
   ]
 
   return (
-    <Modal open onClose={onClose} width={900} title={`releases · ${title}`}>
+    <Modal open onClose={onClose} width={900} title={`releases for ${title}`}>
       {error && <Text variant="muted">{error}</Text>}
       {!rows && !error && <Text variant="muted">searching the sources…</Text>}
       {rows && incomplete.length > 0 && (

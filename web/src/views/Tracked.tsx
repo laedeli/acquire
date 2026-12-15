@@ -67,8 +67,10 @@ const W = words.titlePage
  * The table widths (px) at and below which a table's low columns, and then its medium ones, move under the row header.
  * Measured in the harness with every column drawn (web/harness, the widest content of its cases: a status of two words,
  * "nothing found", a title that wraps): the seasons table needs 722 px for all nine columns and 475 for the five of high
- * and medium; the episodes table, inside a season's row, needs 723 for all eight and 562 for the five. A column pops in
- * at the width its predecessors need and no earlier. The newest grabs keep all four columns at the narrowest box
+ * and medium. The episodes table, inside a season's row, has fixed column widths (EPISODE_WIDTHS) so a column stands at
+ * the same place in every season: swept in the harness, the five high and medium columns show from a box of 573 px
+ * and all eight from 803 px, with nothing wider than the box. A column pops in at the width its predecessors need and
+ * no earlier. The newest grabs keep all four columns at the narrowest box
  * measured (326 px): the release name breaks anywhere.
  */
 export const SEASONS_POPIN = { low: 730, medium: 480 } as const

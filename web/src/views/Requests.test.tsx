@@ -1,0 +1,83 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { DataTable } from '@nalet/design-system'
+import type { Download, Wanted } from '../lib/api'
+import { requestStatusWords } from '../lib/words'
+import { REQUESTS_POPIN, REQUEST_STATES, requestActions, requestColumns } from './Requests'
+
+let quiet: ReturnType<typeof vi.spyOn>
+beforeAll(() => {
+  quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+})
+afterAll(() => quiet.mockRestore())
+
+const noop = () => undefined
+const want = (more: Partial<Wanted> = {}): Wanted => ({
+  id: 'w1', tmdbId: 1, mediaType: 'tv', title: 'The Quiet Harbour', year: 2020, posterUrl: '', requestedBy: 'x', requestedByName: 'Ada Example', requestedAt: '2026-12-01T10:00:00Z',
+  status: 'following', detail: '', itemId: '', updatedAt: '', approval: 'approved', autoGrab: true, autoGrabAired: true,
+  progress: { kind: 'series', running: true, inventoryAt: null, holdingsKnown: true, episodes: 20, held: 15, playable: 15, onTheWay: 1, missing: 2, failed: 0, unaired: 2 }, ...more,
+})
+const a = (admin: boolean, downloadOf: (w: Wanted) => Download | undefined = () => undefined) => ({
+  admin, autoGrab: true, busy: '', downloadOf, onApprove: noop, onDecline: noop, onFindGrab: noop, onReleases: noop, onMagnet: noop, onRemove: noop,
+})
+const table = (rows: Wanted[], admin = true) =>
+  renderToStaticMarkup(<DataTable<Wanted> columns={requestColumns(a(admin))} rows={rows} rowKey={(w) => w.id} aria-label="requests" />)
+const text = (m: string) => m.replace(/<[^>]*>/g, '').trim()
+const headers = (html: string) => [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]))
+const cells = (html: string) =>
+  html.split('<tbody')[1].split('</tr>').filter((r) => r.includes('<td') || r.includes('<th')).map((r) => [...r.matchAll(/<(td|th)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => text(m[2])))
+
+describe('the requests table', () => {
+  test('has one fact per column, in this order, and a column of actions and of who asked for an admin alone', () => {
+    expect(requestColumns(a(true)).map((c) => c.id)).toEqual(['title', 'year', 'requested', 'requestedBy', 'status', 'grabbed', 'from', 'progress', 'actions'])
+    expect(requestColumns(a(false)).map((c) => c.id)).toEqual(['title', 'year', 'requested', 'status', 'grabbed', 'from', 'progress'])
+    expect(headers(table([want()]))).toEqual(['title', 'year', 'requested', 'requested by', 'status', 'grabbed', 'from', 'progress', 'actions'])
+  })
+  test('says who grabs it and from where in the words of the lists, and no sentence in a row', () => {
+    const row = cells(table([want()]))[0]
+    expect(row.slice(4, 7)).toEqual(['following', 'on its own', 'every episode'])
+    expect(row.join(' ')).not.toMatch(/·|grabbed on their own|an admin grabs/)
+  })
+  test('shows a status for each request status of the list, in its words', () => {
+    const rows = Object.keys(requestStatusWords).map((status, i) => want({ id: `w${i}`, status }))
+    // The design system's Status may put its kind in front for a reader ("error: failed").
+    expect(cells(table(rows)).map((r) => r[4].replace(/^\w+: /, ''))).toEqual(Object.values(requestStatusWords))
+    expect(Object.keys(REQUEST_STATES).sort()).toEqual(Object.keys(requestStatusWords).sort())
+  })
+  test('shows the empty mark, read for what it stands for, where a fact does not apply', () => {
+    const html = table([want({ status: 'fulfilled' }), want({ id: 'w2', requestedByName: '' })])
+    expect(html).toContain('<span aria-hidden="true">—</span><span class="acq__sr">nothing to grab</span>')
+    expect(html).toContain('<span class="acq__sr">no name</span>')
+    expect(html).toContain('<span class="acq__sr">not a series</span>')
+  })
+  test('shows the share held as the progress of a series, and the download’s where there is one', () => {
+    expect(cells(table([want()]))[0][7]).toBe('75%')
+    const withJob = renderToStaticMarkup(
+      <DataTable<Wanted> columns={requestColumns(a(true, () => ({ progressPct: 40 }) as Download))} rows={[want()]} rowKey={(w) => w.id} aria-label="requests" />,
+    )
+    expect(cells(withJob)[0][7]).toBe('40%')
+  })
+  test('pins the widths at which it moves columns under the row', () => {
+    expect(REQUESTS_POPIN).toEqual({ low: 831, medium: 704 })
+  })
+})
+
+describe('what an admin may do with a request', () => {
+  const items = (w: Wanted) => requestActions(w, a(true))
+  const off = (w: Wanted) => items(w).filter((i) => i.disabled).map((i) => i.id)
+  test('is a menu of the same items for every row, off where it does not apply', () => {
+    expect(items(want()).map((i) => i.id)).toEqual(['approve', 'decline', 'findGrab', 'releases', 'magnet', 'remove'])
+    expect(off(want())).toEqual(['approve', 'decline', 'findGrab', 'releases', 'magnet'])
+  })
+  test('approve and decline are for a request that awaits, approve alone for one declined', () => {
+    expect(off(want({ approval: 'awaiting' }))).toEqual(['findGrab', 'releases', 'magnet'])
+    expect(off(want({ approval: 'declined' }))).toEqual(['decline', 'findGrab', 'releases', 'magnet'])
+  })
+  test('find & grab and releases are for a movie pending or failed, where grabbing is on; magnet where it is off too', () => {
+    const movie = (status: string) => want({ status, progress: { kind: 'movie', running: false, inventoryAt: null, holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state: 'wanted' } } })
+    expect(off(movie('pending'))).toEqual(['approve', 'decline'])
+    expect(off(movie('failed'))).toEqual(['approve', 'decline'])
+    expect(off(movie('waiting'))).toEqual(['approve', 'decline', 'findGrab', 'releases', 'magnet'])
+    expect(requestActions(movie('pending'), { ...a(true), autoGrab: false }).filter((i) => i.disabled).map((i) => i.id)).toEqual(['approve', 'decline', 'findGrab', 'releases'])
+  })
+})

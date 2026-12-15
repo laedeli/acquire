@@ -1,10 +1,11 @@
 // Small shared pieces: the console's own progress bar, status tones, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { Badge, DateCell } from '@nalet/design-system'
+import { Badge, DataTable, DateCell, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
-import type { ClientStatus, Download } from '../lib/api'
-import { bytes, eta, health, pct, speed } from '../lib/format'
+import type { ClientStatus } from '../lib/api'
+import { bytes, speed } from '../lib/format'
+import { words } from '../lib/words'
 import { trackedAddress } from '../lib/tracked'
 
 /** Square accent-filled bar on a border-coloured track — the house convention. */
@@ -92,38 +93,50 @@ export function TmdbNotice() {
   )
 }
 
-/** One line of live numbers under a progress bar. */
-export function TelemetryLine({ d }: { d: Download }) {
-  const parts = [
-    pct(d.progressPct),
-    d.bytesTotal ? `${bytes(d.bytesDone)} / ${bytes(d.bytesTotal)}` : bytes(d.bytesDone),
-    speed(d.speedBps),
-    eta(d.etaSec) && `${eta(d.etaSec)} left`,
-    d.seeders != null ? `${d.seeders} seeds` : health(d.health) && `health ${health(d.health)}`,
-    d.nativeState,
-  ].filter(Boolean)
-  return <div className="acq__sub">{parts.join(' · ')}</div>
-}
+const CLIENT_STATES = defineStates<'reachable' | 'unreachable' | 'paused'>({
+  reachable: { state: 'success', text: words.downloads.clients.reachable },
+  unreachable: { state: 'error', text: words.downloads.clients.unreachable },
+  paused: { state: 'warning', text: words.downloads.clients.paused },
+})
 
-export function ClientChips({ clients }: { clients: ClientStatus[] }) {
+/** A client's one status: not reachable, or paused, or reachable. */
+export const clientStatusOf = (c: ClientStatus): 'reachable' | 'unreachable' | 'paused' => (!c.reachable ? 'unreachable' : c.paused ? 'paused' : 'reachable')
+
+/** The names a client's own numbers have (a gateway's own keys), as columns: "active_news_servers" reads "active news servers". */
+export const clientDetailKeys = (clients: ClientStatus[]): string[] => [...new Set(clients.flatMap((c) => Object.keys(c.detail || {})))].sort()
+
+/**
+ * The download clients' own numbers over the list, a row each and one fact per column: its status, the speed it
+ * downloads at, the disk it has free, and what else it says of itself, each under its own name.
+ */
+export function ClientTable({ clients }: { clients: ClientStatus[] }) {
   if (!clients.length) return null
+  const C = words.downloads.clients
+  const columns: DataTableColumn<ClientStatus>[] = [
+    { id: 'client', header: C.client, importance: 'high', sortable: false, cell: (c) => <span className="acq__mono">{c.id || c.name}</span> },
+    { id: 'status', header: C.status, importance: 'high', sortable: false, cell: (c) => <StatusCell {...CLIENT_STATES[clientStatusOf(c)]} /> },
+    { id: 'down', header: C.down, align: 'right', importance: 'medium', sortable: false, cell: (c) => (c.down_bps > 0 ? speed(c.down_bps) : <Empty read={words.downloads.noSpeed} />) },
+    { id: 'freeDisk', header: C.freeDisk, align: 'right', importance: 'medium', sortable: false, cell: (c) => (c.free_disk_bytes ? bytes(c.free_disk_bytes) : <Empty read={words.downloads.noSize} />) },
+    ...clientDetailKeys(clients).map((k) => ({
+      id: k,
+      header: k.replace(/_/g, ' '),
+      align: 'right' as const,
+      importance: 'low' as const,
+      sortable: false,
+      cell: (c: ClientStatus) => c.detail?.[k] ?? <Empty read={words.downloads.noSize} />,
+    })),
+  ]
   return (
-    <div className="acq__chips">
-      {clients.map((c) => {
-        const bits: string[] = []
-        if (c.down_bps > 0) bits.push(`↓ ${speed(c.down_bps)}`)
-        if (c.free_disk_bytes) bits.push(`${bytes(c.free_disk_bytes)} free`)
-        for (const k of Object.keys(c.detail || {})) bits.push(`${k.replace(/_/g, ' ')} ${c.detail![k]}`)
-        if (c.paused) bits.push('paused')
-        if (!c.reachable && c.error) bits.push(c.error)
-        return (
-          <Badge key={c.id || c.name} tone={c.reachable ? 'green' : 'amber'} dot>
-            {c.id || c.name}
-            {bits.length ? ` · ${bits.join(' · ')}` : ''}
-          </Badge>
-        )
-      })}
-    </div>
+    <DataTable<ClientStatus>
+      aria-label={C.client}
+      columns={columns}
+      rows={clients}
+      rowKey={(c) => c.id || c.name}
+      manualSort
+      popinBelow={{ low: 600, medium: 400 }}
+      dense
+      stickyHeader={false}
+    />
   )
 }
 

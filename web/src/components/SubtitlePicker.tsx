@@ -15,14 +15,14 @@ import { Badge, Banner, Button, KeepCase, Modal, Table, Text, formatCount, type 
 import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
 import { fitWords } from '../lib/format'
 
-/** Why a person can't take a candidate, in words: what can't fit the one file; "" when they can. */
+/** Why a person can't take a candidate, in a few words: what can't fit the one file; "" when they can. */
 function unusable(c: SubtitleCandidate): string {
   const why = c.excluded ?? ''
   if (!why || why === 'machine-translated' || why === 'AI-translated') return ''
   const parts = /^in (\d+) files$/.exec(why)
-  if (parts) return `comes in ${parts[1]} parts · can't be used for one file`
-  if (why === 'foreign parts only') return "only the parts in another language · can't be used as a full subtitle"
-  return `${why} · can't be used`
+  if (parts) return `comes in ${parts[1]} parts`
+  if (why === 'foreign parts only') return 'only parts in another language'
+  return why
 }
 
 const LANGUAGE: Record<string, string> = {
@@ -105,7 +105,8 @@ export function SubtitlePicker({
               </Badge>
             )}{' '}
             {c.hearingImpaired && <Badge tone="neutral">hearing impaired</Badge>}{' '}
-            {c.traditional && <Badge tone="neutral">traditional</Badge>}
+            {c.traditional && <Badge tone="neutral">traditional</Badge>}{' '}
+            {unusable(c) && <Badge tone="amber">unusable</Badge>}
           </div>
           {unusable(c) && <div className="acq__sub">{unusable(c)}</div>}
         </div>

@@ -9,7 +9,7 @@ import { EPISODES_POPIN, GRABS_POPIN, SEASONS_POPIN } from './Tracked'
 describe('the thresholds at which a table moves columns under the row', () => {
   test('the library’s', () => expect(LIBRARY).toEqual({ low: 820 }))
   test('the missing view’s', () => expect(MISSING).toEqual({ low: 757, medium: 578 }))
-  test('the subtitles view’s', () => expect(SUBTITLES).toEqual({ low: 657, medium: 484 }))
+  test('the subtitles view’s', () => expect(SUBTITLES).toEqual({ low: 747, medium: 484 }))
   test('a title’s seasons, episodes and grabs', () => {
     expect(SEASONS_POPIN).toEqual({ low: 730, medium: 480 })
     expect(EPISODES_POPIN).toEqual({ low: 800, medium: 570 })

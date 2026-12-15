@@ -211,30 +211,56 @@ function holdingsReason(reason: string | undefined, one = false): string {
   return `the catalog couldn't say what the library holds of ${them}`
 }
 
-/** What is grabbed on its own, as the search and grab settings say: the header's line. */
+/** What is grabbed on its own, as the search and grab settings say: the header's facts. */
 type Policy = Pick<MissingAnswer, 'autoGrab' | 'autoGrabNew' | 'newWithinDays' | 'airDelayHours' | 'airTimes' | 'airDelayAfterAirstampMinutes'>
 
+const unit = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`
+
+/** One fact over the list: a name and a value, which is text, a date or nothing. */
+export type HeaderFact = { id: string; name: string; value: { text: string } | { date: string | null } }
+
 /**
- * When an automatic grab takes an episode, as the settings have it: ", an hour after its broadcast ends or it streams (a streamed
- * episode dated to the day alone streams at the hour most of its country's services put one out, where that hour is known; else 30
- * hours after its air date)".
+ * What is grabbed on its own, each a name and a value: what (everything, the new and the requested, nothing), where it
+ * is the new, how recently an episode aired to be new, what the wait counts from (the broadcast's end, or the air date)
+ * and how long it is. Where nothing is grabbed on its own, nothing else is said: none of the rest applies.
  */
-function grabbedWhen(p: Policy): string {
-  const date = p.airDelayHours ? `${formatCount(p.airDelayHours)} hours after its air date` : 'from its air date on'
-  if (p.airTimes === 'off') return p.airDelayHours ? `, ${date}` : ''
-  const m = p.airDelayAfterAirstampMinutes ?? 0
-  const after = 'after its broadcast ends or it streams'
-  const stamp =
-    m === 0 ? 'once its broadcast ends or it streams' : m === 60 ? `an hour ${after}` : m % 60 === 0 ? `${m / 60} hours ${after}` : `${m} minutes ${after}`
-  return `, ${stamp} (a streamed episode dated to the day alone streams at the hour most of its country's services put one out, where that hour is known; else ${date})`
+export function policyFacts(p: Policy): HeaderFact[] {
+  const P = W.policy
+  const mode = p.autoGrab ? 'all' : p.autoGrabNew ? 'new' : 'none'
+  const out: HeaderFact[] = [{ id: 'mode', name: P.names.mode, value: { text: P.mode[mode] } }]
+  if (mode === 'none') return out
+  if (mode === 'new') out.push({ id: 'newWithin', name: P.names.newWithin, value: { text: unit(p.newWithinDays || 14, P.day, P.days) } })
+  const hours = p.airDelayHours ?? 0
+  if (p.airTimes === 'off') {
+    out.push({ id: 'after', name: P.names.after, value: { text: P.after.airDate } }, { id: 'delay', name: P.names.delay, value: { text: unit(hours, P.hour, P.hours) } })
+  } else {
+    out.push(
+      { id: 'after', name: P.names.after, value: { text: P.after.broadcastEnd } },
+      { id: 'delay', name: P.names.delay, value: { text: unit(p.airDelayAfterAirstampMinutes ?? 0, P.minute, P.minutes) } },
+      { id: 'delayByDate', name: P.names.delayByDate, value: { text: unit(hours, P.hour, P.hours) } },
+    )
+  }
+  return out
 }
 
-function onItsOwn(p: Policy): string {
-  const wait = grabbedWhen(p)
-  if (p.autoGrab) return `everything missing is grabbed on its own${wait}, within the limits in settings`
-  if (p.autoGrabNew)
-    return `episodes that aired in the last ${formatCount(p.newWithinDays || 14)} days and what was requested are grabbed on their own${wait}; the rest is grabbed from here`
-  return 'nothing is grabbed on its own — the sweep only searches; settings can switch it on'
+/**
+ * The facts over the list, in the order they are read: what the library holds and what is tracked, when the catalog was
+ * last asked, how much of the backlog the list holds where it holds a part, and what is grabbed on its own.
+ */
+export function headerFacts(counts: Counts | null, holdings: HoldingsSummary | null, shownRows: number, policy: Policy | null): HeaderFact[] {
+  const H = W.header
+  const out: HeaderFact[] = []
+  if (counts) {
+    out.push(
+      { id: 'held', name: H.held, value: { text: formatCount(counts.held) } },
+      { id: 'series', name: H.series, value: { text: formatCount(counts.series) } },
+      { id: 'movies', name: H.movies, value: { text: formatCount(counts.movies) } },
+    )
+  }
+  if (holdings?.lastAt) out.push({ id: 'holdingsAsked', name: H.holdingsAsked, value: { date: holdings.lastAt } })
+  if (counts && shownRows < counts.missing) out.push({ id: 'listed', name: H.listed, value: { text: `${formatCount(shownRows)} of ${formatCount(counts.missing)}` } })
+  if (policy) out.push(...policyFacts(policy))
+  return out
 }
 
 /** "8 episodes queued", "2 movies queued", "8 episodes and 2 movies queued". */
@@ -316,20 +342,19 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   }
 
   const grab = (ids: string[], key: string) =>
-    act(key, "couldn't queue the grab.", async () => {
+    act(key, W.errors.grab, async () => {
       const r = await api.grabTargets(ids)
       setSelected(new Set())
       const queued = new Set(r.queued)
       const label = queuedLabel(rows.filter((x) => queued.has(x.targetId)))
-      toast(`${label}${r.skipped ? ` · ${formatCount(r.skipped)} skipped: held already or under way` : ''}`, {
-        state: r.queued.length ? 'success' : 'neutral',
-      })
+      toast(label, { state: r.queued.length ? 'success' : 'neutral' })
+      if (r.skipped) toast(`${formatCount(r.skipped)} ${W.skipped}`, { state: 'neutral' })
     })
 
   const reconcile = () =>
-    act('reconcile', "couldn't ask the catalog.", async () => {
+    act('reconcile', W.errors.reconcile, async () => {
       await api.reconcileHoldings()
-      toast('asking the catalog what the library holds — the list follows', { state: 'information' })
+      toast(W.asking, { state: 'information' })
     })
 
   // ---- what the tabs, the search and the facets keep ----------------------
@@ -719,22 +744,19 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   return (
     <div className="acq__view" ref={root}>
       <Worklist
-        title="missing"
-        subtitle="aired, monitored, and not in the library"
+        title={W.title}
+        subtitle={W.subtitle}
         headingLevel={2}
         headerInfo={
-          <>
-            {counts && (
-              <span>
-                {`${formatCount(counts.held)} held · ${formatCount(counts.series)} series · ${formatCount(counts.movies)} movies`}
-              </span>
-            )}
-            {holdings?.lastAt && <span>{`holdings last asked ${ago(holdings.lastAt)}`}</span>}
-            {policy && <span>{onItsOwn(policy)}</span>}
-            {counts && rows.length < counts.missing && (
-              <span>{`the list holds the newest ${formatCount(rows.length)} of ${formatCount(counts.missing)}`}</span>
-            )}
-          </>
+          <Facts
+            aria-label={W.header.label}
+            columns={3}
+            items={headerFacts(counts, holdings, rows.length, policy).map((f) => ({
+              id: f.id,
+              name: f.name,
+              value: 'text' in f.value ? f.value.text : <DateOrEmpty value={f.value.date} read={W.noDate} />,
+            }))}
+          />
         }
         tabs={tabs}
         activeTab={tab}

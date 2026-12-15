@@ -11,13 +11,16 @@ import {
   Badge,
   Button,
   Checkbox,
+  Facts,
   Field,
   Input,
   Modal,
   Select,
+  StatusCell,
   Switch,
   Table,
   Text,
+  defineStates,
   type TableColumn,
 } from '@nalet/design-system'
 import { Pencil, Plus, Plug, Trash2 } from 'lucide-react'
@@ -29,46 +32,65 @@ import {
   type ClientType,
   type DownloadClient,
 } from '../lib/api'
-import { ago } from '../lib/format'
+import { DateOrEmpty, Empty } from '../components/Bits'
+import {
+  clientReason,
+  clientStateOf,
+  clientTestFacts,
+  gatewayFacts,
+  gatewayStatusOf,
+  protocolName,
+  type Fact,
+} from '../lib/connections'
+import { clientStateWords, gatewayStatusWords, words } from '../lib/words'
+
+const W = words.clients
 
 function errText(e: unknown) {
   return String((e as Error).message || e)
 }
 
-/** The sync line: is the gateway running what is stored here? */
-function SyncBadge({ list }: { list: ClientList }) {
-  const s = list.sync
-  if (!s.configured) return <Badge tone="amber" dot>no download gateway configured</Badge>
-  if (!s.checked) return <Badge tone="neutral" dot>gateway not reached yet</Badge>
-  if (!s.reachable) return <Badge tone="amber" dot>gateway unreachable</Badge>
-  if (!s.configApi) return <Badge tone="amber" dot>gateway has no configuration API</Badge>
-  if (s.gatewayRevision !== s.revision)
-    return (
-      <Badge tone="amber" dot>
-        gateway runs revision {s.gatewayRevision}, stored {s.revision}
-      </Badge>
-    )
-  if (s.errors && s.errors.length)
-    return (
-      <Badge tone="amber" dot>
-        gateway refused {s.errors.map((e) => e.id).join(', ')}
-      </Badge>
-    )
-  return <Badge tone="green" dot>gateway in sync · revision {s.revision}</Badge>
+const GATEWAY_STATES = defineStates<keyof typeof gatewayStatusWords>({
+  notConfigured: { state: 'warning', text: gatewayStatusWords.notConfigured },
+  notChecked: { state: 'neutral', text: gatewayStatusWords.notChecked },
+  unreachable: { state: 'warning', text: gatewayStatusWords.unreachable },
+  noConfigApi: { state: 'warning', text: gatewayStatusWords.noConfigApi },
+  outOfSync: { state: 'warning', text: gatewayStatusWords.outOfSync },
+  refused: { state: 'warning', text: gatewayStatusWords.refused },
+  inSync: { state: 'success', text: gatewayStatusWords.inSync },
+})
+
+/** A client's state as the design system's Status shows it. */
+export const CLIENT_STATES = defineStates<keyof typeof clientStateWords>({
+  disabled: { state: 'neutral', text: clientStateWords.disabled },
+  refused: { state: 'warning', text: clientStateWords.refused },
+  noStatus: { state: 'neutral', text: clientStateWords.noStatus },
+  reachable: { state: 'success', text: clientStateWords.reachable },
+  unreachable: { state: 'warning', text: clientStateWords.unreachable },
+})
+
+/** The gateway's facts over the list: is it running what is stored here? */
+function Gateway({ list }: { list: ClientList }) {
+  const items = gatewayFacts(list).map((f) => ({
+    id: f.id,
+    name: f.name,
+    value: f.id === 'gateway' ? <StatusCell {...GATEWAY_STATES[gatewayStatusOf(list.sync)]} /> : f.value,
+  }))
+  return <Facts aria-label={W.gateway.status} items={items} columns={3} />
 }
 
-function LiveBadge({ c }: { c: DownloadClient }) {
-  if (!c.enabled) return <Badge tone="neutral">disabled</Badge>
-  if (c.applyError) return <Badge tone="amber" dot>refused · {c.applyError}</Badge>
-  if (!c.status) return <Badge tone="neutral" dot>no status</Badge>
-  return c.status.reachable ? (
-    <Badge tone="green" dot>reachable</Badge>
-  ) : (
-    <Badge tone="amber" dot>
-      unreachable{c.status.error ? ` · ${c.status.error}` : ''}
-    </Badge>
+function Live({ c }: { c: DownloadClient }) {
+  const reason = clientReason(c)
+  return (
+    <div>
+      <StatusCell {...CLIENT_STATES[clientStateOf(c)]} />
+      {reason && <div className="acq__sub">{reason}</div>}
+    </div>
   )
 }
+
+/** What a test came to, as facts. */
+const TestFacts = ({ facts }: { facts: Fact[] }) => <Facts items={facts} />
 
 export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   const [list, setList] = useState<ClientList | null>(null)
@@ -77,7 +99,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState<DownloadClient | 'new' | null>(null)
   const [busy, setBusy] = useState('')
-  const [tests, setTests] = useState<Record<string, string>>({})
+  const [tests, setTests] = useState<Record<string, Fact[]>>({})
 
   const load = useCallback(async () => {
     try {
@@ -123,89 +145,82 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   }
 
   async function test(c: DownloadClient) {
-    setTests((t) => ({ ...t, [c.id]: 'testing…' }))
+    setTests((t) => ({ ...t, [c.id]: [{ id: 'result', name: W.test.result, value: W.test.testing }] }))
     try {
       // No secret in the body: the stored one is used.
       const r = await api.testClient({ ...toInput(c, {}), id: c.id })
-      setTests((t) => ({
-        ...t,
-        [c.id]: r.reachable ? `reachable${r.version ? ` · version ${r.version}` : ''}` : `unreachable · ${r.error}`,
-      }))
+      setTests((t) => ({ ...t, [c.id]: clientTestFacts(r) }))
     } catch (e) {
-      setTests((t) => ({ ...t, [c.id]: errText(e) }))
+      setTests((t) => ({ ...t, [c.id]: [{ id: 'error', name: W.test.error, value: errText(e) }] }))
     }
   }
 
-  if (!admin) return <Text variant="muted">download clients are managed by an admin.</Text>
+  if (!admin) return <Text variant="muted">{W.onlyAdmin}</Text>
   if (error && !list) return <Text variant="muted">{error}</Text>
   if (!list) return <Text variant="muted">loading…</Text>
 
   const columns: TableColumn<DownloadClient>[] = [
     {
       key: 'id',
-      header: 'client',
+      header: W.columns.client,
       render: (c) => (
         <div>
-          <span className="acq__mono">{c.id}</span>{' '}
-          <Text variant="muted" as="span">
-            {c.type}
-          </Text>
+          <span className="acq__mono">{c.id}</span>
           {c.managed && (
             <>
               {' '}
-              <Badge tone="blue">managed</Badge>
+              <Badge tone="blue">{W.managed}</Badge>
             </>
           )}
-          <div className="acq__sub">{c.baseUrl}</div>
         </div>
       ),
     },
+    { key: 'type', header: W.columns.type, render: (c) => c.type },
+    { key: 'baseUrl', header: W.columns.address, render: (c) => <span className="acq__sub">{c.baseUrl}</span> },
     {
       key: 'protocols',
-      header: 'handles',
+      header: W.columns.handles,
       render: (c) => (
         <div className="acq__actions" style={{ justifyContent: 'flex-start' }}>
           {c.protocols.map((p) => (
             <Badge key={p} tone={p === 'usenet' ? 'green' : 'blue'}>
-              {p === 'usenet' ? 'NZB' : p}
+              {protocolName(p)}
             </Badge>
           ))}
         </div>
       ),
     },
+    { key: 'remotePath', header: W.columns.saveFolder, render: (c) => (c.remotePath ? <span className="acq__sub">{c.remotePath}</span> : <Empty read={W.noFolder} />) },
     {
-      key: 'remotePath',
-      header: 'folders',
-      render: (c) =>
-        c.remotePath ? (
-          <div className="acq__sub">
-            {c.remotePath}
-            {c.localPath ? ` → ${c.localPath}` : ' (same path for acquire)'}
-          </div>
-        ) : (
-          <div className="acq__sub">client default</div>
-        ),
+      key: 'localPath',
+      header: W.columns.acquireFolder,
+      render: (c) => (c.localPath ? <span className="acq__sub">{c.localPath}</span> : c.remotePath ? W.same : <Empty read={W.noFolder} />),
     },
-    { key: 'priority', header: 'priority', align: 'right', render: (c) => <span className="acq__sub">{c.priority}</span> },
+    { key: 'priority', header: W.columns.priority, align: 'right', render: (c) => <span className="acq__sub">{c.priority}</span> },
     {
       key: 'secret',
-      header: 'credentials',
+      header: W.columns.credentials,
       render: (c) =>
         c.auth === 'none' ? (
-          <Text variant="muted">none</Text>
+          <Text variant="muted">{W.credentials.none}</Text>
         ) : c.secret.set ? (
-          <Badge tone="green">stored{c.secret.updatedAt ? ` · ${ago(c.secret.updatedAt)}` : ''}</Badge>
+          <Badge tone="green">{W.credentials.stored}</Badge>
         ) : (
-          <Badge tone="amber">missing</Badge>
+          <Badge tone="amber">{W.credentials.missing}</Badge>
         ),
+    },
+    {
+      key: 'createdAt',
+      header: W.columns.stored,
+      render: (c) => (c.auth !== 'none' && c.secret.set ? <DateOrEmpty value={c.secret.updatedAt} read={W.noDate} /> : <Empty read={W.noSecret} />),
     },
     {
       key: 'enabled',
-      header: 'state',
+      header: W.columns.state,
       render: (c) => (
         <div>
-          <LiveBadge c={c} />
-          {tests[c.id] && <div className="acq__sub">{tests[c.id]}</div>}
+          <Live c={c} />
+          {tests[c.id] && <TestFacts facts={tests[c.id]} />}
         </div>
       ),
     },
@@ -219,7 +234,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
           // to change here.
           <div className="acq__actions">
             <Text variant="muted" as="span">
-              set by the addon
+              {W.setByAddon}
             </Text>
             <Button size="sm" variant="ghost" leading={<Plug size={14} />} onClick={() => void test(c)}>
               test
@@ -257,22 +272,13 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
   return (
     <>
       <div className="acq__settings-head" style={{ maxWidth: 'none', marginBottom: 'var(--s-3)' }}>
-        <div className="acq__chips" style={{ marginBottom: 0 }}>
-          <SyncBadge list={list} />
-          {!list.keyConfigured && (
-            <Badge tone="amber" dot>
-              ACQUIRE_CONFIG_KEY is not set — credentials cannot be stored
-            </Badge>
-          )}
-        </div>
+        <Gateway list={list} />
         <Button variant="primary" leading={<Plus size={14} />} onClick={() => setEditing('new')}>
           add client
         </Button>
       </div>
       <Text variant="muted" as="p">
-        a grab goes to the enabled client that handles its protocol, lowest priority first. the
-        clients themselves run outside acquire, except the managed ones the addon runs: those are
-        set in its values.
+        {W.intro}
       </Text>
       {error && <Text variant="muted">{error}</Text>}
       {note && <Text variant="muted">{note}</Text>}
@@ -280,7 +286,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
         columns={columns}
         rows={list.clients}
         rowKey={(c) => c.id}
-        empty={<Text variant="muted">no download client yet — add one so grabs have somewhere to go.</Text>}
+        empty={<Text variant="muted">{W.empty}</Text>}
       />
       {editing && (
         <ClientDialog
@@ -357,7 +363,7 @@ function ClientDialog({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState('')
+  const [testResult, setTestResult] = useState<Fact[]>([])
 
   // A new type brings its own auth modes and protocols.
   function chooseType(t: string) {
@@ -421,16 +427,14 @@ function ClientDialog({
 
   async function test() {
     setTesting(true)
-    setTestResult('')
+    setTestResult([])
     setFields({})
     try {
       const r = await api.testClient({ ...body(), id: client?.id || id.trim() || undefined, type })
-      setTestResult(
-        r.reachable ? `reachable${r.version ? ` · version ${r.version}` : ''}` : `unreachable · ${r.error}`,
-      )
+      setTestResult(clientTestFacts(r))
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setTestResult(errText(e))
+      setTestResult([{ id: 'error', name: W.test.error, value: errText(e) }])
     } finally {
       setTesting(false)
     }
@@ -447,7 +451,7 @@ function ClientDialog({
       title={creating ? 'add download client' : `edit ${client!.id}`}
       footer={
         <div className="acq__actions">
-          {testResult && <Text variant="muted">{testResult}</Text>}
+          {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
             test
           </Button>
@@ -474,7 +478,7 @@ function ClientDialog({
           <Field
             label="id"
             error={fields.id}
-            hint={creating ? 'fixed once saved; the first client of a type is named after it' : 'fixed'}
+            hint={creating ? W.hints.id : W.hints.idSaved}
           >
             <Input
               value={creating ? id : client!.id}
@@ -485,7 +489,7 @@ function ClientDialog({
           </Field>
         </div>
 
-        <Field label="address" error={fields.baseUrl} hint="where the download gateway reaches the client, e.g. http://worker:6789">
+        <Field label="address" error={fields.baseUrl} hint={W.hints.address}>
           <Input value={baseUrl} onChange={(e) => setBaseUrl(e.currentTarget.value)} />
         </Field>
 
@@ -511,7 +515,7 @@ function ClientDialog({
           <Field
             label={auth === 'token' ? 'token' : 'password'}
             error={fields.secret}
-            hint={stored ? 'a secret is stored — type to replace it' : 'stored encrypted; never shown again'}
+            hint={stored ? W.hints.secretStored : W.hints.secretNew}
           >
             <Input
               type="password"
@@ -552,16 +556,16 @@ function ClientDialog({
         </Field>
 
         <Field
-          label="save folder as the client sees it"
+          label={W.labels.saveFolder}
           error={fields.remotePath}
-          hint="where the client writes downloads, e.g. /downloads — empty uses the client's default"
+          hint={W.hints.saveFolder}
         >
           <Input value={remotePath} onChange={(e) => setRemotePath(e.currentTarget.value)} />
         </Field>
         <Field
-          label="same folder as acquire sees it"
+          label={W.labels.acquireFolder}
           error={fields.localPath}
-          hint="the path of that folder inside acquire, so finished files can be found — empty when it is the same path"
+          hint={W.hints.acquireFolder}
         >
           <Input value={localPath} onChange={(e) => setLocalPath(e.currentTarget.value)} />
         </Field>
@@ -570,7 +574,7 @@ function ClientDialog({
           <Field label="category" error={fields.category}>
             <Input value={category} onChange={(e) => setCategory(e.currentTarget.value)} />
           </Field>
-          <Field label="priority" error={fields.priority} hint="lower is tried first">
+          <Field label="priority" error={fields.priority} hint={W.hints.priority}>
             <Input type="number" value={priority} onChange={(e) => setPriority(e.currentTarget.value)} />
           </Field>
         </div>

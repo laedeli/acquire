@@ -1,11 +1,100 @@
-// Downloads: every client job, live. Active ones first, then what recently
-// finished — so a failure stays visible instead of vanishing.
-import { useState } from 'react'
-import { Button, Table, Text, type TableColumn } from '@nalet/design-system'
-import { Pause, Play, RotateCw, X } from 'lucide-react'
+// Downloads: every client job, live, one fact per column: its title, the client, its state, how far it is, its speed
+// and the time left, and when it finished. Active ones first, then what recently finished, so a failure stays
+// visible instead of vanishing. A row's details hold what the columns have no room for: the failure's reason, the
+// size and what is done of it, the people it comes from and the client's own state. The client's numbers stand over the list, one row each.
+import { useState, type ReactNode } from 'react'
+import { ActionMenu, DataTable, Facts, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, ClientStatus, Download } from '../lib/api'
-import { ClientChips, ProgressBar, StatusBadge, TelemetryLine, TitleLink } from '../components/Bits'
-import { ago } from '../lib/format'
+import { ClientTable, DateOrEmpty, Empty, ProgressBar, TitleLink } from '../components/Bits'
+import { eta, speed } from '../lib/format'
+import { telemetryFacts, type Fact } from '../lib/requests'
+import { downloadStateWords, words } from '../lib/words'
+
+const W = words.downloads
+
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 849 px to show every column, 639 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1 (swept box by box, nothing wider than its box). */
+export const DOWNLOADS_POPIN = { low: 848, medium: 639 } as const
+
+/** A download's state as the design system's Status shows it. */
+export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
+  queued: { state: 'neutral', text: downloadStateWords.queued },
+  downloading: { state: 'information', text: downloadStateWords.downloading },
+  completed: { state: 'success', text: downloadStateWords.completed },
+  imported: { state: 'success', text: downloadStateWords.imported },
+  failed: { state: 'error', text: downloadStateWords.failed },
+  unknown: { state: 'warning', text: downloadStateWords.unknown },
+})
+
+/** A download's state as the list has it: a state the list does not know is "unknown". */
+export const downloadStateOf = (state: string): keyof typeof downloadStateWords =>
+  state in downloadStateWords && state !== 'unknown' ? (state as keyof typeof downloadStateWords) : 'unknown'
+
+const keyOf = (d: Download) => d.adapter + ':' + d.clientJobId
+
+/** What a download's row says beyond its columns: the reason of a failure, then the facts of its numbers. */
+export function downloadFacts(d: Download): Fact[] {
+  const numbers = telemetryFacts(d).filter((f) => f.id !== 'speed' && f.id !== 'left')
+  return [...(d.error ? [{ id: 'reason', name: W.facts.reason, value: d.error }] : []), ...numbers]
+}
+
+type Actions = { admin: boolean; busy: string; onControl: (d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') => void }
+
+/** The columns of the downloads table, in their order: title, client, state, progress, speed, left, finished, actions (an admin's). */
+export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
+  const C = W.columns
+  return [
+    {
+      id: 'title',
+      header: C.title,
+      importance: 'high',
+      sortable: false,
+      cell: (d) => (
+        <span className="acq__mono">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
+      ),
+    },
+    { id: 'client', header: C.client, importance: 'medium', sortable: false, cell: (d) => d.adapter },
+    { id: 'state', header: C.state, importance: 'high', sortable: false, cell: (d) => <StatusCell {...DOWNLOAD_STATES[downloadStateOf(d.state)]} /> },
+    {
+      id: 'progress',
+      header: C.progress,
+      importance: 'high',
+      sortable: false,
+      cell: (d) => (
+        <div className="acq__progress">
+          <ProgressBar value={d.progressPct} />
+          <span>{Math.max(0, Math.min(100, Math.round(d.progressPct || 0)))}%</span>
+        </div>
+      ),
+    },
+    { id: 'speed', header: C.speed, align: 'right', importance: 'low', sortable: false, cell: (d) => speed(d.speedBps) || <Empty read={W.noSpeed} /> },
+    { id: 'left', header: C.left, align: 'right', importance: 'low', sortable: false, cell: (d) => eta(d.etaSec) || <Empty read={W.noLeft} /> },
+    { id: 'finished', header: C.finished, importance: 'low', sortable: false, cell: (d) => <DateOrEmpty value={d.finishedAt} read={W.noFinish} /> },
+    ...(a.admin
+      ? [
+          {
+            id: 'actions',
+            header: <span className="acq__sr">{C.actions}</span>,
+            align: 'right' as const,
+            width: 44,
+            sortable: false,
+            cell: (d: Download) => <ActionMenu label={`${C.actions} ${d.title || d.clientJobId}`} loading={a.busy === d.adapter + d.clientJobId} items={downloadActions(d, a)} />,
+          },
+        ]
+      : []),
+  ]
+}
+
+/** What an admin may do with a download, as the items of its menu: each is there, and off where it does not apply. */
+export function downloadActions(d: Download, a: Pick<Actions, 'onControl'>) {
+  const A = W.actions
+  const live = d.state === 'downloading' || d.state === 'queued'
+  return [
+    { id: 'pause', label: A.pause, disabled: !live, onSelect: () => a.onControl(d, 'pause') },
+    { id: 'resume', label: A.resume, disabled: !live, onSelect: () => a.onControl(d, 'resume') },
+    { id: 'start', label: A.start, disabled: !d.importStopped, onSelect: () => a.onControl(d, 'import') },
+    { id: 'cancel', label: A.cancel, danger: true, onSelect: () => a.onControl(d, 'cancel') },
+  ]
+}
 
 export function Downloads({
   api,
@@ -24,7 +113,7 @@ export function Downloads({
   const [error, setError] = useState('')
 
   async function control(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
-    if (action === 'cancel' && !window.confirm(`Cancel ${d.title || d.clientJobId}?`)) return
+    if (action === 'cancel' && !window.confirm(W.cancelQuestion.replace('{title}', d.title || d.clientJobId))) return
     setBusy(d.adapter + d.clientJobId)
     setError('')
     try {
@@ -37,97 +126,25 @@ export function Downloads({
     }
   }
 
-  const columns: TableColumn<Download>[] = [
-    {
-      key: 'title',
-      header: 'title',
-      render: (d) => (
-        <div>
-          <span className="acq__mono">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
-          <div className="acq__sub">
-            {d.adapter}
-            {d.finishedAt ? ` · finished ${ago(d.finishedAt)}` : ''}
-            {d.error ? ` · ${d.error}` : ''}
-          </div>
-        </div>
-      ),
-    },
-    { key: 'state', header: 'state', render: (d) => <StatusBadge status={d.state} /> },
-    {
-      key: 'progressPct',
-      header: 'progress',
-      render: (d) => (
-        <div>
-          <ProgressBar value={d.progressPct} />
-          <TelemetryLine d={d} />
-        </div>
-      ),
-    },
-    {
-      key: 'clientJobId',
-      header: '',
-      align: 'right',
-      render: (d) => {
-        if (!admin) return null
-        const live = d.state === 'downloading' || d.state === 'queued'
-        const key = d.adapter + d.clientJobId
-        return (
-          <div className="acq__actions">
-            {live && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={busy === key}
-                  leading={<Pause size={14} />}
-                  onClick={() => void control(d, 'pause')}
-                >
-                  pause
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  leading={<Play size={14} />}
-                  onClick={() => void control(d, 'resume')}
-                >
-                  resume
-                </Button>
-              </>
-            )}
-            {d.importStopped && (
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={busy === key}
-                leading={<RotateCw size={14} />}
-                onClick={() => void control(d, 'import')}
-              >
-                start again
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              leading={<X size={14} />}
-              onClick={() => void control(d, 'cancel')}
-            >
-              cancel
-            </Button>
-          </div>
-        )
-      },
-    },
-  ]
+  const details = (d: Download): ReactNode => <Facts items={downloadFacts(d)} />
 
   return (
     <>
-      <ClientChips clients={clients} />
+      <ClientTable clients={clients} />
       {error && <Text variant="muted">{error}</Text>}
-      <Table
-        columns={columns}
+      <DataTable<Download>
+        aria-label={W.title}
+        columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
         rows={rows}
-        rowKey={(d) => d.adapter + ':' + d.clientJobId}
-        empty={<Text variant="muted">no downloads yet.</Text>}
+        rowKey={keyOf}
+        manualSort
+        popinBelow={DOWNLOADS_POPIN}
+        rowDetails={details}
+        hasRowDetails={(d) => downloadFacts(d).length > 0}
+        rowHighlight={(d) => (d.state === 'failed' ? 'error' : undefined)}
+        dense
+        className="acq-list"
+        empty={<Text variant="muted">{W.empty}</Text>}
       />
     </>
   )

@@ -9,13 +9,25 @@ import {
   Button,
   Checkbox,
   Input,
+  Facts,
   Table,
   Text,
   type TableColumn,
 } from '@nalet/design-system'
 import { Search as SearchIcon } from 'lucide-react'
 import type { Api, Candidate, Source, Wanted } from '../lib/api'
+import { Empty } from '../components/Bits'
 import { bytes } from '../lib/format'
+import { words } from '../lib/words'
+
+const W = words.search
+
+/** What the sources a search asks are, as a fact: all that are enabled, or how many are ticked. */
+export const scopeOf = (selected: number): string => (selected ? W.scope.selected.replace('{n}', String(selected)) : W.scope.all)
+
+/** What a grab came to, as a fact: the request it fulfils, or the one made for it. */
+export type GrabNote = { name: string; value: string }
+export const grabNote = (requestTitle?: string): GrabNote => (requestTitle ? { name: W.grab.forRequest, value: requestTitle } : { name: W.grab.request, value: W.grab.created })
 
 /** A candidate's identity: its sealed release reference, or the link itself. */
 export function candidateKey(c: Candidate): string {
@@ -42,7 +54,7 @@ export function Search({
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState<GrabNote | null>(null)
 
   const enabled = sources.filter((i) => i.enabled)
 
@@ -50,7 +62,7 @@ export function Search({
     if (!q.trim()) return
     setLoading(true)
     setError('')
-    setNote('')
+    setNote(null)
     try {
       const res = await api.search(q.trim(), [...scope])
       setRows(res.candidates)
@@ -74,11 +86,7 @@ export function Search({
     setError('')
     try {
       await api.grabFound(c, { wantedId: match?.id, title: q.trim() })
-      setNote(
-        match
-          ? `grabbing for the existing request “${match.title}”.`
-          : 'grabbing — a request was created so it lands in the catalog.',
-      )
+      setNote(grabNote(match?.title))
       refresh()
     } catch (e) {
       setError(String((e as Error).message || e))
@@ -99,7 +107,7 @@ export function Search({
   const columns: TableColumn<Candidate>[] = [
     {
       key: 'title',
-      header: 'release',
+      header: W.columns.release,
       render: (c) => (
         <div className={c.rejected ? 'acq__dim' : undefined}>
           <div className="acq__mono">{c.title}</div>
@@ -109,27 +117,27 @@ export function Search({
     },
     {
       key: 'protocol',
-      header: 'protocol',
+      header: W.columns.protocol,
       render: (c) => (
         <Badge tone={c.protocol === 'usenet' ? 'green' : 'blue'}>
           {c.protocol === 'usenet' ? 'NZB' : 'torrent'}
         </Badge>
       ),
     },
-    { key: 'indexer', header: 'source' },
-    { key: 'size', header: 'size', align: 'right', render: (c) => bytes(c.size) },
+    { key: 'indexer', header: W.columns.source },
+    { key: 'size', header: W.columns.size, align: 'right', render: (c) => bytes(c.size) },
     {
       key: 'seeders',
-      header: 'seeds',
+      header: W.columns.seeds,
       align: 'right',
-      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : '—'),
+      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : <Empty read={W.noSeeders} />),
     },
     {
       key: 'score',
-      header: 'score',
+      header: W.columns.score,
       align: 'right',
       render: (c) =>
-        c.rejected ? <Badge tone="amber">rejected</Badge> : <span className="acq__sub">{c.score}</span>,
+        c.rejected ? <Badge tone="amber">{W.rejected}</Badge> : <span className="acq__sub">{c.score}</span>,
     },
     {
       key: 'source',
@@ -143,7 +151,7 @@ export function Search({
             loading={busy === candidateKey(c)}
             onClick={() => void grab(c)}
           >
-            grab
+            {W.grab.button}
           </Button>
         ) : null,
     },
@@ -154,20 +162,17 @@ export function Search({
       <div className="acq__searchbar">
         <Input
           value={q}
-          placeholder="search all sources — a title, a release name, anything…"
+          placeholder={W.placeholder}
           onChange={(e) => setQ(e.currentTarget.value)}
           onKeyDown={(e) => e.key === 'Enter' && void run()}
         />
         <Button variant="primary" loading={loading} leading={<SearchIcon size={15} />} onClick={() => void run()}>
-          search
+          {W.search}
         </Button>
       </div>
 
       <div className="acq__scope">
-        <Text variant="muted" as="span">
-          {scope.size ? `${scope.size} source(s) selected` : 'all enabled sources'} —
-          tick to narrow the search:
-        </Text>
+        <Facts items={[{ id: 'sources', name: W.scope.name, value: scopeOf(scope.size) }]} />
         <div className="acq__scope-list">
           {enabled.map((i) => (
             <Checkbox
@@ -181,11 +186,13 @@ export function Search({
       </div>
 
       {error && <Text variant="muted">{error}</Text>}
-      {note && <Text variant="muted">{note}</Text>}
-      {rows && incomplete.length > 0 && (
-        <Text variant="muted">
-          incomplete — no answer from {incomplete.join(', ')}. they may be slow, backing off or out of allowance.
-        </Text>
+      {(note || (rows && incomplete.length > 0)) && (
+        <Facts
+          items={[
+            ...(note ? [{ id: 'grab', name: note.name, value: note.value }] : []),
+            ...(rows && incomplete.length > 0 ? [{ id: 'noAnswer', name: W.noAnswer, value: incomplete.join(', ') }] : []),
+          ]}
+        />
       )}
       {rows && (
         <Table
@@ -193,7 +200,7 @@ export function Search({
           rows={rows}
           rowKey={candidateKey}
           dense
-          empty={<Text variant="muted">nothing found.</Text>}
+          empty={<Text variant="muted">{W.empty}</Text>}
         />
       )}
     </>

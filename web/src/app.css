@@ -52,6 +52,23 @@
   transition: width 0.4s linear;
 }
 
+/* A bar and its per cent in a table's cell: the number beside the bar, which takes the room that is left. */
+.acq__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.acq__progress .acq__bar {
+  flex: 1 1 auto;
+  min-width: 32px;
+  margin-top: 0;
+}
+.acq__progress > span {
+  flex: none;
+  min-width: 3ch;
+  text-align: right;
+}
+
 /* Secondary line under a value: numbers, client state, reasons. */
 .acq__sub {
   margin-top: var(--s-1);
@@ -672,25 +689,10 @@ div.acq__no-picture {
 }
 
 /* Lines of detail, one under the other: a row's details, the header's. */
-.acq__lines > .acq__sub,
-.acq__details--info[open] > .acq__sub {
+.acq__lines > .acq__sub {
   display: block;
   max-width: 72ch;
   overflow-wrap: anywhere;
-}
-
-/* The header's details: on the line of its facts, and under them once open,
-   each line as long as it is. */
-.acq__details--info {
-  margin-top: 0;
-}
-
-.acq__details--info[open] > .acq__sub {
-  max-width: none;
-}
-
-.acq__details--info[open] {
-  flex-basis: 100%;
 }
 
 /* A quiet word beside a value: "German · AI" — information, not a warning. */
@@ -786,4 +788,12 @@ div.acq__no-picture {
 .acq-tracked .nc-dt--narrow .nc-dt__cell {
   padding-left: var(--s-1);
   padding-right: var(--s-1);
+}
+
+/* The cells of a list that hold one term or one name stay on a line; the title, the row's name, breaks at its spaces. */
+.acq-list .nc-dt__cell {
+  white-space: nowrap;
+}
+.acq-list .nc-dt__primary {
+  white-space: normal;
 }

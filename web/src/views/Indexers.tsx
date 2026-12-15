@@ -13,14 +13,17 @@ import {
   Banner,
   Button,
   Checkbox,
+  Facts,
   Field,
   Input,
   Modal,
   Select,
+  StatusCell,
   Switch,
   Table,
   Text,
   Textarea,
+  defineStates,
   type TableColumn,
 } from '@nalet/design-system'
 import { FileCode, Pencil, Plug, Plus, Trash2 } from 'lucide-react'
@@ -34,9 +37,13 @@ import {
   type Source,
   type SourceInput,
   type SourceList,
-  type SourceTestResult,
 } from '../lib/api'
+import { DateOrEmpty, Empty } from '../components/Bits'
 import { ago } from '../lib/format'
+import { enabledFacts, protocolName, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
+import { sourceHealthWords, words } from '../lib/words'
+
+const W = words.sources
 
 function errText(e: unknown) {
   return String((e as Error).message || e)
@@ -46,64 +53,17 @@ function time(iso: string | null) {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 }
 
-function HealthBadge({ s }: { s: Source }) {
-  const h = s.health
-  switch (h.state) {
-    case 'disabled':
-      return <Badge tone="neutral">disabled</Badge>
-    case 'key':
-      return (
-        <Badge tone="amber" dot>
-          key unreadable
-        </Badge>
-      )
-    case 'backoff':
-      return (
-        <Badge tone="amber" dot>
-          backing off until {time(h.backoffUntil)}
-        </Badge>
-      )
-    case 'limit':
-      return (
-        <Badge tone="amber" dot>
-          daily limit reached
-        </Badge>
-      )
-    case 'failing':
-      return (
-        <Badge tone="amber" dot>
-          {h.failures} failed
-        </Badge>
-      )
-    case 'cannot-run':
-      return (
-        <Badge tone="amber" dot>
-          cannot run here
-        </Badge>
-      )
-    case 'login':
-      return (
-        <Badge tone="amber" dot>
-          logging in failed
-        </Badge>
-      )
-  }
-  return (
-    <Badge tone="green" dot>
-      ok
-    </Badge>
-  )
-}
-
-function testLine(r: SourceTestResult): string {
-  if (r.message) {
-    // A definition source's test says what happened in a sentence.
-    const first = r.titles?.length ? ` · ${r.titles.slice(0, 3).join(' · ')}` : ''
-    return (r.ok ? '' : 'failed · ') + r.message + first
-  }
-  if (r.ok) return `answers · ${r.items} release${r.items === 1 ? '' : 's'} in a sample search`
-  return `failed · ${r.error || r.capsError || 'unknown'}`
-}
+/** A source's health as the design system's Status shows it. */
+export const SOURCE_HEALTH = defineStates<keyof typeof sourceHealthWords>({
+  ok: { state: 'success', text: sourceHealthWords.ok },
+  disabled: { state: 'neutral', text: sourceHealthWords.disabled },
+  keyUnreadable: { state: 'warning', text: sourceHealthWords.keyUnreadable },
+  backingOff: { state: 'warning', text: sourceHealthWords.backingOff },
+  limitReached: { state: 'warning', text: sourceHealthWords.limitReached },
+  failing: { state: 'warning', text: sourceHealthWords.failing },
+  cannotRun: { state: 'warning', text: sourceHealthWords.cannotRun },
+  loginFailed: { state: 'warning', text: sourceHealthWords.loginFailed },
+})
 
 /** What a source's health says under its badge: why it cannot run, why its login failed, or its last error. */
 function healthLine(s: Source): string {
@@ -111,12 +71,11 @@ function healthLine(s: Source): string {
   return s.health.lastError
 }
 
-/** How many of a definition source's secret settings are stored. */
-function secretsLine(s: Source): string {
+/** How many of a definition source's secret settings are stored: "2 of 3 stored"; nothing where it needs none. */
+export function secretsOf(s: Source): string {
   const secret = s.definition?.settings.filter((f) => f.secret) ?? []
-  if (!secret.length) return 'none needed'
-  const set = secret.filter((f) => f.set).length
-  return `${set} of ${secret.length} stored`
+  if (!secret.length) return ''
+  return `${secret.filter((f) => f.set).length} of ${secret.length} stored`
 }
 
 export function Indexers({
@@ -138,7 +97,7 @@ export function Indexers({
   // The source just added from a definition: its dialog turns it on when saved.
   const [added, setAdded] = useState(0)
   const [busy, setBusy] = useState(0)
-  const [tests, setTests] = useState<Record<number, string>>({})
+  const [tests, setTests] = useState<Record<number, Fact[]>>({})
 
   const load = useCallback(async () => {
     try {
@@ -186,17 +145,17 @@ export function Indexers({
   }
 
   async function test(s: Source) {
-    setTests((t) => ({ ...t, [s.id]: 'testing…' }))
+    setTests((t) => ({ ...t, [s.id]: [{ id: 'result', name: W.test.result, value: words.clients.test.testing }] }))
     try {
       const r = await api.testStoredSource(s.id)
-      setTests((t) => ({ ...t, [s.id]: testLine(r) }))
+      setTests((t) => ({ ...t, [s.id]: sourceTestFacts(r) }))
       await load()
     } catch (e) {
-      setTests((t) => ({ ...t, [s.id]: errText(e) }))
+      setTests((t) => ({ ...t, [s.id]: [{ id: 'error', name: W.test.error, value: errText(e) }] }))
     }
   }
 
-  if (!admin) return <Text variant="muted">search sources are managed by an admin.</Text>
+  if (!admin) return <Text variant="muted">{W.onlyAdmin}</Text>
   if (error && !list) return <Text variant="muted">{error}</Text>
   if (!list) return <Text variant="muted">loading…</Text>
 
@@ -207,16 +166,20 @@ export function Indexers({
       render: (s) => (
         <div>
           <span className="acq__mono">{s.name}</span>{' '}
-          <Badge tone={s.protocol === 'usenet' ? 'green' : 'blue'}>{s.protocol === 'usenet' ? 'NZB' : 'torrent'}</Badge>{' '}
+          <Badge tone={s.protocol === 'usenet' ? 'green' : 'blue'}>{protocolName(s.protocol)}</Badge>{' '}
           {s.kind === 'definition' && <Badge tone="neutral">site definition</Badge>}
           <div className="acq__sub">
             {s.baseUrl.replace(/\/+$/, '')}
             {s.apiPath}
           </div>
           {s.kind === 'definition' && s.definition ? (
-            <div className="acq__sub">
-              {s.definition.id} · {s.definition.type || 'site'} · login {s.definition.login}
-            </div>
+            <Facts
+              items={[
+                { id: 'id', name: W.definition.id, value: s.definition.id },
+                { id: 'type', name: W.definition.type, value: s.definition.type || 'site' },
+                { id: 'login', name: W.definition.login, value: s.definition.login },
+              ]}
+            />
           ) : (
             s.caps?.server.title && <div className="acq__sub">{s.caps.server.title}</div>
           )}
@@ -227,24 +190,24 @@ export function Indexers({
       key: 'categories',
       header: 'categories',
       render: (s) => (
-        <div className="acq__sub">
-          movies {s.categories.movie.join(', ') || 'all'}
-          <br />
-          tv {s.categories.tv.join(', ') || 'all'}
-        </div>
+        <Facts
+          items={[
+            { id: 'movies', name: W.categories.movies, value: s.categories.movie.join(', ') || W.categories.all },
+            { id: 'tv', name: W.categories.tv, value: s.categories.tv.join(', ') || W.categories.all },
+          ]}
+        />
       ),
     },
     {
       key: 'usage',
       header: 'today',
       render: (s) => (
-        <div className="acq__sub">
-          {s.usage.queries}
-          {s.queryLimitDay ? ` / ${s.queryLimitDay}` : ''} queries
-          <br />
-          {s.usage.grabs}
-          {s.grabLimitDay ? ` / ${s.grabLimitDay}` : ''} downloads
-        </div>
+        <Facts
+          items={[
+            { id: 'queries', name: W.usage.queries, value: `${s.usage.queries}${s.queryLimitDay ? ` / ${s.queryLimitDay}` : ''}` },
+            { id: 'downloads', name: W.usage.downloads, value: `${s.usage.grabs}${s.grabLimitDay ? ` / ${s.grabLimitDay}` : ''}` },
+          ]}
+        />
       ),
     },
     { key: 'priority', header: 'priority', align: 'right', render: (s) => <span className="acq__sub">{s.priority}</span> },
@@ -253,22 +216,28 @@ export function Indexers({
       header: 'credentials',
       render: (s) =>
         s.kind === 'definition' ? (
-          <span className="acq__sub">secret settings {secretsLine(s)}</span>
+          secretsOf(s) || <Empty read={W.noSecrets} />
         ) : s.apiKey.set ? (
-          <Badge tone="green">stored{s.apiKey.updatedAt ? ` · ${ago(s.apiKey.updatedAt)}` : ''}</Badge>
+          <Badge tone="green">stored</Badge>
         ) : (
           <Text variant="muted">none</Text>
         ),
+    },
+    {
+      key: 'createdAt',
+      header: W.columns.stored,
+      render: (s) => (s.kind !== 'definition' && s.apiKey.set ? <DateOrEmpty value={s.apiKey.updatedAt} read={W.noDate} /> : <Empty read={W.noSecrets} />),
     },
     {
       key: 'health',
       header: 'health',
       render: (s) => (
         <div>
-          <HealthBadge s={s} />
+          <StatusCell {...SOURCE_HEALTH[sourceHealthOf(s)]} />
+          <Facts items={sourceHealthFacts(s, time)} />
           {/* Errors are plain text from the API; React escapes them. */}
           {healthLine(s) && <div className="acq__sub">{healthLine(s)}</div>}
-          {tests[s.id] && <div className="acq__sub">{tests[s.id]}</div>}
+          {tests[s.id] && <Facts items={tests[s.id]} />}
         </div>
       ),
     },
@@ -305,23 +274,18 @@ export function Indexers({
     },
   ]
 
-  const enabled = list.sources.filter((s) => s.enabled)
-  const usenet = enabled.filter((s) => s.protocol === 'usenet').length
-  const torrent = enabled.filter((s) => s.protocol === 'torrent').length
 
   return (
     <>
       <div className="acq__settings-head" style={{ maxWidth: 'none', marginBottom: 'var(--s-3)' }}>
-        <div className="acq__chips" style={{ marginBottom: 0 }}>
-          <Badge tone={enabled.length ? 'green' : 'amber'} dot>
-            {usenet} usenet · {torrent} torrent enabled
-          </Badge>
-          {!list.keyConfigured && (
-            <Badge tone="amber" dot>
-              ACQUIRE_CONFIG_KEY is not set — API keys cannot be stored
-            </Badge>
-          )}
-        </div>
+        <Facts
+          columns={3}
+          items={[
+            { id: 'asked', name: W.asked.name, value: W.asked[preferProtocol] },
+            ...enabledFacts(list.sources),
+            { id: 'key', name: W.key, value: list.keyConfigured ? W.set : W.notSet },
+          ]}
+        />
         <div className="acq__actions">
           <Button variant="ghost" leading={<FileCode size={14} />} onClick={() => setAdding(true)}>
             add from a site definition
@@ -332,12 +296,7 @@ export function Indexers({
         </div>
       </div>
       <Text variant="muted" as="p">
-        {preferProtocol === 'usenet'
-          ? 'auto-grab asks the usenet sources first, and the torrent sources only when they offer nothing usable.'
-          : 'auto-grab asks the torrent sources first, and the usenet sources only when they offer nothing usable.'}{' '}
-        within a protocol, lower priority is asked first. keys are used by acquire only — download clients receive
-        the release file, never a source link. a site definition describes a site that has no such API; acquire runs
-        it itself, but never solves a captcha or passes a bot challenge.
+        {W.intro}
       </Text>
       {error && <Text variant="muted">{error}</Text>}
       {note && <Text variant="muted">{note}</Text>}
@@ -499,7 +458,7 @@ function SourceDialog({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState('')
+  const [testResult, setTestResult] = useState<Fact[]>([])
 
   const movieOptions = useMemo(() => categoriesIn(caps, 2000, 2999), [caps])
   const tvOptions = useMemo(() => categoriesIn(caps, 5000, 5999), [caps])
@@ -548,16 +507,16 @@ function SourceDialog({
 
   async function test() {
     setTesting(true)
-    setTestResult('')
+    setTestResult([])
     setFields({})
     try {
       // An edit without a new key is tested with the stored one.
       const r = await api.testSource({ ...body(), id: source?.id })
       if (r.caps) setCaps(r.caps)
-      setTestResult(testLine(r))
+      setTestResult(sourceTestFacts(r))
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setTestResult(errText(e))
+      setTestResult([{ id: 'error', name: W.test.error, value: errText(e) }])
     } finally {
       setTesting(false)
     }
@@ -573,7 +532,7 @@ function SourceDialog({
       title={creating ? 'add search source' : `edit ${source!.name}`}
       footer={
         <div className="acq__actions">
-          {testResult && <Text variant="muted">{testResult}</Text>}
+          {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
             test
           </Button>
@@ -635,11 +594,13 @@ function SourceDialog({
         )}
 
         {caps && (
-          <Text variant="muted" as="div">
-            {caps.server.title || 'caps read'}
-            {caps.tvSearch.available ? ` · tv search: ${caps.tvSearch.params.join(', ')}` : ''}
-            {caps.movieSearch.available ? ` · movie search: ${caps.movieSearch.params.join(', ')}` : ''}
-          </Text>
+          <Facts
+            items={[
+              { id: 'server', name: W.caps.server, value: caps.server.title || W.caps.read },
+              ...(caps.tvSearch.available ? [{ id: 'tvSearch', name: W.caps.tvSearch, value: caps.tvSearch.params.join(', ') }] : []),
+              ...(caps.movieSearch.available ? [{ id: 'movieSearch', name: W.caps.movieSearch, value: caps.movieSearch.params.join(', ') }] : []),
+            ]}
+          />
         )}
         <CategoryField label="movie categories" text={movie} onText={setMovie} options={movieOptions} error={fields.categories} />
         <CategoryField label="tv categories" text={tv} onText={setTv} options={tvOptions} />
@@ -711,7 +672,7 @@ function AddDefinitionDialog({
         setError('the site definition cannot be read:')
         setProblems(e.problems)
       } else if (e instanceof ApiError && e.status === 422) {
-        setError(Object.values(e.fields).join(' · ') || errText(e))
+        setError(Object.values(e.fields).join('; ') || errText(e))
       } else {
         setError(errText(e))
       }
@@ -739,10 +700,7 @@ function AddDefinitionDialog({
     >
       <div className="acq__form">
         <Text variant="muted" as="p">
-          a site definition is the YAML file the community maintains for each site in this format. paste one, or pick
-          its .yml file. acquire stores it with the source and asks for its settings next — a login's username and
-          password, a cookie or a key among them. a definition that needs a captcha, a browser to pass a bot
-          challenge, or something the engine does not know is added, but stays off and says why.
+          {W.addIntro}
         </Text>
         {error && (
           <Banner state="error">
@@ -900,7 +858,7 @@ function DefinitionDialog({
   const [problems, setProblems] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState('')
+  const [testResult, setTestResult] = useState<Fact[]>([])
 
   const movieOptions = useMemo(() => categoriesIn(source.caps, 2000, 2999), [source.caps])
   const tvOptions = useMemo(() => categoriesIn(source.caps, 5000, 5999), [source.caps])
@@ -964,14 +922,14 @@ function DefinitionDialog({
 
   async function test() {
     setTesting(true)
-    setTestResult('')
+    setTestResult([])
     setFields({})
     setProblems([])
     try {
       // The secrets not typed are the stored ones, at the stored link and definition.
-      setTestResult(testLine(await api.testDefinitionSource({ ...body(), id: source.id })))
+      setTestResult(sourceTestFacts(await api.testDefinitionSource({ ...body(), id: source.id })))
     } catch (e) {
-      failed(e, setTestResult)
+      failed(e, (msg) => setTestResult([{ id: 'error', name: W.test.error, value: msg }]))
     } finally {
       setTesting(false)
     }
@@ -985,7 +943,7 @@ function DefinitionDialog({
       title={`edit ${source.name}`}
       footer={
         <div className="acq__actions">
-          {testResult && <Text variant="muted">{testResult}</Text>}
+          {testResult.length > 0 && <Facts items={testResult} />}
           <Button variant="ghost" loading={testing} leading={<Plug size={14} />} onClick={() => void test()}>
             test
           </Button>
@@ -1017,10 +975,16 @@ function DefinitionDialog({
           </Banner>
         )}
         {def && (
-          <Text variant="muted" as="p">
-            {def.name} · {def.id} · {def.type || 'site'} · login {def.login}
-            {def.description ? ` · ${def.description}` : ''}
-          </Text>
+          <Facts
+            columns={2}
+            items={[
+              { id: 'name', name: W.definition.name, value: def.name },
+              { id: 'id', name: W.definition.id, value: def.id },
+              { id: 'type', name: W.definition.type, value: def.type || 'site' },
+              { id: 'login', name: W.definition.login, value: def.login },
+              ...(def.description ? [{ id: 'description', name: W.definition.description, value: def.description }] : []),
+            ]}
+          />
         )}
         <div className="acq__settings-row">
           <Field label="name" error={fields.name}>
@@ -1069,7 +1033,7 @@ function DefinitionDialog({
         />
         <Checkbox checked={replacing} onChange={(e) => setReplacing(e.currentTarget.checked)} label="replace the definition with a newer version" />
         {replacing && (
-          <Field label="new definition" hint="with a new definition, the stored secret settings are typed again">
+          <Field label="new definition" hint={W.hints.newDefinition}>
             <Textarea rows={10} value={yaml} spellCheck={false} onChange={(e) => setYaml(e.currentTarget.value)} />
           </Field>
         )}
