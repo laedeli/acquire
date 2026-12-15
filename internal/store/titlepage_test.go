@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 // A target's status is the first of the list that holds, and every status has
@@ -98,8 +99,8 @@ func sameSeason(a, b SeasonRow) bool {
 }
 
 // A title's targets with their statuses: gone targets that are not held are
-// left out, as the episodes count leaves them, and each target is counted in
-// the one count its status names.
+// left out, as the episodes count leaves them, and each target with one of the
+// statuses that have a count is counted in it.
 func TestTitleTargetRows(t *testing.T) {
 	s := migrated(t)
 	libraryFixture(t, s)
@@ -260,5 +261,60 @@ func TestDownloadsNameTheirTitle(t *testing.T) {
 	}
 	if len(got) != 4 || got["j1"] != "series:990901" || got["j2"] != "" || got["j3"] != "" || got["j4"] != "" {
 		t.Errorf("titles of downloads: %v", got)
+	}
+}
+
+// A season none of whose targets is monitored reads "not monitored", not
+// "complete" with nothing held; one with some monitored and some not reads by
+// the monitored ones, as a title does.
+func TestTitleSeasonsOfTargetsNotMonitored(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	const id = "series:990931"
+	if err := s.UpsertTitle(ctx, Title{TMDBID: 990931, Kind: "series", Title: "Tin Orchard", SortTitle: "tin orchard", Year: 2020, Monitored: true}); err != nil {
+		t.Fatal(err)
+	}
+	target := func(season, ep int, monitored bool, state string) {
+		t.Helper()
+		sp, e := season, ep
+		tid := TargetID(id, &sp, &e)
+		if err := s.UpsertTarget(ctx, Target{ID: tid, TitleID: id, Kind: "episode", SeasonNumber: &sp, EpisodeNumber: &e, Monitored: monitored, State: "wanted"}); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().AddDate(0, 0, -10-ep)
+		if err := s.SetAirWindow(ctx, tid, &at, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state == "held" {
+			if err := s.ApplyHolding(ctx, tid, "item-"+tid, "rel", "default", "grab", map[string]any{}, 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	target(1, 1, false, "wanted") // season 1: none monitored, aired
+	target(1, 2, false, "wanted")
+	target(2, 1, true, "held") // season 2: one held, one not monitored
+	target(2, 2, false, "wanted")
+	target(3, 1, true, "wanted") // season 3: one missing, one not monitored
+	target(3, 2, false, "wanted")
+	knownHoldings(t, s, id)
+
+	got, err := s.TitleSeasons(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[int]string{}
+	for _, r := range got {
+		status[r.Season] = r.Status
+	}
+	want := map[int]string{1: TitleNotMonitored, 2: TitleComplete, 3: TitleMissing}
+	if len(status) != 3 || status[1] != want[1] || status[2] != want[2] || status[3] != want[3] {
+		t.Errorf("seasons %v, want %v", status, want)
+	}
+	// its counts are what they were: none held, none missing
+	for _, r := range got {
+		if r.Season == 1 && (r.Episodes != 2 || r.Held != 0 || r.Missing != 0) {
+			t.Errorf("season 1: %+v", r)
+		}
 	}
 }

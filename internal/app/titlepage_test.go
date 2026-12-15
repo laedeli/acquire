@@ -359,6 +359,20 @@ func TestTrackedTitlePageOfAMovie(t *testing.T) {
 	}
 }
 
+// A movie's target has no air date of its own: the page shows the day its
+// window opens, the day it can have a release.
+func TestTrackedTitlePageOfAMovieShowsWhenItCanHaveARelease(t *testing.T) {
+	r := pageFixture(t)
+	sqlExec(t, `UPDATE acquisition_targets SET air_date = NULL, air_window_opens_at = '2024-06-05T00:00:00Z' WHERE id = 'movie:990102:movie'`)
+	page, err := r.svc.TrackedTitleByID(context.Background(), "movie:990102", Requester{Admin: true}, true)
+	if err != nil || len(page.Targets) != 1 {
+		t.Fatalf("%v %+v", err, page)
+	}
+	if at := page.Targets[0].AirDate; at == nil || at.UTC().Format("2006-01-02") != "2024-06-05" {
+		t.Errorf("the movie's date: %v, want 2024-06-05", at)
+	}
+}
+
 // A title without a TMDB id has its page too, with nothing of TMDB on it; TMDB
 // off, not knowing the title and not answering each say so, and the rest of
 // the page stays.

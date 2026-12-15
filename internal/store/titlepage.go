@@ -13,7 +13,8 @@ import (
 // The counts mean what TitleRow's do (disjoint: Missing is aired and wanted
 // or failed, OnTheWay a grab under way, Upcoming not aired; Failed is the part
 // of Missing whose last grab failed), and Status is one of the TitleStatus
-// values, told as a title's is.
+// values, told as a title's is — a season none of whose targets is monitored
+// is "not monitored".
 type SeasonRow struct {
 	Season   int `json:"season"`
 	Episodes int `json:"episodes"`
@@ -40,7 +41,8 @@ func (s *Store) TitleSeasons(ctx context.Context, titleID string) ([]SeasonRow, 
 		       count(*) FILTER (WHERE `+upcomingSQL+`),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE `+unreadSQL+`),
-		       min(a.air_date)
+		       min(a.air_date),
+		       count(*) FILTER (WHERE a.monitored AND (a.tmdb_gone_at IS NULL OR a.state = 'held'))
 		  FROM acquisition_targets a
 		  JOIN titles t ON t.id = a.title_id
 		 WHERE a.title_id = $1 AND a.season_number IS NOT NULL
@@ -54,10 +56,16 @@ func (s *Store) TitleSeasons(ctx context.Context, titleID string) ([]SeasonRow, 
 	for rows.Next() {
 		var r SeasonRow
 		var row TitleRow
+		var monitoredTargets int
 		if err := rows.Scan(&r.Season, &row.Monitored, &row.HoldingsAt, &row.heldForApproval,
 			&row.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
-			&row.unread, &r.AirDate); err != nil {
+			&row.unread, &r.AirDate, &monitoredTargets); err != nil {
 			return nil, err
+		}
+		// a season none of whose targets is monitored is not monitored, as a
+		// title that is not monitored is: it speaks of nothing it holds
+		if r.Episodes > 0 && monitoredTargets == 0 {
+			row.Monitored = false
 		}
 		row.HoldingsKnown = row.HoldingsAt != nil
 		row.Missing, row.OnTheWay, row.Upcoming, row.Failed = r.Missing, r.OnTheWay, r.Upcoming, r.Failed
@@ -84,8 +92,9 @@ const (
 // TargetStatus is a target's one status: held, else not monitored (the target
 // or its title), else, of a target that is missing as the Missing view says it,
 // failed, missing (wanted) or on the way (a grab under way), else upcoming
-// (not aired), else unknown. Its counts are the title's: each target is
-// counted in exactly the one its status names.
+// (not aired), else unknown. Its counts are the title's: held, missing
+// (with failed), on the way and upcoming each count the targets of that
+// status; not monitored and unknown are in no count.
 func TargetStatus(state string, monitored, missing, upcoming bool) string {
 	switch {
 	case state == TargetHeld:
