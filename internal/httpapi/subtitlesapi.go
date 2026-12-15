@@ -45,7 +45,7 @@ func (s *Server) subtitleList(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := s.svc.SubtitleList(r.Context(), tab, q.Get("language"), q.Get("q"), intParam(r, "limit", 1000, 1, 5000))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the subtitles", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -66,7 +66,7 @@ func writeSubtitleError(w http.ResponseWriter, err error) {
 	case errors.As(err, &qe):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	default: // the source, or the catalog, answered otherwise
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textRequest, "a subtitle call", err)
 	}
 }
 

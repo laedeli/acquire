@@ -87,7 +87,7 @@ func writeConfigError(w http.ResponseWriter, err error) {
 	case errors.Is(err, gateway.ErrNoConfigAPI):
 		http.Error(w, "the download gateway does not offer the configuration API — upgrade it and set ALLOWED_CLIENTS", http.StatusBadGateway)
 	default:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textRequest, "a configuration call", err)
 	}
 }
 

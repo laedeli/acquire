@@ -41,7 +41,7 @@ func (s *Server) grabTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	queued, err := s.svc.RequestTargetGrabs(r.Context(), body.TargetIDs)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "queuing the grabs of targets", err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "skipped": len(body.TargetIDs) - len(queued)})
@@ -97,7 +97,7 @@ func (s *Server) pickTarget(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &ng):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textGrab, "a release picked for a target", err)
 	}
 }
 
@@ -125,12 +125,12 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such target", http.StatusNotFound)
 		return
 	case err != nil:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "a target", err)
 		return
 	}
 	grabs, err := s.st.GrabsOf(r.Context(), id, maxTargetGrabsShown)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "a target's grabs", err)
 		return
 	}
 	type file struct {
@@ -147,7 +147,7 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 	for _, g := range grabs {
 		files, err := s.st.GrabFiles(r.Context(), g.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			failed(w, http.StatusInternalServerError, textDatabase, "the files of a grab", err)
 			return
 		}
 		row := grab{TargetGrab: g, Files: []file{}}

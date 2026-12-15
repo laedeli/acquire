@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -46,15 +48,25 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		checks = append(checks, c)
 	}
+	// stored is a failed read of acquire's own database as the checks say it:
+	// the database's own words can name its user and address, and this
+	// endpoint is unauthenticated, so they go to the log.
+	stored := func(err error, doing string) error {
+		if err == nil {
+			return nil
+		}
+		log.Printf("acquire: health, %s: %v", doing, err)
+		return errors.New(textDatabase)
+	}
 
 	// The database is the only hard dependency; everything else degrades.
 	counts, err := s.st.Counts(ctx)
-	add("database", err, fmt.Sprintf("%d titles, %d targets", counts.Titles, counts.Targets))
+	add("database", stored(err, "the counts"), fmt.Sprintf("%d titles, %d targets", counts.Titles, counts.Targets))
 
 	// A climbing outbox means the relay is failing while writes keep
 	// succeeding — the failure mode that is otherwise completely invisible.
 	depth, dErr := s.st.OutboxDepth(ctx)
-	outboxOK := dErr
+	outboxOK := stored(dErr, "the outbox")
 	if dErr == nil && depth > 1000 {
 		outboxOK = fmt.Errorf("%d events pending — the relay is not draining", depth)
 	}
@@ -101,7 +113,7 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 
 	// A clock that has silently stopped looks identical to a quiet system.
 	overdue, oErr := s.st.OverdueSchedules(ctx, 3)
-	clockErr := oErr
+	clockErr := stored(oErr, "the schedules")
 	if oErr == nil && len(overdue) > 0 {
 		clockErr = fmt.Errorf("schedules overdue: %s", strings.Join(overdue, ", "))
 	}

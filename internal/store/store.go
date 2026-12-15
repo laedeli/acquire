@@ -20,6 +20,10 @@ var migrationFS embed.FS
 
 var ErrNotFound = errors.New("not found")
 
+// ErrDefaultProfile: the quality profile asked to be deleted is the default
+// one, or there is none of that id.
+var ErrDefaultProfile = errors.New("the default profile cannot be deleted")
+
 type Store struct{ pool *pgxpool.Pool }
 
 func New(ctx context.Context, dsn string) (*Store, error) {
@@ -37,6 +41,18 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// NewUnconnected is a store that connects on first use and migrates nothing:
+// with a dsn no database answers at, every call of it fails with the text of
+// a failed connection, which names the dsn's user and address. For tests of
+// what a caller does with such an error.
+func NewUnconnected(dsn string) (*Store, error) {
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open pool: %w", err)
+	}
+	return &Store{pool: pool}, nil
 }
 
 // migrate applies every embedded migration in name order, on every boot. Each
@@ -657,7 +673,7 @@ func (s *Store) DeleteProfile(ctx context.Context, id string) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("the default profile cannot be deleted")
+		return ErrDefaultProfile
 	}
 	return nil
 }

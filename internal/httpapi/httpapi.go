@@ -92,7 +92,7 @@ func (v *Verifier) middleware(next http.Handler) http.Handler {
 		}
 		tok, err := v.ver.Verify(r.Context(), strings.TrimPrefix(authz, "Bearer "))
 		if err != nil {
-			http.Error(w, "invalid token: "+err.Error(), http.StatusUnauthorized)
+			failed(w, http.StatusUnauthorized, textToken, "a bearer token did not verify", err)
 			return
 		}
 		var claims struct {
@@ -429,7 +429,7 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.svc.Releases(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textSearch, "the releases of a request", err)
 		return
 	}
 	writeJSON(w, 200, out)
@@ -449,11 +449,11 @@ func (s *Server) pickRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.ApproveForGrab(r.Context(), chi.URLParam(r, "id"), actorFrom(r.Context())); err != nil {
-		http.Error(w, err.Error(), approveForGrabStatus(err))
+		approveFailed(w, err)
 		return
 	}
 	if err := s.svc.GrabCandidate(r.Context(), chi.URLParam(r, "id"), c); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textGrab, "a release picked for a request", err)
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "grabbed"})
@@ -481,7 +481,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.svc.Search(r.Context(), q, only)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textSearch, "the manual search", err)
 		return
 	}
 	writeJSON(w, 200, out)
@@ -511,7 +511,7 @@ func (s *Server) grabFound(w http.ResponseWriter, r *http.Request) {
 		err = s.svc.GrabAdHoc(r.Context(), body.Candidate, body.Title, s.requester(r.Context()))
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textGrab, "a release found in the search", err)
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "grabbed"})
@@ -521,7 +521,7 @@ func (s *Server) grabFound(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	out, err := s.svc.Profiles(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the quality profiles", err)
 		return
 	}
 	writeJSON(w, 200, out)
@@ -542,7 +542,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 		p.Name = p.ID
 	}
 	if err := s.svc.SaveProfile(r.Context(), p); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "saving a quality profile", err)
 		return
 	}
 	writeJSON(w, 200, p)
@@ -554,7 +554,11 @@ func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.DeleteProfile(r.Context(), chi.URLParam(r, "id")); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		if errors.Is(err, store.ErrDefaultProfile) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		failed(w, http.StatusBadRequest, textDatabase, "deleting a quality profile", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -564,7 +568,7 @@ func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listDownloads(w http.ResponseWriter, r *http.Request) {
 	items, err := s.svc.DownloadsSeenBy(r.Context(), 100, s.requester(r.Context()))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the downloads", err)
 		return
 	}
 	writeJSON(w, 200, items)
@@ -601,7 +605,7 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, app.ErrNotStopped):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case err != nil:
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			failed(w, http.StatusInternalServerError, textRequest, "starting a stopped import again", err)
 		default:
 			writeJSON(w, 200, map[string]string{"status": action})
 		}
@@ -612,7 +616,7 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.svc.ControlDownload(r.Context(), chi.URLParam(r, "adapter"), chi.URLParam(r, "id"), action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textRequest, "a download client's job", err)
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": action})
@@ -637,7 +641,7 @@ func (s *Server) requester(ctx context.Context) app.Requester {
 func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	items, err := s.svc.Requests(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		failed(w, http.StatusInternalServerError, textDatabase, "the requests", err)
 		return
 	}
 	if items == nil {
@@ -684,7 +688,7 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 	}
 	out, created, err := s.svc.Request(r.Context(), in.Wanted, by)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		failed(w, http.StatusInternalServerError, textRequest, "keeping a request", err)
 		return
 	}
 	view, err := s.svc.RequestView(r.Context(), out)
@@ -712,7 +716,7 @@ func (s *Server) withdrawWanted(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, app.ErrNotAsker):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case err != nil:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "taking back an ask", err)
 	default:
 		writeJSON(w, http.StatusOK, out)
 	}
@@ -743,7 +747,7 @@ func (s *Server) setRequester(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	case err != nil:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "setting who asked for a request", err)
 		return
 	}
 	view, err := s.svc.RequestView(r.Context(), out)
@@ -792,7 +796,7 @@ func (s *Server) decideWanted(approve bool) http.HandlerFunc {
 			http.Error(w, err.Error()+" — reload to see it", http.StatusConflict)
 			return
 		case err != nil:
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			failed(w, http.StatusInternalServerError, textRequest, "deciding a request", err)
 			return
 		}
 		view, err := s.svc.RequestView(r.Context(), out)
@@ -801,15 +805,6 @@ func (s *Server) decideWanted(approve bool) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, view)
 	}
-}
-
-// approveForGrabStatus is the status of a grab whose approval failed: 409
-// when the request was declined meanwhile.
-func approveForGrabStatus(err error) int {
-	if app.IsDecided(err) {
-		return http.StatusConflict
-	}
-	return http.StatusInternalServerError
 }
 
 // deleteWanted removes a request; the last one that follows a title ends its
@@ -824,7 +819,7 @@ func (s *Server) deleteWanted(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "removing a request", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -851,11 +846,11 @@ func (s *Server) grabWanted(w http.ResponseWriter, r *http.Request) {
 		client = body.Adapter
 	}
 	if err := s.svc.ApproveForGrab(r.Context(), chi.URLParam(r, "id"), actorFrom(r.Context())); err != nil {
-		http.Error(w, err.Error(), approveForGrabStatus(err))
+		approveFailed(w, err)
 		return
 	}
 	if err := s.svc.Grab(r.Context(), chi.URLParam(r, "id"), body.Source, client); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textGrab, "a source handed over for a request", err)
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "grabbed"})
@@ -868,11 +863,11 @@ func (s *Server) autograbWanted(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.ApproveForGrab(r.Context(), chi.URLParam(r, "id"), actorFrom(r.Context())); err != nil {
-		http.Error(w, err.Error(), approveForGrabStatus(err))
+		approveFailed(w, err)
 		return
 	}
 	if err := s.svc.AutoGrab(r.Context(), chi.URLParam(r, "id")); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textGrab, "the automatic grab of a request", err)
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "grabbing"})
@@ -1086,7 +1081,7 @@ func (s *Server) importIntent(w http.ResponseWriter, r *http.Request) {
 		BaseURL: body.BaseURL, APIKey: body.APIKey, Kind: body.Kind,
 	}, !body.Apply)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textImport, "reading the titles of an incumbent service", err)
 		return
 	}
 	writeJSON(w, 200, res)
@@ -1107,7 +1102,7 @@ func (s *Server) deriveInv(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	res, err := s.svc.DeriveInventory(r.Context(), s.svc.TMDB(), body.Limit, !body.Apply)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textImport, "deriving the inventory", err)
 		return
 	}
 	writeJSON(w, 200, res)
@@ -1119,8 +1114,14 @@ func (s *Server) deriveInv(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.SeriesOverview(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// the database's own words can name its user and address: they go
+		// to the log, the client gets a fixed text
+		failed(w, http.StatusInternalServerError, textDatabase, "the library's series", err)
 		return
+	}
+	// the catalog's own words stay here too
+	for i := range out {
+		out[i].HoldingsError = catalogReason(out[i].HoldingsError)
 	}
 	writeJSON(w, 200, map[string]any{"series": out})
 }
@@ -1220,7 +1221,7 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	out, err := s.st.Calendar(r.Context(), now.AddDate(0, 0, -back), now.AddDate(0, 0, days))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the calendar", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"episodes": out})
@@ -1240,14 +1241,16 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.Missing(r.Context(), intParam(r, "limit", 500, 1, 5000))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the missing targets", err)
 		return
 	}
 	holdings, err := s.st.HoldingsSummary(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the holdings summary", err)
 		return
 	}
+	// the catalog's own words stay on the server
+	holdings.Reason = catalogReason(holdings.Reason)
 	pol := s.svc.GrabPolicy(r.Context())
 	writeJSON(w, 200, map[string]any{"missing": out, "holdings": holdings,
 		"autoGrab": pol.AutoGrab, "autoGrabNew": pol.AutoGrabNew, "newWithinDays": pol.NewWithinDays, "airDelayHours": pol.AirDelayHours,
@@ -1257,7 +1260,7 @@ func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 	c, err := s.st.Counts(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the counts", err)
 		return
 	}
 	writeJSON(w, 200, c)
@@ -1297,7 +1300,7 @@ func (s *Server) searchTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.svc.SearchTarget(r.Context(), id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		failed(w, http.StatusBadGateway, textSearch, "a target's search", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"candidates": out})
@@ -1308,7 +1311,7 @@ func (s *Server) searchTarget(w http.ResponseWriter, r *http.Request) {
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.RecentHistory(r.Context(), intParam(r, "limit", 100, 1, 500))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the history", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"history": out})

@@ -118,6 +118,9 @@ func (s *Service) ReconcileHoldings(ctx context.Context, titleIDs ...string) (Ho
 			_, _ = s.st.HoldingsUnknown(wctx, []string{t.ID}, unnamed.Error())
 		case err != nil:
 			run.Failed++
+			// the catalog's own words reach no client (the API answers a fixed
+			// text): this line is where they are read
+			log.Printf("acquire holdings: title %s: %v", t.ID, err)
 			_ = s.st.HoldingsFailed(wctx, []string{t.ID}, err.Error())
 		default:
 			run.Known++
