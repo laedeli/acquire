@@ -35,7 +35,7 @@ import { Title } from './views/Title'
 import { listAddress, originOf, recordOrigin, recordTop, titleAddress, topOf, type Origin, type TitleRef } from './lib/discover'
 import { Indexers } from './views/Indexers'
 import { Clients } from './views/Clients'
-import { SetupBanner, useSetup, viewsNeedingSetup } from './components/SetupBanner'
+import { SetupBanner, markWord, useSetup, viewsNeedingSetup } from './components/SetupBanner'
 import { Missing } from './views/Missing'
 import { Subtitles } from './views/Subtitles'
 import { Library } from './views/Library'
@@ -378,8 +378,11 @@ export function Console({
   })
 
   // the setup checklist: the banner over requests and search, and the mark on the setup views whose section is not ready
-  const checklist = useSetup(api, admin, shown)
+  // read when requests or search is entered, and again after a change in a setup view succeeded (`setupChanged`)
+  const [setupChanged, setSetupChanged] = useState(0)
+  const checklist = useSetup(api, admin, shown === 'requests' || shown === 'search', setupChanged)
   const needSetup = useMemo(() => viewsNeedingSetup(checklist), [checklist])
+  const setupDone = useCallback(() => setSetupChanged((n) => n + 1), [])
 
   const active = downloads.filter((d) => d.state === 'downloading' || d.state === 'queued').length
 
@@ -391,13 +394,14 @@ export function Console({
       name: g.name,
       views: g.views.map((v) => {
         // a setup view whose section is not ready carries the navigation's own mark
-        const attention = g.name === 'setup' && needSetup.has(v.id)
+        const state = g.name === 'setup' ? needSetup.get(v.id) : undefined
         return {
           href: address(v.id),
           name: v.name,
           icon: <Icon icon={v.icon} />,
           count: counts[v.id],
-          ...(attention ? { attention, label: `${v.name}, ${words.setup.needsSetup}` } : {}),
+          // the state's own word: a part that works in part is announced degraded, a missing one needs setup
+          ...(state ? { attention: true, label: `${v.name}, ${markWord(state)}` } : {}),
         }
       }),
     }))
@@ -522,10 +526,18 @@ export function Console({
                 />
               )}
               {shown === 'indexers' && (
-                <Indexers api={api} admin={admin} preferProtocol={preferProtocol} onChanged={() => void loadSide()} />
+                <Indexers
+                  api={api}
+                  admin={admin}
+                  preferProtocol={preferProtocol}
+                  onChanged={() => {
+                    void loadSide()
+                    setupDone()
+                  }}
+                />
               )}
-              {shown === 'clients' && <Clients api={api} admin={admin} />}
-              {shown === 'settings' && <Settings api={api} admin={admin} />}
+              {shown === 'clients' && <Clients api={api} admin={admin} onChanged={setupDone} />}
+              {shown === 'settings' && <Settings api={api} admin={admin} onChanged={setupDone} />}
               {/* A setup view waits for the role; when the config cannot be read, it says so instead of staying blank. */}
               {setup && role === undefined && configFailed && (
                 <EmptyState

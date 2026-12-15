@@ -59,6 +59,7 @@ const status = (state: SetupStatus['state'], sections: Record<string, SetupStatu
 })
 const NEEDS = status('needs-setup', { sources: 'needs-setup', clients: 'needs-setup', 'grab-policy': 'ready' })
 const DEGRADED = status('degraded', { sources: 'ready', clients: 'ready', 'grab-policy': 'degraded' })
+const MIXED = status('needs-setup', { sources: 'needs-setup', clients: 'degraded', 'grab-policy': 'ready' })
 const READY = status('ready', { sources: 'ready', clients: 'ready', 'grab-policy': 'ready' })
 
 describe('the setup banner', () => {
@@ -87,7 +88,9 @@ describe('the setup banner', () => {
     const go = vi.fn()
     await mount(<SetupBanner setup={DEGRADED} onNavigate={go} />)
     expect(text(host)).toContain(W.degraded)
-    expect(text(host)).toContain(`${W.names.degraded} search and grab`)
+    // the status says degraded, so the fact names the parts and does not say it again
+    expect(text(host!.querySelector('[role="status"]'))).toContain(`${W.degraded} ${W.names.parts} search and grab`)
+    expect(text(host!.querySelector('[role="status"]')).split(W.names.degraded).length - 1).toBe(1)
     expect(text(host)).not.toContain(W.names.missing)
     await act(async () => void [...host!.querySelectorAll('button')].find((b) => text(b) === W.configure)!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(go).toHaveBeenCalledWith('settings')
@@ -102,16 +105,29 @@ describe('the setup banner', () => {
   })
 
   test('the facts name the open parts of each state, and a state with none is left out', () => {
-    expect(setupFacts(openSections(NEEDS))).toEqual([{ id: 'missing', name: W.names.missing, value: 'search sources, clients' }])
-    expect(setupFacts(openSections(DEGRADED))).toEqual([{ id: 'degraded', name: W.names.degraded, value: 'search and grab' }])
-    expect(setupFacts(openSections(READY))).toEqual([])
+    expect(setupFacts(openSections(NEEDS), NEEDS.state)).toEqual([{ id: 'missing', name: W.names.missing, value: 'search sources, clients' }])
+    expect(setupFacts(openSections(DEGRADED), DEGRADED.state)).toEqual([{ id: 'parts', name: W.names.parts, value: 'search and grab' }])
+    expect(setupFacts(openSections(READY), READY.state)).toEqual([])
+    // a missing part and a part that works in part: told apart by what is the matter
+    expect(setupFacts(openSections(MIXED), MIXED.state)).toEqual([
+      { id: 'missing', name: W.names.missing, value: 'search sources' },
+      { id: 'degraded', name: W.names.degraded, value: 'clients' },
+    ])
+  })
+
+  test('its two groups of facts do not share one name', async () => {
+    await mount(<SetupBanner setup={MIXED} onNavigate={() => undefined} />)
+    const groups = [...host!.querySelectorAll('[aria-label]')].map((g) => g.getAttribute('aria-label'))
+    expect(groups).toContain(W.needs)
+    expect(groups).toContain(W.summary)
+    expect(groups.filter((l) => l === W.needs).length).toBe(1)
   })
 })
 
 describe('the setup views the navigation marks', () => {
   test('are those whose section is not ready, and none when it is ready or unread', () => {
-    expect([...viewsNeedingSetup(NEEDS)].sort()).toEqual(['clients', 'indexers'])
-    expect([...viewsNeedingSetup(DEGRADED)]).toEqual(['settings'])
+    expect([...viewsNeedingSetup(NEEDS)].sort()).toEqual([['clients', 'needs-setup'], ['indexers', 'needs-setup']])
+    expect([...viewsNeedingSetup(DEGRADED)]).toEqual([['settings', 'degraded']])
     expect([...viewsNeedingSetup(READY)]).toEqual([])
     expect([...viewsNeedingSetup(null)]).toEqual([])
   })
@@ -136,5 +152,70 @@ describe('the setup views the navigation marks', () => {
   test('are not marked when the setup is ready', async () => {
     const links = await nav({ setup: 'ready' })
     expect(links.filter((l) => l.label.includes(W.needsSetup))).toEqual([])
+  })
+
+  test('say the state’s own word: a part that works in part is degraded, not needing setup', async () => {
+    const links = await nav({})
+    expect(links.find((l) => l.label.startsWith('settings'))?.label).toBe(`settings, ${W.names.degraded}`)
+    expect(links.filter((l) => l.label.includes(W.needsSetup))).toEqual([])
+  })
+})
+
+describe('who reads the setup status, and when', () => {
+  /** The reads of the setup checklist, counted at the fetch. */
+  const seen: string[] = []
+  function watch(o: StubOptions, admin: boolean) {
+    stubFetch('/stub/', { admin, ...o })
+    seen.length = 0
+    const inner = window.fetch
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith('/api/setup')) seen.push(url)
+      return inner(input, init)
+    }
+    return () => seen.length
+  }
+  const go = (view: string) => act(async () => void document.querySelector<HTMLElement>(`nav a[href="#/${view}"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+
+  test('a person who is not an admin sees no banner and no mark, and nothing is read', async () => {
+    const reads = watch({}, false)
+    window.location.hash = '#/requests'
+    await mount(<Console apiBase="/stub/" token={stubToken(false)} onUnauthorized={() => undefined} />)
+    await wait(400)
+    expect(host!.querySelector('[role="status"]')).toBeNull()
+    expect(text(host)).not.toContain(W.needs)
+    expect(text(host)).not.toContain(W.degraded)
+    expect([...document.querySelectorAll('nav a')].filter((a) => /needs setup|degraded/.test(a.getAttribute('aria-label') ?? '')).length).toBe(0)
+    expect(reads()).toBe(0)
+  })
+
+  test('over six view changes it is read when requests or search is entered, not at every change', async () => {
+    const reads = watch({}, true)
+    window.location.hash = '#/requests'
+    await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={() => undefined} />)
+    await wait(400)
+    expect(reads()).toBe(1)
+    for (const view of ['downloads', 'missing', 'library', 'clients', 'settings']) {
+      await go(view)
+      await wait(150)
+    }
+    // five changes to views that show no banner, and no action in a setup view: still the one read
+    expect(reads()).toBe(1)
+    await go('search')
+    await wait(200)
+    // the sixth change enters a view with the banner
+    expect(reads()).toBe(2)
+  })
+
+  test('it is read again after a save in a setup view succeeded', async () => {
+    const reads = watch({}, true)
+    window.location.hash = '#/settings'
+    await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={() => undefined} />)
+    await wait(500)
+    expect(reads()).toBe(0)
+    const save = [...document.querySelectorAll('button')].find((b) => text(b) === 'save')
+    await act(async () => void save?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    await wait(300)
+    expect(reads()).toBe(1)
   })
 })
