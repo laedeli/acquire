@@ -172,7 +172,7 @@ an admin's, never a rule's, and counts against no one's week.
 
 A request a rule approved says so: `decidedBy` is `rule:` and the rule's id,
 `ruleName` its name as it was then, its detail begins "approved by a rule:"
-and the name, the history has an entry "approved by a rule", and in the apps
+and the name (the console shows it as the request's **note**), the history has an entry "approved by a rule", and in the apps
 its fact *approved by* names the rule, the request reading *searching*.
 It holds what the rule approved: a series that grows past the rule's seasons,
 and a request whose automatic grab finds only releases over the rule's size
@@ -1586,7 +1586,8 @@ The views, in the navigation's groups.
   *packaging*, *fulfilled*, *failed*, *awaiting* and *declined*. A request that
   follows a series is *following*; its **progress** is the share of its episodes
   the library holds, and the row's details say how many are held, on the way,
-  missing and not aired yet, and when the next airs. A requested movie is
+  missing and not aired yet, how many grabs failed, and the next episode with
+  the day it airs. A requested movie is
   *waiting* until it comes out and is searched from, then reads as its target
   is. A request that awaits an admin's approval is *awaiting*: of a title
   acquire tracks, that changes nothing; of one it does not, nothing of it is
@@ -1595,7 +1596,10 @@ The views, in the navigation's groups.
   view), and **from** says whether that is *new episodes* or *every episode*.
   Where grabbing on its own is held back, the row's details say why: switched
   off in settings, a movie in cinemas only, or an anime or a daily show whose
-  releases are not numbered. A failure's reason is in the details too. The
+  releases are not numbered. The server's own explanation of a request is in
+  the details too, as the fact **note** (why it waits, the rule that approved
+  it, the text of a decline, the day a movie is searched from, what could not
+  be read), and as **reason** where the request failed. The
   details also hold, for an admin, **via** where a request handed over on
   someone's behalf came from ([who asked](#who-asked-for-a-request)). Admin actions per row:
   **approve** and **decline** (a request awaiting approval; **approve** a
@@ -1608,7 +1612,9 @@ The views, in the navigation's groups.
   people it comes from and a failure's reason are in the row's details. Admins
   pause, resume, cancel, or start again one whose import stopped, from the
   row's menu. Over the list, a table of the clients says each one's speed, free
-  disk and active news servers.
+  disk and active news servers, each with a dash where the client gives no
+  value; an error a client reports is in its row's details. **finished** is a
+  date with its time of day.
 - **missing** — the backlog as a worklist. Tabs with counts filter it:
   *missing* (all of it), *on their way* (queued, grabbed, downloaded, waiting
   for the catalog), *needs attention* (the last grab failed, with the reason),
