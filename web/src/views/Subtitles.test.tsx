@@ -76,7 +76,7 @@ describe('the facts of a version', () => {
 
   test('the names are the words\' own', () => {
     expect(Object.values(words.subtitles.facts)).toEqual([
-      'trouble', 'retry', 'failures', 'origin', 'other script', 'queue', 'wait',
+      'trouble', 'retry', 'failures', 'origin', 'other script', 'search', 'queue', 'wait',
       'source', 'release', 'fit', 'fingerprint', 'downloads', 'rating', 'hearing impaired', 'script', 'file', 'reported', 'original', 'added',
     ])
   })
