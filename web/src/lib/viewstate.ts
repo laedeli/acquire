@@ -64,6 +64,7 @@ export function keepView(opened: string) {
   if (!k || !root) return
   const box = scrollBoxOf(root)
   const which = Math.max(0, linksTo(root, opened).findIndex((a) => a === pressedLink))
+  pressedLink = null
   const link = openedLink(root, opened, which)
   const offset = box && link ? Math.round(link.getBoundingClientRect().top - box.getBoundingClientRect().top) : undefined
   const kept: Kept = { view: k.view, state: k.state(), shown: rowsShown(root), top: box?.scrollTop ?? 0, opened, offset, which }
@@ -140,7 +141,10 @@ const HOLD_MS = 1500
 /**
  * Hold the restored place while the table settles its layout, with the view hidden (its place in the page kept) until
  * then, so the first thing painted is the final layout at the place: no wide layout flashing before the narrow one. The
- * row stays anchored on every later change of the view's size until the admin scrolls, or `HOLD_MS` pass.
+ * row stays anchored on every later change of the view's size until the admin's first input after the view is shown, or
+ * `HOLD_MS` pass. An input while the view is still hidden does not count: there was nothing to see or to scroll. A touch
+ * that began before the reveal is ended by its first `touchmove` after it (not by `scroll`: the anchor's own scrolling
+ * fires that).
  */
 export function holdPlace(root: HTMLElement, kept: Kept) {
   const box = scrollBoxOf(root)
@@ -159,24 +163,30 @@ export function holdPlace(root: HTMLElement, kept: Kept) {
   const stop = () => {
     stopped = true
     watcher.disconnect()
-    for (const e of INPUT) box.removeEventListener(e, stop)
+    for (const e of INPUT) box.removeEventListener(e, onInput)
     clearTimeout(timer)
     reveal()
   }
+  const onInput = () => {
+    if (shown) stop()
+  }
   const timer = setTimeout(stop, HOLD_MS)
-  for (const e of INPUT) box.addEventListener(e, stop, { passive: true, once: true })
+  for (const e of INPUT) box.addEventListener(e, onInput, { passive: true })
   watcher.observe(root)
   // the table's first layout, its width, and its second layout with the folded columns: three frames at most
   requestAnimationFrame(() =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (!stopped) anchorOn(root, kept)
-        reveal()
+        try {
+          if (!stopped) anchorOn(root, kept)
+        } finally {
+          reveal()
+        }
       }),
     ),
   )
 }
-const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+const INPUT = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']
 
 /**
  * Restore the place once, before the browser paints the view's rows (`ready`). Returns the row count to give the table

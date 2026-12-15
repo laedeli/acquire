@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
-import { anchorOn, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
+import { anchorOn, holdPlace, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
 import { useRef } from 'react'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -159,5 +159,165 @@ describe('the place of a list, kept in its history entry', () => {
     scrollBoxOf(view)!.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
     restorePlace(view, { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3' })
     expect(scrolledTo).toBe(1)
+  })
+})
+
+describe('holdPlace', () => {
+  const KEPT = { view: 'demo', state: {}, shown: 100, top: 5000, opened: '#/library/r3', offset: 300, which: 0 }
+  let frames: FrameRequestCallback[] = []
+  let observers: { cb: () => void; disconnected: boolean }[] = []
+  let els: HTMLElement[] = []
+  let rowTop = 300
+
+  beforeEach(() => {
+    frames = []
+    observers = []
+    els = []
+    rowTop = 300
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => void frames.push(cb))
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        o = { cb: () => {}, disconnected: false }
+        constructor(cb: () => void) {
+          this.o.cb = cb
+          observers.push(this.o)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {
+          this.o.disconnected = true
+        }
+      },
+    )
+  })
+  afterEach(() => {
+    for (const e of els) e.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  /** One frame: what was asked for in the last one runs now. */
+  const frame = () => {
+    const now = frames
+    frames = []
+    for (const cb of now) cb(0)
+  }
+
+  /** A view in its box, with the opened row 300 px below the top of the box (`rowTop` moves it). */
+  function setup() {
+    const box = document.createElement('div')
+    box.innerHTML = '<div class="acq__main"><div class="acq__view"><a href="#/library/r3">r3</a></div></div>'
+    document.body.append(box)
+    els.push(box)
+    const view = box.querySelector('.acq__view') as HTMLElement
+    const link = view.querySelector('a') as HTMLAnchorElement
+    box.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
+    link.getBoundingClientRect = () => ({ top: rowTop, bottom: rowTop + 20 }) as DOMRect
+    box.scrollTop = 5000
+    return { box, view, link }
+  }
+
+  test('the view is hidden at once and shown after three frames', () => {
+    const { view } = setup()
+    holdPlace(view, KEPT)
+    expect(view.style.visibility).toBe('hidden')
+    frame()
+    frame()
+    expect(view.style.visibility).toBe('hidden')
+    frame()
+    expect(view.style.visibility).toBe('')
+  })
+
+  test('an input while the view is hidden does not stop the hold: the row is anchored at the reveal', () => {
+    const { box, view } = setup()
+    holdPlace(view, KEPT)
+    frame()
+    for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']) box.dispatchEvent(new Event(type))
+    rowTop = 1000
+    frame()
+    expect(view.style.visibility).toBe('hidden')
+    frame()
+    expect(box.scrollTop).toBe(5700)
+    expect(view.style.visibility).toBe('')
+    expect(observers[0].disconnected).toBe(false)
+    // and the hold goes on after the reveal: a later change of size is still anchored
+    rowTop = 400
+    observers[0].cb()
+    expect(box.scrollTop).toBe(5800)
+  })
+
+  test.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('the first %s after the reveal ends the hold, and nothing pulls the list back', (type) => {
+    const { box, view } = setup()
+    holdPlace(view, KEPT)
+    frame()
+    frame()
+    frame()
+    box.dispatchEvent(new Event(type))
+    expect(observers[0].disconnected).toBe(true)
+    rowTop = 900
+    observers[0].cb()
+    expect(box.scrollTop).toBe(5000)
+    expect(view.style.visibility).toBe('')
+  })
+
+  test('a touch that began before the reveal ends the hold at its first move after it', () => {
+    const { box, view } = setup()
+    holdPlace(view, KEPT)
+    box.dispatchEvent(new Event('touchstart'))
+    frame()
+    frame()
+    frame()
+    expect(observers[0].disconnected).toBe(false)
+    box.dispatchEvent(new Event('touchmove'))
+    expect(observers[0].disconnected).toBe(true)
+    rowTop = 900
+    observers[0].cb()
+    expect(box.scrollTop).toBe(5000)
+  })
+
+  test('the timer shows the view when no frame comes, and ends the hold', () => {
+    const { box, view } = setup()
+    holdPlace(view, KEPT)
+    vi.advanceTimersByTime(1499)
+    expect(view.style.visibility).toBe('hidden')
+    vi.advanceTimersByTime(1)
+    expect(view.style.visibility).toBe('')
+    expect(observers[0].disconnected).toBe(true)
+    // a frame that comes late does not anchor
+    rowTop = 900
+    frame()
+    frame()
+    frame()
+    expect(box.scrollTop).toBe(5000)
+  })
+
+  test('an anchor that throws still shows the view', () => {
+    const { view, link } = setup()
+    holdPlace(view, KEPT)
+    frame()
+    frame()
+    link.getBoundingClientRect = () => {
+      throw new Error('gone')
+    }
+    expect(() => frame()).toThrow('gone')
+    expect(view.style.visibility).toBe('')
+  })
+})
+
+describe('keepView and the pressed link', () => {
+  test('a link pressed before is forgotten once keepView has used it', async () => {
+    const view = await draw(null)
+    const again = document.createElement('a')
+    again.href = '/app#/library/r3'
+    view.append(again)
+    again.addEventListener('click', (e) => e.preventDefault())
+    again.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    keepView('#/library/r3')
+    expect(keptOf(window.history.state, 'demo')?.which).toBe(1)
+    // a later open that is not a press (a middle click gives no click) finds no stale link
+    keepView('#/library/r3')
+    expect(keptOf(window.history.state, 'demo')?.which).toBe(0)
   })
 })
