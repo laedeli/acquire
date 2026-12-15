@@ -35,7 +35,7 @@ import { Title } from './views/Title'
 import { listAddress, originOf, recordOrigin, recordTop, titleAddress, topOf, type Origin, type TitleRef } from './lib/discover'
 import { Indexers } from './views/Indexers'
 import { Clients } from './views/Clients'
-import { SetupBanner } from './components/SetupBanner'
+import { SetupBanner, useSetup, viewsNeedingSetup } from './components/SetupBanner'
 import { Missing } from './views/Missing'
 import { Subtitles } from './views/Subtitles'
 import { Library } from './views/Library'
@@ -377,6 +377,10 @@ export function Console({
     },
   })
 
+  // the setup checklist: the banner over requests and search, and the mark on the setup views whose section is not ready
+  const checklist = useSetup(api, admin, shown)
+  const needSetup = useMemo(() => viewsNeedingSetup(checklist), [checklist])
+
   const active = downloads.filter((d) => d.state === 'downloading' || d.state === 'queued').length
 
   // The navigation: the groups this person may open, each view with its icon,
@@ -385,9 +389,19 @@ export function Console({
     const counts: Partial<Record<View, number>> = { requests: wanted.length, downloads: active }
     return GROUPS.filter((g) => admin || g.name !== 'setup').map((g) => ({
       name: g.name,
-      views: g.views.map((v) => ({ href: address(v.id), name: v.name, icon: <Icon icon={v.icon} />, count: counts[v.id] })),
+      views: g.views.map((v) => {
+        // a setup view whose section is not ready carries the navigation's own mark
+        const attention = g.name === 'setup' && needSetup.has(v.id)
+        return {
+          href: address(v.id),
+          name: v.name,
+          icon: <Icon icon={v.icon} />,
+          count: counts[v.id],
+          ...(attention ? { attention, label: `${v.name}, ${words.setup.needsSetup}` } : {}),
+        }
+      }),
     }))
-  }, [admin, wanted.length, active])
+  }, [admin, wanted.length, active, needSetup])
 
   // The height the layout fills: see lib/fit.ts.
   const root = useRef<HTMLDivElement>(null)
@@ -431,7 +445,7 @@ export function Console({
           <TitleLinks.Provider value={openTracked}>
             <div className="acq__main" ref={content}>
               {/* Requests and search are where a missing setup step bites. */}
-              {(shown === 'requests' || shown === 'search') && <SetupBanner api={api} admin={admin} onNavigate={open} />}
+              {(shown === 'requests' || shown === 'search') && <SetupBanner setup={checklist} onNavigate={open} />}
               {shown === 'requests' && (
                 <Requests
                   api={api}
