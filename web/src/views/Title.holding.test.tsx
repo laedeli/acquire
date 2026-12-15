@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+// The "in acquire" box of a title's page and its seasons' table: every line a fact, the status a term of the list, the
+// server's own text under details, and the seasons' columns for a title acquire tracks and for one it does not.
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { DataTable } from '@nalet/design-system'
+import type { PageRequest, PageSeason, TitlePage, TitleState } from '../lib/api'
+import { HOLDING_STATES, Title, holdingFacts, pageSeasonColumns, requestDetailFacts, seasonOwnName } from './Title'
+import { ApiError, type Api } from '../lib/api'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let quiet: ReturnType<typeof vi.spyOn>
+beforeAll(() => {
+  class RO {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  g.ResizeObserver = g.ResizeObserver ?? RO
+  const w = window as unknown as Record<string, unknown>
+  w.matchMedia =
+    w.matchMedia ??
+    ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+})
+afterAll(() => quiet.mockRestore())
+
+let host: HTMLDivElement | undefined
+let root: Root | undefined
+afterEach(() => {
+  act(() => root?.unmount())
+  host?.remove()
+  host = root = undefined
+})
+
+const totals = { episodes: 8, held: 3, playable: 3, onTheWay: 1, missing: 4, failed: 1, unaired: 0 }
+const state = (more: Partial<TitleState> = {}): TitleState => ({ ...totals, tracked: true, monitored: true, followed: true, holdingsKnown: true, ...more })
+const pageOf = (mediaType: 'movie' | 'series', acquire: Partial<TitleState>, more: Partial<TitlePage> = {}) =>
+  ({
+    mediaType, tmdbId: 7, title: 'The Hollow Compass', year: 2024, overview: 'An invented story.', genres: [], voteCount: 0, voteAverage: 0, status: 'Ended',
+    cast: [], recommendations: [], similar: [], posterUrl: '', backdropUrl: '', inLibrary: false, libraryState: 'not-in-library', canRequest: true, request: null,
+    seasons: [], acquire: state(acquire), ...more,
+  }) as unknown as TitlePage
+const movie = (acquire: Partial<TitleState>, more: Partial<TitlePage> = {}) =>
+  pageOf('movie', { episodes: 1, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state: 'wanted', playable: false }, ...acquire }, more)
+
+/** The facts as name → value, a node value as its text. */
+const asText = (p: TitlePage) =>
+  holdingFacts(p).map((f) => [f.name, typeof f.value === 'string' ? f.value : renderToStaticMarkup(<>{f.value}</>).replace(/<[^>]*>/g, '').trim()])
+
+describe('the facts of the "in acquire" box', () => {
+  test('the next episode and the day it airs are two facts, in the console’s date form', () => {
+    const f = asText(pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }))
+    expect(f.filter((x) => x[0] === 'next episode' || x[0] === 'airs')).toEqual([['next episode', 'S04E03'], ['airs', '20 Dec 2026']])
+  })
+  test('a movie with no home release date says "no date"', () => {
+    expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, releasePending: true } }))).toEqual([['home release', 'no date']])
+  })
+  test('a movie with a home release says the day', () => {
+    expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, airDate: '2027-01-05T00:00:00Z' } }))).toEqual([['home release', '5 Jan 2027']])
+  })
+  test('a movie not out with no date at all says nothing but its status', () => {
+    expect(asText(movie({ unaired: 1 }))).toEqual([])
+  })
+  test('a title held for approval says "approval: waiting", and no monitored fact', () => {
+    expect(asText(movie({ heldForApproval: true, monitored: false }))).toEqual([['approval', 'waiting']])
+  })
+  test('a title tracked but not monitored says "monitored: no"', () => {
+    expect(asText(movie({ monitored: false }))).toEqual([['monitored', 'no']])
+  })
+  test('holdings the catalog has not told yet are "holdings asked: unknown"', () => {
+    expect(asText(movie({ holdingsKnown: false }))).toEqual([['holdings asked', 'unknown']])
+  })
+  test('a title acquire does not track: nothing where the library holds one or a request makes acquire follow it', () => {
+    expect(asText(pageOf('series', { tracked: false }, { inLibrary: true }))).toEqual([])
+    expect(asText(pageOf('series', { tracked: false }))).toEqual([])
+  })
+  test('a title acquire does not track, and the library could not be asked: "holdings asked: unknown"', () => {
+    expect(asText(pageOf('series', { tracked: false }, { libraryState: 'unknown' }))).toEqual([['holdings asked', 'unknown']])
+  })
+  test('a title that cannot be read has no fact', () => {
+    expect(asText(pageOf('series', { error: 'the store said no' }))).toEqual([])
+  })
+  test('a series has its counts first, a zero as 0', () => {
+    const f = asText(pageOf('series', { unaired: 0 }))
+    expect(f).toEqual([['held', '3'], ['on the way', '1'], ['missing', '4'], ['upcoming', '0'], ['failed', '1']])
+  })
+})
+
+describe('the request’s text', () => {
+  const request = (status: string, detail: string) => ({ id: 'w1', status, detail, requestedAt: '2026-12-01T10:00:00Z', mine: false }) as PageRequest
+  test('is the server’s: a note, or the reason where the request failed, and for under details', () => {
+    expect(requestDetailFacts(pageOf('movie', {}, { request: request('pending', 'out to watch at home') }))).toEqual([{ id: 'note', name: 'note', value: 'out to watch at home' }])
+    expect(requestDetailFacts(pageOf('movie', {}, { request: request('failed', 'no release found') }))).toEqual([{ id: 'reason', name: 'reason', value: 'no release found' }])
+  })
+  test('a following series’ text says the counts the box has: it is not given again', () => {
+    expect(requestDetailFacts(pageOf('series', {}, { request: request('following', '34 episodes: 17 held') }))).toEqual([])
+  })
+  test('no request, no text', () => {
+    expect(requestDetailFacts(pageOf('movie', {}))).toEqual([])
+  })
+})
+
+async function show(page: TitlePage) {
+  const api = {
+    trackedTitle: vi.fn(async () => {
+      throw new ApiError(404, 'not tracked')
+    }),
+    title: vi.fn(async () => page),
+  } as unknown as Api
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => {
+    root!.render(<Title api={api} at={{ kind: 'tv', id: 7 }} tick={0} query="" from={null} admin onBack={() => {}} onOpen={() => {}} onShown={() => {}} onNavigate={() => {}} refresh={() => {}} />)
+  })
+}
+const box = () => host!.querySelector('section[aria-labelledby="acq-title-acquire"]')!
+
+describe('the box on the page', () => {
+  test('a status of the list, without a count, and the missing count once, as its fact', async () => {
+    await show(pageOf('series', {}))
+    expect(box().textContent).toContain(HOLDING_STATES.missing.text)
+    expect(box().textContent).not.toMatch(/\d+ missing/)
+    expect([...box().querySelectorAll('dt')].filter((d) => d.textContent === 'missing')).toHaveLength(1)
+  })
+  test('a failure to read acquire’s records: the term, and the server’s text as the fact "reason" under details', async () => {
+    await show(pageOf('series', { error: 'the store said no' }))
+    expect(box().textContent).toContain("can't be read")
+    expect(box().textContent).toContain('the store said no')
+    expect([...box().querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['reason'])
+    // the banner's disclosure is named details; its heading is the term alone
+    expect(box().textContent).toContain('details')
+    expect(box().querySelector('[role="alert"], [role="status"]')?.textContent ?? '').not.toContain('the store said no')
+  })
+  test('the request’s text stands under details, and the button is there', async () => {
+    await show(pageOf('movie', {}, { request: { id: 'w1', status: 'pending', detail: 'out to watch at home', requestedAt: '2026-12-01T10:00:00Z', mine: true } as PageRequest }))
+    const d = box().querySelector('details.acq__details')!
+    expect(d.textContent).toContain('out to watch at home')
+    expect(box().textContent).toContain('open requests')
+  })
+})
+
+// ── the seasons ──────────────────────────────────────────────────────────────
+
+const season = (n: number, more: Partial<PageSeason> = {}): PageSeason =>
+  ({ number: n, name: `Season ${n}`, episodeCount: 8, airDate: '2024-03-02', acquire: { episodes: 8, held: 8, playable: 8, onTheWay: 0, missing: 0, failed: 0, unaired: 0 }, ...more }) as PageSeason
+const SEASONS: PageSeason[] = [
+  season(1),
+  season(2, { name: 'The Long Night', acquire: { episodes: 8, held: 5, playable: 5, onTheWay: 1, missing: 2, failed: 1, unaired: 0 } }),
+  season(3, { acquire: { episodes: 8, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 8 } }),
+  season(4, { acquire: null }),
+  season(0, { name: 'Specials', special: true, acquire: null, airDate: undefined }),
+]
+
+const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
+const table = (tracked: boolean, seasons = SEASONS) =>
+  renderToStaticMarkup(
+    <DataTable<PageSeason> columns={pageSeasonColumns(tracked, seasons.some((s) => seasonOwnName(s)))} rows={seasons} rowKey={(s) => String(s.number)} aria-label="seasons" manualSort />,
+  )
+const headers = (html: string) => [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]))
+const rows = (html: string) =>
+  html
+    .split('<tbody')[1]
+    .split('</tr>')
+    .filter((r) => r.includes('<td') || r.includes('<th'))
+    .map((r) => [...r.matchAll(/<(td|th)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => text(m[2])))
+const word = (cell: string | undefined) => (cell ?? '').replace(/^(warning|error): /, '')
+
+describe('the seasons’ table of a title acquire tracks', () => {
+  test('has a column for each fact, in this order, and a row a season', () => {
+    expect(headers(table(true))).toEqual(['season', 'name', 'aired', 'episodes', 'held', 'on the way', 'missing', 'upcoming', 'failed', 'status', 'progress'])
+    expect(rows(table(true))).toHaveLength(5)
+  })
+  test('names a season by its number, the specials by "specials", and a name only where it is its own', () => {
+    const r = rows(table(true))
+    expect(r.map((x) => x[0])).toEqual(['1', '2', '3', '4', 'specials'])
+    expect(r.map((x) => x[1])).toEqual(['— no name', 'The Long Night', '— no name', '— no name', '— no name'])
+  })
+  test('the name column is left out when no season has a name of its own', () => {
+    expect(headers(table(true, [season(1), season(2)]))).not.toContain('name')
+  })
+  test('counts are numbers, a zero is a 0, the year is the year', () => {
+    const r = rows(table(true))
+    expect(r[1].slice(2, 9)).toEqual(['2024', '8', '5', '1', '2', '0', '1'])
+    expect(r[2].slice(4, 9)).toEqual(['0', '0', '0', '8', '0'])
+  })
+  test('the status is of the list, the same function as the box: complete, missing, partly held, none held', () => {
+    const r = rows(table(true))
+    expect(r.map((x) => word(x[9]))).toEqual(['complete', 'missing', 'none held', 'no episodes', 'not tracked'])
+  })
+  test('a season with no targets, and the specials, show no counts', () => {
+    const r = rows(table(true))
+    expect(r[3].slice(4, 9).every((c) => c.includes('no value'))).toBe(true)
+    expect(r[4].slice(4, 9).every((c) => c.includes('no value'))).toBe(true)
+  })
+  test('the bar is in a row whose episodes are not all held', () => {
+    const html = table(true)
+    const r = html.split('<tbody')[1].split('</tr>')
+    expect(r.map((x) => x.includes('nc-progress'))).toEqual([false, true, true, false, false, false])
+  })
+})
+
+describe('the seasons’ table of a title acquire does not track', () => {
+  test('keeps season, name, aired and episodes, and leaves out the counts, the status and the bar', () => {
+    expect(headers(table(false))).toEqual(['season', 'name', 'aired', 'episodes'])
+    const r = rows(table(false))
+    expect(r[1]).toEqual(['2', 'The Long Night', '2024', '8'])
+    expect(r[4][0]).toBe('specials')
+  })
+})

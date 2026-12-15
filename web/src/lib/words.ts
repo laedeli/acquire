@@ -61,6 +61,29 @@ export const requestStatusWords = {
   unknown: 'unknown',
 } as const
 
+/**
+ * What acquire holds of a title or of one of its seasons, one status of a title's page (its "in acquire" box and its
+ * seasons table). A status is one term without a count; a word another list has for the same thing is that list's.
+ */
+export const holdingStatusWords = {
+  cantRead: "can't be read",
+  inLibrary: 'in the library',
+  notTracked: 'not tracked',
+  notRead: titleStatusWords.notRead,
+  noEpisodes: 'no episodes',
+  complete: titleStatusWords.complete,
+  packaging: requestStatusWords.packaging,
+  onTheWay: titleStatusWords.onTheWay,
+  failed: titleStatusWords.failed,
+  missing: titleStatusWords.missing,
+  notOut: 'not out',
+  notChecked: 'not checked',
+  wanted: 'wanted',
+  notMonitored: titleStatusWords.notMonitored,
+  partlyHeld: 'partly held',
+  noneHeld: 'none held',
+} as const
+
 /** Who grabs what a request waits for. */
 export const grabbedWords = { own: 'on its own', admin: 'by an admin' } as const
 
@@ -438,7 +461,18 @@ export const words = {
     refreshFailed: "couldn't refresh the title",
     /** The kind of a title, over its name. */
     kind: { series: 'series', movie: 'movie' },
-    sections: { facts: 'facts', seasons: 'seasons', episodes: 'episodes', target: 'target' },
+    sections: { facts: 'facts', seasons: 'seasons', episodes: 'episodes', target: 'target', inAcquire: 'in acquire' },
+    /** The names of the facts of the "in acquire" box that the head's facts do not have, and its buttons. */
+    box: {
+      label: 'what acquire holds of the title',
+      nextEpisode: 'next episode',
+      airs: 'airs',
+      homeRelease: 'home release',
+      approval: 'approval',
+      openRequests: 'open requests',
+      /** The disclosure that holds the server's own text. */
+      details: 'details',
+    },
     /** The head's list of names and values. */
     facts: {
       label: 'what acquire tracks of the title',
@@ -493,10 +527,16 @@ export const words = {
         missing: 'missing',
         onTheWay: 'on the way',
         upcoming: 'upcoming',
+        failed: 'failed',
         status: 'status',
+        progress: 'progress',
       },
+      /** The season row of the specials. */
+      specials: 'specials',
       noName: 'no name',
       noAired: 'no date',
+      noCount: 'no value',
+      noProgress: 'no progress',
       empty: 'no seasons yet',
       actions: 'actions',
       actionsFor: 'actions for season {season}',

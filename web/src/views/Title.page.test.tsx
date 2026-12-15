@@ -8,7 +8,7 @@ import { ApiError, type Api, type PageRequest, type PageSeason, type TitlePage }
 import { CardFacts } from '../components/Bits'
 import { discoverFacts } from '../lib/discover'
 import { REQUEST_STATES } from './Requests'
-import { Title, askedFacts, pageFacts, partFacts, seasonFacts } from './Title'
+import { Title, askedFacts, pageFacts, partFacts } from './Title'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -109,13 +109,10 @@ describe('the facts under a title’s name', () => {
     expect([...dl.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['2021', 'movie'])
     expect(dl.textContent).not.toMatch(/[·•,]/)
   })
-  test('a season’s counts are each a fact, a zero is a 0, and its episodes stand once', () => {
+  test('the series’ counts are each a fact, a zero is a 0, and its episodes are not among them', () => {
     expect(partFacts(season.acquire!).map((x) => [x.name, x.value])).toEqual([
-      ['episodes', '8'], ['held', '3'], ['on the way', '1'], ['missing', '4'], ['upcoming', '0'], ['failed', '1'],
+      ['held', '3'], ['on the way', '1'], ['missing', '4'], ['upcoming', '0'], ['failed', '1'],
     ])
-    expect(partFacts(season.acquire!, false).map((x) => x.name)).toEqual(['held', 'on the way', 'missing', 'upcoming', 'failed'])
-    expect(seasonFacts(season, 'The First Tide', false).map((x) => x.name)).toEqual(['name', 'aired'])
-    expect(seasonFacts({ ...season, airDate: undefined }, '', true).map((x) => x.name)).toEqual(['episodes'])
   })
 })
 

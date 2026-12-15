@@ -351,56 +351,6 @@ div.acq__no-picture {
   justify-content: space-between;
 }
 
-.acq-title__seasons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--s-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.acq-title__season {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: var(--s-3);
-  padding: var(--s-2);
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.acq-title__season > img,
-.acq-title__season-blank {
-  display: block;
-  width: 56px;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  background: var(--surface-2);
-}
-
-.acq-title__season-body {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--s-1);
-  min-width: 0;
-}
-
-.acq-title__season-body > * {
-  max-width: 100%;
-}
-
-.acq-title__season-name {
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.acq-title__season .nc-progress {
-  justify-self: stretch;
-}
-
 /* The cast, and the titles a page points to (recommended, similar): rows
    that scroll sideways. */
 .acq-title__cast,
@@ -525,10 +475,6 @@ div.acq__no-picture {
       color-mix(in srgb, var(--bg) 45%, transparent) 0%,
       color-mix(in srgb, var(--bg) 92%, transparent) 55%
     );
-  }
-
-  .acq-title__seasons {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

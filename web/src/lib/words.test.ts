@@ -108,6 +108,39 @@ describe('the console’s own source files', () => {
     for (const f of Object.keys(MAY_KEEP_A_MIDDLE_DOT)) expect(lines(f, /·/).length, f).toBeGreaterThan(0)
   })
 
+  /**
+   * What a person reads in some code: the text of each string, template and piece of markup, with a template's
+   * `${…}` taken out. A SENTENCE is such a text of two words or more (letters, a space, letters); a name, a class or a
+   * term of one word is not. A sentence is said in the word lists, never in the code that draws the box or a row.
+   */
+  const readings = (code: string): string[] =>
+    [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}=]*[A-Za-z][^<>{}]*)</g)]
+      .map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').replace(/\$\{[^}]*\}/g, ''))
+  const isSentence = (s: string) => /[A-Za-z]+\s+[A-Za-z]+/.test(s)
+  const functionBody = (file: string, name: string) =>
+    new RegExp(`^(export )?function ${name}\\b[\\s\\S]*?^}`, 'm').exec(textsOf(file))?.[0] ?? ''
+  /** The places the "in acquire" box and a season's row are drawn: the functions of the title page, and the status function. */
+  const GUARDED: [file: string, names: string[]][] = [
+    ['views/Title.tsx', ['holdingFacts', 'requestDetailFacts', 'InAcquire', 'pageSeasonColumns', 'Seasons', 'seasonOwnName']],
+  ]
+  const guarded = (): [string, string][] => [
+    ...GUARDED.flatMap(([file, names]) => names.map((n): [string, string] => [`${file} ${n}`, functionBody(file, n)])),
+    ['lib/holding.ts', textsOf('lib/holding.ts')],
+  ]
+
+  test('say no sentence in the "in acquire" box, in a season’s row or in the status function: their words are in the lists', () => {
+    for (const [name, body] of guarded()) expect(body.length, name).toBeGreaterThan(50)
+    const found = guarded().flatMap(([name, body]) => readings(body).filter(isSentence).map((t) => `${name}: ${t}`))
+    expect(found).toEqual([])
+  })
+
+  test('read a sentence as a text of two words: the check finds one in a string, a template and the markup', () => {
+    expect(readings(`const a = 'acquire tracks it'`).filter(isSentence)).toHaveLength(1)
+    expect(readings('const a = `comes out on ${d}`').filter(isSentence)).toHaveLength(1)
+    expect(readings('<div>nothing of it is grabbed</div>').filter(isSentence)).toHaveLength(1)
+    expect(readings(`const a = 'S${'${n}'}E${'${m}'}'; const b = "acq-title__state"; const c = W.no`).filter(isSentence)).toEqual([])
+  })
+
   test('show no date as "3h ago", "in 3h" or "just now": a date is drawn through DateOrEmpty', () => {
     const found = files.flatMap((f) => lines(f, /\b(ago|until)\(|\bago\b|\bjust now\b|\bin \d+[mhd]\b/))
     expect(found).toEqual([])
@@ -119,7 +152,7 @@ describe('the fixed lists', () => {
   test('are named, and each value is one word or a short term', () => {
     expect(lists.map(([n]) => n).sort()).toEqual([
       'clientStateWords', 'downloadStateWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords', 'grabbedFromWords', 'grabbedWords',
-      'heldBackWords', 'requestStatusWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetStatusWords', 'titleStatusWords',
+      'heldBackWords', 'holdingStatusWords', 'requestStatusWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetStatusWords', 'titleStatusWords',
     ])
     for (const [name, list] of lists) {
       for (const [key, value] of Object.entries(list as Record<string, string>)) {

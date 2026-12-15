@@ -1757,14 +1757,34 @@ The views, in the navigation's groups.
   new tab goes back to the results. A page opened from another starts at its
   top; one gone back to comes back where it was left, once its details are
   read again. **in acquire**
-  says, from acquire's own records, what it holds or wants of the title: of a
-  title acquire tracks how many of its episodes the library holds (**held**),
-  are **on the way**, **missing** (as the missing view says it), **upcoming**
-  and **failed**, each a fact and a zero shown as `0` (its **episodes** stand
-  in the head's facts), with the next to air — of a movie
-  its one target —, or *not tracked*; each season says the same of itself.
-  Specials are listed only once some of them aired, and only as TMDB's:
-  acquire does not track them. The request action is the card's — the same
+  says, from acquire's own records, what it holds or wants of the title: one
+  status, a term of a fixed list without a count (*complete*, *missing*, *on
+  the way*, *partly held*, *none held*, *no episodes*, *not out*, *not read*,
+  *not checked*, *wanted*, *not monitored*, *packaging*, *failed*, *in the
+  library* for a title it does not track and the library holds, *not tracked*,
+  *can't be read*), and the facts beside it, a name and a value each: of a
+  series how many of its episodes are **held**, **on the way**, **missing**
+  (as the missing view says it), **upcoming** and **failed**, a zero shown as
+  `0` (its **episodes** stand in the head's facts); the **next episode** and
+  the day it **airs**; of a movie not out, its **home release** (a day, or
+  *no date*); **approval** (*waiting*) for a title held for an admin's
+  approval; **monitored** (*no*) where it is not; and **holdings asked**
+  (*unknown*) while the catalog has not said what the library holds. Nothing
+  is a sentence: a fact the records cannot prove is left out. When acquire's
+  own records cannot be read the box says *can't be read*, and the server's
+  text stands under **details** as the fact **reason**; the server's own text
+  about the request (its note, or its reason where it failed) stands under
+  **details** too, next to the button that opens the requests. The **seasons**
+  of a series are one table, a row a season (the specials say *specials*):
+  **season**, **name** (only where a season has a name of its own; the column
+  is left out when none has), **aired** (the year) and **episodes**; for a title
+  acquire tracks also **held**, **on the way**, **missing**, **upcoming** and
+  **failed** (right-aligned counts, a zero shown as `0`), the **status** — the
+  series' own function on the season's counts, *not tracked* for the specials
+  and *no episodes* for a season acquire has no episodes of — and, in a row whose
+  episodes are not all held, the **progress** bar. For a title acquire does not
+  track the counts, the status and the bar are left out. The table has no poster
+  per season; on a narrow screen its lower columns move under the row. The request action is the card's — the same
   call, the user role or an admin, and *in library* for a title the catalog
   holds —, and once a request exists its status (the requests list's) stands
   once on the page, in the button's place, with the facts **requested** (a day

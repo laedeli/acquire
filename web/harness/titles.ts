@@ -154,7 +154,18 @@ export function titlePage(
       trailerKey: i === 6 ? undefined : 'aB3dE5fG7hJ',
       acquire: untracked,
     }
-    if (page.request) page.acquire = requestedTitle(`movie:${id}`, page.request)
+    if (id === 4242) {
+      // a movie that is not out: followed, its target waiting, TMDB dating no release to watch at home yet
+      page.request = {
+        id: `request-${id}`, status: 'waiting', approval: 'approved', mine: false, requestedByName: 'Orla Stubbins',
+        detail: 'searched from the day it is out', requestedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+      }
+      page.canRequest = false
+      page.acquire = {
+        ...untracked, ...part(1, 0, { unaired: 1 }), tracked: true, titleId: `movie:${id}`, monitored: true, followed: true, holdingsKnown: true,
+        movie: { state: 'wanted', playable: false, releasePending: true },
+      }
+    } else if (page.request) page.acquire = requestedTitle(`movie:${id}`, page.request)
     else if (page.inLibrary) {
       page.acquire = {
         ...untracked, ...part(1, 1), tracked: true, titleId: `movie:${id}`, monitored: true, holdingsKnown: true,

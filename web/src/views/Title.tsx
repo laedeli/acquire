@@ -10,14 +10,31 @@
 // search; each page goes back to where it was opened from — the page before
 // it, or the list.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, EmptyState, Facts, Heading, KeepCase, Spinner, StatusCell, Text, formatCount, type BadgeTone } from '@nalet/design-system'
+import {
+  Badge,
+  Banner,
+  Button,
+  DataTable,
+  EmptyState,
+  Facts,
+  Heading,
+  IdentifierCell,
+  KeepCase,
+  Spinner,
+  StatusCell,
+  Text,
+  defineStates,
+  formatCount,
+  type DataTableColumn,
+} from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
 import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
+import { holdingOf, seasonHolding, type HoldingStatus } from '../lib/holding'
 import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
-import { words } from '../lib/words'
-import { CardFacts, DateOrEmpty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
+import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
+import { CardFacts, DateOrEmpty, Empty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
 import { REQUEST_STATES } from './Requests'
 import { Tracked } from './Tracked'
 
@@ -336,7 +353,7 @@ export function Title({
         <>
           <section className="acq-title__section" aria-labelledby="acq-title-acquire">
             <h3 className="acq-title__h" id="acq-title-acquire">
-              in acquire
+              {W.sections.inAcquire}
             </h3>
             <InAcquire p={p} onNavigate={onNavigate} />
           </section>
@@ -344,13 +361,9 @@ export function Title({
           {p.mediaType === 'series' && (p.seasons?.length ?? 0) > 0 && (
             <section className="acq-title__section" aria-labelledby="acq-title-seasons">
               <h3 className="acq-title__h" id="acq-title-seasons">
-                seasons
+                {W.sections.seasons}
               </h3>
-              <ul className="acq-title__seasons">
-                {p.seasons!.map((s) => (
-                  <Season key={s.number} s={s} tracked={p.acquire.tracked} />
-                ))}
-              </ul>
+              <Seasons seasons={p.seasons!} tracked={p.acquire.tracked && !p.acquire.error} />
             </section>
           )}
         </>
@@ -579,37 +592,30 @@ function duration(minutes: number): string {
   return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`
 }
 
-/** What acquire holds of a title, in a word and its tone: the badge of the "in acquire" section. */
-function holding(p: TitlePage): { tone: BadgeTone; text: string } {
-  const a = p.acquire
-  if (a.error) return { tone: 'amber', text: "can't be read" }
-  if (!a.tracked) return p.inLibrary ? { tone: 'green', text: 'in the library' } : { tone: 'neutral', text: 'not tracked' }
-  if (p.mediaType === 'movie') {
-    const m = a.movie
-    if (!m) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'not read yet' }
-    if (m.state === 'held') return { tone: 'green', text: m.playable ? 'in the library' : 'being packaged' }
-    if (m.state === 'grabbed' || m.state === 'downloaded' || m.state === 'waiting') return { tone: 'blue', text: 'on the way' }
-    if (m.state === 'failed') return { tone: 'amber', text: 'the last grab failed' }
-    if (a.missing > 0) return { tone: 'amber', text: 'missing' }
-    if (a.unaired > 0) return { tone: 'neutral', text: 'not out yet' }
-    if (!a.holdingsKnown) return { tone: 'neutral', text: 'not checked yet' }
-    return { tone: 'neutral', text: a.monitored ? 'wanted' : 'not monitored' }
-  }
-  if (a.episodes === 0) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'no episodes yet' }
-  if (a.held === a.episodes) return { tone: 'green', text: 'in the library' }
-  if (a.missing > 0) return { tone: 'amber', text: `${a.missing} missing` }
-  if (a.onTheWay > 0) return { tone: 'blue', text: 'on the way' }
-  return { tone: 'neutral', text: a.held > 0 ? 'partly in the library' : 'none in the library' }
-}
+/** A status of the "in acquire" box and of the seasons' table as the design system's Status shows it; the words are the list's. */
+export const HOLDING_STATES = defineStates<HoldingStatus>({
+  cantRead: { state: 'warning', text: holdingStatusWords.cantRead },
+  inLibrary: { state: 'success', text: holdingStatusWords.inLibrary },
+  notTracked: { state: 'neutral', text: holdingStatusWords.notTracked },
+  notRead: { state: 'neutral', text: holdingStatusWords.notRead },
+  noEpisodes: { state: 'neutral', text: holdingStatusWords.noEpisodes },
+  complete: { state: 'success', text: holdingStatusWords.complete },
+  packaging: { state: 'information', text: holdingStatusWords.packaging },
+  onTheWay: { state: 'information', text: holdingStatusWords.onTheWay },
+  failed: { state: 'error', text: holdingStatusWords.failed },
+  missing: { state: 'warning', text: holdingStatusWords.missing },
+  notOut: { state: 'neutral', text: holdingStatusWords.notOut },
+  notChecked: { state: 'neutral', text: holdingStatusWords.notChecked },
+  wanted: { state: 'neutral', text: holdingStatusWords.wanted },
+  notMonitored: { state: 'neutral', text: holdingStatusWords.notMonitored },
+  partlyHeld: { state: 'neutral', text: holdingStatusWords.partlyHeld },
+  noneHeld: { state: 'neutral', text: holdingStatusWords.noneHeld },
+})
 
-/**
- * Of a season, or a series: how many episodes it has (unless the page says that elsewhere), and how many of them are
- * held, on the way, missing, upcoming and failed.
- */
-export function partFacts(x: TitlePart, withEpisodes = true): { id: string; name: string; value: string }[] {
+/** How many episodes of a series are held, on the way, missing, upcoming and failed (its episodes stand in the head's facts). */
+export function partFacts(x: TitlePart): { id: string; name: string; value: string }[] {
   const F = W.facts
   return [
-    ...(withEpisodes ? [{ id: 'episodes', name: F.episodes, value: formatCount(x.episodes) }] : []),
     { id: 'held', name: F.held, value: formatCount(x.held) },
     { id: 'onTheWay', name: F.onTheWay, value: formatCount(x.onTheWay) },
     { id: 'missing', name: F.missing, value: formatCount(x.missing) },
@@ -618,118 +624,168 @@ export function partFacts(x: TitlePart, withEpisodes = true): { id: string; name
   ]
 }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/**
+ * What the "in acquire" box says beside its status, a name and a value each, in this order: a series' episodes held,
+ * on the way, missing, upcoming and failed; the next episode and the day it airs; a movie's home release (a day, or
+ * no date where the catalog gives none); the approval a request waits for; monitored, where it is not; and holdings
+ * asked, where the catalog has not said what the library holds. A fact the data cannot prove is left out.
+ */
+export function holdingFacts(p: TitlePage): { id: string; name: string; value: ReactNode }[] {
+  const a = p.acquire
+  const B = W.box
+  const out: { id: string; name: string; value: ReactNode }[] = []
+  const unknown = { id: 'holdingsChecked', name: W.facts.holdingsChecked, value: W.unknown }
+  if (a.error) return out
+  if (!a.tracked) {
+    if (!p.inLibrary && p.libraryState === 'unknown') out.push(unknown)
+    return out
+  }
+  if (p.mediaType === 'series' && a.episodes > 0) out.push(...partFacts(a))
+  if (a.next) {
+    out.push({ id: 'nextEpisode', name: B.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
+    out.push({ id: 'airs', name: B.airs, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} /> })
+  }
+  if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0) {
+    if (a.movie?.releasePending) out.push({ id: 'homeRelease', name: B.homeRelease, value: W.noDate })
+    else if (a.movie?.airDate) out.push({ id: 'homeRelease', name: B.homeRelease, value: <DateOrEmpty value={a.movie.airDate} read={W.noDate} relative={false} /> })
+  }
+  if (a.heldForApproval) out.push({ id: 'approval', name: B.approval, value: requestStatusWords.waiting })
+  else if (!a.monitored) out.push({ id: 'monitored', name: W.facts.monitored, value: W.no })
+  if (!a.holdingsKnown) out.push(unknown)
+  return out
+}
+
+/**
+ * The server's own text about the request, for under details: its reason where the request failed, else its note. A
+ * following series' text says the counts the box has again, so it is not given.
+ */
+export function requestDetailFacts(p: TitlePage): { id: string; name: string; value: string }[] {
+  const r = p.request
+  if (!r || !r.detail || (r.status === 'following' && p.acquire.episodes > 0)) return []
+  const F = words.requests.facts
+  return [r.status === 'failed' ? { id: 'reason', name: F.reason, value: r.detail } : { id: 'note', name: F.note, value: r.detail }]
+}
+
 /** The "in acquire" section: the request there is, and what the library holds of the title. */
 function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string) => void }) {
   const a = p.acquire
-  const h = holding(p)
-  const lines: string[] = []
-  if (a.error) {
-    lines.push(a.error)
-  } else if (!a.tracked) {
-    lines.push(
-      'acquire has no record of it' +
-        (p.inLibrary
-          ? '; the library holds a title of this name'
-          : p.libraryState === 'unknown'
-            ? '; whether the library holds it could not be asked'
-            : '; a request makes acquire follow it'),
-    )
-  } else {
-    if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0)
-      lines.push(
-        a.movie?.releasePending
-          ? 'TMDB dates no release of it to watch at home yet'
-          : a.movie?.airDate
-            ? `comes out on ${a.movie.airDate.slice(0, 10)}`
-            : 'not out yet',
-      )
-    if (a.next) lines.push(`next: S${pad(a.next.season)}E${pad(a.next.episode)} on ${a.next.airDate.slice(0, 10)}`)
-    if (a.heldForApproval) lines.push('nothing of it is searched or grabbed until an admin approves a request for it')
-    else if (!a.monitored) lines.push('acquire tracks it, but does not monitor it')
-    if (!a.holdingsKnown) lines.push('the catalog has not said yet what the library holds of it')
-  }
+  const facts = holdingFacts(p)
+  const detail = requestDetailFacts(p)
   return (
     <div className="acq-title__state">
       <div className="acq-title__state-head">
-        <Badge tone={h.tone} dot>
-          {h.text}
-        </Badge>
+        {a.error ? (
+          // acquire's own records could not be read: the term, and the server's text under details, as a failure is shown
+          <Banner state="error" details={<Facts items={[{ id: 'reason', name: W.details.reason, value: a.error }]} />}>
+            {HOLDING_STATES.cantRead.text}
+          </Banner>
+        ) : (
+          <StatusCell {...HOLDING_STATES[holdingOf(p)]} />
+        )}
       </div>
-      {p.mediaType === 'series' && a.tracked && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
-      {/* the episodes' count stands once on the page: in the head's facts */}
-      {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && (
-        <Facts items={partFacts(a, false)} columns={3} aria-label={W.sections.episodes} />
-      )}
-      {lines.map((l) => (
-        <div className="acq__sub" key={l}>
-          {l}
-        </div>
-      ))}
+      {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
+      {facts.length > 0 && <Facts items={facts} columns={3} aria-label={W.box.label} />}
       {p.request && (
         <div className="acq-title__request">
-          {/* a series it follows: its detail says the counts above again */}
-          <div className="acq__sub">{p.request.status === 'following' && a.episodes > 0 ? '' : p.request.detail}</div>
           <Button size="sm" variant="ghost" onClick={() => onNavigate('requests')}>
-            open requests
+            {W.box.openRequests}
           </Button>
         </div>
+      )}
+      {detail.length > 0 && (
+        <details className="acq__details">
+          <summary>{W.box.details}</summary>
+          <div className="acq__sub">
+            <Facts items={detail} />
+          </div>
+        </details>
       )}
     </div>
   )
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
+/** A season's name where it has one of its own: TMDB names most seasons "Season 3", and the specials need none. */
+export function seasonOwnName(s: PageSeason): string {
+  return s.name && !/^season \d+$/i.test(s.name) && !s.special ? s.name : ''
+}
 
-/** A season's own facts under its heading: its name where it has one of its own, the year it aired, and its episodes. */
-export function seasonFacts(s: PageSeason, named: string, withEpisodes: boolean): { id: string; name: string; value: string }[] {
+/**
+ * The columns of the seasons' table, one fact each: season (the specials say so), name (only where a season has one of
+ * its own), aired (the year), episodes; and, for a title acquire tracks, held, on the way, missing, upcoming, failed,
+ * its status and, in a row whose episodes are not all held, the bar. Counts are right-aligned, a zero is a 0. A title
+ * acquire does not track has no counts and no status to show, so those columns are left out.
+ */
+export function pageSeasonColumns(tracked: boolean, named: boolean): DataTableColumn<PageSeason>[] {
   const C = W.seasons.columns
+  const count = (id: string, header: string, importance: 'high' | 'medium' | 'low', value: (x: TitlePart) => number): DataTableColumn<PageSeason> => ({
+    id,
+    header,
+    align: 'right',
+    importance,
+    sortable: false,
+    cell: (s) => (s.acquire ? formatCount(value(s.acquire)) : <Empty read={W.seasons.noCount} />),
+  })
   return [
-    ...(named ? [{ id: 'name', name: C.name, value: named }] : []),
-    ...(s.airDate ? [{ id: 'aired', name: C.aired, value: s.airDate.slice(0, 4) }] : []),
-    ...(withEpisodes ? [{ id: 'episodes', name: C.episodes, value: formatCount(s.episodeCount) }] : []),
+    { id: 'season', header: C.season, align: 'right', importance: 'high', sortable: false, cell: (s) => <IdentifierCell title={s.special ? W.seasons.specials : String(s.number)} /> },
+    ...(named
+      ? [{ id: 'name', header: C.name, importance: 'medium' as const, sortable: false, cell: (s: PageSeason) => seasonOwnName(s) || <Empty read={W.seasons.noName} /> }]
+      : []),
+    { id: 'aired', header: C.aired, align: 'right', importance: 'low', sortable: false, cell: (s) => (s.airDate ? s.airDate.slice(0, 4) : <Empty read={W.seasons.noAired} />) },
+    {
+      id: 'episodes',
+      header: C.episodes,
+      align: 'right',
+      importance: 'medium',
+      sortable: false,
+      cell: (s) => formatCount(tracked && s.acquire ? s.acquire.episodes : s.episodeCount),
+    },
+    ...(tracked
+      ? [
+          count('held', C.held, 'medium', (x) => x.held),
+          count('onTheWay', C.onTheWay, 'low', (x) => x.onTheWay),
+          count('missing', C.missing, 'high', (x) => x.missing),
+          count('upcoming', C.upcoming, 'low', (x) => x.unaired),
+          count('failed', C.failed, 'low', (x) => x.failed),
+          {
+            id: 'status',
+            header: C.status,
+            importance: 'high' as const,
+            sortable: false,
+            cell: (s: PageSeason) => <StatusCell {...HOLDING_STATES[seasonHolding(s, true)!]} />,
+          },
+          {
+            id: 'progress',
+            header: C.progress,
+            importance: 'medium' as const,
+            sortable: false,
+            cell: (s: PageSeason) => {
+              const x = s.acquire
+              return x && x.episodes > 0 && x.held < x.episodes ? (
+                <Progress name={`${C.season} ${s.number}`} value={(x.held / x.episodes) * 100} />
+              ) : (
+                <Empty read={W.seasons.noProgress} />
+              )
+            },
+          },
+        ]
+      : []),
   ]
 }
 
-/** One season: TMDB's poster, name and episodes, and what acquire holds of it. */
-function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
-  // TMDB names most seasons "Season 3"; a name of its own is shown beside the number.
-  const named = s.name && !/^season \d+$/i.test(s.name) && !s.special ? s.name : ''
-  const x = s.acquire
-  let state: ReactNode = null
-  // the episodes' count stands once: in the counts below the bar where they are drawn, else with the season's own facts
-  let countsShown = false
-  if (s.special) state = <div className="acq__sub">acquire does not track specials</div>
-  else if (tracked && !x) state = <div className="acq__sub">acquire has no episodes of it yet</div>
-  else if (x && x.episodes > 0 && x.held === x.episodes)
-    state = (
-      <Badge tone="green" dot>
-        in the library
-      </Badge>
-    )
-  else if (x) {
-    countsShown = true
-    state = (
-      <>
-        <Progress name={`${W.seasons.columns.season} ${s.number}`} value={x.episodes ? (x.held / x.episodes) * 100 : 0} />
-        <Facts items={partFacts(x)} columns={3} aria-label={W.seasons.episodesOf.replace('{season}', String(s.number))} />
-      </>
-    )
-  }
-  const own = seasonFacts(s, named, !countsShown)
+/** The seasons of a series, one table, a row a season. */
+function Seasons({ seasons, tracked }: { seasons: PageSeason[]; tracked: boolean }) {
   return (
-    <li className="acq-title__season">
-      {s.posterUrl ? (
-        <img src={s.posterUrl} alt="" loading="lazy" />
-      ) : (
-        <NoPicture of="series" className="acq-title__season-blank" words={false} />
-      )}
-      <div className="acq-title__season-body">
-        <div className="acq__mono acq-title__season-name">
-          {s.special ? 'specials' : `season ${s.number}`}
-        </div>
-        {own.length > 0 && <Facts items={own} aria-label={`${W.seasons.tableLabel} ${s.number}`} />}
-        {state}
-      </div>
-    </li>
+    <DataTable<PageSeason>
+      aria-label={W.seasons.tableLabel}
+      columns={pageSeasonColumns(tracked, seasons.some((s) => seasonOwnName(s)))}
+      rows={seasons}
+      rowKey={(s) => String(s.number)}
+      rowLabel={(s) => (s.special ? W.seasons.specials : `${W.seasons.columns.season} ${s.number}`)}
+      manualSort
+      stickyHeader={false}
+      dense
+    />
   )
 }
