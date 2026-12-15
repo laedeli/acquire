@@ -39,12 +39,14 @@ import {
   type SourceInput,
   type SourceList,
 } from '../lib/api'
+import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { ago } from '../lib/format'
 import { enabledFacts, keyStoredAt, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
 import { sourceHealthWords, words } from '../lib/words'
 
 const W = words.sources
+const D = words.dialog
 
 function errText(e: unknown) {
   return String((e as Error).message || e)
@@ -183,14 +185,15 @@ export function Indexers({
     }
   }
 
+  // the source whose removing is asked for
+  const [removing, setRemoving] = useState<Source | null>(null)
+
+  // remove a source; it throws where it failed
   async function remove(s: Source) {
-    if (!window.confirm(W.removeQuestion.replace('{name}', s.name))) return
     setBusy(s.id)
     try {
       await api.deleteSource(s.id, s.revision)
       await changed()
-    } catch (e) {
-      setError(errText(e))
     } finally {
       setBusy(0)
     }
@@ -216,7 +219,7 @@ export function Indexers({
     onToggle: (s) => void toggle(s),
     onTest: (s) => void test(s),
     onEdit: setEditing,
-    onRemove: (s) => void remove(s),
+    onRemove: setRemoving,
   })
   const details = (s: Source): ReactNode => (
     <Facts
@@ -268,6 +271,19 @@ export function Indexers({
         className="acq-list acq-list--tight"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
+      {removing && (
+        <ActionDialog
+          title={D.removeSource.title}
+          facts={[
+            { id: 'source', name: D.names.source, value: removing.name },
+            { id: 'stays', name: D.names.stays, value: D.removeSource.stays },
+          ]}
+          verb={D.removeSource.verb}
+          danger
+          onClose={() => setRemoving(null)}
+          onConfirm={() => remove(removing)}
+        />
+      )}
       {editing && (editing === 'new' || editing.kind !== 'definition') && (
         <SourceDialog
           api={api}

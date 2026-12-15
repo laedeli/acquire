@@ -8,9 +8,11 @@
 // admin may await an admin's approval: its title is followed meanwhile, nothing of it searched or grabbed, and an admin
 // approves or declines it here. The value logic is in lib/requests.ts.
 import { useState, type ReactNode } from 'react'
-import { ActionMenu, DataTable, Facts, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, Download, Wanted } from '../lib/api'
+import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty, ProgressBar, TitleLink } from '../components/Bits'
+import { failureText, magnetProblem } from '../lib/dialog'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { followsSeries, fromOf, grabbedOf, hasRequestDetails, progressOf, requestFacts, requestStatusOf } from '../lib/requests'
 import { grabbedFromWords, grabbedWords, requestStatusWords, words } from '../lib/words'
@@ -132,6 +134,57 @@ export function requestActions(w: Wanted, a: Pick<Actions, 'autoGrab' | 'onAppro
   ]
 }
 
+/** The dialog before a request is removed: its title and its status. */
+export function RemoveRequestDialog({ w, onClose, onConfirm }: { w: Wanted; onClose: () => void; onConfirm: () => Promise<unknown> }) {
+  const D = words.dialog
+  return (
+    <ActionDialog
+      title={D.removeRequest.title}
+      facts={[
+        { id: 'title', name: D.names.title, value: w.title },
+        { id: 'status', name: D.names.status, value: requestStatusWords[requestStatusOf(w.status)] },
+      ]}
+      verb={D.removeRequest.verb}
+      danger
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
+  )
+}
+
+/** The dialog that asks for a magnet link (or a .torrent address) to grab a request from: a field, checked on save. */
+export function MagnetDialog({ w, onClose, onConfirm }: { w: Wanted; onClose: () => void; onConfirm: (source: string) => Promise<unknown> }) {
+  const D = words.dialog
+  const [source, setSource] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  return (
+    <ActionDialog
+      title={D.magnet.title}
+      facts={[{ id: 'request', name: D.names.request, value: w.title }]}
+      verb={D.magnet.verb}
+      onClose={onClose}
+      onConfirm={() => onConfirm(source)}
+      check={() => {
+        const p = magnetProblem(source)
+        setProblem(p)
+        return !p
+      }}
+      field={(busy) => (
+        <Field label={D.magnet.label} error={problem ?? undefined}>
+          <Input
+            value={source}
+            disabled={busy}
+            onChange={(e) => {
+              setSource(e.currentTarget.value)
+              setProblem(null)
+            }}
+          />
+        </Field>
+      )}
+    />
+  )
+}
+
 export function Requests({
   api,
   rows,
@@ -150,6 +203,8 @@ export function Requests({
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState<Wanted | null>(null)
   const [error, setError] = useState('')
+  // the dialog that is open: remove the request, or grab it by a magnet link
+  const [asking, setAsking] = useState<{ kind: 'remove' | 'magnet'; w: Wanted } | null>(null)
 
   // A followed movie downloads as its target's grab: the download names the grab.
   const downloadOf = (w: Wanted) =>
@@ -159,16 +214,23 @@ export function Requests({
         (d.state === 'downloading' || d.state === 'queued'),
     )
 
-  async function act(id: string, fn: () => Promise<unknown>) {
+  // run an action on a request; it throws where it failed
+  async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id)
     setError('')
     try {
       await fn()
       refresh()
-    } catch (e) {
-      setError(String((e as Error).message || e))
     } finally {
       setBusy('')
+    }
+  }
+  // an action without a dialog: its failure is the line over the table
+  async function act(id: string, fn: () => Promise<unknown>) {
+    try {
+      await run(id, fn)
+    } catch (e) {
+      setError(failureText(e))
     }
   }
 
@@ -181,13 +243,8 @@ export function Requests({
     onDecline: (w) => void act(w.id + ':decline', () => api.decline(w.id, w.approval)),
     onFindGrab: (w) => void act(w.id, () => api.autograb(w.id)),
     onReleases: setPicking,
-    onMagnet: (w) => {
-      const src = window.prompt(W.magnetPrompt)
-      if (src) void act(w.id, () => api.grabMagnet(w.id, src))
-    },
-    onRemove: (w) => {
-      if (window.confirm(W.removeQuestion.replace('{title}', w.title))) void act(w.id, () => api.remove(w.id))
-    },
+    onMagnet: (w) => setAsking({ kind: 'magnet', w }),
+    onRemove: (w) => setAsking({ kind: 'remove', w }),
   })
 
   const details = (w: Wanted): ReactNode => (
@@ -211,6 +268,20 @@ export function Requests({
         className="acq-list"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
+      {asking?.kind === 'remove' && (
+        <RemoveRequestDialog
+          w={asking.w}
+          onClose={() => setAsking(null)}
+          onConfirm={() => run(asking.w.id, () => api.remove(asking.w.id))}
+        />
+      )}
+      {asking?.kind === 'magnet' && (
+        <MagnetDialog
+          w={asking.w}
+          onClose={() => setAsking(null)}
+          onConfirm={(source) => run(asking.w.id, () => api.grabMagnet(asking.w.id, source))}
+        />
+      )}
       {picking && (
         <ReleasePicker
           title={`${picking.title}${picking.year ? ` (${picking.year})` : ''}`}

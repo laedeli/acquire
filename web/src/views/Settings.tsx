@@ -4,7 +4,7 @@
 // A setting is a name and its control: a switch's label is the setting's name and its two states read on and off, or
 // the two values where they are not that; a hint is one short line that says what the value means. What a section does
 // as a whole is one sentence under its heading, which leads to its part of the docs. Words are in lib/words.ts.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text } from '@nalet/design-system'
 import { Save } from 'lucide-react'
 import {
@@ -18,6 +18,8 @@ import {
   type SubtitleOverview,
   type SubtitleSettings,
 } from '../lib/api'
+import { ActionDialog } from '../components/ActionDialog'
+import { failureText } from '../lib/dialog'
 import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts } from '../lib/settings'
 import { words } from '../lib/words'
 
@@ -78,6 +80,10 @@ function SearchAndGrab({ api }: { api: Api }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  // the save the server asks a second yes for: its reason, its token, and the settings that were sent
+  const [asking, setAsking] = useState<{ reason: string; token: string; draft: SearchSettings } | null>(null)
+  const confirmed = useRef(false)
+  const opener = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     api
@@ -89,31 +95,30 @@ function SearchAndGrab({ api }: { api: Api }) {
   if (error && !draft) return <Text variant="muted">{error}</Text>
   if (!draft) return null
 
+  function done() {
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2500)
+  }
+
   async function save() {
     if (!draft) return
+    // the save button is off while it saves, which drops the focus: the dialog gives it back to this button
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSaving(true)
     setError('')
     setFields({})
-    let confirm = ''
     try {
-      for (;;) {
-        try {
-          setDraft(await api.saveSearchSettings(draft, confirm))
-          break
-        } catch (e) {
-          // A refusal an admin may confirm: it says why; on a yes it goes again.
-          if (e instanceof ApiError && e.status === 409 && e.confirm && !confirm && window.confirm(e.message)) {
-            confirm = e.confirm
-            continue
-          }
-          throw e
-        }
-      }
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      setDraft(await api.saveSearchSettings(draft, ''))
+      done()
     } catch (e) {
-      if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setError(String((e as Error).message || e))
+      // A refusal an admin may confirm: its reason is shown in a dialog, and on a yes the save goes again with its token.
+      if (e instanceof ApiError && e.status === 409 && e.confirm) {
+        confirmed.current = false
+        setAsking({ reason: e.message, token: e.confirm, draft })
+      } else {
+        if (e instanceof ApiError && e.status === 422) setFields(e.fields)
+        setError(failureText(e))
+      }
     } finally {
       setSaving(false)
     }
@@ -209,6 +214,24 @@ function SearchAndGrab({ api }: { api: Api }) {
           label={onOff(draft.autoGrab)}
         />
       </Field>
+      {asking && (
+        <ActionDialog
+          title={words.dialog.saveSettings.title}
+          facts={[{ id: 'reason', name: words.dialog.names.reason, value: asking.reason }]}
+          verb={words.dialog.saveSettings.verb}
+          onClose={() => {
+            // left without the second yes, the save did not happen: the reason stands over the form, as it did
+            if (!confirmed.current) setError(asking.reason)
+            setAsking(null)
+            requestAnimationFrame(() => opener.current?.focus())
+          }}
+          onConfirm={async () => {
+            setDraft(await api.saveSearchSettings(asking.draft, asking.token))
+            confirmed.current = true
+            done()
+          }}
+        />
+      )}
       <Divider />
     </div>
   )

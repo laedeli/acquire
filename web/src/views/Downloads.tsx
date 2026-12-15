@@ -5,12 +5,15 @@
 import { useState, type ReactNode } from 'react'
 import { ActionMenu, DataTable, Facts, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, ClientStatus, Download } from '../lib/api'
+import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, ProgressBar, TitleLink } from '../components/Bits'
+import { failureText } from '../lib/dialog'
 import { eta, speed } from '../lib/format'
 import { telemetryFacts, type Fact } from '../lib/requests'
 import { downloadStateWords, words } from '../lib/words'
 
 const W = words.downloads
+const D = words.dialog
 
 /** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 680 px to show every column, 471 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
 export const DOWNLOADS_POPIN = { low: 679, medium: 470 } as const
@@ -112,17 +115,27 @@ export function Downloads({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
 
-  async function control(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
-    if (action === 'cancel' && !window.confirm(W.cancelQuestion.replace('{title}', d.title || d.clientJobId))) return
+  // the download whose cancelling is asked for
+  const [cancelling, setCancelling] = useState<Download | null>(null)
+
+  // send an action on a download; it throws where it failed
+  async function send(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
     setBusy(d.adapter + d.clientJobId)
     setError('')
     try {
       await api.control(d.adapter, d.clientJobId, action)
       refresh()
-    } catch (e) {
-      setError(String((e as Error).message || e))
     } finally {
       setBusy('')
+    }
+  }
+
+  async function control(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
+    if (action === 'cancel') return setCancelling(d)
+    try {
+      await send(d, action)
+    } catch (e) {
+      setError(failureText(e))
     }
   }
 
@@ -146,6 +159,20 @@ export function Downloads({
         className="acq-list"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
+      {cancelling && (
+        <ActionDialog
+          title={D.cancelDownload.title}
+          facts={[
+            { id: 'download', name: D.names.download, value: cancelling.title || cancelling.clientJobId },
+            { id: 'client', name: D.names.client, value: cancelling.adapter },
+            { id: 'state', name: D.names.status, value: downloadStateWords[downloadStateOf(cancelling.state)] },
+          ]}
+          verb={D.cancelDownload.verb}
+          danger
+          onClose={() => setCancelling(null)}
+          onConfirm={() => send(cancelling, 'cancel')}
+        />
+      )}
     </>
   )
 }

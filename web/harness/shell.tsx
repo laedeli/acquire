@@ -14,7 +14,8 @@
 //   /shell.html#/library/series%3A1022  a tracked title's page (series:2001 complete, series:2002 specials and a season not read,
 //                                 movie:2003 a movie, series:local-7 no TMDB id, series:2005 a season of 100 episodes)
 //   /shell.html?grabfail=2        the second call of a grab fails (a title of 450 targets: series:2006)
-//   /shell.html?delay=700         every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
+//   /shell.html?setup=needs       search sources and clients not set up (setup=ready: nothing open; default: the search and grab part degraded)
+//   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
 //   /shell.html?host=height      a shell that gives the app a height (host=area: everything under its top bar)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -33,6 +34,7 @@ stubFetch(base, {
   library: (params.get('library') ?? undefined) as StubOptions['library'],
   tracked: params.get('tracked') === 'off' ? 'off' : undefined,
   grabFail: Number(params.get('grabfail')) || undefined,
+  setup: (params.get('setup') ?? undefined) as StubOptions['setup'],
   delay: Number(params.get('delay')) || undefined,
   writes: (params.get('writes') ?? undefined) as StubOptions['writes'],
 })

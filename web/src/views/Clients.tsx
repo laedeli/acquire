@@ -33,6 +33,7 @@ import {
   type ClientType,
   type DownloadClient,
 } from '../lib/api'
+import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty } from '../components/Bits'
 import {
   clientFacts,
@@ -46,6 +47,7 @@ import {
 import { clientStateWords, gatewayStatusWords, words } from '../lib/words'
 
 const W = words.clients
+const D = words.dialog
 
 function errText(e: unknown) {
   return String((e as Error).message || e)
@@ -199,15 +201,16 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
     }
   }
 
+  // the client whose removing is asked for
+  const [removing, setRemoving] = useState<DownloadClient | null>(null)
+
+  // remove a client; it throws where it failed
   async function remove(c: DownloadClient) {
-    if (!window.confirm(W.removeQuestion.replace('{id}', c.id))) return
     setBusy(c.id)
     setNote('')
     try {
       await api.deleteClient(c.id, c.revision)
       await load()
-    } catch (e) {
-      setError(errText(e))
     } finally {
       setBusy('')
     }
@@ -233,7 +236,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
     onToggle: (c) => void toggle(c),
     onTest: (c) => void test(c),
     onEdit: setEditing,
-    onRemove: (c) => void remove(c),
+    onRemove: setRemoving,
   })
   const details = (c: DownloadClient): ReactNode => (
     <Facts
@@ -271,6 +274,19 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
         className="acq-list acq-list--tight"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
+      {removing && (
+        <ActionDialog
+          title={D.removeClient.title}
+          facts={[
+            { id: 'client', name: D.names.client, value: removing.id },
+            { id: 'stays', name: D.names.stays, value: D.removeClient.stays },
+          ]}
+          verb={D.removeClient.verb}
+          danger
+          onClose={() => setRemoving(null)}
+          onConfirm={() => remove(removing)}
+        />
+      )}
       {editing && (
         <ClientDialog
           api={api}

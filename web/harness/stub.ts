@@ -215,6 +215,17 @@ const SETUP: SetupStatus = {
   ],
 }
 
+// nothing set up yet, and everything set up
+const SETUP_NEEDS: SetupStatus = {
+  state: 'needs-setup',
+  sections: [
+    { key: 'sources', state: 'needs-setup', summary: 'no search source is enabled' },
+    { key: 'clients', state: 'needs-setup', summary: 'no download client is set up' },
+    { key: 'grab-policy', state: 'ready', summary: 'new episodes and requests are grabbed on their own' },
+  ],
+}
+const SETUP_READY: SetupStatus = { state: 'ready', sections: SETUP_NEEDS.sections.map((s) => ({ ...s, state: 'ready' as const })) }
+
 const discover = (q: string) => discoverHits(SERIES.slice(20, 32), q)
 
 function search(q: string): { candidates: Candidate[]; incomplete: string[] } {
@@ -248,10 +259,12 @@ export type StubOptions = {
   tracked?: 'off'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
+  /** The setup checklist: needs (search sources and clients missing), ready (nothing open); default one part degraded. */
+  setup?: 'needs' | 'ready'
   /** Every write waits this many ms before it is answered. */
   delay?: number
   /** fail: every write answers 500; confirm: saving the search settings answers 409 with a token until it is sent back. */
-  writes?: 'fail' | 'confirm'
+  writes?: 'fail' | 'confirm' | 'confirmfail'
 }
 
 /**
@@ -268,7 +281,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     wanted,
     downloads,
     clients: () => CLIENTS,
-    setup: () => SETUP,
+    setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'ready' ? SETUP_READY : SETUP),
     indexers: sources,
     'download-clients': downloadClients,
     'download-clients/types': () => CLIENT_TYPES,
@@ -353,12 +366,13 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
       if (options.delay) await pause(options.delay)
       if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
-      if (options.writes === 'confirm' && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
+      if ((options.writes === 'confirm' || options.writes === 'confirmfail') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
         return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {
           status: 409,
           headers: { 'Content-Type': 'application/json' },
         })
       }
+      if (options.writes === 'confirmfail') return new Response('the invented server refused it\n', { status: 500 })
       if (`${method} ${path}` === 'POST targets/grab') {
         // the calls the page made, for the harness's scripts to count
         ;((window as unknown as { __grabCalls?: string[][] }).__grabCalls ??= []).push((JSON.parse(String(init?.body ?? '{}')) as { targetIds: string[] }).targetIds)
