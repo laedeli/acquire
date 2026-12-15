@@ -105,8 +105,14 @@ describe('the subtitles view', () => {
       from: { scope: 'deployment', setting: 'languages' },
     } as unknown as SubtitleOverview
     const f = subtitlesHeader(o, 100, 250)
-    expect(f.map((x) => x.id)).toEqual(['language:de', 'left', 'automatic', 'from', 'listed'])
-    expect(f.map((x) => x.value)).toEqual(['33%', '7', '4 of 20', `${words.subtitles.header.forAcquire} (languages)`, '100 of 250'])
+    expect(f.map((x) => x.id)).toEqual(['language:de', 'left', 'daily', 'used', 'from', 'listed'])
+    expect(f.map((x) => x.value)).toEqual(['33%', '7', '20', '4', `${words.subtitles.header.forAcquire} (languages)`, '100 of 250'])
+    // the allowance and what was used are two facts, named as settings names them; no value joins two numbers
+    expect(f.filter((x) => x.id === 'daily' || x.id === 'used').map((x) => x.name)).toEqual([
+      words.settings.subtitles.facts.daily,
+      words.settings.subtitles.facts.used,
+    ])
+    expect(f.filter((x) => x.id !== 'listed').some((x) => x.value.includes(' of '))).toBe(false)
     // a share is cut down, never rounded up: 7 of 8 is 87%
     const seven = { ...o, languages: [{ tag: 'de', name: 'German', total: 8, has: 7 }] } as unknown as SubtitleOverview
     expect(subtitlesHeader(seven, 5, 5)[0].value).toBe('87%')

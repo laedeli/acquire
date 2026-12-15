@@ -681,7 +681,6 @@ export const words = {
     header: {
       label: 'titles and downloads',
       left: 'account left today',
-      automatic: 'automatic today',
       renews: 'renews',
       languagesSet: 'languages set',
       forAcquire: 'for acquire',

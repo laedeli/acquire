@@ -1381,8 +1381,9 @@ attention, in the row's menu on the others. A subtitle made by AI reads
 "German · AI" — information, not a warning. The header's line of data says
 each configured language's coverage and the downloads the account has left
 today (for example "English 94% · German 40% · Chinese 13% · 9 downloads left
-today"), which it leaves out while the day's count isn't known; how many
-automatic downloads were used today, the account's count and where the
+today"), which it leaves out while the day's count isn't known; the
+automatic downloads a day and the automatic downloads used today are two facts
+of the header, named as settings names them; the account's count and where the
 languages are set are under its **details**. Every name, number and setting
 in the view is read from the configuration and the account when it is shown —
 the source's name too, which the API gives.

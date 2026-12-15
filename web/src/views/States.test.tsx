@@ -21,6 +21,7 @@ import { Library } from './Library'
 import { Requests } from './Requests'
 import { Search } from './Search'
 import { Settings } from './Settings'
+import { Subtitles } from './Subtitles'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -459,5 +460,15 @@ describe('the console reads the requests and the downloads for their views', () 
     host!.remove()
     await at('downloads', {})
     expect(rowCount()).toBeGreaterThan(3)
+  })
+})
+
+describe('the subtitles view when it is not in use', () => {
+  test('turned off: the empty state says the subtitles are disabled', async () => {
+    // the made-up answer has the subtitles switched on, so it is changed to switched off
+    const on = api({ subtitles: 'off' })
+    const disabled = { ...on, subtitleOverview: async (l?: string) => ({ ...(await on.subtitleOverview(l)), enabled: false }) }
+    await mount(<Subtitles api={disabled} admin tick={0} />)
+    expect(heading()).toBe('subtitles are disabled')
   })
 })

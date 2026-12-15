@@ -188,7 +188,8 @@ export function headerFacts(o: SubtitleOverview | null, shown: number, total: nu
   if (o && o.configured && o.enabled) {
     const b = o.budget
     if (b.accountLeft != null) out.push({ id: 'left', name: H.left, value: formatCount(Math.max(0, b.accountLeft)) })
-    out.push({ id: 'automatic', name: H.automatic, value: `${formatCount(b.used)} of ${formatCount(b.daily)}` })
+    out.push({ id: 'daily', name: words.settings.subtitles.facts.daily, value: formatCount(b.daily) })
+    out.push({ id: 'used', name: words.settings.subtitles.facts.used, value: formatCount(b.used) })
     if (b.account?.known && b.accountLeft != null) {
       if (b.account.resetAt && new Date(b.account.resetAt).getTime() > Date.now()) {
         out.push({ id: 'renews', name: H.renews, value: b.account.resetAt, date: b.account.resetAt })
@@ -551,7 +552,7 @@ export function Subtitles({
     body = (
       <EmptyState
         illustration="unknown"
-        title={overview.enabled ? "subtitles aren't set up" : 'subtitles are off'}
+        title={overview.enabled ? "subtitles aren't set up" : 'subtitles are disabled'}
         description={
           overview.enabled
             ? 'Settings shows what’s missing.'

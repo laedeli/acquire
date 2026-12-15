@@ -686,7 +686,7 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
         )}
       </div>
       {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
-      {facts.length > 0 && <Facts items={facts} columns={3} aria-label={W.box.label} />}
+      {facts.length > 0 && <Facts items={facts} columns={2} aria-label={W.box.label} />}
       {p.request && (
         <div className="acq-title__request">
           <Button size="sm" variant="ghost" onClick={() => onNavigate('requests')}>
