@@ -5,14 +5,23 @@
 // the last one's results are kept while the console is open, so going back
 // from a title's page finds the list as it was.
 import { useEffect, useReducer, useRef, useState, type MouseEvent } from 'react'
-import { Button, Input } from '@nalet/design-system'
+import { Button, Input, StatusCell, defineStates } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, DiscoverHit } from '../lib/api'
 import { discoverFacts, lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
 import { CardFacts, NoPicture, TmdbNotice } from '../components/Bits'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
-import { holdingStatusWords, words } from '../lib/words'
+import { words } from '../lib/words'
+import { HOLDING_STATES } from './Title'
+
+/** What a card says in place of its button: the title's page's own status for a title the library holds, and the request's own word once asked. */
+export const CARD_STATES = defineStates<'inLibrary' | 'requested'>({
+  inLibrary: HOLDING_STATES.inLibrary,
+  requested: { state: 'information', text: words.titlePage.asked.requested },
+})
+
+const cardKey = (h: DiscoverHit) => `${h.mediaType}-${h.tmdbId}`
 
 export function Discover({
   api,
@@ -38,6 +47,8 @@ export function Discover({
   const [searched, setSearched] = useState(kept ? initial : '')
   const [loading, setLoading] = useState(false)
   const [, requestedNow] = useReducer((n: number) => n + 1, 0)
+  // each card's title link, where focus goes when its button gives way to a status
+  const titleLinks = useRef(new Map<string, HTMLAnchorElement>())
   // the failure of the last search (the results on screen stay), and of a request
   const [searchFailure, setSearchFailure] = useState<Failure | null>(null)
   const [error, setError] = useState<Failure | null>(null)
@@ -78,6 +89,8 @@ export function Discover({
     setError(null)
     try {
       await api.request(h)
+      // the button the keyboard was on gives way to the status: focus goes to the card's title link, not to the page's top
+      titleLinks.current.get(cardKey(h))?.focus()
       markRequested(refOf(h))
       requestedNow()
       refresh()
@@ -125,18 +138,26 @@ export function Discover({
                 <NoPicture of={h.mediaType === 'series' ? 'series' : 'movie'} className="acq__poster-blank" />
               )}
               <div className="acq__card-body">
-                <a className="acq__mono acq__card-title acq__card-open" href={href(h)} onClick={(e) => open(e, h)}>
+                <a
+                  className="acq__mono acq__card-title acq__card-open"
+                  href={href(h)}
+                  onClick={(e) => open(e, h)}
+                  ref={(el) => {
+                    if (el) titleLinks.current.set(cardKey(h), el)
+                    else titleLinks.current.delete(cardKey(h))
+                  }}
+                >
                   {h.title}
                 </a>
                 <CardFacts items={discoverFacts(h)} label={`${words.discover.facts.label} ${h.title}`} />
                 <div className="acq__card-action">
-                  {h.inLibrary ? (
-                    <Button size="sm" disabled block>
-                      {holdingStatusWords.inLibrary}
-                    </Button>
+                  {h.inLibrary || requested ? (
+                    <span className="acq__card-status">
+                      <StatusCell {...CARD_STATES[h.inLibrary ? 'inLibrary' : 'requested']} />
+                    </span>
                   ) : (
-                    <Button size="sm" variant="primary" block disabled={requested} onClick={() => void request(h)}>
-                      {requested ? words.titlePage.asked.requested : words.titlePage.request}
+                    <Button size="sm" block onClick={() => void request(h)}>
+                      {words.titlePage.request}
                     </Button>
                   )}
                 </div>

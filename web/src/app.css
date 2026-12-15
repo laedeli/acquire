@@ -184,6 +184,13 @@ div.acq__no-picture {
   z-index: 1;
 }
 
+/* A status where the card's button stood: the button's height, so the cards keep one height. */
+.acq__card-status {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
 /* A title's page (views/Title.tsx): the backdrop across the top, dimmed, the
    poster over it beside the title, then the sections one under the other. In
    a narrow column — a phone — the poster stands above the title. */
