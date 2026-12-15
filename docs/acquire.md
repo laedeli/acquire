@@ -1789,11 +1789,11 @@ commands, checks and console.
 | Key | Slot | Template | Read | What it shows |
 |---|---|---|---|---|
 | `find` | `search.group` | `cards` | `GET /api/apps/find?q=` | **not in the library**: the titles TMDB finds for the words typed, from the second character, each with its state; what the library holds is left out |
-| `this-title` | `title.section` | `facts` | `GET /api/apps/library/{kind}/{tmdb}` | **this title**, on a library title's page: its facts — the request's status, the kind, year, length, genres and, of a series asked for, its episodes; a title nobody asked for has no status |
+| `this-title` | `title.section` | `facts` | `GET /api/apps/library/{kind}/{tmdb}` | **this title**, on a library title's page, only while there is a request for the title: the request's facts (status, episodes, held, time left, reason, asked by); a title nobody asked for has no section |
 | `similar` | `title.section` | `cards` | the same read | **similar, not in the library**: what TMDB recommends with the title, and finds alike |
 | `discover` | `page`, icon `globe` | `rows` | `GET /api/apps/discover/trending` · `/new` · `/soon` | **discover**: trending this week, new releases (movies in cinemas now) and coming soon (movies out from today on) |
 | `requests` | `page`, icon `list-video` | `list` | `GET /api/apps/requests` | **requests**, in the avatar's menu: the person's own requests, newest first, each with its state and when they asked; an admin's are everyone's, with who asked |
-| `title` | `detail` | `detail` | `GET /api/apps/titles/{kind}/{tmdb}` | one title: its facts (status, kind, year, length, genres, episodes), what TMDB says of it, its state, its progress, the titles alike, and the actions **request** and **withdraw** |
+| `title` | `detail` | `detail` | `GET /api/apps/titles/{kind}/{tmdb}` | one title: its facts (kind, year, length, genres), what TMDB says of it, its state, its progress, the titles alike, and the actions **request** and **withdraw** |
 
 The action **request** is `POST /api/apps/requests` `{"kind": "movie" or
 "series", "tmdb": …}`: it asks for the title for the person, as the console's
@@ -1853,27 +1853,45 @@ card's badge, in a page's and a row's status and in the fact *status*
 | its movie's download failed | *failed* | amber | error |
 | declined | *declined* | amber | warning |
 
-**A title's facts.** A title's section and its page each give the same
-facts, one value each, in this order: *status*, *kind* (*movie* or
-*series*), *year*, *length* (*104 min*, *3 seasons*), *genres* and, of a
-series asked for, *episodes*. That is as many as a section and a page take
-(six, 19.3.5). The answers carry more, which the declaration does not show:
-`heldEpisodes`, `downloaded` (*62 %*), `amount` (*1.4 of 2.2 GB*), `speed`
-(*12 MB/s*), `timeLeft` (*4 min*), `lastReport` (the time of a report older
-than two minutes, which gives no speed and no time left), `askedBy` (a
-list, for an admin alone), `more` (how many more asked, for an admin alone),
-`askedAt`, `approvedBy` (the rule's name, or *a rule*) and `reason` (*The
-download failed and is tried again.*, *The download failed and is not
-retried.* or *The request failed.*). A fact without a value is left out;
-a count of 0 is a value and reads *0*. Where the page draws a progress,
-the facts that repeat its numbers (episodes, held, downloaded, amount,
-speed, time left, last report) are left out. No value holds a middle dot:
-one in a name, a rule's name or a genre reads as a dash. What a client does
-not report is left out, never worked out: the client for torrents reports
-the size, the speed and the time left; the client for usenet the size and
-the speed, and the gateway works the time left out from what remains while
-the speed is above nothing; the client for direct links the size and the
-speed, no time left; one adapter reports nothing yet.
+**A title's facts.** The section of a library title is the request there is
+for it, and only while there is one: no request, no section. The apps draw
+a section's facts as a name over a value, in this order (six, as many as a
+place takes, 19.3.5), each left out where it has no value or the state is
+not one it belongs to:
+
+| Fact | Value | When |
+|---|---|---|
+| *status* | one word of the state list: *requested*, *searching*, *on the way*, *preparing*, *in library*, *failed*, *declined* | always |
+| *episodes* | the episodes of a series asked for (*8*) | a series, while *searching*, *on the way* or *preparing*; a movie has none |
+| *held* | how many of them the library holds (*3*) | the same |
+| *time left* | *4 min*, *2 h*, *3 days* | *on the way*, where every download reports one and runs |
+| *reason* | *retrying* or *not retried* | *failed*, where acquire knows |
+| *asked by* | the names, as many as fit (*Ada Example, Vic Example*) | every state, for an admin alone |
+
+The page of a title the library does not hold draws its facts as bare
+values in one line, names hidden, so it gives the four that explain
+themselves: *kind* (*movie* or *series*), *year*, *length* (*104 min*,
+*3 seasons*) and *genres*. Its status is the chip under the title, and how
+far it is the progress under that. The apps draw what a library title is
+themselves, so the section says none of it.
+
+The answers carry more, which the declaration does not show:
+`downloaded` (*62 %*), `amount` (*1.4 of 2.2 GB*), `speed` (*12 MB/s*),
+`lastReport` (the time of a report older than two minutes, which gives no
+speed and no time left), `more` (how many more asked, for an admin alone),
+`askedAt` and `approvedBy` (the rule's name, or *a rule*). A fact without a
+value is left out; a count of 0 is a value and reads *0*. Where the page
+draws a progress, the facts that repeat its numbers (episodes, held,
+downloaded, amount, speed, time left, last report) are left out. The reason
+is one of two words, and where acquire does not know whether a failed
+request is tried again (a series, a movie with no target) it has none; the
+progress's words after a failed request are the same two. No value holds a
+middle dot: one in a name, a rule's name or a genre reads as a dash. What a
+client does not report is left out, never worked out: the client for
+torrents reports the size, the speed and the time left; the client for
+usenet the size and the speed, and the gateway works the time left out from
+what remains while the speed is above nothing; the client for direct links
+the size and the speed, no time left; one adapter reports nothing yet.
 
 **A requests row** says the title, its line (*2010 · movie*), its state, when
 it was asked for and, for an admin alone, a note of who asked: the names
@@ -1898,8 +1916,8 @@ its reports stopped, with acquire's words why and no speed or time left; and
 `failed` with the words acquire has for it. A request preparing, held,
 waiting for approval or declined gives none, nor one of which nothing is
 reported yet. The words after the numbers are *waiting in the download
-queue*, *stalled*, *no report for 10 minutes*, *tried again later*, *an admin
-decides* and *the last grab of 1 episode failed*. A portal from before 19.C21
+queue*, *stalled*, *no report for 10 minutes*, *retrying*, *not retried* and
+*the last grab of 1 episode failed*. A portal from before 19.C21
 leaves the progress out as a field it doesn't know, and installs acquire as
 before.
 
