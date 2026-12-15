@@ -3,6 +3,7 @@
 // admin choose a different release. For an episode the releases say what they
 // hold — the episode alone, a file of several, a season pack — since a grab is
 // bound to every wanted episode the release covers.
+import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
 import { Badge, Button, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
 import type { Candidate, SearchResult } from '../lib/api'
@@ -114,7 +115,7 @@ export function ReleasePicker({
   ]
 
   return (
-    <Modal open onClose={onClose} width={900} title={W.title.replace('{title}', title)}>
+    <Modal open onClose={onClose} width={900} title={fill(W.title, { title: title })}>
       {error && <Text variant="muted">{error}</Text>}
       {!rows && !error && <Loading />}
       {rows && incomplete.length > 0 && (

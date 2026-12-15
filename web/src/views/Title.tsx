@@ -9,6 +9,7 @@
 // from. A recommended or similar title opens its own page, carrying the same
 // search; each page goes back to where it was opened from — the page before
 // it, or the list.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   Badge,
@@ -189,11 +190,11 @@ export function Title({
     from?.from === 'view'
       ? backLabel(from.view)
       : from?.from === 'title'
-        ? W.backTo.replace('{place}', from.name || W.previousTitle)
+        ? fill(W.backTo, { place: from.name || W.previousTitle })
         : trackedId
           ? backLabel('library')
           : query.trim()
-            ? W.backToQuery.replace('{query}', query.trim())
+            ? fill(W.backToQuery, { query: query.trim() })
             : W.backToDiscover
   const back = (
     <div className="acq-title__bar">
@@ -279,7 +280,7 @@ export function Title({
         <div className="acq-title__shade" />
         <div className="acq-title__head">
           {p.posterUrl ? (
-            <img className="acq-title__poster" src={p.posterUrl} alt={W.posterOf.replace('{title}', p.title)} />
+            <img className="acq-title__poster" src={p.posterUrl} alt={fill(W.posterOf, { title: p.title })} />
           ) : (
             <NoPicture of={p.mediaType} className="acq-title__poster" />
           )}

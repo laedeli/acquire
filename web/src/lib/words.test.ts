@@ -264,6 +264,30 @@ describe('the views and the components keep no text of their own', () => {
   })
 });
 
+describe('a placeholder is filled with fill(), never with String.replace', () => {
+  // String.replace reads `$$`, `$&`, `` $` `` and `$'` in the data it writes; fill() writes it as it is.
+  const files = import.meta.glob(['/src/views/**/*.{ts,tsx}', '/src/components/**/*.{ts,tsx}', '/src/lib/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>
+  const REPLACING_A_PLACEHOLDER = /\.replace\(\s*['"]\{/
+
+  test('no file under views, components or lib calls .replace(\'{…}\', …)', () => {
+    expect(Object.keys(files).length).toBeGreaterThan(30)
+    const bad = Object.entries(files)
+      .filter(([, code]) => REPLACING_A_PLACEHOLDER.test(code))
+      .map(([f]) => f)
+    expect(bad).toEqual([])
+  })
+
+  test('the shape is the one the guard looks for', () => {
+    expect(REPLACING_A_PLACEHOLDER.test(`W.x.replace('{y}', data)`)).toBe(true)
+    expect(REPLACING_A_PLACEHOLDER.test(`W.x.replace("{y}", data)`)).toBe(true)
+    expect(REPLACING_A_PLACEHOLDER.test(`s.replace(/\\s+/g, '')`)).toBe(false)
+  })
+})
+
 describe('the fixed lists', () => {
   const lists = Object.entries(all).filter(([name]) => name.endsWith('Words'))
   test('a status of a title’s page is one word or term, with no digit', () => {

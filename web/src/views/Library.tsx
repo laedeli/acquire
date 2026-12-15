@@ -8,6 +8,7 @@
 // (lib/library.ts), so a filtered list can be linked and survives a reload.
 // About 2,500 rows on a real installation: they are read in one call and
 // filtered and sorted in memory.
+import { fill } from '../lib/fill'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Button,
@@ -343,7 +344,7 @@ export function Library({
               ]}
               resultCount={
                 filtersActive
-                  ? W.resultCount.replace('{shown}', formatCount(count.shown)).replace('{total}', formatCount(count.total))
+                  ? fill(W.resultCount, { shown: formatCount(count.shown), total: formatCount(count.total) })
                   : undefined
               }
               onClearAll={clearFilters}

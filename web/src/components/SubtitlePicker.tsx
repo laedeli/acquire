@@ -10,6 +10,7 @@
 // impaired, Traditional. One that can't fit a single file — in parts, made
 // for another title — says so and can't be taken; a machine translation can,
 // by a person. How the search was made is under details.
+import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
 import { Badge, Banner, Button, KeepCase, Modal, Table, Text, formatCount, type TableColumn } from '@nalet/design-system'
 import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
@@ -25,7 +26,7 @@ function unusable(c: SubtitleCandidate): string {
   const why = c.excluded ?? ''
   if (!why || why === 'machine-translated' || why === 'AI-translated') return ''
   const parts = /^in (\d+) files$/.exec(why)
-  if (parts) return W.comesInParts.replace('{n}', parts[1])
+  if (parts) return fill(W.comesInParts, { n: parts[1] })
   if (why === 'foreign parts only') return W.foreignPartsOnly
   return why
 }
@@ -142,15 +143,12 @@ export function SubtitlePicker({
   const how: string[] = []
   if (result) {
     how.push(
-      result.hash ? W.how.byFile : `${W.how.byTitle}${result.original ? W.how.noFingerprint.replace('{original}', result.original) : ''}`,
+      result.hash ? W.how.byFile : `${W.how.byTitle}${result.original ? fill(W.how.noFingerprint, { original: result.original }) : ''}`,
     )
-    if (result.release) how.push(W.how.release.replace('{release}', result.release))
+    if (result.release) how.push(fill(W.how.release, { release: result.release }))
     if (quota?.known) {
       how.push(
-        W.how.account
-          .replace('{source}', source)
-          .replace('{left}', formatCount(Math.max(quota.remaining, 0)))
-          .replace('{allowed}', formatCount(quota.allowed)),
+        fill(W.how.account, { source: source, left: formatCount(Math.max(quota.remaining, 0)), allowed: formatCount(quota.allowed) }),
       )
     }
   }
@@ -159,7 +157,7 @@ export function SubtitlePicker({
       ? W.using.unknown
       : noneLeft
         ? W.using.none
-        : W.using.some.replace('{n}', formatCount(left)).replace('{what}', left === 1 ? W.using.download : W.using.downloads)
+        : fill(W.using.some, { n: formatCount(left), what: left === 1 ? W.using.download : W.using.downloads })
 
   return (
     <Modal open onClose={onClose} width={980} title={<KeepCase>{name}</KeepCase>}>
@@ -190,7 +188,7 @@ export function SubtitlePicker({
             rows={result.candidates}
             rowKey={(c) => String(c.fileId)}
             dense
-            empty={<Text variant="muted">{W.nothingIn.replace('{language}', row.languageName)}</Text>}
+            empty={<Text variant="muted">{fill(W.nothingIn, { language: row.languageName })}</Text>}
           />
         </>
       )}

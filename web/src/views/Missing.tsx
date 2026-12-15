@@ -24,6 +24,7 @@
 // pick a release, grab now), per group (grab all), and for a selection — the
 // one emphasized action, "grab 8 selected". Grabs are queued and done one at a
 // time; a toast says what was queued, the rows follow.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -204,11 +205,11 @@ function holdingsReason(reason: string | undefined, one = false): string {
   const H = W.holdings
   const them = one ? H.it : H.them
   if (!r) return one ? H.notAskedOne : H.notAskedMany
-  if (r.includes('without an identity')) return H.withoutIdentity.replace('{them}', them)
+  if (r.includes('without an identity')) return fill(H.withoutIdentity, { them: them })
   if (r.includes('does not answer holdings')) return H.noIdentityAnswer
   if (r.includes('refused')) return H.refused
   if (/http \d{3}|could not be read|unreachable|timeout|deadline/.test(r)) return H.noAnswer
-  return H.cannotSay.replace('{them}', them)
+  return fill(H.cannotSay, { them: them })
 }
 
 /** What is grabbed on its own, as the search and grab settings say: the header's facts. */
@@ -258,7 +259,7 @@ export function headerFacts(counts: Counts | null, holdings: HoldingsSummary | n
     )
   }
   if (holdings?.lastAt) out.push({ id: 'holdingsAsked', name: H.holdingsAsked, value: { date: holdings.lastAt } })
-  if (counts && shownRows < counts.missing) out.push({ id: 'listed', name: H.listed, value: { text: words.library.resultCount.replace('{shown}', formatCount(shownRows)).replace('{total}', formatCount(counts.missing)) } })
+  if (counts && shownRows < counts.missing) out.push({ id: 'listed', name: H.listed, value: { text: fill(words.library.resultCount, { shown: formatCount(shownRows), total: formatCount(counts.missing) }) } })
   if (policy) out.push(...policyFacts(policy))
   return out
 }
@@ -271,9 +272,9 @@ function queuedLabel(rows: MissingRow[]): string {
   const Q = W.queued
   const E = part(episodes, Q.episode, words.titlePage.sections.episodes)
   const M = part(movies, words.library.kind.movie, words.library.tabs.movies)
-  if (movies && episodes) return Q.both.replace('{episodes}', E).replace('{movies}', M)
-  if (movies) return Q.one.replace('{what}', M)
-  return Q.one.replace('{what}', E)
+  if (movies && episodes) return fill(Q.both, { episodes: E, movies: M })
+  if (movies) return fill(Q.one, { what: M })
+  return fill(Q.one, { what: E })
 }
 
 export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: number }) {
@@ -461,7 +462,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               width: 44,
               cell: (r: MissingRow) => (
                 <ActionMenu
-                  label={W.actionsFor.replace('{name}', rowName(r))}
+                  label={fill(W.actionsFor, { name: rowName(r) })}
                   loading={busy === r.targetId}
                   items={[
                     { id: 'pick', label: words.titlePage.actions.pick, disabled: !grabbable(r), onSelect: () => setPicking(r) },
@@ -493,7 +494,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         leading={<Download size={14} aria-hidden />}
         onClick={() => void grab(can.map((r) => r.targetId), `group:${g.key}`)}
       >
-        {W.grabAll.replace('{n}', formatCount(can.length))}
+        {fill(W.grabAll, { n: formatCount(can.length) })}
       </Button>
     )
   }
@@ -570,13 +571,10 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
             )}
           </>
         }
-        details={holdings.reason ? W.unknown.reason.replace('{reason}', holdings.reason) : W.unknown.notAsked}
+        details={holdings.reason ? fill(W.unknown.reason, { reason: holdings.reason }) : W.unknown.notAsked}
       >
-        {W.unknown.line
-          .replace('{n}', formatCount(unknownCount))
-          .replace('{what}', unknownCount === 1 ? W.unknown.one : W.unknown.many)
-          .replace('{reason}', holdingsReason(holdings.reason))}
-        {left > 0 ? ` ${W.unknown.left.replace('{n}', formatCount(left))}` : ''}
+        {fill(W.unknown.line, { n: formatCount(unknownCount), what: unknownCount === 1 ? W.unknown.one : W.unknown.many, reason: holdingsReason(holdings.reason) })}
+        {left > 0 ? ` ${fill(W.unknown.left, { n: formatCount(left) })}` : ''}
       </Banner>,
     )
   }
@@ -590,7 +588,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     body = (
       <EmptyState
         illustration="empty"
-        title={W.states.unairedTitle.replace('{n}', formatCount(counts?.unaired ?? 0))}
+        title={fill(W.states.unairedTitle, { n: formatCount(counts?.unaired ?? 0) })}
         description={W.states.unairedLine}
         headingLevel={3}
       />
@@ -637,9 +635,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         />
         {unknownTitles && unknownCount > listed ? (
           <p className="acq__note">
-            {W.unknown.movies
-              .replace('{n}', formatCount(unknownCount - listed))
-              .replace('{what}', unknownCount - listed === 1 ? W.unknown.movieOne : W.unknown.movieMany)}
+            {fill(W.unknown.movies, { n: formatCount(unknownCount - listed), what: unknownCount - listed === 1 ? W.unknown.movieOne : W.unknown.movieMany })}
           </p>
         ) : null}
       </>
@@ -678,7 +674,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       <EmptyState
         illustration="unknown"
         title={W.states.uncheckableTitle}
-        description={W.states.uncheckableLine.replace('{n}', formatCount(unknownCount))}
+        description={fill(W.states.uncheckableLine, { n: formatCount(unknownCount) })}
         headingLevel={3}
         actions={
           admin ? (
@@ -694,7 +690,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         title={W.states.doneTitle}
         description={
           unknownCount > 0
-            ? W.states.doneSomeUnknownLine.replace('{n}', formatCount(unknownCount))
+            ? fill(W.states.doneSomeUnknownLine, { n: formatCount(unknownCount) })
             : W.states.doneLine
         }
         headingLevel={3}
@@ -803,7 +799,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               ]}
               resultCount={
                 filtersActive
-                  ? words.library.resultCount.replace('{shown}', formatCount(filtered.length)).replace('{total}', formatCount(inTab.length))
+                  ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(inTab.length) })
                   : undefined
               }
               onClearAll={clearFilters}
@@ -820,7 +816,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               selectAll={
                 canSelectAll
                   ? {
-                      label: words.titlePage.actions.selectAll.replace('{n}', formatCount(grabbableInView.length)),
+                      label: fill(words.titlePage.actions.selectAll, { n: formatCount(grabbableInView.length) }),
                       onSelect: () => setSelected(new Set(grabbableInView.map((r) => r.targetId))),
                     }
                   : null
@@ -828,7 +824,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
               primaryAction={(n) =>
                 admin && n > 0
                   ? {
-                      label: words.titlePage.actions.grabSelected.replace('{n}', formatCount(n)),
+                      label: fill(words.titlePage.actions.grabSelected, { n: formatCount(n) }),
                       icon: <Download size={14} aria-hidden />,
                       loading: busy === 'bulk',
                       onSelect: () => void grab([...selectedInView], 'bulk'),
@@ -862,7 +858,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
           pick={(c) => api.pickTarget(picking.targetId, c)}
           onClose={() => setPicking(null)}
           onGrabbed={() => {
-            toast(words.titlePage.picked.replace('{name}', rowName(picking)),{ state: 'success' })
+            toast(fill(words.titlePage.picked, { name: rowName(picking) }),{ state: 'success' })
             void load()
           }}
         />

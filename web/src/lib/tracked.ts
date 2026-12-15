@@ -3,6 +3,7 @@
 // replaced and what a grab of them is confirmed with, and the words of each
 // cell. Pure functions, so each is tested on its own. The statuses are the
 // server's (GET /api/titles/{id}): nothing here decides one.
+import { fill } from '../lib/fill'
 import { formatCount } from '@nalet/design-system'
 import type { LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import type { TitleRef } from './discover'
@@ -32,7 +33,7 @@ export function parseTrackedAddress(hash: string): string | null {
 export const trackedIdOf = (ref: TitleRef) => `${ref.kind === 'movie' ? 'movie' : 'series'}:${ref.id}`
 
 /** Where a title's page was opened from, in words: "back to missing". */
-export const backLabel = (view: string) => (view === 'library' ? W.backToLibrary : W.backTo.replace('{place}', view))
+export const backLabel = (view: string) => (view === 'library' ? W.backToLibrary : fill(W.backTo, { place: view }))
 
 // ── the head's facts ─────────────────────────────────────────────────────────
 
@@ -191,7 +192,7 @@ export type GrabNotice =
  */
 export function grabNotice(o: GrabOutcome): GrabNotice {
   const G = W.grabOutcome
-  if (!o.notSent.length && !o.skipped) return { kind: 'toast', text: W.toast.queued.replace('{n}', formatCount(o.queued.length)) }
+  if (!o.notSent.length && !o.skipped) return { kind: 'toast', text: fill(W.toast.queued, { n: formatCount(o.queued.length) }) }
   return {
     kind: 'banner',
     state: o.queued.length ? 'warning' : 'error',

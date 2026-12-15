@@ -7,6 +7,7 @@
 // it. Health comes from the searches themselves — a rejected key or a failed
 // login disables a source, a rate limit, an outage or a bot challenge backs it
 // off for a while; a definition the engine cannot run says why.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -80,7 +81,7 @@ function healthLine(s: Source): string {
 export function secretsOf(s: Source): string {
   const secret = s.definition?.settings.filter((f) => f.secret) ?? []
   if (!secret.length) return ''
-  return W.form.secrets.replace('{n}', String(secret.filter((f) => f.set).length)).replace('{total}', String(secret.length))
+  return fill(W.form.secrets, { n: String(secret.filter((f) => f.set).length), total: String(secret.length) })
 }
 
 /** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 684 px to show every column, 591 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (4.5rem on a narrow table) and breaks where its cell ends past that. */
@@ -323,7 +324,7 @@ export function Indexers({
           onClose={() => setAdding(false)}
           onAdded={(created) => {
             setAdding(false)
-            void changed(W.form.added.replace('{name}', created.name))
+            void changed(fill(W.form.added, { name: created.name }))
             setAdded(created.id)
             setEditing(created)
           }}
@@ -478,8 +479,8 @@ function SourceDialog({
       setClearKey(false)
       onSaved(
         res.capsError
-          ? W.form.savedNoCaps.replace('{name}', res.name).replace('{error}', res.capsError)
-          : W.form.saved.replace('{name}', res.name),
+          ? fill(W.form.savedNoCaps, { name: res.name, error: res.capsError })
+          : fill(W.form.saved, { name: res.name }),
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
@@ -517,7 +518,7 @@ function SourceDialog({
       open
       onClose={onClose}
       width={680}
-      title={creating ? W.form.addTitle : W.form.editTitle.replace('{name}', source!.name)}
+      title={creating ? W.form.addTitle : fill(W.form.editTitle, { name: source!.name })}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}
@@ -803,7 +804,7 @@ function SettingField({
           />
         </Field>
         {f.set && !typed && (
-          <Checkbox checked={clear} onChange={(e) => onClear(e.currentTarget.checked)} label={W.form.removeStored.replace('{name}', label.toLowerCase())} />
+          <Checkbox checked={clear} onChange={(e) => onClear(e.currentTarget.checked)} label={fill(W.form.removeStored, { name: label.toLowerCase() })} />
         )}
       </>
     )
@@ -911,7 +912,7 @@ function DefinitionDialog({
     setProblems([])
     try {
       const res = await api.updateDefinitionSource(source.id, body(), source.revision)
-      onSaved(W.form.saved.replace('{name}', res.name))
+      onSaved(fill(W.form.saved, { name: res.name }))
     } catch (e) {
       failed(e, setError)
     } finally {
@@ -939,7 +940,7 @@ function DefinitionDialog({
       open
       onClose={onClose}
       width={720}
-      title={W.form.editTitle.replace('{name}', source.name)}
+      title={fill(W.form.editTitle, { name: source.name })}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}
@@ -958,7 +959,7 @@ function DefinitionDialog({
       <div className="acq__form">
         {cannotRun && (
           <Banner state="warning" details={def?.reasons?.join('\n')}>
-            {W.form.cannotRunLine.replace('{reason}', cannotRun)}
+            {fill(W.form.cannotRunLine, { reason: cannotRun })}
           </Banner>
         )}
         {(error || problems.length > 0) && (
@@ -1028,7 +1029,7 @@ function DefinitionDialog({
           checked={enabled && !cannotRun}
           disabled={!!cannotRun}
           onChange={(e) => setEnabled(e.currentTarget.checked)}
-          label={fields.enabled ? W.form.enabledWith.replace('{reason}', fields.enabled) : words.form.enabled}
+          label={fields.enabled ? fill(W.form.enabledWith, { reason: fields.enabled }) : words.form.enabled}
         />
         <Checkbox checked={replacing} onChange={(e) => setReplacing(e.currentTarget.checked)} label={W.form.replace} />
         {replacing && (

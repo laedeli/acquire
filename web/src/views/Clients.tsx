@@ -6,6 +6,7 @@
 // screen shows them and can test them, but does not edit or remove them.
 // Credentials are write-only here: the screen can say a secret is stored,
 // never show it.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -197,7 +198,7 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
     setFailure(null)
     try {
       const res = await api.updateClient(c.id, toInput(c, { enabled: !c.enabled }), c.revision)
-      if (!res.sync.applied) setNote(W.sync.notApplied.replace('{error}', res.sync.error || W.sync.unknown))
+      if (!res.sync.applied) setNote(fill(W.sync.notApplied, { error: res.sync.error || W.sync.unknown }))
       await load()
       onChanged?.()
     } catch (e) {
@@ -421,8 +422,8 @@ function ClientDialog({
       setClearSecret(false)
       onSaved(
         res.sync.applied
-          ? W.sync.saved.replace('{id}', res.id)
-          : W.sync.savedNotApplied.replace('{id}', res.id).replace('{error}', res.sync.error || W.sync.unknown),
+          ? fill(W.sync.saved, { id: res.id })
+          : fill(W.sync.savedNotApplied, { id: res.id, error: res.sync.error || W.sync.unknown }),
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
@@ -459,7 +460,7 @@ function ClientDialog({
       open
       onClose={onClose}
       width={640}
-      title={creating ? W.form.addTitle : W.form.editTitle.replace('{id}', client!.id)}
+      title={creating ? W.form.addTitle : fill(W.form.editTitle, { id: client!.id })}
       footer={
         <div className="acq__actions">
           {testResult.length > 0 && <Facts items={testResult} />}

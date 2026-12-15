@@ -10,6 +10,7 @@
 //
 // The statuses are the server's (GET /api/titles/{id}); the value logic is in
 // lib/tracked.ts.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -306,7 +307,7 @@ export function seasonColumns(admin: boolean, busy: string, onGrabSeason: (s: Tr
             sortable: false,
             cell: (s: TrackedSeason) => (
               <ActionMenu
-                label={S.actionsFor.replace('{season}', String(s.season))}
+                label={fill(S.actionsFor, { season: String(s.season) })}
                 loading={busy === `season:${s.season}`}
                 items={[{ id: 'grabAll', label: W.actions.grabAll, disabled: missing(s) === 0, onSelect: () => onGrabSeason(s) }]}
               />
@@ -408,18 +409,18 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
     admin && series && title.targets.length > 0 ? (
       <SelectionToolbar
         label={W.actions.toolbar}
-        heading={W.actions.toolbarHeading.replace('{n}', formatCount(everyMissing.length))}
+        heading={fill(W.actions.toolbarHeading, { n: formatCount(everyMissing.length) })}
         selectedCount={selectedIds.length}
         onClearSelection={() => setSelected(new Set())}
         selectAll={
           selectedIds.length > 0 && selectedIds.length < everyMissing.length
-            ? { label: W.actions.selectAll.replace('{n}', formatCount(everyMissing.length)), onSelect: () => setSelected(new Set(everyMissing)) }
+            ? { label: fill(W.actions.selectAll, { n: formatCount(everyMissing.length) }), onSelect: () => setSelected(new Set(everyMissing)) }
             : null
         }
         primaryAction={(n) =>
           n > 0
             ? {
-                label: W.actions.grabSelected.replace('{n}', formatCount(n)),
+                label: fill(W.actions.grabSelected, { n: formatCount(n) }),
                 icon: <Download size={14} aria-hidden />,
                 loading: busy === 'bulk',
                 onSelect: () => ask(selectedIds, 'bulk'),
@@ -475,7 +476,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
             rowDetails={(s) => (
               <TargetsTable
                 {...actions}
-                label={W.seasons.episodesOf.replace('{season}', String(s.season))}
+                label={fill(W.seasons.episodesOf, { season: String(s.season) })}
                 rows={targetsOfSeason(title.targets, s.season)}
                 selected={selected}
                 onSelect={onSelect}
@@ -501,7 +502,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
       <Modal
         open={!!confirm}
         onClose={() => setConfirm(null)}
-        title={W.confirm.title.replace('{n}', formatCount(confirm?.ids.length ?? 0))}
+        title={fill(W.confirm.title, { n: formatCount(confirm?.ids.length ?? 0) })}
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>{W.confirm.no}</Button>
@@ -513,7 +514,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
                 if (c) void grab(c.ids, c.key)
               }}
             >
-              {W.confirm.yes.replace('{n}', formatCount(confirm?.ids.length ?? 0))}
+              {fill(W.confirm.yes, { n: formatCount(confirm?.ids.length ?? 0) })}
             </Button>
           </>
         }
@@ -528,7 +529,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
           pick={(c) => api.pickTarget(picking.t.id, c, picking.replace)}
           onClose={() => setPicking(null)}
           onGrabbed={() => {
-            toast((picking.replace ? W.replaced : W.picked).replace('{name}', pickedName), { state: 'success' })
+            toast(fill((picking.replace ? W.replaced : W.picked), { name: pickedName }), { state: 'success' })
             onChanged()
           }}
         />

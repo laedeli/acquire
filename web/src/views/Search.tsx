@@ -3,6 +3,7 @@
 // scored by the active quality profile, so what would win automatically is
 // marked — and what the profile refuses is shown, greyed, with the reason. A
 // search answers within its deadline; sources that did not answer are named.
+import { fill } from '../lib/fill'
 import { useState } from 'react'
 import {
   Badge,
@@ -25,7 +26,7 @@ import { words } from '../lib/words'
 const W = words.search
 
 /** What the sources a search asks are, as a fact: all that are enabled, or how many are ticked. */
-export const scopeOf = (selected: number): string => (selected ? W.scope.selected.replace('{n}', String(selected)) : W.scope.all)
+export const scopeOf = (selected: number): string => (selected ? fill(W.scope.selected, { n: String(selected) }) : W.scope.all)
 
 /** What a grab came to, as a fact: the request it fulfils, or the one made for it. */
 export type GrabNote = { name: string; value: string }

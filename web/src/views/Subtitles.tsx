@@ -17,6 +17,7 @@
 // Setup — the languages, the account, whether it downloads on its own — is in
 // settings; with nothing set up and nothing done, the view says so once, in
 // its empty state.
+import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -199,7 +200,7 @@ export function headerFacts(o: SubtitleOverview | null, shown: number, total: nu
     }
   }
   if (o?.from?.setting) out.push({ id: 'from', name: words.settings.subtitles.facts.languagesFrom, value: languageScope(o) })
-  if (total > shown) out.push({ id: 'listed', name: H.listed, value: words.library.resultCount.replace('{shown}', formatCount(shown)).replace('{total}', formatCount(total)) })
+  if (total > shown) out.push({ id: 'listed', name: H.listed, value: fill(words.library.resultCount, { shown: formatCount(shown), total: formatCount(total) }) })
   return out
 }
 
@@ -215,13 +216,13 @@ function oneLanguage(rows: SubtitleItem[]): string {
  */
 function findLabel(rows: SubtitleItem[], n: number): ReactNode {
   const lang = oneLanguage(rows)
-  if (!lang) return W.find.subtitles.replace('{n}', formatCount(n))
+  if (!lang) return fill(W.find.subtitles, { n: formatCount(n) })
   const [head, tail] = W.find.language.split('{language}')
   return (
     <>
       {head}
       <KeepCase>{lang}</KeepCase>
-      {tail.replace('{n}', formatCount(n))}
+      {fill(tail, { n: formatCount(n) })}
     </>
   )
 }
@@ -313,7 +314,7 @@ export function Subtitles({
     })
 
   const remove = (r: SubtitleItem) =>
-    act(key(r), W.errors.remove.replace('{language}', r.languageName), async () => {
+    act(key(r), fill(W.errors.remove, { language: r.languageName }), async () => {
       await api.removeSubtitle(r.itemId, r.language)
       toast(`${W.toast.removed} ${rowName(r)}`, { state: 'information' })
     })
@@ -323,7 +324,7 @@ export function Subtitles({
     api
       .subtitlePreview(r.itemId, r.language)
       .then((text) => setPreviewing({ row: r, text }))
-      .catch((e) => setPreviewing({ row: r, text: W.errors.preview.replace('{reason}', String((e as Error).message || e)) }))
+      .catch((e) => setPreviewing({ row: r, text: fill(W.errors.preview, { reason: String((e as Error).message || e) }) }))
   }
 
   // ---- what the search keeps --------------------------------------------
@@ -393,7 +394,7 @@ export function Subtitles({
         width: 44,
         cell: (r: SubtitleItem) => (
           <ActionMenu
-            label={words.missing.actionsFor.replace('{name}', rowName(r))}
+            label={fill(words.missing.actionsFor, { name: rowName(r) })}
             loading={busy === key(r)}
             items={[
               ...(admin ? [{ id: 'pick', label: W.pickVersion, onSelect: () => setPicking(r) }] : []),
@@ -427,7 +428,7 @@ export function Subtitles({
         leading={<Search size={14} aria-hidden />}
         onClick={() => void find(can.map((r) => ({ itemId: r.itemId, language: r.language })), `group:${g.key}`)}
       >
-        {W.find.all.replace('{n}', formatCount(can.length))}
+        {fill(W.find.all, { n: formatCount(can.length) })}
       </Button>
     )
   }
@@ -464,10 +465,10 @@ export function Subtitles({
         <Banner
           key="setup"
           state="warning"
-          details={W.banners.missingDetails.replace('{keys}', (overview.missing ?? []).join(', '))}
+          details={fill(W.banners.missingDetails, { keys: (overview.missing ?? []).join(', ') })}
           actions={settingsButton}
         >
-          {W.banners.notSetUp.replace('{source}', source.charAt(0).toUpperCase() + source.slice(1))}
+          {fill(W.banners.notSetUp, { source: source.charAt(0).toUpperCase() + source.slice(1) })}
         </Banner>,
       )
     } else if (overview.problem) {
@@ -626,7 +627,7 @@ export function Subtitles({
               ]}
               resultCount={
                 filtersActive
-                  ? words.library.resultCount.replace('{shown}', formatCount(filtered.length)).replace('{total}', formatCount(rows.length))
+                  ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(rows.length) })
                   : undefined
               }
               onClearAll={clearFilters}
@@ -643,7 +644,7 @@ export function Subtitles({
               selectAll={
                 canSelectAll
                   ? {
-                      label: words.titlePage.actions.selectAll.replace('{n}', formatCount(findableInView.length)),
+                      label: fill(words.titlePage.actions.selectAll, { n: formatCount(findableInView.length) }),
                       onSelect: () => setSelected(new Set(findableInView.map(key))),
                     }
                   : null
@@ -678,7 +679,7 @@ export function Subtitles({
           source={source}
           onClose={() => setPicking(null)}
           onPicked={() => {
-            toast(W.added.replace('{name}', rowName(picking)),{ state: 'success' })
+            toast(fill(W.added, { name: rowName(picking) }),{ state: 'success' })
             void load()
           }}
         />
