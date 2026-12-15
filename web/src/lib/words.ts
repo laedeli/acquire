@@ -142,7 +142,7 @@ export const words = {
       failed: 'failed',
     },
   },
-  discover: { empty: 'no titles' },
+  discover: { empty: 'no titles', facts: { label: 'title', year: 'year', kind: 'kind' } },
   settings: {
     save: 'save',
     saved: 'saved',
@@ -244,7 +244,7 @@ export const words = {
     gateway: { status: 'gateway', revision: 'revision', gatewayRevision: 'gateway revision', refused: 'refused', key: 'ACQUIRE_CONFIG_KEY', set: 'set', notSet: 'not set' },
     test: { result: 'result', version: 'version', error: 'error', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
     tableLabel: 'download clients',
-    columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'state', reason: 'reason', actions: 'actions' },
+    columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'status', reason: 'reason', actions: 'actions' },
     actions: { enable: 'enable', disable: 'disable', test: 'test', edit: 'edit', remove: 'remove' },
     /** Read for what the empty mark stands for. */
     noDate: 'no date',
@@ -360,7 +360,7 @@ export const words = {
   },
   downloads: {
     title: 'downloads',
-    columns: { title: 'title', client: 'client', state: 'state', progress: 'progress', speed: 'speed', left: 'left', finished: 'finished', actions: 'actions' },
+    columns: { title: 'title', client: 'client', state: 'status', progress: 'progress', speed: 'speed', left: 'left', finished: 'finished', actions: 'actions' },
     noDate: 'no date',
     noSize: 'no size',
     noValue: 'no value',
@@ -372,7 +372,7 @@ export const words = {
     progress: { stalled: 'stalled' },
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },
     /** The names of the facts in a row's details, and of a request's under way. */
-    facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },
+    facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client status' },
     /** The client's own numbers, over the list. */
     clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused', error: 'error' },
   },
@@ -448,7 +448,7 @@ export const words = {
       runs: 'runs',
       monitored: 'monitored',
       requestedBy: 'requested by',
-      holdingsChecked: 'holdings checked',
+      holdingsChecked: 'holdings asked',
       episodes: 'episodes',
       held: 'held',
       missing: 'missing',
@@ -458,9 +458,24 @@ export const words = {
       nextAirDate: 'next air date',
     },
     runs: { running: 'running', ended: 'ended' },
+    /** The names of the facts under a title's name on a page opened from discover. */
+    page: {
+      label: 'facts of the title',
+      runtime: 'runtime',
+      firstAired: 'first aired',
+      lastAired: 'last aired',
+      seasons: 'seasons',
+      episodes: 'episodes',
+      episodeLength: 'episode length',
+      genres: 'genres',
+      rating: 'rating',
+      status: 'status',
+    },
+    /** The names of the facts of a request on that page, and who asked when the person asked themself. */
+    asked: { label: 'request', requested: 'requested', requestedBy: 'requested by', via: 'via', you: 'you' },
     yes: 'yes',
     no: 'no',
-    /** The value of holdings checked while acquire has not asked the catalog. */
+    /** The value of holdings asked while acquire has not asked the catalog. */
     unknown: 'unknown',
     /** Read for what a dash stands for. */
     noYear: 'no year',
@@ -518,7 +533,7 @@ export const words = {
     details: { reason: 'reason', bestRelease: 'best release' },
     grabs: {
       label: 'newest grabs',
-      columns: { when: 'grabbed', release: 'release', via: 'via', state: 'state' },
+      columns: { when: 'grabbed', release: 'release', via: 'via', state: 'status' },
     },
     actions: {
       pick: 'pick a release',
@@ -576,7 +591,7 @@ export const words = {
     groupMovies: 'movies',
     columns: { grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
     /** What the toolbar counts on a tab: "12 missing". */
-    heading: { missing: 'missing', way: 'on their way', attention: 'need attention' },
+    heading: { missing: 'missing', way: 'on the way', attention: 'need attention' },
     /** Where a grab stands, one word. */
     grab: { queued: 'queued', grabbed: 'grabbed', downloaded: 'downloaded', waiting: 'waiting', failed: 'failed' },
     /**
@@ -643,7 +658,7 @@ export const words = {
     noNextTry: 'no try planned',
     noAired: 'no date',
     /** What the toolbar counts on a tab: "12 not found". */
-    heading: { attention: 'need attention', notfound: 'not found', waiting: 'waiting', way: 'on their way', has: 'with subtitles' },
+    heading: { attention: 'need attention', notfound: 'not found', waiting: 'waiting', way: 'on the way', has: 'with subtitles' },
     /** The server's status line for the row, as the data gives it. */
     note: 'note',
     /** The names of the facts of a version, in a row's details. */

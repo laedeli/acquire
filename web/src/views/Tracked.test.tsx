@@ -188,7 +188,7 @@ describe('the facts', () => {
   test('are a list of names and values, in order, with no sentence', () => {
     const html = renderToStaticMarkup(<TitleFacts title={title(row())} admin />)
     expect(names(html)).toEqual([
-      'status', 'kind', 'year', 'runs', 'monitored', 'requested by', 'holdings checked', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date',
+      'status', 'kind', 'year', 'runs', 'monitored', 'requested by', 'holdings asked', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date',
     ])
     for (const v of values(html)) expect(v.length).toBeLessThan(24)
   })
@@ -206,7 +206,7 @@ describe('the facts', () => {
   test('say "unknown" for holdings never checked, for each status a title can have', () => {
     const html = renderToStaticMarkup(<TitleFacts title={title(row({ holdingsAt: null, status: 'unknown' }))} admin />)
     const v = Object.fromEntries(names(html).map((n, i) => [n, values(html)[i]]))
-    expect(v['holdings checked']).toBe('unknown')
+    expect(v['holdings asked']).toBe('unknown')
     expect(word(v.status)).toBe('unknown')
     const all: LibraryStatus[] = ['notMonitored', 'notRead', 'unknown', 'failed', 'missing', 'onTheWay', 'upcoming', 'complete']
     for (const s of all) {
@@ -242,7 +242,7 @@ describe('the newest grabs of a target', () => {
   const table = (rows: TrackedGrab[]) => renderToStaticMarkup(<DataTable<TrackedGrab> columns={GRAB_COLUMNS} rows={rows} rowKey={(g) => g.id} aria-label="newest grabs" />)
 
   test('has the grab’s date, release, way and state, one fact each', () => {
-    expect(headersOf(table([grab()]))).toEqual(['grabbed', 'release', 'via', 'state'])
+    expect(headersOf(table([grab()]))).toEqual(['grabbed', 'release', 'via', 'status'])
   })
   test('says the state as a term of the list, never the server’s raw id', () => {
     const states = ['pending', 'grabbed', 'downloaded', 'imported', 'failed']

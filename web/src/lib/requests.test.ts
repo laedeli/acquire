@@ -94,7 +94,7 @@ describe('a row’s progress', () => {
 describe('the facts of a download’s numbers', () => {
   test('are one each: what is done, the size, the speed, what is left, the seeders or the health, the client’s state', () => {
     const f = telemetryFacts(job({ seeders: 14, nativeState: 'Downloading' }))
-    expect(f.map((x) => x.name)).toEqual(['done', 'size', 'speed', 'left', 'seeders', 'client state'])
+    expect(f.map((x) => x.name)).toEqual(['done', 'size', 'speed', 'left', 'seeders', 'client status'])
     expect(f.find((x) => x.id === 'seeders')?.value).toBe('14')
     expect(telemetryFacts(job({ health: 980 })).map((x) => x.name)).toContain('health')
   })

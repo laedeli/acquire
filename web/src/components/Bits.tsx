@@ -1,7 +1,7 @@
-// Small shared pieces: the progress bar's name and state, status tones, a missing
+// Small shared pieces: the progress bar's name and state, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { Badge, DataTable, DateCell, Facts, ProgressBar, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { DataTable, DateCell, Facts, ProgressBar, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus } from '../lib/api'
 import { bytes, speed } from '../lib/format'
@@ -41,35 +41,6 @@ export function DateOrEmpty({ value, read, relative = false, time = false }: { v
 
 /** The console's one form for a date with its time of day: "15 dec 2026, 14:05". */
 export const DATE_WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }
-
-type Tone = 'green' | 'amber' | 'blue' | 'neutral'
-
-export function statusTone(s: string): Tone {
-  switch (s) {
-    case 'fulfilled':
-    case 'completed':
-      return 'green'
-    case 'failed':
-    case 'awaiting':
-      return 'amber'
-    case 'downloading':
-    case 'packaging':
-    case 'queued':
-    case 'pending':
-    case 'following':
-      return 'blue'
-    default:
-      return 'neutral'
-  }
-}
-
-export function StatusBadge({ status }: { status: string }) {
-  return (
-    <Badge tone={statusTone(status)} dot>
-      {status}
-    </Badge>
-  )
-}
 
 /**
  * In a picture's place when TMDB has none: the box keeps the picture's size

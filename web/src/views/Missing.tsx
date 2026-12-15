@@ -51,7 +51,6 @@ import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
 import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { ago } from '../lib/format'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { words } from '../lib/words'
 
@@ -114,7 +113,7 @@ const grabbable = (r: MissingRow) => (r.state === 'wanted' || r.state === 'faile
 // this view (grabQueued) reads as on its way, like one the worker has taken.
 const STATES = defineStates({
   missing: { state: 'neutral', text: 'missing' },
-  way: { state: 'information', text: 'on its way' },
+  way: { state: 'information', text: 'on the way' },
   attention: { state: 'error', text: 'needs attention' },
   held: { state: 'success', text: 'held' },
 })
@@ -502,7 +501,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   const failedCount = rows.filter((r) => r.state === 'failed').length
   const tabs: FilterTab[] = [
     { id: 'missing', label: 'missing', count: known ? rows.length : undefined },
-    { id: 'way', label: 'on their way', count: known ? wayCount : undefined, state: wayCount ? 'information' : undefined },
+    { id: 'way', label: 'on the way', count: known ? wayCount : undefined, state: wayCount ? 'information' : undefined },
     {
       id: 'attention',
       label: 'needs attention',
@@ -528,7 +527,10 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
           </Button>
         }
       >
-        {`couldn't refresh the list; it shows what was loaded ${ago(loadedAt)}.`}
+        <>
+          {"couldn't refresh the list; it shows what was loaded "}
+          <DateOrEmpty value={loadedAt} read={W.noDate} time />.
+        </>
       </Banner>,
     )
   }
@@ -706,7 +708,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     ) : (
       <EmptyState
         illustration="done"
-        title={tab === 'attention' ? 'nothing needs attention' : 'nothing on its way'}
+        title={tab === 'attention' ? 'nothing needs attention' : 'nothing on the way'}
         description={tab === 'attention' ? 'no grab has failed.' : 'no grab is under way right now.'}
         headingLevel={3}
       />

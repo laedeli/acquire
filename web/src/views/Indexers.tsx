@@ -41,7 +41,6 @@ import {
 } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty } from '../components/Bits'
-import { ago } from '../lib/format'
 import { enabledFacts, keyStoredAt, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
 import { sourceHealthWords, words } from '../lib/words'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
@@ -778,7 +777,17 @@ function SettingField({
         <Field
           label={label}
           error={error}
-          hint={f.set ? `stored${f.updatedAt ? ' ' + ago(f.updatedAt) : ''} — type to replace it` : 'stored encrypted; never shown again'}
+          hint={
+            f.set ? (
+              <>
+                {f.updatedAt ? 'stored ' : ''}
+                {f.updatedAt && <DateOrEmpty value={f.updatedAt} read={W.noDate} time />}
+                {f.updatedAt ? ' — ' : ''}type to replace it
+              </>
+            ) : (
+              'stored encrypted; never shown again'
+            )
+          }
         >
           <Input
             type="password"

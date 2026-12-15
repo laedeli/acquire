@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { describe, expect, test } from 'vitest'
 import * as all from './words'
 
@@ -42,6 +43,47 @@ describe('the words of the console', () => {
 
   test('a text marked to run long is not what a hint or a label is', () => {
     for (const t of EVERYTHING.filter((x) => isMarked(x.path))) expect(isHint(t.path) || isLabel(t.path), t.path.join('.')).toBe(false)
+  })
+})
+
+describe('the console’s own source files', () => {
+  /** A file that may keep a middle dot, by its path under src, and why. Empty: nothing joins facts with one. */
+  const MAY_KEEP_A_MIDDLE_DOT: Record<string, string> = {}
+
+  /** The views, the components, the helpers and the console itself, as text; the tests are not read. */
+  const sources = import.meta.glob(['/src/views/*.{ts,tsx}', '/src/components/*.{ts,tsx}', '/src/lib/*.{ts,tsx}', '/src/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>
+  const files = Object.keys(sources).map((f) => f.replace('/src/', ''))
+  /** The file's code and texts: its block comments and its line comments are not what a person reads. */
+  const textsOf = (file: string) =>
+    sources[`/src/${file}`]
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+      .replace(/(^|\s)\/\/.*$/gm, '$1')
+  const lines = (file: string, pattern: RegExp) =>
+    textsOf(file)
+      .split('\n')
+      .flatMap((l, i) => (pattern.test(l) ? [`${file}:${i + 1}`] : []))
+
+  test('are read: the views, the components and the helpers are there', () => {
+    expect(files.length).toBeGreaterThan(30)
+    expect(files).toEqual(expect.arrayContaining(['views/Title.tsx', 'views/Discover.tsx', 'lib/format.ts', 'components/Bits.tsx']))
+  })
+
+  test('have no middle dot in a string, a template or a text of the markup', () => {
+    const found = files.filter((f) => !(f in MAY_KEEP_A_MIDDLE_DOT)).flatMap((f) => lines(f, /·/))
+    expect(found).toEqual([])
+  })
+
+  test('list a file that may keep a middle dot only while it does', () => {
+    for (const f of Object.keys(MAY_KEEP_A_MIDDLE_DOT)) expect(lines(f, /·/).length, f).toBeGreaterThan(0)
+  })
+
+  test('show no date as "3h ago" or "in 3h": a date is drawn through DateOrEmpty', () => {
+    const found = files.flatMap((f) => lines(f, /\b(ago|until)\(|\d+[mhd] ago|\bin \d+[mhd]\b/))
+    expect(found).toEqual([])
   })
 })
 

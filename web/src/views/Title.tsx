@@ -10,14 +10,15 @@
 // search; each page goes back to where it was opened from — the page before
 // it, or the list.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type BadgeTone } from '@nalet/design-system'
+import { Badge, Button, EmptyState, Facts, Heading, KeepCase, Spinner, StatusCell, Text, formatCount, type BadgeTone } from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
-import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
-import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
-import { ago, requestedLine } from '../lib/format'
+import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
+import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
+import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { words } from '../lib/words'
-import { DateOrEmpty, NoPicture, Progress, StatusBadge, TmdbNotice } from '../components/Bits'
+import { DateOrEmpty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
+import { REQUEST_STATES } from './Requests'
 import { Tracked } from './Tracked'
 
 const W = words.titlePage
@@ -286,7 +287,7 @@ export function Title({
               )
             ) : (
               <div className="acq-title__facts">
-                <span>{facts(p).join(' · ')}</span>
+                <Facts items={pageFacts(p)} columns={2} aria-label={W.page.label} />
                 {p.certification && (
                   <Badge>
                     <KeepCase>{p.certification}</KeepCase>
@@ -429,6 +430,25 @@ export function Title({
   )
 }
 
+/** A request's status as the requests list shows it: the same states, a status the list does not know reads "unknown". */
+function RequestStatus({ status }: { status: string }) {
+  return <StatusCell {...REQUEST_STATES[requestStatusOf(status)]} />
+}
+
+/**
+ * What the page says of a request, a name and a value each: when it was asked for; by whom (an admin sees the name
+ * the server gives, the person who asked sees "you"); and, for an admin, where it came from.
+ */
+export function askedFacts(r: PageRequest, admin: boolean): { id: string; name: string; value: ReactNode }[] {
+  const A = W.asked
+  const by = admin && r.requestedByName ? r.requestedByName : r.mine ? A.you : ''
+  return [
+    { id: 'requested', name: A.requested, value: <DateOrEmpty value={r.requestedAt} read={W.noDate} time /> },
+    ...(by ? [{ id: 'requestedBy', name: A.requestedBy, value: by }] : []),
+    ...(admin && r.requestedByName && r.requestedVia ? [{ id: 'via', name: A.via, value: r.requestedVia }] : []),
+  ]
+}
+
 /**
  * The card's request button, and its feedback: a request that exists shows
  * its state instead, and when it was asked for — for an admin by whom, where
@@ -441,12 +461,8 @@ function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: b
     const r = p.request
     return (
       <span className="acq-title__requested">
-        <StatusBadge status={r.status} />
-        <Text variant="muted">
-          {admin && r.requestedByName
-            ? requestedLine(r.requestedAt, r.requestedByName, r.requestedVia)
-            : `${r.mine ? 'you asked for it' : 'asked for'} ${ago(r.requestedAt)}`}
-        </Text>
+        <RequestStatus status={r.status} />
+        <Facts items={askedFacts(r, admin)} aria-label={W.asked.label} />
       </span>
     )
   }
@@ -518,7 +534,7 @@ function Related({
                   <NoPicture of={r.mediaType === 'movie' ? 'movie' : 'series'} className="acq-title__related-blank" />
                 )}
                 <span className="acq-title__related-name">{r.title}</span>
-                <span className="acq-title__related-sub">{[r.year || '', r.mediaType].filter(Boolean).join(' · ')}</span>
+                <Facts items={discoverFacts(r)} aria-label={`${words.discover.facts.label} ${r.title}`} />
               </a>
             </li>
           )
@@ -528,23 +544,30 @@ function Related({
   )
 }
 
-/** The line of facts under the title: a series' years, its length, seasons, genres, TMDB's rating, status. */
-function facts(p: TitlePage): string[] {
-  const out: string[] = []
+/**
+ * The facts under the title, a name and a value each: a movie's runtime; a series' first and last year it aired,
+ * seasons, episodes and the length of an episode; the genres, the rating and the status. A fact the page's data does
+ * not give is left out.
+ */
+export function pageFacts(p: TitlePage): { id: string; name: string; value: string }[] {
+  const F = W.page
+  const out: { id: string; name: string; value: string }[] = []
+  const add = (id: keyof typeof F, value: string) => out.push({ id, name: F[id], value })
   const status = (p.status || '').toLowerCase()
   if (p.mediaType === 'movie') {
-    if (p.runtime) out.push(duration(p.runtime))
+    if (p.runtime) add('runtime', duration(p.runtime))
   } else {
     const ended = status === 'ended' || status === 'canceled'
     const last = Number((p.lastAirDate || '').slice(0, 4))
-    if (p.year) out.push(ended && last && last !== p.year ? `${p.year}–${last}` : ended ? String(p.year) : `since ${p.year}`)
-    if (p.seasonCount) out.push(counted(p.seasonCount, 'season', 'seasons'))
-    if (p.episodeCount) out.push(counted(p.episodeCount, 'episode', 'episodes'))
-    if (p.runtime) out.push(`${duration(p.runtime)} an episode`)
+    if (p.year) add('firstAired', String(p.year))
+    if (ended && last && last !== p.year) add('lastAired', String(last))
+    if (p.seasonCount) add('seasons', formatCount(p.seasonCount))
+    if (p.episodeCount) add('episodes', formatCount(p.episodeCount))
+    if (p.runtime) add('episodeLength', duration(p.runtime))
   }
-  if (p.genres.length) out.push(p.genres.join(', ').toLowerCase())
-  if (p.voteCount > 0) out.push(`tmdb ${p.voteAverage.toFixed(1)}`)
-  if (status && status !== 'released') out.push(status)
+  if (p.genres.length) add('genres', p.genres.join(', ').toLowerCase())
+  if (p.voteCount > 0) add('rating', p.voteAverage.toFixed(1))
+  if (status && status !== 'released') add('status', status)
   return out
 }
 
@@ -552,10 +575,6 @@ function duration(minutes: number): string {
   const h = Math.floor(minutes / 60)
   const m = minutes % 60
   return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`
-}
-
-function counted(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
 }
 
 /** What acquire holds of a title, in a word and its tone: the badge of the "in acquire" section. */
@@ -567,7 +586,7 @@ function holding(p: TitlePage): { tone: BadgeTone; text: string } {
     const m = a.movie
     if (!m) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'not read yet' }
     if (m.state === 'held') return { tone: 'green', text: m.playable ? 'in the library' : 'being packaged' }
-    if (m.state === 'grabbed' || m.state === 'downloaded' || m.state === 'waiting') return { tone: 'blue', text: 'on its way' }
+    if (m.state === 'grabbed' || m.state === 'downloaded' || m.state === 'waiting') return { tone: 'blue', text: 'on the way' }
     if (m.state === 'failed') return { tone: 'amber', text: 'the last grab failed' }
     if (a.missing > 0) return { tone: 'amber', text: 'missing' }
     if (a.unaired > 0) return { tone: 'neutral', text: 'not out yet' }
@@ -577,17 +596,21 @@ function holding(p: TitlePage): { tone: BadgeTone; text: string } {
   if (a.episodes === 0) return { tone: 'neutral', text: a.heldForApproval ? 'awaiting approval' : 'no episodes yet' }
   if (a.held === a.episodes) return { tone: 'green', text: 'in the library' }
   if (a.missing > 0) return { tone: 'amber', text: `${a.missing} missing` }
-  if (a.onTheWay > 0) return { tone: 'blue', text: 'on its way' }
+  if (a.onTheWay > 0) return { tone: 'blue', text: 'on the way' }
   return { tone: 'neutral', text: a.held > 0 ? 'partly in the library' : 'none in the library' }
 }
 
-/** Of a season, or a series: held of all, and the rest in words. */
-function partWords(x: TitlePart): string {
-  const parts = [`${x.held} of ${counted(x.episodes, 'episode', 'episodes')} in the library`]
-  if (x.onTheWay) parts.push(`${x.onTheWay} on the way`)
-  if (x.missing) parts.push(`${x.missing} missing` + (x.failed ? ` (the last grab of ${x.failed} failed)` : ''))
-  if (x.unaired) parts.push(`${x.unaired} not aired yet`)
-  return parts.join(' · ')
+/** Of a season, or a series: how many episodes it has, and how many of them are held, on the way, missing, upcoming and failed. */
+export function partFacts(x: TitlePart): { id: string; name: string; value: string }[] {
+  const F = W.facts
+  return [
+    { id: 'episodes', name: F.episodes, value: formatCount(x.episodes) },
+    { id: 'held', name: F.held, value: formatCount(x.held) },
+    { id: 'onTheWay', name: F.onTheWay, value: formatCount(x.onTheWay) },
+    { id: 'missing', name: F.missing, value: formatCount(x.missing) },
+    { id: 'upcoming', name: F.upcoming, value: formatCount(x.unaired) },
+    { id: 'failed', name: F.failed, value: formatCount(x.failed) },
+  ]
 }
 
 /** The "in acquire" section: the request there is, and what the library holds of the title. */
@@ -607,7 +630,6 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
             : '; a request makes acquire follow it'),
     )
   } else {
-    if (p.mediaType === 'series' && a.episodes > 0) lines.push(partWords(a))
     if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0)
       lines.push(
         a.movie?.releasePending
@@ -630,11 +652,12 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
         {p.request && (
           <>
             <span className="acq__sub">request</span>
-            <StatusBadge status={p.request.status} />
+            <RequestStatus status={p.request.status} />
           </>
         )}
       </div>
       {p.mediaType === 'series' && a.tracked && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
+      {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Facts items={partFacts(a)} columns={3} aria-label={W.sections.episodes} />}
       {lines.map((l) => (
         <div className="acq__sub" key={l}>
           {l}
@@ -655,12 +678,24 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** A season's own facts under its heading: its name where it has one of its own, the year it aired, and its episodes. */
+export function seasonFacts(s: PageSeason, named: string, withEpisodes: boolean): { id: string; name: string; value: string }[] {
+  const C = W.seasons.columns
+  return [
+    ...(named ? [{ id: 'name', name: C.name, value: named }] : []),
+    ...(s.airDate ? [{ id: 'aired', name: C.aired, value: s.airDate.slice(0, 4) }] : []),
+    ...(withEpisodes ? [{ id: 'episodes', name: C.episodes, value: formatCount(s.episodeCount) }] : []),
+  ]
+}
+
 /** One season: TMDB's poster, name and episodes, and what acquire holds of it. */
 function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
   // TMDB names most seasons "Season 3"; a name of its own is shown beside the number.
   const named = s.name && !/^season \d+$/i.test(s.name) && !s.special ? s.name : ''
   const x = s.acquire
   let state: ReactNode = null
+  // the episodes' count stands once: in the counts below the bar where they are drawn, else with the season's own facts
+  let countsShown = false
   if (s.special) state = <div className="acq__sub">acquire does not track specials</div>
   else if (tracked && !x) state = <div className="acq__sub">acquire has no episodes of it yet</div>
   else if (x && x.episodes > 0 && x.held === x.episodes)
@@ -669,13 +704,16 @@ function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
         in the library
       </Badge>
     )
-  else if (x)
+  else if (x) {
+    countsShown = true
     state = (
       <>
         <Progress name={`${W.seasons.columns.season} ${s.number}`} value={x.episodes ? (x.held / x.episodes) * 100 : 0} />
-        <div className="acq__sub">{partWords(x)}</div>
+        <Facts items={partFacts(x)} columns={3} aria-label={W.seasons.episodesOf.replace('{season}', String(s.number))} />
       </>
     )
+  }
+  const own = seasonFacts(s, named, !countsShown)
   return (
     <li className="acq-title__season">
       {s.posterUrl ? (
@@ -686,12 +724,8 @@ function Season({ s, tracked }: { s: PageSeason; tracked: boolean }) {
       <div className="acq-title__season-body">
         <div className="acq__mono acq-title__season-name">
           {s.special ? 'specials' : `season ${s.number}`}
-          {named && <span className="acq__quiet"> · {named}</span>}
         </div>
-        <div className="acq__sub">
-          {counted(s.episodeCount, 'episode', 'episodes')}
-          {s.airDate ? ` · ${s.airDate.slice(0, 4)}` : ''}
-        </div>
+        {own.length > 0 && <Facts items={own} aria-label={`${W.seasons.tableLabel} ${s.number}`} />}
         {state}
       </div>
     </li>

@@ -132,7 +132,7 @@ describe('a movie’s page', () => {
     movie.targets = [{ id: 'movie:7', season: null, episode: null, title: '', airDate: '2020-01-01', status: 'missing', monitored: true, progress: null, lastSearchAt: null, result: '', releases: null, bestRelease: '', detail: '', heldPlayable: false } as never]
     await show(movie, true)
     const names = [...host!.querySelectorAll('dt')].map((d) => d.textContent?.trim())
-    for (const n of ['status', 'kind', 'year', 'monitored', 'requested by', 'holdings checked']) expect(names).toContain(n)
+    for (const n of ['status', 'kind', 'year', 'monitored', 'requested by', 'holdings asked']) expect(names).toContain(n)
     for (const n of ['runs', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date']) expect(names).not.toContain(n)
     const table = host!.querySelector('table[aria-label="target"]')!
     const headers = [...table.querySelectorAll('thead th')].map((h) => h.textContent?.trim())

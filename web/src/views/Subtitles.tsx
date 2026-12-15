@@ -46,7 +46,7 @@ import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
-import { ago, fitWords, until } from '../lib/format'
+import { fitWords } from '../lib/format'
 import { words } from '../lib/words'
 
 const W = words.subtitles
@@ -66,7 +66,7 @@ export const POPIN = { low: 794, medium: 498 } as const
 // The status vocabulary, written once.
 const STATES = defineStates({
   has: { state: 'success', text: 'has subtitles' },
-  way: { state: 'information', text: 'on its way' },
+  way: { state: 'information', text: 'on the way' },
   waiting: { state: 'neutral', text: 'waiting' },
   notfound: { state: 'neutral', text: 'not found' },
   attention: { state: 'error', text: 'needs attention' },
@@ -78,7 +78,7 @@ const TAB_LABEL: Record<SubtitleStatus, string> = {
   attention: 'needs attention',
   notfound: 'not found',
   waiting: 'waiting',
-  way: 'on its way',
+  way: 'on the way',
   has: 'with subtitles',
 }
 
@@ -117,7 +117,10 @@ export function versionOf(r: SubtitleItem): string {
 const SOURCE = 'the subtitle source'
 
 /** One fact of a row's details: its name and its value. */
-export type FactItem = { name: string; value: string }
+export type FactItem = { name: string; value: string; date?: string }
+
+/** A fact's value as the view draws it: a date in the console's one date form, any other value as it is. */
+const drawn = <T extends { value: string; date?: string }>(f: T) => ({ ...f, value: f.date ? <DateOrEmpty value={f.date} read={W.noAired} time /> : f.value })
 
 /**
  * What a row's details say of the version behind it, each fact apart: the source (its name as the data gives it), the
@@ -145,7 +148,7 @@ export function subtitleFacts(r: SubtitleItem, source: string): FactItem[] {
   }
   if (r.why) items.push({ name: F.reported, value: r.why })
   if (r.original) items.push({ name: F.original, value: r.original })
-  if (r.attachedAt) items.push({ name: F.added, value: ago(r.attachedAt) })
+  if (r.attachedAt) items.push({ name: F.added, value: r.attachedAt, date: r.attachedAt })
   return items
 }
 
@@ -169,7 +172,7 @@ export function groupName(rows: SubtitleItem[], key: string): string {
 }
 
 /** The facts over the list; a name and a value each, in the order they are read. */
-export type HeaderFact = { id: string; name: string; value: string }
+export type HeaderFact = { id: string; name: string; value: string; date?: string }
 
 /**
  * What the header says: how many titles have each language (a language is the name, its share the value), the downloads
@@ -187,8 +190,9 @@ export function headerFacts(o: SubtitleOverview | null, shown: number, total: nu
     if (b.accountLeft != null) out.push({ id: 'left', name: H.left, value: formatCount(Math.max(0, b.accountLeft)) })
     out.push({ id: 'automatic', name: H.automatic, value: `${formatCount(b.used)} of ${formatCount(b.daily)}` })
     if (b.account?.known && b.accountLeft != null) {
-      const renewed = b.account.resetAt ? until(b.account.resetAt) : ''
-      if (renewed && renewed !== 'now') out.push({ id: 'renews', name: H.renews, value: renewed })
+      if (b.account.resetAt && new Date(b.account.resetAt).getTime() > Date.now()) {
+        out.push({ id: 'renews', name: H.renews, value: b.account.resetAt, date: b.account.resetAt })
+      }
     }
   }
   if (o?.from?.setting) out.push({ id: 'from', name: H.languagesSet, value: `${o.from.scope === 'deployment' ? H.forAcquire : H.forPlatform} (${o.from.setting})` })
@@ -356,7 +360,7 @@ export function Subtitles({
       },
       {
         id: 'state',
-        header: 'state',
+        header: 'status',
         cell: (r) => <StatusCell {...statusOf(r)} />,
         sortValue: (r) => TAB_ORDER.indexOf(r.status),
         importance: 'medium',
@@ -403,7 +407,7 @@ export function Subtitles({
   )
 
   // what a row has to say beyond its columns: the note, and for a row that needs attention its facts
-  const detailsOf = (r: SubtitleItem) => <Facts columns={2} items={detailItems(r, source, r.status === 'attention')} />
+  const detailsOf = (r: SubtitleItem) => <Facts columns={2} items={detailItems(r, source, r.status === 'attention').map(drawn)} />
   const groupHeader = (g: DataTableGroup<SubtitleItem>) => groupName(g.rows, g.key)
   const groupAction = (g: DataTableGroup<SubtitleItem>) => {
     if (!admin || tab === 'has' || tab === 'way') return null
@@ -507,8 +511,8 @@ export function Subtitles({
           : 'Subtitles are downloaded on their own. Titles that no source has are under “not found”; found ones that wait for a later day are under “waiting”.',
     },
     notfound: { title: 'every search found one', description: 'Every title searched so far has a match in each language.' },
-    waiting: { title: 'nothing waiting', description: 'Everything found so far is downloaded or on its way.' },
-    way: { title: 'nothing on its way', description: 'Nothing is downloading right now.' },
+    waiting: { title: 'nothing waiting', description: 'Everything found so far is downloaded or on the way.' },
+    way: { title: 'nothing on the way', description: 'Nothing is downloading right now.' },
     has: { title: 'no subtitles yet', description: 'Titles show up here, one row per language, once they have a subtitle.' },
   }
 
@@ -606,7 +610,7 @@ export function Subtitles({
       <Worklist
         title="subtitles"
         headingLevel={2}
-        headerInfo={header.length > 0 ? <Facts aria-label={W.header.label} columns={3} items={header.map((f) => ({ id: f.id, name: f.name, value: f.value }))} /> : undefined}
+        headerInfo={header.length > 0 ? <Facts aria-label={W.header.label} columns={3} items={header.map(drawn)} /> : undefined}
         tabs={setupOnly ? undefined : tabs}
         activeTab={tab}
         onTabChange={(id) => {
@@ -719,7 +723,7 @@ export function Subtitles({
           }
         >
           <StatusCell {...statusOf(detailing)} />
-          <Facts columns={2} items={detailItems(detailing, source, true)} />
+          <Facts columns={2} items={detailItems(detailing, source, true).map(drawn)} />
         </Modal>
       )}
     </div>

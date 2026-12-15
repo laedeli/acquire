@@ -5,10 +5,10 @@
 // the last one's results are kept while the console is open, so going back
 // from a title's page finds the list as it was.
 import { useEffect, useReducer, useRef, useState, type MouseEvent } from 'react'
-import { Button, Input, Text } from '@nalet/design-system'
+import { Button, Facts, Input } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, DiscoverHit } from '../lib/api'
-import { lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
+import { discoverFacts, lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
 import { NoPicture, TmdbNotice } from '../components/Bits'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
@@ -128,9 +128,7 @@ export function Discover({
                 <a className="acq__mono acq__card-title acq__card-open" href={href(h)} onClick={(e) => open(e, h)}>
                   {h.title}
                 </a>
-                <Text variant="muted" as="div">
-                  {h.year || ''} · {h.mediaType}
-                </Text>
+                <Facts items={discoverFacts(h)} aria-label={`${words.discover.facts.label} ${h.title}`} />
                 <div className="acq__card-action">
                   {h.inLibrary ? (
                     <Button size="sm" disabled block>

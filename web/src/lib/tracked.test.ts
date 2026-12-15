@@ -74,7 +74,7 @@ describe('a title’s id in a path', () => {
 describe('the head’s facts', () => {
   test('are these, in this order, for an admin', () => {
     expect(factRows(page(row()), true).map((f) => f.name)).toEqual([
-      'status', 'kind', 'year', 'runs', 'monitored', 'requested by', 'holdings checked', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date',
+      'status', 'kind', 'year', 'runs', 'monitored', 'requested by', 'holdings asked', 'episodes', 'held', 'missing', 'on the way', 'upcoming', 'failed', 'next air date',
     ])
   })
   test('leave out who requested it for anyone else', () => {
@@ -115,8 +115,8 @@ describe('the head’s facts', () => {
   })
   test('a movie’s are the ones that apply to it: no runs, no episodes, no counts, no next air date', () => {
     const movie = row({ kind: 'movie', runs: '', episodes: 0, held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0, nextAirAt: null })
-    expect(factRows(page(movie), true).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'requested by', 'holdings checked'])
-    expect(factRows(page(movie), false).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'holdings checked'])
+    expect(factRows(page(movie), true).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'requested by', 'holdings asked'])
+    expect(factRows(page(movie), false).map((f) => f.name)).toEqual(['status', 'kind', 'year', 'monitored', 'holdings asked'])
     expect(factRows(page(movie), true).find((f) => f.id === 'kind')?.value).toEqual({ type: 'text', text: 'movie' })
   })
   test('a series’ keep all of them, whatever its counts are', () => {

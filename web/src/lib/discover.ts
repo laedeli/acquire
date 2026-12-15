@@ -4,6 +4,13 @@
 // title's page, so a card says so; and, in each title's page's entry of the
 // browser's history, where the page was opened from and where it was left.
 import type { DiscoverHit } from './api'
+import { words } from './words'
+
+/** What a result says of itself under its name, a name and a value each: its year, where it has one, and its kind. */
+export function discoverFacts(h: Pick<DiscoverHit, 'year' | 'mediaType'>): { id: string; name: string; value: string }[] {
+  const F = words.discover.facts
+  return [...(h.year ? [{ id: 'year', name: F.year, value: String(h.year) }] : []), { id: 'kind', name: F.kind, value: h.mediaType }]
+}
 
 /** A title's page: a movie, or a series (tv, as TMDB and the address say it). */
 export type TitleRef = { kind: 'movie' | 'tv'; id: number }

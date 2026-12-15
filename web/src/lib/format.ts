@@ -54,39 +54,6 @@ export function realmRoles(accessToken: string | undefined): string[] {
   }
 }
 
-export function ago(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const then = new Date(iso).getTime()
-  if (!Number.isFinite(then)) return ''
-  const s = Math.max(0, Math.round((Date.now() - then) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)}m ago`
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`
-  return `${Math.round(s / 86400)}d ago`
-}
-
-/**
- * When a request was made and, where the server names them, who asked for it
- * and where it came from: "requested by Ada Example 3h ago · via another
- * request app"; "requested 3h ago" without a name. The names are an admin's
- * to see: the views pass them for an admin alone.
- */
-export function requestedLine(at: string, name?: string, via?: string): string {
-  return (name ? `requested by ${name} ${ago(at)}` : `requested ${ago(at)}`) + (via ? ` · via ${via}` : '')
-}
-
-/** until says how far off a moment is: "in 25m", "in 3h", "now" once it passed. */
-export function until(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const then = new Date(iso).getTime()
-  if (!Number.isFinite(then)) return ''
-  const s = Math.round((then - Date.now()) / 1000)
-  if (s <= 0) return 'now'
-  if (s < 3600) return `in ${Math.max(1, Math.round(s / 60))}m`
-  if (s < 86400) return `in ${Math.round(s / 3600)}h`
-  return `in ${Math.round(s / 86400)}d`
-}
-
 /** How a subtitle fits a title's file, in words. */
 export function fitWords(match: string | undefined): string {
   switch (match) {
