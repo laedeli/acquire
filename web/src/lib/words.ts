@@ -47,7 +47,265 @@ export const grabViaWords = {
   other: 'other',
 } as const
 
+/** A request's one status, by the id the server gives (GET /api/wanted); a value this list does not know reads "unknown". */
+export const requestStatusWords = {
+  following: 'following',
+  waiting: 'waiting',
+  pending: 'pending',
+  downloading: 'downloading',
+  packaging: 'packaging',
+  fulfilled: 'fulfilled',
+  failed: 'failed',
+  awaiting: 'awaiting',
+  declined: 'declined',
+  unknown: 'unknown',
+} as const
+
+/** Who grabs what a request waits for. */
+export const grabbedWords = { own: 'on its own', admin: 'by an admin' } as const
+
+/** What a series grabbed on its own is grabbed from: the episodes that air from now on, or the ones that aired already too. */
+export const grabbedFromWords = { new: 'new episodes', all: 'every episode' } as const
+
+/** Why nothing of a request is grabbed on its own. */
+export const heldBackWords = {
+  off: 'switched off in settings',
+  cinema: 'dated in cinemas only',
+  unnumbered: 'releases not numbered',
+} as const
+
+/** A download's one state, by the id the server gives (GET /api/downloads); a value this list does not know reads "unknown". */
+export const downloadStateWords = {
+  queued: 'queued',
+  downloading: 'downloading',
+  completed: 'completed',
+  imported: 'imported',
+  failed: 'failed',
+  unknown: 'unknown',
+} as const
+
+/** The download gateway's one status, the first that holds. */
+export const gatewayStatusWords = {
+  notConfigured: 'not configured',
+  notChecked: 'not checked',
+  unreachable: 'unreachable',
+  noConfigApi: 'no configuration API',
+  outOfSync: 'out of sync',
+  refused: 'refused',
+  inSync: 'in sync',
+} as const
+
+/** A download client's one state in the list. */
+export const clientStateWords = {
+  disabled: 'disabled',
+  refused: 'refused',
+  noStatus: 'no status',
+  reachable: 'reachable',
+  unreachable: 'unreachable',
+} as const
+
+/** A search source's one health term. */
+export const sourceHealthWords = {
+  ok: 'ok',
+  disabled: 'disabled',
+  keyUnreadable: 'key unreadable',
+  backingOff: 'backing off',
+  limitReached: 'limit reached',
+  failing: 'failing',
+  cannotRun: 'cannot run',
+  loginFailed: 'login failed',
+} as const
+
+/** The subtitle source's one status. */
+export const subtitleSourceWords = {
+  off: 'switched off',
+  notSetUp: 'not set up',
+  notWorking: 'not working',
+  signedIn: 'signed in',
+  setUp: 'set up',
+} as const
+
 export const words = {
+  settings: {
+    save: 'save',
+    saved: 'saved',
+    on: 'on',
+    off: 'off',
+    yes: 'yes',
+    no: 'no',
+    searchAndGrab: {
+      title: 'search and grab',
+      /** The one sentence under the heading; the heading leads to the docs. */
+      intro: 'what is searched first, and what is grabbed on its own.',
+      docs: 'what-is-grabbed-on-its-own',
+      searchFirst: { label: 'search first', hint: 'the other protocol only when this finds nothing', usenet: 'usenet', torrent: 'torrent' },
+      floor: { label: 'free space floor (GB)', hint: 'grabs are refused below this' },
+      concurrent: { label: 'downloads at once', hint: 'in flight across all clients' },
+      grabNew: { label: 'new and requested', hint: 'aired within the days below, or requested' },
+      newWithin: { label: 'new within (days)', hint: 'how recently an episode aired to count as new' },
+      delayDate: { label: 'delay after air date (hours)', hint: '0: from the air date on' },
+      airTimes: { label: 'exact air times', hint: "off: the air date alone", tvmaze: 'TVmaze', off: 'off' },
+      delayStamp: { label: 'delay after it airs (minutes)', hint: '0: from then on' },
+      everything: { label: 'everything missing', hint: 'the backlog too; off: only searched' },
+      /** Confirmed before a switch goes on while air times are not read: the server's question is shown as it is. */
+    },
+    airTimes: {
+      label: "TVmaze's air times",
+      read: 'read',
+      unknown: 'not known to TVmaze',
+      notRead: 'not read yet',
+      readAgain: 'read again',
+      held: 'episodes held',
+      heldMoved: 'held after a move',
+      failingEnded: 'ended, no answer',
+      lastError: 'last error',
+    },
+    requests: {
+      title: 'requests',
+      intro: 'who may request, and what is approved on its own.',
+      docs: 'approval',
+      approval: { label: 'approval', hint: "an admin's own request is always at once", at: 'at once', admin: 'by an admin' },
+      /** Said once for the rules, not under each field. */
+      overLimit: 'a request over a limit waits for an admin and says why.',
+      rule: {
+        name: { label: 'name', hint: 'shown on each request it approves' },
+        active: { label: 'active' },
+        appliesTo: { label: 'applies to', hint: 'every user: anyone with the role of a user', people: 'named people', everybody: 'every user' },
+        kinds: { label: 'kinds', movies: 'movies', series: 'series' },
+        people: { label: 'people', hint: 'those who asked for a request before', none: 'nobody asked for a request yet' },
+        perPerson: { label: 'requests per person, 7 days', hint: 'counted over every rule' },
+        maxSeasons: { label: 'most seasons', hint: '0: no limit' },
+        maxSize: { label: 'largest release, GB', hint: '0: no limit' },
+        maxQuality: { label: 'highest quality', hint: 'any: no limit', any: 'any' },
+        add: 'add a rule',
+        remove: 'remove this rule',
+      },
+    },
+    subtitles: {
+      title: 'subtitles',
+      intro: 'new arrivals first, then the rest, up to the daily limit.',
+      docs: 'the-daily-limit-and-what-waits',
+      facts: {
+        languages: 'languages',
+        languagesSet: 'languages set',
+        forAcquire: 'for acquire',
+        forPlatform: 'for the platform',
+        source: 'source',
+        noName: 'the subtitle source',
+        status: 'status',
+        missing: 'missing setting',
+        problem: 'problem',
+        allowed: 'account downloads a day',
+        left: 'account left today',
+        daily: 'automatic downloads a day',
+        used: 'automatic used today',
+      },
+      downloading: { label: 'downloading', hint: 'off: only what you find or pick is downloaded' },
+      machine: { label: 'machine translations', hint: 'translated by a machine or AI, as a source marks them', allowed: 'allowed', picked: 'picked only' },
+    },
+    profile: {
+      docs: 'the-console',
+      profiles: 'profiles',
+      default: 'default',
+      none: 'no quality profile configured',
+      preferProtocol: { label: 'prefer protocol', hint: 'which kind of source wins when both are available', usenet: 'usenet (NZB first)', torrent: 'torrent first', any: 'no preference' },
+      resolutions: { label: 'resolutions', hint: 'the first listed wins; unticked: never preferred' },
+      codecs: { label: 'preferred codecs', hint: 'comma separated, e.g. x265, hevc' },
+      reject: { label: 'reject terms', hint: 'a release with one of these in its name is never grabbed' },
+      minSize: { label: 'min size (MB)', hint: 'anything smaller is treated as junk' },
+      maxSize: { label: 'max size (MB)', hint: 'keeps 70 GB remuxes out' },
+      minSeeders: { label: 'min seeders', hint: 'torrents only' },
+      hdr: 'prefer HDR and Dolby Vision',
+    },
+  },
+  clients: {
+    title: 'clients',
+    /** The one sentence under the heading. */
+    intro: 'a grab goes to the enabled client that handles its protocol, lowest priority first.',
+    empty: 'no download client yet',
+    onlyAdmin: 'download clients are managed by an admin',
+    gateway: { status: 'gateway', revision: 'revision', gatewayRevision: 'gateway revision', refused: 'refused', key: 'ACQUIRE_CONFIG_KEY', set: 'set', notSet: 'not set' },
+    test: { result: 'result', version: 'version', error: 'error', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
+    columns: { client: 'client', type: 'type', address: 'address', handles: 'handles', saveFolder: 'save folder', acquireFolder: 'acquire folder', priority: 'priority', credentials: 'credentials', stored: 'stored', state: 'state' },
+    /** Read for what the empty mark stands for. */
+    noFolder: 'client default',
+    noDate: 'no date',
+    same: 'same',
+    noSecret: 'no credentials',
+    credentials: { stored: 'stored', missing: 'missing', none: 'none' },
+    managed: 'managed',
+    setByAddon: 'set by the addon',
+    hints: {
+      id: 'fixed once saved; the first of a type is named after it',
+      idSaved: 'fixed',
+      address: 'where the gateway reaches it, e.g. http://worker:6789',
+      secretStored: 'stored; type to replace it',
+      secretNew: 'stored encrypted; never shown again',
+      saveFolder: 'e.g. /downloads; empty: the default of the client',
+      acquireFolder: 'the same folder in acquire; empty: the same path',
+      priority: 'lower is tried first',
+    },
+    labels: { saveFolder: "save folder, client's view", acquireFolder: "same folder, acquire's view" },
+  },
+  sources: {
+    nzb: 'NZB',
+    onlyAdmin: 'search sources are managed by an admin',
+    /** The one sentence under the heading. */
+    intro: 'within a protocol, a source with a lower priority is asked first.',
+    asked: { name: 'asked first', usenet: 'usenet', torrent: 'torrent' },
+    enabled: { usenet: 'usenet enabled', torrent: 'torrent enabled' },
+    test: { result: 'result', answers: 'answers', failed: 'failed', releases: 'releases', titles: 'titles', note: 'note', error: 'error' },
+    health: { until: 'until', failures: 'failures' },
+    definition: { name: 'name', id: 'id', type: 'type', login: 'login', description: 'description' },
+    caps: { server: 'server', read: 'caps read', tvSearch: 'tv search', movieSearch: 'movie search' },
+    /** The one sentence over the definition's form. */
+    addIntro: 'paste a site definition, or pick its .yml file; its settings come next.',
+    categories: { movies: 'movies', tv: 'tv', all: 'all' },
+    usage: { queries: 'queries', downloads: 'downloads' },
+    key: 'ACQUIRE_CONFIG_KEY',
+    set: 'set',
+    notSet: 'not set',
+    /** Read for what the empty mark stands for. */
+    noSecrets: 'none needed',
+    noDate: 'no date',
+    columns: { stored: 'stored' },
+    hints: { priority: 'lower is asked first', limit: 'empty: no limit', newDefinition: 'its secret settings are typed again' },
+  },
+  requests: {
+    title: 'requests',
+    tableLabel: 'requests',
+    columns: { title: 'title', requested: 'requested', requestedBy: 'requested by', status: 'status', grabbed: 'grabbed', from: 'from', progress: 'progress', actions: 'actions' },
+    /** Read for what the empty mark stands for. */
+    noDate: 'no date',
+    noName: 'no name',
+    noGrab: 'nothing to grab',
+    noFrom: 'not a series',
+    noProgress: 'no download',
+    empty: 'nothing requested yet',
+    actions: { approve: 'approve', decline: 'decline', findGrab: 'find & grab', releases: 'releases', magnet: 'magnet', remove: 'remove' },
+    magnetPrompt: 'magnet or .torrent URL',
+    /** The question of the dialog that asks before a request is removed. */
+    removeQuestion: 'Remove the request for {title}?',
+    /** The names of the facts in a row's details. */
+    facts: { reason: 'reason', via: 'via', heldBack: 'held back', episodes: 'episodes', held: 'held', onTheWay: 'on the way', missing: 'missing', upcoming: 'upcoming' },
+  },
+  downloads: {
+    title: 'downloads',
+    columns: { title: 'title', client: 'client', state: 'state', progress: 'progress', speed: 'speed', left: 'left', finished: 'finished', actions: 'actions' },
+    noDate: 'no date',
+    noSize: 'no size',
+    noSpeed: 'not moving',
+    noLeft: 'no estimate',
+    noFinish: 'not finished',
+    empty: 'no downloads yet',
+    actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'cancel' },
+    /** The question of the dialog that asks before a download is cancelled. */
+    cancelQuestion: 'Cancel {title}?',
+    /** The names of the facts in a row's details, and of a request's under way. */
+    facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },
+    /** The client's own numbers, over the list. */
+    clients: { client: 'client', status: 'status', down: 'down', freeDisk: 'free disk', reachable: 'reachable', unreachable: 'unreachable', paused: 'paused' },
+  },
   library: {
     /** The view's name, in the navigation and as its heading. */
     title: 'library',
@@ -238,6 +496,18 @@ export const words = {
       unreachable: "TMDB doesn't answer",
     },
   },
+  search: {
+    placeholder: 'title or release name',
+    search: 'search',
+    columns: { release: 'release', protocol: 'protocol', source: 'source', size: 'size', seeds: 'seeds', score: 'score' },
+    rejected: 'rejected',
+    /** Read for what the empty mark stands for. */
+    noSeeders: 'not a torrent',
+    empty: 'nothing found',
+    scope: { name: 'sources', all: 'all enabled', selected: '{n} selected' },
+    noAnswer: 'no answer from',
+    grab: { button: 'grab', request: 'request', created: 'created', forRequest: 'for request' },
+  },
   missing: {
     groupMovies: 'movies',
     columns: { grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked' },
@@ -251,6 +521,33 @@ export const words = {
      * opened, and is searched first when it does.
      */
     search: { found: 'found', none: 'nothing found', error: 'failed', seen: 'seen in list' },
+    title: 'missing',
+    subtitle: 'aired, monitored, and not in the library',
+    /** A toast: how many of the targets asked for were skipped because the library holds them or a grab is under way. */
+    skipped: 'skipped',
+    /** A toast: the catalog is asked what the library holds, and the list follows. */
+    asking: 'asking the catalog',
+    errors: { grab: "couldn't queue the grab", reconcile: "couldn't ask the catalog" },
+    /** The facts over the list. */
+    header: {
+      label: 'the list and what is grabbed',
+      held: 'held',
+      series: 'series',
+      movies: 'movies',
+      holdingsAsked: 'holdings asked',
+      listed: 'listed',
+    },
+    policy: {
+      names: { mode: 'grabbed on its own', newWithin: 'new within', after: 'after', delay: 'delay', delayByDate: 'delay by date' },
+      mode: { all: 'everything', new: 'new and requested', none: 'nothing' },
+      after: { airDate: 'air date', broadcastEnd: 'broadcast end' },
+      day: 'day',
+      days: 'days',
+      hour: 'hour',
+      hours: 'hours',
+      minute: 'minute',
+      minutes: 'minutes',
+    },
     /** Read for what the empty mark stands for. */
     noGrab: 'no grab',
     noSearch: 'not searched',
@@ -263,7 +560,21 @@ export const words = {
   },
   subtitles: {
     groupMovies: 'movies',
-    columns: { nextTry: 'next try' },
+    columns: { nextTry: 'next try', version: 'version' },
+    version: { ai: 'AI', traditional: 'Traditional' },
+    noVersion: 'plain',
+    header: {
+      label: 'titles and downloads',
+      left: 'downloads left today',
+      automatic: 'automatic today',
+      renews: 'renews',
+      languagesSet: 'languages set',
+      forAcquire: 'for acquire',
+      forPlatform: 'for the platform',
+      listed: 'listed',
+    },
+    toast: { queued: 'queued', skipped: 'have subtitles already', removed: 'removed' },
+    dialog: { preview: 'preview', details: 'details' },
     /** Read for what the empty mark stands for. */
     noNextTry: 'no try planned',
     noAired: 'no date',
