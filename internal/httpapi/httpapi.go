@@ -1158,7 +1158,13 @@ func (s *Server) getTitle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	by := s.requester(ctx)
 	mayRequest := by.Admin || hasRole(ctx, s.cfg.UserRole)
-	page, err := s.svc.TrackedTitleByID(ctx, chi.URLParam(r, "id"), by, mayRequest)
+	// a path carrying an escaped colon (series%3A1) reaches the router escaped
+	id, err := url.PathUnescape(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "no such title", http.StatusNotFound)
+		return
+	}
+	page, err := s.svc.TrackedTitleByID(ctx, id, by, mayRequest)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		http.Error(w, "no such title", http.StatusNotFound)

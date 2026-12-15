@@ -85,6 +85,10 @@ func TestTitleAnswersATrackedTitlesPage(t *testing.T) {
 	if w, body := call(t, s.Handler(), http.MethodGet, "/api/titles/series:990951", ""); w.Code != http.StatusOK || body["title"] == nil {
 		t.Errorf("GET /api/titles/series:990951 -> %d %s", w.Code, w.Body.String())
 	}
+	// and as the console writes it, the colon escaped
+	if w, body := call(t, s.Handler(), http.MethodGet, "/api/titles/series%3A990951", ""); w.Code != http.StatusOK || body["title"] == nil {
+		t.Errorf("GET /api/titles/series%%3A990951 -> %d %s", w.Code, w.Body.String())
+	}
 	if w, _ := call(t, s.Handler(), http.MethodGet, "/api/titles/nothing", ""); w.Code != http.StatusNotFound {
 		t.Errorf("GET /api/titles/nothing -> %d, want 404", w.Code)
 	}
