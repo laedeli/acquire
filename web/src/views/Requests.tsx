@@ -7,8 +7,23 @@
 // the series as a whole. A request for a movie waits for the movie to come out. A request from someone who is not an
 // admin may await an admin's approval: its title is followed meanwhile, nothing of it searched or grabbed, and an admin
 // approves or declines it here. The value logic is in lib/requests.ts.
-import { useState, type ReactNode } from 'react'
-import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  ActionMenu,
+  DataTable,
+  Facts,
+  Field,
+  FilterBar,
+  Input,
+  StatusCell,
+  Worklist,
+  defineStates,
+  formatCount,
+  type DataTableColumn,
+  type FilterTab,
+} from '@nalet/design-system'
+import { fill } from '../lib/fill'
+import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
@@ -17,10 +32,29 @@ import { magnetProblem } from '../lib/dialog'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
 import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { followsSeries, fromOf, grabbedOf, hasRequestDetails, progressOf, requestFacts, requestStatusOf } from '../lib/requests'
+import {
+  REQUEST_FACETS,
+  REQUEST_TABS,
+  attentionOf,
+  filterRequests,
+  followsSeries,
+  fromOf,
+  grabbedOf,
+  hasRequestDetails,
+  openingTab,
+  progressOf,
+  requestFacts,
+  requestStatusOf,
+  requestsViewFrom,
+  tabCounts,
+  type RequestTab,
+} from '../lib/requests'
 import { downloadStateWords, grabbedFromWords, grabbedWords, requestStatusWords, words } from '../lib/words'
 
 const W = words.requests
+
+/** How many rows the table draws first, and adds at each press of "show more". */
+const PAGE = 100
 
 /** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 882 px to show every column, 739 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (6rem on a narrow table) and breaks where its cell ends past that. The widest box the console gives the table is 886, so every column shows there. */
 export const REQUESTS_POPIN = { low: 881, medium: 738 } as const
@@ -218,6 +252,7 @@ export function Requests({
   load,
   downloads,
   admin,
+  roleKnown = true,
   autoGrab,
   refresh,
 }: {
@@ -227,9 +262,18 @@ export function Requests({
   load: Load
   downloads: Download[]
   admin: boolean
+  /** Whether the role is known yet: the console learns it after its first paint, and the opening tab waits for it. */
+  roleKnown?: boolean
   autoGrab: boolean
   refresh: () => void
 }) {
+  // the place a title's page was opened from: back from it brings this view as it was left (lib/viewstate.ts)
+  const root = useRef<HTMLDivElement>(null)
+  const kept = useRef(keptOf(window.history.state, 'requests')).current
+  const start = useRef(requestsViewFrom(kept?.state)).current
+  const [picked, setPicked] = useState<RequestTab | null>(start.tab)
+  const [q, setQ] = useState(start.q)
+  const [status, setStatus] = useState(start.status)
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState<Wanted | null>(null)
   const [error, setError] = useState<Failure | null>(null)
@@ -284,31 +328,91 @@ export function Requests({
     <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} /> : f.value }))} />
   )
 
-  const state = listState(load, rows.length)
+  // the tab is the opening one (see openingTab) until the first read is in or the admin picks one
+  const counts = tabCounts(rows)
+  const tab = picked ?? openingTab(rows, admin)
+  useEffect(() => {
+    if (picked === null && load.loaded && roleKnown) setPicked(openingTab(rows, admin))
+  }, [picked, load.loaded, roleKnown, rows, admin])
+  useKeepView('requests', root, () => ({ tab, q, status }))
+
+  const filtered = useMemo(() => filterRequests(rows, tab, q, status, admin), [rows, tab, q, status, admin])
+  const filtersActive = !!(q.trim() || status)
+  const clearFilters = () => {
+    setQ('')
+    setStatus('')
+  }
+  // the rows the list was left with are drawn at once, not grown to by presses
+  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE)
+  const tabs: FilterTab[] = REQUEST_TABS.map((id) => ({
+    id,
+    label: W.tabs[id],
+    count: load.loaded ? counts[id] : undefined,
+    state: attentionOf(id, counts, admin),
+  }))
+
+  const state = listState(load, filtered.length)
 
   return (
-    <>
-      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
-      {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
-      {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
-      {state === 'failed' && load.failure ? (
-        <LoadFailed failure={load.failure} onRetry={refresh} />
-      ) : (
-        <DataTable<Wanted>
-          aria-label={W.tableLabel}
-          columns={columns}
-          rows={rows}
-          rowKey={(w) => w.id}
-          manualSort
-          popinBelow={REQUESTS_POPIN}
-          rowDetails={details}
-          hasRowDetails={(w) => hasRequestDetails(w, admin, downloadOf(w))}
-          rowHighlight={(w) => (w.status === 'failed' ? 'error' : undefined)}
-          dense
-          className="acq-list"
-          {...tableState(state, <NothingYet title={W.empty} />)}
-        />
-      )}
+    <div className="acq__view" ref={root}>
+      <Worklist
+        title={W.title}
+        headingLevel={2}
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={(id) => setPicked(id as RequestTab)}
+        tabsLabel={W.tabsLabel}
+        messages={
+          error || (load.failure && state !== 'failed') ? (
+            <>
+              {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+              {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
+              {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
+            </>
+          ) : undefined
+        }
+        filterBar={
+          rows.length > 0 ? (
+            <FilterBar
+              search={{ value: q, onChange: setQ, placeholder: W.search.placeholder, label: W.search.label }}
+              filters={[
+                {
+                  type: 'select',
+                  id: 'status',
+                  label: W.facets.status,
+                  value: status,
+                  onChange: setStatus,
+                  options: [{ value: '', label: W.facets.any }, ...REQUEST_FACETS.map((id) => ({ value: id, label: requestStatusWords[id] }))],
+                },
+              ]}
+              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab]) }) : undefined}
+              onClearAll={clearFilters}
+            />
+          ) : undefined
+        }
+      >
+        {state === 'failed' && load.failure ? (
+          <LoadFailed failure={load.failure} onRetry={refresh} />
+        ) : (
+          <DataTable<Wanted>
+            aria-label={W.tableLabel}
+            columns={columns}
+            rows={filtered}
+            rowKey={(w) => w.id}
+            manualSort
+            popinBelow={REQUESTS_POPIN}
+            rowDetails={details}
+            hasRowDetails={(w) => hasRequestDetails(w, admin, downloadOf(w))}
+            rowHighlight={(w) => (w.status === 'failed' ? 'error' : undefined)}
+            dense
+            className="acq-list"
+            growing={growing}
+            growingStart={growingStart}
+            growingResetKey={`${tab}|${q}|${status}`}
+            {...tableState(state, <NothingYet title={filtersActive && rows.length > 0 ? W.noMatch : W.empty} />)}
+          />
+        )}
+      </Worklist>
       {asking?.kind === 'remove' && (
         <RemoveRequestDialog
           w={asking.w}
@@ -333,6 +437,6 @@ export function Requests({
           onGrabbed={refresh}
         />
       )}
-    </>
+    </div>
   )
 }

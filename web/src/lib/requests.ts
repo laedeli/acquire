@@ -15,10 +15,68 @@ export function requestStatusOf(status: string): keyof typeof requestStatusWords
   return status in requestStatusWords && status !== 'unknown' ? (status as keyof typeof requestStatusWords) : 'unknown'
 }
 
+/** The two statuses that wait for an admin: awaiting (approval) and failed. The one rule; the navigation's number and the tabs of the requests view read it. */
+export const ADMIN_STATUSES = ['awaiting', 'failed'] as const
+
 /** Whether a request waits for an admin: its status, as the list shows it, is awaiting (approval) or failed. */
-export const waitsForAdmin = (w: Wanted): boolean => {
+export const waitsForAdmin = (w: Wanted): boolean => (ADMIN_STATUSES as readonly string[]).includes(requestStatusOf(w.status))
+
+/** The tabs of the requests view, in their order. */
+export const REQUEST_TABS = ['awaiting', 'failed', 'open', 'fulfilled', 'all'] as const
+export type RequestTab = (typeof REQUEST_TABS)[number]
+
+/** The statuses the status filter offers: the fixed list of request statuses. */
+export const REQUEST_FACETS = Object.keys(requestStatusWords) as (keyof typeof requestStatusWords)[]
+
+/** The one tab a request belongs to besides "all": awaiting, failed, fulfilled, declined (in no tab of its own), or open (every other status, one the list has no word for too). */
+export function tabOf(w: Wanted): Exclude<RequestTab, 'all'> | 'declined' {
   const s = requestStatusOf(w.status)
-  return s === 'awaiting' || s === 'failed'
+  return s === 'awaiting' || s === 'failed' || s === 'fulfilled' || s === 'declined' ? s : 'open'
+}
+
+/** How many requests each tab holds; zero where none. */
+export function tabCounts(rows: Wanted[]): Record<RequestTab, number> {
+  const out: Record<RequestTab, number> = { awaiting: 0, failed: 0, open: 0, fulfilled: 0, all: rows.length }
+  for (const w of rows) {
+    const t = tabOf(w)
+    if (t !== 'declined') out[t]++
+  }
+  return out
+}
+
+/** The tab the view opens on: for an admin the first of the statuses that wait for an admin that has requests, else "all". */
+export function openingTab(rows: Wanted[], admin: boolean): RequestTab {
+  if (!admin) return 'all'
+  const counts = tabCounts(rows)
+  return ADMIN_STATUSES.find((t) => counts[t] > 0) ?? 'all'
+}
+
+/** The tabs that carry the attention look: for an admin, awaiting and failed while they hold requests; for anyone else none. */
+export const attentionOf = (tab: RequestTab, counts: Record<RequestTab, number>, admin: boolean): 'warning' | 'error' | undefined =>
+  admin && counts[tab] > 0 ? (tab === 'awaiting' ? 'warning' : tab === 'failed' ? 'error' : undefined) : undefined
+
+/** What the view keeps of its place: the tab, the search and the status filter. */
+export type RequestsView = { tab: RequestTab | null; q: string; status: string }
+
+/** The place as a history entry kept it: what it does not hold or holds wrongly is the view's start (no tab yet: it opens on its rule). */
+export function requestsViewFrom(saved: Record<string, unknown> | undefined): RequestsView {
+  const o = saved ?? {}
+  return {
+    tab: (REQUEST_TABS as readonly unknown[]).includes(o.tab) ? (o.tab as RequestTab) : null,
+    q: typeof o.q === 'string' ? o.q : '',
+    status: (REQUEST_FACETS as readonly unknown[]).includes(o.status) ? (o.status as string) : '',
+  }
+}
+
+/** The requests of a tab that the search (title, year, and for an admin who asked, the columns the table shows) and the status filter keep. */
+export function filterRequests(rows: Wanted[], tab: RequestTab, q: string, status: string, admin: boolean): Wanted[] {
+  const needle = q.trim().toLowerCase()
+  return rows.filter(
+    (w) =>
+      (tab === 'all' || tabOf(w) === tab) &&
+      (!status || requestStatusOf(w.status) === status) &&
+      (!needle || [w.title, w.year ? String(w.year) : '', admin ? (w.requestedByName ?? '') : ''].some((v) => v.toLowerCase().includes(needle))),
+  )
 }
 
 /** The number the navigation shows beside the requests: those that wait for an admin, and only for an admin; none for zero. */

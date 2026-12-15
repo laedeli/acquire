@@ -98,6 +98,8 @@ function counting() {
 }
 const busyTable = () => host!.querySelector('.nc-dt--loading, [aria-busy="true"]')
 const rowCount = () => host!.querySelectorAll('tr[data-kind="row"]').length
+/** The requests view opens on the tab of what waits for an admin: press "all" to see every row. */
+const showAll = () => click([...host!.querySelectorAll('[role="tab"]')].find((t) => /^all\b/.test(text(t))) ?? null)
 
 const S = words.states
 const SERVER = S.cause.serverError
@@ -123,8 +125,10 @@ function expectBannerFailure() {
 
 describe('requests', () => {
   const rows = async (a: ReturnType<typeof api>) => a.wanted()
-  const view = async (a: ReturnType<typeof api>, load = READ, list?: Awaited<ReturnType<typeof rows>>) =>
-    mount(<Requests api={a} rows={list ?? (await rows(a))} load={load} downloads={[]} admin autoGrab refresh={NOTHING} />)
+  const view = async (a: ReturnType<typeof api>, load = READ, list?: Awaited<ReturnType<typeof rows>>) => {
+    await mount(<Requests api={a} rows={list ?? (await rows(a))} load={load} downloads={[]} admin autoGrab refresh={NOTHING} />)
+    await showAll()
+  }
   test('loading: the table’s own line, no text', async () => {
     const a = api()
     await view(a, LOADING, [])
@@ -422,6 +426,7 @@ describe('the console reads the requests and the downloads for their views', () 
     await act(async () => root!.unmount())
     host!.remove()
     await at('requests', {})
+    await showAll()
     expect(rowCount()).toBeGreaterThan(3)
   })
   test('a refresh that fails after a good read keeps the list on screen and shows the banner; try again is one read', async () => {
@@ -430,6 +435,7 @@ describe('the console reads the requests and the downloads for their views', () 
     window.location.hash = '#/requests'
     await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
     await wait(300)
+    await showAll()
     const shownRows = rowCount()
     expect(shownRows).toBeGreaterThan(3)
     // the mount reads the requests twice (the console's lists and the setup checklist's count): the third read is the first to fail

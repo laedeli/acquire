@@ -504,6 +504,14 @@ export const words = {
     noFrom: 'not a series',
     noProgress: 'no download',
     empty: 'no requests',
+    /** What the search and the status filter leave of a tab: nothing. */
+    noMatch: 'no matches',
+    /** The tabs, each a term of the fixed list; "open" is every request that is none of awaiting, failed, fulfilled, declined. */
+    tabs: { awaiting: 'awaiting', failed: 'failed', open: 'open', fulfilled: 'fulfilled', all: 'all' },
+    tabsLabel: 'filter requests by status',
+    search: { label: 'search requests', placeholder: 'title, year, name' },
+    /** The status filter: its name, and the choice that keeps every status. */
+    facets: { status: 'status', any: 'all' },
     actions: { approve: 'approve', decline: 'decline', findGrab: 'find & grab', releases: 'releases', magnet: 'magnet', remove: 'remove' },
     /** The names of the facts in a row's details. */
     facts: {

@@ -218,6 +218,8 @@ describe('the magnet link', () => {
   const open = async (o: StubOptions = {}) => {
     const a = api(o)
     await mount(<Requests api={a} rows={await a.wanted()} load={READ} downloads={[]} admin autoGrab refresh={() => undefined} />)
+    // the view opens on the tab of what waits for an admin: Quiet Station is on "all"
+    await click([...document.querySelectorAll('[role="tab"]')].find((t) => /^all\b/.test(text(t))) ?? null)
     return choose('Quiet Station', 'magnet')
   }
   const field = () => dialog()?.querySelector<HTMLInputElement>('input') ?? null

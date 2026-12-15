@@ -481,6 +481,7 @@ export function Console({
                   load={wantedLoad}
                   downloads={downloads}
                   admin={admin}
+                  roleKnown={role !== undefined}
                   autoGrab={!!config?.autoGrab}
                   refresh={() => void loadLists()}
                 />
