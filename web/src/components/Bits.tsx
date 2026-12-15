@@ -115,8 +115,8 @@ export const clientDetailValue = (c: ClientStatus, key: string): string | undefi
 export const clientErrorFacts = (c: ClientStatus): { id: string; name: string; value: string }[] =>
   c.error ? [{ id: 'error', name: words.downloads.clients.error, value: c.error }] : []
 
-/** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 564 px show all, 358 all but the numbers (each the need less 1; a name keeps 8rem, 4.5rem on a narrow table). */
-export const CLIENT_POPIN = { low: 563, medium: 357 } as const
+/** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 547 px show all, 358 all but the numbers (each the need less 1; a name keeps 7rem, 4.5rem on a narrow table). */
+export const CLIENT_POPIN = { low: 546, medium: 357 } as const
 
 /**
  * The download clients' own numbers over the list, a row each and one fact per column: its status, the speed it

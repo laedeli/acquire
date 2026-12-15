@@ -17,8 +17,8 @@ import { grabbedFromWords, grabbedWords, requestStatusWords, words } from '../li
 
 const W = words.requests
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 898 px to show every column, 755 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 8rem (6rem on a narrow table) and breaks where its cell ends past that. */
-export const REQUESTS_POPIN = { low: 897, medium: 754 } as const
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 882 px to show every column, 739 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (6rem on a narrow table) and breaks where its cell ends past that. The widest box the console gives the table is 886, so every column shows there. */
+export const REQUESTS_POPIN = { low: 881, medium: 738 } as const
 
 /** A request's status as the design system's Status shows it. */
 export const REQUEST_STATES = defineStates<keyof typeof requestStatusWords>({

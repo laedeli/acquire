@@ -56,12 +56,12 @@ const PAGE = 100
 
 /**
  * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
- * what the table measures it needs, with the longest values the harness holds and a title keeping 8rem: 812 to show
- * every column (the version column is one of the low ones), 517 to show all but the low ones (swept box by box in the
+ * what the table measures it needs, with the longest values the harness holds and a title keeping 7rem: 795 to show
+ * every column (the version column is one of the low ones), 499 to show all but the low ones (swept box by box in the
  * harness, nothing wider than the box). The component compares the width inside the table's
  * border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1.
  */
-export const POPIN = { low: 811, medium: 516 } as const
+export const POPIN = { low: 794, medium: 498 } as const
 
 // The status vocabulary, written once.
 const STATES = defineStates({

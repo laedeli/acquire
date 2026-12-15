@@ -822,11 +822,13 @@ div.acq__no-picture {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* A name in the first column (requests, search sources, clients) keeps 8rem, as a title does: a normal word stays whole,
-   and a string with no space breaks where its cell ends instead of widening the table. */
+/* A name in the first column (requests, search sources, clients) keeps 7rem, as a title does: a normal word stays whole
+   (an everyday word of thirteen letters fits), and a string with no space breaks where its cell ends instead of widening
+   the table. The floor is what the wide layout can afford: every table must show all its columns in the widest box the
+   console gives it, so the sum of the floors stays under that box. */
 .acq-list .nc-dt__primary .acq__mono {
   display: inline-block;
-  min-width: 8rem;
+  min-width: 7rem;
 }
 /* On a narrow table the cell keeps the floor its list had (6rem, 4.5rem in the tight lists): the state and the menu need the room. */
 .acq-list.nc-dt--narrow .nc-dt__primary .acq__mono {
@@ -837,14 +839,14 @@ div.acq__no-picture {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* The lists that draw a title as the design system's identifier: the title keeps 8rem, which holds a normal word of
-   seventeen letters, and a string with no space (a release name) breaks where the cell ends instead of widening the table. */
+/* The lists that draw a title as the design system's identifier: the title keeps 7rem, which holds a normal word of
+   thirteen letters, and a string with no space (a release name) breaks where the cell ends instead of widening the table. */
 .acq__view .nc-dt__primary {
   overflow-wrap: anywhere;
 }
 .acq__view .nc-cell-id__title {
   display: inline-block;
-  min-width: 8rem;
+  min-width: 7rem;
   overflow-wrap: anywhere;
 }
 /* A date in the popins under a row wraps at its space (date, then time) instead of widening the table. */

@@ -66,11 +66,11 @@ const DAY = 86_400_000
 
 /**
  * The table widths at and below which its low columns, and its medium ones, move under the row header. They are set from
- * what the table measures it needs, with the longest values the harness holds and a title keeping 8rem: a box of 826
- * shows every column and a box of 617 all but the low ones, with nothing wider than the box (swept box by box in the
+ * what the table measures it needs, with the longest values the harness holds and a title keeping 7rem: a box of 805
+ * shows every column and a box of 611 all but the low ones, with nothing wider than the box (swept box by box in the
  * harness and at each page width: the page's own box of 614 at a 720 px window needs 627 as its rows are drawn).
  */
-export const POPIN = { low: 825, medium: 616 } as const
+export const POPIN = { low: 804, medium: 610 } as const
 
 type Tab = 'missing' | 'way' | 'attention' | 'unaired' | 'unknown'
 const TABS: readonly Tab[] = ['missing', 'way', 'attention', 'unaired', 'unknown']
