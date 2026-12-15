@@ -1095,6 +1095,12 @@ export type Counts = {
 /** has · on the way · waiting · not found · needs attention: one per title and language. */
 export type SubtitleStatus = 'has' | 'way' | 'waiting' | 'notfound' | 'attention'
 
+/** The fixed lists of a subtitles item's facts: the server's values. */
+export type SubtitleRetry = 'same' | 'another' | 'none'
+export type SubtitleSource = 'acquire' | 'file' | 'separately' | 'ai'
+export type SubtitleScript = 'hans' | 'hant'
+export type SubtitleQueue = 'today' | 'daily limit' | 'downloads off' | 'not attachable'
+
 export type SubtitleKey = { itemId: string; language: string }
 
 /** A subtitle a source found, ranked for one of the instance's languages. */
@@ -1143,8 +1149,26 @@ export type SubtitleItem = {
   language: string
   languageName: string
   status: SubtitleStatus
-  /** The line under the status: why, or what happens next. */
-  detail: string
+  /**
+   * The status line, the facts below in one string. The console does not read it; the server sends it until the next
+   * minor version of the API.
+   * @deprecated
+   */
+  detail?: string
+  /** What keeps the language from the title, in acquire's own words (at most 120 characters). */
+  trouble?: string
+  /** The kind of the next try of a failed want: same, another, none. Empty when nothing is tried again. */
+  retry?: SubtitleRetry
+  /** How many tries in a row failed. */
+  failures: number
+  /** Where the subtitle a title has came from. Empty on a row without one. */
+  source?: SubtitleSource
+  /** The script of a subtitle the title has in the other characters than the language names. */
+  otherScript?: SubtitleScript
+  /** What a found match waits for. Empty on a row that is not one. */
+  queue?: SubtitleQueue
+  /** The days a match waits for the daily limit (with queue "daily limit" alone). */
+  queueWaitDays?: number
   /** The source's or the catalog's own words, for the details. */
   why?: string
   nextAt: string | null

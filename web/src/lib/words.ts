@@ -959,10 +959,18 @@ export const words = {
     noAired: 'no date',
     /** What the toolbar counts on a tab: "12 not found". */
     heading: { attention: 'failed', notfound: 'not found', waiting: 'waiting', way: 'on the way', has: 'with subtitles' },
-    /** The server's status line for the row, as the data gives it. */
-    note: 'note',
-    /** The names of the facts of a version, in a row's details. */
+    /**
+     * The names of the facts of a row and of the version behind it, in a row's details. `origin` is where the subtitle
+     * a title has came from; `source` is the service a version comes from, so the two are not named alike.
+     */
     facts: {
+      trouble: 'trouble',
+      retry: 'retry',
+      failures: 'failures',
+      origin: 'origin',
+      otherScript: 'other script',
+      queue: 'queue',
+      wait: 'wait',
       source: 'source',
       release: 'release',
       fit: 'fit',
@@ -978,5 +986,12 @@ export const words = {
     },
     /** The values the flags take: shown only where they are set. */
     values: { matches: 'matches', yes: 'yes', traditional: 'Traditional' },
+    /** The fixed lists of a row's facts, by the server's value. */
+    retry: { same: 'same version', another: 'another version', none: 'none' },
+    origin: { acquire: 'acquire', file: 'file', separately: 'added separately', ai: 'AI' },
+    script: { hans: 'simplified', hant: 'traditional' },
+    queue: { today: 'today', 'daily limit': 'daily limit', 'downloads off': 'downloads off', 'not attachable': 'not attachable' },
+    /** The days a match waits for the daily limit: "1 day", "3 days". */
+    waitDays: { one: '{n} day', other: '{n} days' },
   },
 } as const

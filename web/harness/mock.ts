@@ -353,8 +353,8 @@ const inWords = (ms: number) => (ms < 48 * 3600_000 ? `in ${Math.round(ms / 3600
 const ATTENTION = [
   { why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)', trouble: 'the catalog refused it', retry: 'another' },
   { why: 'the download was refused: OpenSubtitles: file not found (HTTP 404)', trouble: 'the source refused the file', retry: 'none' },
-  { why: 'the subtitle file is no text acquire can read', trouble: 'can’t read the file', retry: 'another' },
-  { why: 'the catalog took it, and does not list it', trouble: 'the catalog doesn’t list it', retry: 'same' },
+  { why: 'the subtitle file is no text acquire can read', trouble: 'can\'t read the file', retry: 'another' },
+  { why: 'the catalog took it, and does not list it', trouble: 'the catalog doesn\'t list it', retry: 'same' },
 ] as const
 
 // a failed want's line, as the server writes it
@@ -376,7 +376,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
   const r = rng(77)
   const out: SubtitleItem[] = []
   const series = names(48, 40)
-  const add = (base: Omit<SubtitleItem, 'language' | 'languageName' | 'status' | 'detail' | 'nextAt' | 'removable' | 'preview' | 'asked'>) => {
+  const add = (base: Omit<SubtitleItem, 'language' | 'languageName' | 'status' | 'detail' | 'nextAt' | 'removable' | 'preview' | 'asked' | 'failures'>) => {
     const at = base.kind === 'movie' ? String(base.year) : `S${String(base.season).padStart(2, '0')}E${String(base.episode).padStart(2, '0')}`
     for (const l of subtitleLanguages(chinese)) {
       const x = r()
@@ -393,9 +393,9 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
             attached
               ? { ...base, language: l.tag, languageName: l.name, status: 'notfound', nextAt: iso(next), asked: false, removable: false,
                   preview: false, detail: `nothing found · has one in Traditional characters · again ${inWords(next - NOW)}`,
-                  why: 'nothing in this language' }
+                  why: 'nothing in this language', trouble: 'nothing found', otherScript: 'hant', failures: 0 }
               : { ...base, language: l.tag, languageName: l.name, status: 'waiting', nextAt: null, asked: false, removable: false,
-                  preview: false, detail: 'not searched yet · has one in Traditional characters' },
+                  preview: false, detail: 'not searched yet · has one in Traditional characters', otherScript: 'hant', failures: 0 },
           )
           continue
         }
@@ -407,6 +407,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
             : attached ? 'added by acquire · matches this file' : 'came with the file',
           release: attached ? `${base.title.replace(/ /g, '.')}.${at}.1080p.WEB-DL-GRP` : undefined,
           match: attached ? 'file' : undefined, attachedAt: attached ? iso(NOW - Math.floor(r() * 20) * DAY) : null,
+          source: attached ? 'acquire' : 'file', failures: 0,
         }
       } else {
         const y = r()
@@ -414,21 +415,22 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
           const a = ATTENTION[Math.floor(r() * ATTENTION.length)]
           const next = NOW + (a.retry === 'none' ? 6 * DAY : 5 * 3600_000)
           row = { ...base, language: l.tag, languageName: l.name, status: 'attention', nextAt: iso(next), asked: false,
-            removable: false, preview: false, detail: failedLine(a, next), why: a.why,
+            removable: false, preview: false, detail: failedLine(a, next), why: a.why, trouble: a.trouble, retry: a.retry, failures: 1,
             found: candidate(base.title, at, l.tag, 'release', true, r) }
         } else if (y < 0.45) {
           const machine = r() < 0.2
           row = { ...base, language: l.tag, languageName: l.name, status: 'notfound', nextAt: iso(NOW + (1 + Math.floor(r() * 27)) * DAY),
-            asked: false, removable: false, preview: false, detail: '', why: machine ? 'only 2 machine-translated — never taken on their own' : 'nothing in this language' }
+            asked: false, removable: false, preview: false, detail: '', failures: 0, trouble: machine ? 'only machine translations' : 'nothing found',
+            why: machine ? 'only 2 machine-translated — never taken on their own' : 'nothing in this language' }
           row.detail = `${machine ? 'only machine translations' : 'nothing found'} · again ${inWords(new Date(row.nextAt!).getTime() - NOW)}`
         } else if (y < 0.47) {
           row = { ...base, language: l.tag, languageName: l.name, status: 'way', nextAt: null, asked: r() < 0.3, removable: false, preview: false,
-            detail: "found · in today's downloads", found: candidate(base.title, at, l.tag, 'file', true, r), why: '3 found; the best made for this file' }
+            detail: "found · in today's downloads", queue: 'today', failures: 0, found: candidate(base.title, at, l.tag, 'file', true, r), why: '3 found; the best made for this file' }
         } else {
           const searched = r() < 0.6
           const fit = (['file', 'release', 'unknown'] as const)[Math.floor(r() * 3)]
           row = { ...base, language: l.tag, languageName: l.name, status: 'waiting', nextAt: null, asked: false, removable: false, preview: false,
-            detail: 'not searched yet',
+            detail: 'not searched yet', failures: 0,
             found: searched ? candidate(base.title, at, l.tag, fit, true, r) : null,
             why: searched ? `2 found; the best ${{ file: 'made for this file', release: 'made for this release', unknown: 'may be out of sync' }[fit]}` : undefined }
         }
@@ -459,7 +461,43 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
     .forEach((x, i) => {
       const days = 1 + Math.floor(i / 18)
       x.detail = `found · waits for the daily download limit (about ${days} ${days === 1 ? 'day' : 'days'})`
+      x.queue = 'daily limit'
+      x.queueWaitDays = days
     })
+  // one row of each state the random library may not reach, in a series of its own (no draw from the generator above)
+  const spec = (n: number, row: Partial<SubtitleItem>): SubtitleItem => ({
+    itemId: `specimen-${n}`, kind: 'episode', title: 'Specimen Row', titleId: 'series-specimen', year: 2020, season: 1, episode: n, airedAt: iso(NOW - n * DAY),
+    language: 'de', languageName: 'German', status: 'waiting', nextAt: null, removable: false, preview: false, asked: false, failures: 0, ...row,
+  })
+  const soon = iso(NOW + 5 * 3600_000)
+  const later = iso(NOW + 6 * DAY)
+  const foundOne = (n: number) => candidate('Specimen Row', `S01E${String(n).padStart(2, '0')}`, 'de', 'release', true, rng(n))
+  out.push(
+    spec(1, { status: 'has', hasKind: 'attached', source: 'separately', detail: 'added separately' }),
+    spec(2, { status: 'has', hasKind: 'ai', source: 'ai', detail: 'made by AI' }),
+    spec(3, { status: 'has', hasKind: 'ai', source: 'acquire', removable: true, preview: true, attachedAt: iso(NOW - 2 * DAY), release: 'Specimen.Row.S01E03.WEB',
+      match: 'unknown', detail: 'added by acquire · machine-translated · may be out of sync' }),
+    spec(4, { status: 'waiting', found: foundOne(4), queue: 'not attachable', detail: 'found · can\'t be added to this title yet',
+      why: 'the catalog takes no subtitle for this title now' }),
+    spec(5, { status: 'waiting', found: foundOne(5), queue: 'downloads off', detail: 'found · automatic downloads are off: pick it to download' }),
+    spec(6, { status: 'waiting', trouble: 'the search failed', nextAt: soon, detail: 'the search failed · again in 5h', why: 'the search failed: the source did not answer (HTTP 503)' }),
+    spec(7, { status: 'way', asked: true, detail: 'asked for · searched next' }),
+    spec(8, { status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 2, nextAt: soon, found: foundOne(8),
+      detail: 'the catalog refused it · tries another version in 5h', why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)' }),
+    spec(9, { status: 'attention', trouble: 'the source refused the file', retry: 'none', failures: 1, nextAt: later, found: foundOne(9),
+      detail: 'the source refused the file · no other version yet · again in 6 days', why: 'the download was refused: file not found (HTTP 404)' }),
+    spec(10, { status: 'attention', trouble: 'the catalog doesn\'t list it', retry: 'same', failures: 0, nextAt: soon, found: foundOne(10),
+      detail: 'the catalog doesn\'t list it · again in 5h', why: 'the catalog took it, and does not list it' }),
+    spec(11, { status: 'attention', trouble: 'can\'t read the file', failures: 5, found: foundOne(11),
+      detail: 'can\'t read the file · failed 5 times in a row', why: 'the subtitle file is no text acquire can read' }),
+    spec(12, { status: 'notfound', trouble: 'only machine translations', nextAt: later, detail: 'only machine translations · again in 6 days',
+      why: 'only 2 machine-translated — never taken on their own' }),
+    spec(13, { status: 'waiting', found: foundOne(13), queue: 'daily limit', queueWaitDays: 3,
+      detail: 'found · waits for the daily download limit (about 3 days)' }),
+    spec(14, { status: 'waiting', detail: 'not searched yet' }),
+    spec(15, { status: 'notfound', language: 'zh', languageName: 'Chinese', trouble: 'nothing found', otherScript: 'hans', nextAt: later,
+      detail: 'nothing found · has one in Simplified characters · again in 6 days', why: 'nothing in this language' }),
+  )
   return out
 }
 

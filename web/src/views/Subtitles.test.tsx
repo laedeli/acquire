@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { SubtitleCandidate, SubtitleItem } from '../lib/api'
 import { words } from '../lib/words'
-import { detailItems, groupName, hasDetails, subtitleFacts } from './Subtitles'
+import { detailItems, groupName, hasDetails, rowFacts, subtitleFacts } from './Subtitles'
 
 const SOURCE = 'the subtitle source'
 
@@ -17,7 +17,7 @@ function found(more: Partial<SubtitleCandidate> = {}): SubtitleCandidate {
 function item(more: Partial<SubtitleItem> = {}): SubtitleItem {
   return {
     itemId: 'i1', kind: 'episode', title: 'The Quiet Harbour', titleId: 't1', year: 2020, season: 1, episode: 3, airedAt: null, language: 'de',
-    languageName: 'German', status: 'waiting', detail: '', nextAt: null, removable: false, preview: false, asked: false, ...more,
+    languageName: 'German', status: 'waiting', failures: 0, nextAt: null, removable: false, preview: false, asked: false, ...more,
   }
 }
 
@@ -76,34 +76,88 @@ describe('the facts of a version', () => {
 
   test('the names are the words\' own', () => {
     expect(Object.values(words.subtitles.facts)).toEqual([
+      'trouble', 'retry', 'failures', 'origin', 'other script', 'queue', 'wait',
       'source', 'release', 'fit', 'fingerprint', 'downloads', 'rating', 'hearing impaired', 'script', 'file', 'reported', 'original', 'added',
     ])
   })
 })
 
-describe('the note', () => {
-  test('is the server\'s status line, named "note", first, and shown whole', () => {
-    const r = item({ detail: 'came with the file', found: found() })
-    expect(detailItems(r, SOURCE, true)[0]).toEqual({ name: 'note', value: 'came with the file' })
-    expect(detailItems(r, SOURCE, false)).toEqual([{ name: 'note', value: 'came with the file' }])
+/** A row of each state the server sends, with what its facts say: name → value, in order. */
+const STATES: [string, Partial<SubtitleItem>, [string, string][]][] = [
+  ['has: with the file', { status: 'has', source: 'file' }, [['origin', 'file']]],
+  ['has: added by acquire', { status: 'has', source: 'acquire' }, [['origin', 'acquire']]],
+  ['has: added separately', { status: 'has', source: 'separately' }, [['origin', 'added separately']]],
+  ['has: made by AI', { status: 'has', source: 'ai' }, [['origin', 'AI']]],
+  ['found: in today\'s downloads', { status: 'way', queue: 'today' }, [['queue', 'today']]],
+  ['found: not attachable', { status: 'waiting', queue: 'not attachable' }, [['queue', 'not attachable']]],
+  ['found: downloads off', { status: 'waiting', queue: 'downloads off' }, [['queue', 'downloads off']]],
+  ['found: the daily limit', { status: 'waiting', queue: 'daily limit', queueWaitDays: 3 }, [['queue', 'daily limit'], ['wait', '3 days']]],
+  ['found: the daily limit, one day', { status: 'waiting', queue: 'daily limit', queueWaitDays: 1 }, [['queue', 'daily limit'], ['wait', '1 day']]],
+  ['wanted: asked', { status: 'way', asked: true }, []],
+  ['wanted: with trouble', { status: 'waiting', trouble: 'the search failed' }, [['trouble', 'the search failed']]],
+  ['wanted: plain', { status: 'waiting' }, []],
+  ['not found', { status: 'notfound', trouble: 'nothing found' }, [['trouble', 'nothing found']]],
+  ['not found, the other script', { status: 'notfound', trouble: 'nothing found', otherScript: 'hant' }, [['trouble', 'nothing found'], ['other script', 'traditional']]],
+  ['wanted, the other script', { status: 'waiting', otherScript: 'hans' }, [['other script', 'simplified']]],
+  ['failed: another version', { status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 2 },
+    [['trouble', 'the catalog refused it'], ['retry', 'another version'], ['failures', '2']]],
+  ['failed: none yet', { status: 'attention', trouble: 'the source refused the file', retry: 'none', failures: 1 },
+    [['trouble', 'the source refused the file'], ['retry', 'none'], ['failures', '1']]],
+  ['failed: the same version', { status: 'attention', trouble: 'the catalog doesn\'t list it', retry: 'same', failures: 0 },
+    [['trouble', 'the catalog doesn\'t list it'], ['retry', 'same version'], ['failures', '0']]],
+  ['failed: nothing tried again', { status: 'attention', trouble: 'can\'t read the file', failures: 5 }, [['trouble', 'can\'t read the file'], ['failures', '5']]],
+]
+
+describe('a row\'s own facts', () => {
+  test.each(STATES)('%s: each fact apart, name and value', (_, more, expected) => {
+    expect(rowFacts(item(more)).map((f) => [f.name, f.value])).toEqual(expected)
   })
-  test('is left out when the server sent none', () => {
-    expect(names(detailItems(item({ found: found() }), SOURCE, true))[0]).toBe('source')
+
+  test('no value holds two facts, and none is the server\'s status line', () => {
+    for (const [, more] of STATES) {
+      const r = item({ ...more, detail: 'x · y' })
+      for (const f of detailItems(r, SOURCE, true)) expect(f.value).not.toContain(' · ')
+      expect(names(detailItems(r, SOURCE, true))).not.toContain('note')
+      expect(detailItems(r, SOURCE, true).map((f) => f.value)).not.toContain('x · y')
+    }
+  })
+
+  test('the status line is not read: a row with one and no facts has no details', () => {
+    expect(rowFacts(item({ detail: 'came with the file' }))).toEqual([])
+    expect(hasDetails(item({ detail: 'not searched yet' }), SOURCE)).toBe(false)
+  })
+
+  test('a value the lists do not hold is not drawn', () => {
+    const r = item({ retry: 'sometime' as never, source: 'elsewhere' as never, otherScript: 'x' as never, queue: 'later' as never })
+    expect(rowFacts(r)).toEqual([])
+  })
+
+  test('the failures of a row that did not fail are not drawn, nor a wait without the daily limit', () => {
+    expect(names(rowFacts(item({ status: 'waiting', failures: 3, queue: 'today', queueWaitDays: 2 })))).toEqual(['queue'])
+  })
+
+  test('the details of a row that failed hold its own facts first, then the version\'s', () => {
+    const r = item({ status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 1, found: found() })
+    expect(names(detailItems(r, SOURCE, true))).toEqual(['trouble', 'retry', 'failures', 'source', 'release', 'fit', 'downloads', 'rating', 'file'])
+    expect(names(detailItems(r, SOURCE, false))).toEqual(['trouble', 'retry', 'failures'])
+  })
+
+  test('the words are the lists\'', () => {
+    expect(words.subtitles.retry).toEqual({ same: 'same version', another: 'another version', none: 'none' })
+    expect(words.subtitles.origin).toEqual({ acquire: 'acquire', file: 'file', separately: 'added separately', ai: 'AI' })
+    expect(words.subtitles.script).toEqual({ hans: 'simplified', hant: 'traditional' })
   })
 })
 
 describe('whether a row has details', () => {
-  test('a status line is enough', () => {
-    expect(hasDetails(item({ detail: 'not searched yet' }), SOURCE)).toBe(true)
+  test('a fact of its own is enough', () => {
+    expect(hasDetails(item({ trouble: 'the search failed' }), SOURCE)).toBe(true)
   })
   test('a row that failed has them when it has facts', () => {
-    expect(hasDetails(item({ status: 'attention', found: found() }), SOURCE)).toBe(true)
+    expect(hasDetails(item({ status: 'attention', failures: 0 }), SOURCE)).toBe(true)
   })
-  test('a row that did not fail, without a status line, has none, whatever facts it holds', () => {
+  test('a row that did not fail and has no fact of its own has none, whatever facts of a version it holds', () => {
     expect(hasDetails(item({ status: 'waiting', found: found() }), SOURCE)).toBe(false)
-  })
-  test('a row without a status line or facts has none', () => {
-    expect(hasDetails(item({ status: 'attention' }), SOURCE)).toBe(false)
   })
 })
 

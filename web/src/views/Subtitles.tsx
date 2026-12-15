@@ -6,8 +6,8 @@
 // So the view leads with the exceptions: what failed, what no source
 // has, what waits for a later day. One status per title and language, in
 // words — has subtitles, on the way, waiting, not found, failed —
-// and the line under it says why or what happens next. The source, how a
-// subtitle fits the file and the file's name are a row's details: shown on a
+// and a row's details say why or what happens next, each fact apart. The source, how a
+// subtitle fits the file and the file's name are details too: shown on a
 // row that failed, in the row's menu on the others.
 //
 // The anatomy is the missing view's: tabs with counts, a language facet and a
@@ -156,17 +156,37 @@ export function subtitleFacts(r: SubtitleItem, source: string): FactItem[] {
 }
 
 /**
- * Everything a row says beyond its columns: the server's status line as the note (it is one string the console
- * cannot split, so it is shown whole), then the facts. The row's details carry the facts only for a row that needs
- * attention; the details window carries them for every row.
+ * What the row itself says, each fact apart, from the fixed lists the server sends: the trouble, the kind of the next
+ * try, the failures (on a row that failed, 0 included), where the subtitle came from, the other script, what a found
+ * match waits for and, for the daily limit, how many days. A fact with no value is not drawn; a value the lists do not
+ * hold is not drawn either.
  */
-export function detailItems(r: SubtitleItem, source: string, withFacts: boolean): FactItem[] {
-  return [...(r.detail ? [{ name: W.note, value: r.detail }] : []), ...(withFacts ? subtitleFacts(r, source) : [])]
+export function rowFacts(r: SubtitleItem): FactItem[] {
+  const F = W.facts
+  const items: FactItem[] = []
+  if (r.trouble) items.push({ name: F.trouble, value: r.trouble })
+  if (r.retry && W.retry[r.retry]) items.push({ name: F.retry, value: W.retry[r.retry] })
+  if (r.status === 'attention') items.push({ name: F.failures, value: formatCount(r.failures) })
+  if (r.source && W.origin[r.source]) items.push({ name: F.origin, value: W.origin[r.source] })
+  if (r.otherScript && W.script[r.otherScript]) items.push({ name: F.otherScript, value: W.script[r.otherScript] })
+  if (r.queue && W.queue[r.queue]) items.push({ name: F.queue, value: W.queue[r.queue] })
+  if (r.queue === 'daily limit' && r.queueWaitDays != null) {
+    items.push({ name: F.wait, value: fill(r.queueWaitDays === 1 ? W.waitDays.one : W.waitDays.other, { n: formatCount(r.queueWaitDays) }) })
+  }
+  return items
 }
 
-/** Whether a row has anything to open: a status line, or for a row that needs attention its facts. */
+/**
+ * Everything a row says beyond its columns: its own facts, then the facts of the version behind it. The row's
+ * details carry the version's facts only for a row that needs attention; the details window carries them for every row.
+ */
+export function detailItems(r: SubtitleItem, source: string, withFacts: boolean): FactItem[] {
+  return [...rowFacts(r), ...(withFacts ? subtitleFacts(r, source) : [])]
+}
+
+/** Whether a row has anything to open: a fact of its own, or for a row that needs attention the version's facts. */
 export const hasDetails = (r: SubtitleItem, source: string) =>
-  !!r.detail || (r.status === 'attention' && subtitleFacts(r, source).length > 0)
+  rowFacts(r).length > 0 || (r.status === 'attention' && subtitleFacts(r, source).length > 0)
 
 /** A group's name alone, the table writes its count beside it: "The Quiet Harbour S04", or the movies. */
 export function groupName(rows: SubtitleItem[], key: string): string {
@@ -413,7 +433,7 @@ export function Subtitles({
     [admin, busy, source],
   )
 
-  // what a row has to say beyond its columns: the note, and for a row that needs attention its facts
+  // what a row has to say beyond its columns: its own facts, and for a row that needs attention the version's
   const detailsOf = (r: SubtitleItem) => <Facts columns={2} items={detailItems(r, source, r.status === 'attention').map(drawn)} />
   const groupHeader = (g: DataTableGroup<SubtitleItem>) => groupName(g.rows, g.key)
   const groupAction = (g: DataTableGroup<SubtitleItem>) => {
