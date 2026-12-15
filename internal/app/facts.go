@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/laedeli/acquire/internal/store"
 	"github.com/laedeli/acquire/internal/tmdb"
@@ -155,30 +154,11 @@ func askedByOf(askers []store.Asker, names map[string]string, kept string, most 
 }
 
 // noteOf is a requests row's note: who asked for it, for an admin alone, and
-// nothing else — the names and how many more, else how many people where
-// nobody is named; most characters at the most, a name that does not fit
-// counted in the more.
-func noteOf(askedBy []string, more *int, most int) string {
-	n := 0
-	if more != nil {
-		n = *more
-	}
-	for names := askedBy; len(names) > 0; names, n = names[:len(names)-1], n+1 {
-		note := strings.Join(names, ", ")
-		if n > 0 {
-			note += fmt.Sprintf(" and %d more", n)
-		}
-		if utf8.RuneCountInString(note) <= most {
-			return note
-		}
-	}
-	switch {
-	case n == 0:
-		return ""
-	case n == 1:
-		return "1 person"
-	}
-	return fmt.Sprintf("%d people", n)
+// nothing else — the names, joined with ", ", as many as askedByOf let fit.
+// How many more asked is the row's own field (AppsRequest.More), never part
+// of the note (laedeli/acquire#57).
+func noteOf(askedBy []string) string {
+	return strings.Join(askedBy, ", ")
 }
 
 // The words a failed request says of its retry: one fixed list, the

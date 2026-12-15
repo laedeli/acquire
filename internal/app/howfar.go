@@ -56,17 +56,21 @@ const progressWordsMax = 40
 // done, 0 to 100; Done and Total the bytes done and in all; Episodes and Of
 // the episodes of a series the library holds, of those asked for; Speed the
 // bytes a second and Left the seconds still to go, while it is coming alone;
-// Words acquire's own words after the numbers.
+// Words one term of ProgressWords after the numbers; Failed how many of a
+// series' episodes failed (a count of 0 is 0), LastReport when the client
+// last reported, while Words says no report (laedeli/acquire#57).
 type AppsProgress struct {
-	Step     string   `json:"step"`
-	Share    *float64 `json:"share,omitempty"`
-	Done     *int64   `json:"done,omitempty"`
-	Total    *int64   `json:"total,omitempty"`
-	Episodes *int     `json:"episodes,omitempty"`
-	Of       *int     `json:"of,omitempty"`
-	Speed    *int64   `json:"speed,omitempty"`
-	Left     *int64   `json:"left,omitempty"`
-	Words    string   `json:"words,omitempty"`
+	Step       string   `json:"step"`
+	Share      *float64 `json:"share,omitempty"`
+	Done       *int64   `json:"done,omitempty"`
+	Total      *int64   `json:"total,omitempty"`
+	Episodes   *int     `json:"episodes,omitempty"`
+	Of         *int     `json:"of,omitempty"`
+	Failed     *int     `json:"failed,omitempty"`
+	Speed      *int64   `json:"speed,omitempty"`
+	Left       *int64   `json:"left,omitempty"`
+	Words      string   `json:"words,omitempty"`
+	LastReport string   `json:"lastReport,omitempty"`
 }
 
 // refTo is a pointer to v, for a number the answer gives.
@@ -103,7 +107,7 @@ func howFarWords(v RequestView, running []store.Download, now time.Time) howFar 
 	case state == StateFailed:
 		h.why = failedReason(v)
 	case p != nil && p.Kind == "series" && p.Failed > 0:
-		h.why = "the last grab of " + count(p.Failed, "episode", "episodes") + " failed"
+		h.why = WordSomeFailed
 	}
 	if len(running) == 0 {
 		return h
@@ -111,12 +115,13 @@ func howFarWords(v RequestView, running []store.Download, now time.Time) howFar 
 	d := downloadsNow(running, now)
 	switch {
 	case !d.staleSince.IsZero():
-		// What the client last said of its speed is no speed now.
-		h.waiting = "no report for " + minutesWords(now.Sub(d.staleSince))
+		// What the client last said of its speed is no speed now; the time
+		// of its last report is progress.lastReport.
+		h.waiting = WordNoReport
 	case d.downloading == 0:
-		h.queued = "waiting in the download queue"
+		h.queued = WordQueued
 	case d.speed <= 0:
-		h.waiting = "stalled"
+		h.waiting = WordStalled
 	}
 	return h
 }
@@ -137,6 +142,9 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 	out := &AppsProgress{Step: ProgressComing}
 	p := v.Progress
 	series := p != nil && p.Kind == "series"
+	if series && (p.EpisodesRead || p.Episodes > 0) {
+		out.Failed = refTo(p.Failed)
+	}
 	if series && p.Episodes > 0 && (p.Held > 0 || p.OnTheWay > 0) {
 		// The count as the share is: never more than those asked for.
 		held := min(p.Held, p.Episodes)
@@ -181,6 +189,7 @@ func progressOf(v RequestView, running []store.Download, now time.Time, h howFar
 		// Nothing reported of the download yet: no speed, no time left.
 	case stale:
 		out.Step, out.Words = ProgressWaiting, plainText(h.waiting, progressWordsMax)
+		out.LastReport = rfc3339(downloadsNow(running, now).staleSince)
 	case downloading == 0:
 		out.Step, out.Words = ProgressWaiting, plainText(h.queued, progressWordsMax)
 	case speed <= 0:
@@ -232,18 +241,6 @@ func oneDecimal(x float64) string {
 		return strings.TrimSuffix(fmt.Sprintf("%.1f", r), ".0")
 	}
 	return fmt.Sprintf("%.0f", math.Round(x))
-}
-
-// minutesWords is how long no report came: "3 minutes", "2 hours".
-func minutesWords(d time.Duration) string {
-	switch m := int(d / time.Minute); {
-	case m < 120:
-		return fmt.Sprintf("%d minutes", m)
-	case m < 48*60:
-		return fmt.Sprintf("%d hours", m/60)
-	default:
-		return fmt.Sprintf("%d days", m/(24*60))
-	}
 }
 
 // leftWords is the time left, rounded: "4 min", "3 h", "2 days"; a minute

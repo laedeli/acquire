@@ -402,9 +402,16 @@ func TestApps19EachPersonIsAnsweredWhatIsTheirs(t *testing.T) {
 		}
 	}
 	v, _ := e.read(admin1, "/api/apps/requests")
-	for title, by := range map[string]string{"Elephants Dream": nameA, "Big Buck Bunny": nameA + " and 1 more", "Pioneer One": "1 person"} {
-		if row := byTitle(at(v, "requests"), title); row == nil || row["note"] != by || row["state"] != app.StateAwaiting || row["askedAt"] == nil {
-			t.Errorf("the admin's row of %s: %v, want asked by %q", title, row, by)
+	// The note is the names alone; how many more asked is the row's own field
+	// (nobody named: no note, the count alone).
+	for title, by := range map[string]struct {
+		note string
+		more float64
+	}{"Elephants Dream": {nameA, 0}, "Big Buck Bunny": {nameA, 1}, "Pioneer One": {"", 1}} {
+		row := byTitle(at(v, "requests"), title)
+		if row == nil || (row["note"] == nil && by.note != "") || (row["note"] != nil && row["note"] != by.note) ||
+			row["more"] != by.more || row["state"] != app.StateAwaiting || row["askedAt"] == nil {
+			t.Errorf("the admin's row of %s: %v, want %q and %v more", title, row, by.note, by.more)
 		}
 	}
 

@@ -102,11 +102,13 @@ type AppsLibraryTitle struct {
 // title's card, who asked for it — for an admin alone — and when.
 type AppsRequest struct {
 	AppsTitle
-	// Note is the row's note: who asked for it, for an admin alone, and
-	// nothing else (noteOf). Progress is how far it is in numbers, while it
-	// is on its way.
+	// Note is the row's note: the names of who asked for it, for an admin
+	// alone, and nothing else (noteOf). More is how many more asked, apart
+	// from the names. Progress is how far it is in numbers, while it is on
+	// its way.
 	Note     string        `json:"note,omitempty"`
 	AskedBy  []string      `json:"askedBy,omitempty"`
+	More     *int          `json:"more,omitempty"`
 	AskedAt  string        `json:"askedAt,omitempty"`
 	Progress *AppsProgress `json:"progress,omitempty"`
 }
@@ -137,7 +139,8 @@ const (
 	detailTitleMax = 120
 	detailFactMax  = 40 // a fact of a page for one thing
 	detailTextMax  = 600
-	// toastTitleMax: the action's toast is "Asked for {title}", 120.
+	// toastTitleMax: the most of the title an answer to a request names; the
+	// toast itself (ToastRequested) names none.
 	toastTitleMax = 120 - len("Asked for ")
 )
 
@@ -812,7 +815,8 @@ func (s *Service) AppsRequests(ctx context.Context, by Requester) ([]AppsRequest
 		}
 		var more *int
 		r.AskedBy, more = s.askedBy(ctx, by, v, askers[v.ID], cardNoteMax)
-		r.Note, r.Progress = noteOf(r.AskedBy, more, cardNoteMax), howFarOf(v, running[v.TitleID], s.now()).progress
+		r.More = more
+		r.Note, r.Progress = noteOf(r.AskedBy), howFarOf(v, running[v.TitleID], s.now()).progress
 		out = append(out, r)
 	}
 	return out, nil

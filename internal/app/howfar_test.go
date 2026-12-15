@@ -150,12 +150,12 @@ func TestWhoAskedAndTheNote(t *testing.T) {
 		{"two named", []store.Asker{{Sub: "a", Name: "Ada Example"}, {Sub: "b", Name: "Vic Example"}}, nil, "", cardNoteMax,
 			[]string{"Ada Example", "Vic Example"}, 0, "Ada Example, Vic Example"},
 		{"one named from before, one not at all", []store.Asker{{Sub: "a"}, {Sub: "b"}}, map[string]string{"a": "Ada Example"}, "", cardNoteMax,
-			[]string{"Ada Example"}, 1, "Ada Example and 1 more"},
-		{"nobody named", []store.Asker{{Sub: "a"}, {Sub: "b"}}, nil, "", cardNoteMax, nil, 2, "2 people"},
-		{"one, not named", []store.Asker{{Sub: "a"}}, nil, "", cardNoteMax, nil, 1, "1 person"},
+			[]string{"Ada Example"}, 1, "Ada Example"},
+		{"nobody named", []store.Asker{{Sub: "a"}, {Sub: "b"}}, nil, "", cardNoteMax, nil, 2, ""},
+		{"one, not named", []store.Asker{{Sub: "a"}}, nil, "", cardNoteMax, nil, 1, ""},
 		{"the name a request keeps", nil, nil, "Uma Example", cardNoteMax, []string{"Uma Example"}, 0, "Uma Example"},
 		{"names past the limit counted", []store.Asker{{Sub: "a", Name: "Ada Example"}, {Sub: "b", Name: "Vic Example"},
-			{Sub: "c", Name: "Uma Example"}}, nil, "", 24, []string{"Ada Example", "Vic Example"}, 1, "Ada Example and 2 more"},
+			{Sub: "c", Name: "Uma Example"}}, nil, "", 24, []string{"Ada Example", "Vic Example"}, 1, "Ada Example, Vic Example"},
 		{"a name longer than the limit, cut", []store.Asker{{Sub: "a", Name: long}}, nil, "", 40,
 			[]string{plainText(long, 40)}, 0, plainText(long, 40)},
 		{"the same name twice", []store.Asker{{Sub: "a", Name: "Ada Example"}, {Sub: "b", Name: "Ada Example"}}, nil, "", cardNoteMax,
@@ -165,14 +165,18 @@ func TestWhoAskedAndTheNote(t *testing.T) {
 		if !reflect.DeepEqual(shown, c.shown) || more == nil || *more != c.more {
 			t.Errorf("%s: %q and %v more, want %q and %d", c.name, shown, more, c.shown, c.more)
 		}
-		if got := noteOf(shown, more, c.most); got != c.note {
+		got := noteOf(shown)
+		if got != c.note {
 			t.Errorf("%s: note %q, want %q", c.name, got, c.note)
 		}
-		if n := utf8.RuneCountInString(noteOf(shown, more, c.most)); n > c.most {
+		if n := utf8.RuneCountInString(got); n > c.most {
 			t.Errorf("%s: note of %d characters", c.name, n)
 		}
+		if strings.ContainsAny(strings.ReplaceAll(got, "Example", ""), "0123456789") || strings.Contains(got, " more") || strings.Contains(got, "people") {
+			t.Errorf("%s: the note holds a count: %q", c.name, got)
+		}
 	}
-	if got := noteOf(nil, nil, cardNoteMax); got != "" {
+	if got := noteOf(nil); got != "" {
 		t.Errorf("anyone but an admin is told who asked: %q", got)
 	}
 }
@@ -263,10 +267,20 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 	// The client's reports stopped coming ten minutes ago.
 	appSQL(t, `UPDATE downloads SET updated_at = now() - interval '10 minutes 5 seconds' WHERE client_job_id = 'job-1'`)
 	stale := AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: refTo(int64(1_364_000_000)), Total: refTo(int64(2_200_000_000)),
-		Words: "no report for 10 minutes"}
-	if rows, _ := r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"}); len(rows) != 1 || rows[0].Note != "" || rows[0].Progress == nil ||
-		!reflect.DeepEqual(*rows[0].Progress, stale) {
-		t.Errorf("a row whose reports stopped: %+v %s", rows, progressJSON(rows[0].Progress))
+		Words: WordNoReport}
+	rows, _ = r.svc.AppsRequests(ctx, Requester{Sub: "sub-admin"})
+	if len(rows) != 1 || rows[0].Note != "" || rows[0].Progress == nil {
+		t.Fatalf("a row whose reports stopped: %+v", rows)
+	}
+	// The time of the last report is its own field, about ten minutes back.
+	last, err := time.Parse(time.RFC3339, rows[0].Progress.LastReport)
+	if err != nil || time.Since(last) < 10*time.Minute || time.Since(last) > 11*time.Minute {
+		t.Errorf("the last report: %q (%v)", rows[0].Progress.LastReport, err)
+	}
+	got := *rows[0].Progress
+	got.LastReport = ""
+	if !reflect.DeepEqual(got, stale) {
+		t.Errorf("a row whose reports stopped: %s", progressJSON(rows[0].Progress))
 	}
 	// The grab ended without an event ending its download: nothing runs.
 	if err := r.st.SetTargetGrabState(ctx, "tg_sintel", store.GrabFailed, "the download failed"); err != nil {
@@ -313,20 +327,21 @@ func TestTheProgressOfARequest(t *testing.T) {
 			[]store.Download{{State: "downloading", BytesDone: 1_400_000_000, SpeedBps: 3_000_000, EtaSec: eta(5400)}},
 			&AppsProgress{Step: ProgressComing, Done: n(1_400_000_000), Speed: n(3_000_000), Left: n(5400)}},
 		{"in a client's queue", movieOnItsWay(store.TargetGrabbed), []store.Download{{State: "queued"}},
-			&AppsProgress{Step: ProgressWaiting, Words: "waiting in the download queue"}},
+			&AppsProgress{Step: ProgressWaiting, Words: WordQueued}},
 		{"stalled", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 1_100_000_000, BytesTotal: 2_200_000_000, EtaSec: eta(8000)}},
-			&AppsProgress{Step: ProgressWaiting, Share: refTo(50.0), Done: n(1_100_000_000), Total: n(2_200_000_000), Words: "stalled"}},
+			&AppsProgress{Step: ProgressWaiting, Share: refTo(50.0), Done: n(1_100_000_000), Total: n(2_200_000_000), Words: WordStalled}},
 		{"its reports stopped", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 1_364_000_000, BytesTotal: 2_200_000_000, SpeedBps: 12_000_000, EtaSec: eta(240),
 				UpdatedAt: now.Add(-5*time.Minute - 10*time.Second)}},
-			&AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: n(1_364_000_000), Total: n(2_200_000_000), Words: "no report for 5 minutes"}},
+			&AppsProgress{Step: ProgressWaiting, Share: refTo(62.0), Done: n(1_364_000_000), Total: n(2_200_000_000), Words: WordNoReport,
+				LastReport: rfc3339(now.Add(-5*time.Minute - 10*time.Second))}},
 		{"failed", failed, nil, &AppsProgress{Step: ProgressFailed, Words: "not retried"}},
 		{"a show partly there", partly,
 			[]store.Download{{State: "downloading", BytesDone: 300_000_000, BytesTotal: 900_000_000, SpeedBps: 9_000_000, EtaSec: eta(120)}},
-			&AppsProgress{Step: ProgressComing, Share: refTo(66.0), Episodes: refTo(2), Of: refTo(3), Speed: n(9_000_000), Left: n(120)}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(66.0), Episodes: refTo(2), Of: refTo(3), Failed: refTo(0), Speed: n(9_000_000), Left: n(120)}},
 		{"a show some of whose grabs failed", someFailed, nil,
-			&AppsProgress{Step: ProgressComing, Share: refTo(37.0), Episodes: refTo(3), Of: refTo(8), Words: "the last grab of 1 episode failed"}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(37.0), Episodes: refTo(3), Of: refTo(8), Failed: refTo(1), Words: WordSomeFailed}},
 		{"one download running, one still queued: no time left", movieOnItsWay(store.TargetGrabbed),
 			[]store.Download{{State: "downloading", BytesDone: 500_000_000, BytesTotal: 1_000_000_000, SpeedBps: 5_000_000, EtaSec: eta(100)},
 				{State: "queued", BytesTotal: 1_000_000_000}},
@@ -340,7 +355,7 @@ func TestTheProgressOfARequest(t *testing.T) {
 			&AppsProgress{Step: ProgressComing, Done: n(500_000_000), Speed: n(3_000_000)}},
 		{"more episodes held than asked for: the count capped", RequestView{Wanted: store.Wanted{Approval: store.ApprovalApproved, TitleID: "series:33050"},
 			Progress: &store.Progress{Kind: "series", Episodes: 10, Held: 12, OnTheWay: 1}}, nil,
-			&AppsProgress{Step: ProgressComing, Share: refTo(100.0), Episodes: refTo(10), Of: refTo(10)}},
+			&AppsProgress{Step: ProgressComing, Share: refTo(100.0), Episodes: refTo(10), Of: refTo(10), Failed: refTo(0)}},
 		{"on its way, nothing reported yet", movieOnItsWay(store.TargetGrabbed), nil, nil},
 		{"being prepared", movieOnItsWay(store.TargetDownloaded), nil, nil},
 		{"waiting for approval", RequestView{Wanted: store.Wanted{Approval: store.ApprovalAwaiting, TitleID: "movie:1"}}, nil, nil},

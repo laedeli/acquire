@@ -73,8 +73,8 @@ func TestNoFactAndNoNoteHoldsAMiddleDot(t *testing.T) {
 					if admin {
 						names, more = askedByOf(askers, nil, "", factTextMax)
 					}
-					note := noteOf(names, more, cardNoteMax)
-					if strings.Contains(note, "·") || utf8.RuneCountInString(note) > cardNoteMax {
+					note := noteOf(names)
+					if strings.Contains(note, "·") || strings.ContainsAny(note, "0123456789") || utf8.RuneCountInString(note) > cardNoteMax {
 						t.Errorf("%s %d, %s: note %q", state, i, what, note)
 					}
 					for _, withProgress := range []bool{false, true} {
