@@ -16,12 +16,13 @@ func TestLibraryStatusTakesTheFirstThatHolds(t *testing.T) {
 		TitleNotMonitored: func(r *TitleRow) { r.Monitored = false },
 		TitleNotRead:      func(r *TitleRow) { r.targets = 0 },
 		TitleUnknown:      func(r *TitleRow) { r.HoldingsKnown = false },
+		TitlePackaging:    func(r *TitleRow) { r.packaging = 1 },
 		TitleFailed:       func(r *TitleRow) { r.Failed, r.Missing = 1, 1 },
 		TitleMissing:      func(r *TitleRow) { r.Missing = 1 },
 		TitleOnTheWay:     func(r *TitleRow) { r.OnTheWay = 1 },
 		TitleUpcoming:     func(r *TitleRow) { r.Upcoming = 1 },
 	}
-	order := []string{TitleNotMonitored, TitleNotRead, TitleUnknown, TitleFailed, TitleMissing, TitleOnTheWay, TitleUpcoming}
+	order := []string{TitleNotMonitored, TitleNotRead, TitleUnknown, TitlePackaging, TitleFailed, TitleMissing, TitleOnTheWay, TitleUpcoming}
 	base := func() TitleRow {
 		return TitleRow{Monitored: true, HoldingsKnown: true, Held: 3, Episodes: 3, targets: 3}
 	}
@@ -150,7 +151,8 @@ func libraryFixture(t *testing.T, s *Store) time.Time {
 	knownHoldings(t, s, harbour)
 
 	east := title("movie", 990902, "Down East", "down east", true)
-	target(east, -1, 0, 0, "held")
+	playsAt := target(east, -1, 0, 0, "held")
+	exec(`UPDATE acquisition_targets SET held_playable = true WHERE id = $1`, playsAt)
 	knownHoldings(t, s, east)
 
 	field := title("movie", 990903, "Lantern Field", "lantern field", true)
@@ -201,7 +203,8 @@ func libraryFixture(t *testing.T, s *Store) time.Time {
 	unmonitored(target(amber, 1, 7, 4*day, "wanted"))
 	knownHoldings(t, s, amber)
 
-	// a movie a request followed and then let go: not followed
+	// a movie a request followed and then let go: not followed; held, and not
+	// played by the library yet
 	birch := title("movie", 990910, "Birch Hollow", "birch hollow", true)
 	exec(`UPDATE titles SET followed_at = now() - interval '2 days', unfollowed_at = now() WHERE id = $1`, birch)
 	target(birch, -1, 0, 0, "held")
@@ -287,7 +290,7 @@ func TestTitlesOverviewRows(t *testing.T) {
 		// (waiting); upcoming: S1E6 alone (S1E3 is gone, S1E5 held, S1E7
 		// not monitored)
 		"Amber Reach":  {"series", "", TitleMissing, 6, 2, 1, 1, 1, 0, true, true, []int{0}},
-		"Birch Hollow": {"movie", "", TitleComplete, 1, 1, 0, 0, 0, 0, true, false, []int{}},
+		"Birch Hollow": {"movie", "", TitlePackaging, 1, 1, 0, 0, 0, 0, true, false, []int{}},
 		// S1E2 added after the holdings were read: not missing, and not complete
 		"Cinder Row": {"series", "", TitleUnknown, 2, 1, 0, 0, 0, 0, true, false, []int{}},
 		// S1E2 held and S1E3 gone, both added after the holdings were read: complete

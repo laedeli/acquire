@@ -113,6 +113,9 @@ type TitleRow struct {
 	// does not hold that were added after the holdings were read: acquire
 	// cannot tell whether the library holds them (knownSQL).
 	unread int
+	// packaging counts the held targets of a movie the library does not play
+	// yet (a series has none).
+	packaging int
 	// heldForApproval: the title waits for an admin's approval (Title.HeldForApproval).
 	heldForApproval bool
 }
@@ -128,6 +131,7 @@ const (
 	TitleNotMonitored = "notMonitored"
 	TitleNotRead      = "notRead"
 	TitleUnknown      = "unknown"
+	TitlePackaging    = "packaging"
 	TitleFailed       = "failed"
 	TitleMissing      = "missing"
 	TitleOnTheWay     = "onTheWay"
@@ -135,12 +139,14 @@ const (
 	TitleComplete     = "complete"
 )
 
-// LibraryStatus is a title's one status: the first that holds of not
-// monitored, not read (no targets yet), unknown (holdings not known, an aired
-// monitored episode added since they were read, or the title waits for an
-// admin's approval), failed, missing, on the way, upcoming; complete when none
-// does. It speaks of monitored targets only: an aired episode that is not
-// monitored makes no title anything but complete.
+// LibraryStatus is a title's one status, told by the library's list, by a
+// tracked title's page, and by a title's page reached from discover alike: the
+// first that holds of not monitored, not read (no targets yet), unknown
+// (holdings not known, an aired monitored episode added since they were read,
+// or the title waits for an admin's approval), packaging (a movie held that
+// the library does not play yet), failed, missing, on the way, upcoming;
+// complete when none does. It speaks of monitored targets only: an aired
+// episode that is not monitored makes no title anything but complete.
 func LibraryStatus(r TitleRow) string {
 	switch {
 	case !r.Monitored:
@@ -149,6 +155,8 @@ func LibraryStatus(r TitleRow) string {
 		return TitleNotRead
 	case !r.HoldingsKnown, r.unread > 0, r.heldForApproval:
 		return TitleUnknown
+	case r.packaging > 0:
+		return TitlePackaging
 	case r.Failed > 0:
 		return TitleFailed
 	case r.Missing > 0:
@@ -207,6 +215,7 @@ func titleRowsSQL(where string) string {
 		       count(*) FILTER (WHERE ` + upcomingSQL + `),
 		       count(*) FILTER (WHERE ` + missingSQL + ` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE ` + unreadSQL + `),
+		       count(*) FILTER (WHERE t.kind = 'movie' AND a.state = 'held' AND NOT a.held_playable),
 		       ` + heldForApprovalSQL + `,
 		       t.holdings_at,
 		       min(COALESCE(a.air_stamp, a.air_date::timestamp AT TIME ZONE 'UTC')) FILTER (WHERE ` + upcomingSQL + `),
@@ -227,7 +236,7 @@ func scanTitleRow(rows pgx.Rows) (TitleRow, error) {
 	if err := rows.Scan(&r.TitleID, &r.Kind, &r.TMDBID, &r.TVDBID, &r.Title, &r.Year,
 		&tmdbStatus, &status, &r.Monitored, &r.Followed,
 		&r.targets, &r.Episodes, &r.Held, &r.Missing, &r.OnTheWay, &r.Upcoming, &r.Failed,
-		&r.unread, &r.heldForApproval, &r.HoldingsAt, &r.NextAirAt, &seasons); err != nil {
+		&r.unread, &r.packaging, &r.heldForApproval, &r.HoldingsAt, &r.NextAirAt, &seasons); err != nil {
 		return r, err
 	}
 	r.HoldingsKnown = r.HoldingsAt != nil

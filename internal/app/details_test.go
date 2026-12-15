@@ -53,7 +53,7 @@ func TestPageSeasons(t *testing.T) {
 		{Number: 0, EpisodeCount: 3, AirDate: "2025-12-24"},
 		{Number: 2, EpisodeCount: 8, AirDate: "2026-02-01"},
 		{Number: 1, EpisodeCount: 10, AirDate: "2025-01-01"},
-	}, map[int]*store.TitlePart{1: one}, now)
+	}, map[int]*store.TitlePart{1: one}, seasonStatuses{}, now)
 	if len(got) != 3 || got[0].Number != 1 || got[0].Acquire != one || got[1].Number != 2 || got[1].Acquire != nil ||
 		got[2].Number != 0 || !got[2].Special {
 		t.Errorf("seasons = %+v", got)
@@ -63,7 +63,7 @@ func TestPageSeasons(t *testing.T) {
 		{Number: 0, EpisodeCount: 2, AirDate: "2026-12-02"}, // not aired yet
 		{Number: 0, EpisodeCount: 2},                        // not dated
 	} {
-		if got := pageSeasons([]tmdb.SeasonInfo{specials}, nil, now); len(got) != 0 {
+		if got := pageSeasons([]tmdb.SeasonInfo{specials}, nil, seasonStatuses{}, now); len(got) != 0 {
 			t.Errorf("specials %+v listed", specials)
 		}
 	}

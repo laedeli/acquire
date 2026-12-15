@@ -62,6 +62,10 @@ type PageSeason struct {
 	tmdb.SeasonInfo
 	Special bool             `json:"special,omitempty"`
 	Acquire *store.TitlePart `json:"acquire"`
+	// Status is the season's one status, the library's rule told of the
+	// season (store.LibraryStatus). None for the specials and for a series
+	// acquire does not track.
+	Status string `json:"status,omitempty"`
 }
 
 // PageRequest is the request there is for a title, as the requests view
@@ -89,8 +93,12 @@ type PageRequest struct {
 // admin approves a request; the totals of its targets over its seasons
 // (store.TitlePart), the next episode to air, and a movie's target.
 type TitleState struct {
-	Tracked         bool               `json:"tracked"`
-	TitleID         string             `json:"titleId,omitempty"`
+	Tracked bool   `json:"tracked"`
+	TitleID string `json:"titleId,omitempty"`
+	// Status is the title's one status, the library's (store.LibraryStatus,
+	// the same as its row of the library's list); none for a title acquire
+	// does not track and where its records could not be read.
+	Status          string             `json:"status,omitempty"`
 	Monitored       bool               `json:"monitored"`
 	Followed        bool               `json:"followed"`
 	HoldingsKnown   bool               `json:"holdingsKnown"`
@@ -142,11 +150,12 @@ func (s *Service) TitleDetails(ctx context.Context, kind string, tmdbID int64, b
 	page.CanRequest = mayRequest && !page.InLibrary
 
 	var parts map[int]*store.TitlePart
+	var statuses seasonStatuses
 	if s.st != nil {
 		page.Request = s.pageRequest(ctx, kind, tmdbID, by)
-		page.Acquire, parts = s.titleState(ctx, kind, tmdbID)
+		page.Acquire, parts, statuses = s.titleState(ctx, kind, tmdbID)
 	}
-	page.Seasons = pageSeasons(d.Seasons, parts, s.now())
+	page.Seasons = pageSeasons(d.Seasons, parts, statuses, s.now())
 	return page, nil
 }
 
@@ -197,17 +206,35 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia}
 }
 
+// seasonStatuses are the statuses of a tracked series' seasons, each told by
+// store.LibraryStatus: those acquire has read, and the one of a season it has
+// not. The zero value is a series acquire does not track: no status.
+type seasonStatuses struct {
+	read   map[int]string
+	unread string
+}
+
+// of is the status of season n.
+func (s seasonStatuses) of(n int) string {
+	if st, ok := s.read[n]; ok {
+		return st
+	}
+	return s.unread
+}
+
 // titleState is what acquire tracks of the title, with its targets season by
-// season (a movie's under season -1).
-func (s *Service) titleState(ctx context.Context, kind string, tmdbID int64) (TitleState, map[int]*store.TitlePart) {
+// season (a movie's under season -1), and the statuses of the title and of its
+// seasons: the library's rule over the same rows the library's list and a
+// tracked title's page read.
+func (s *Service) titleState(ctx context.Context, kind string, tmdbID int64) (TitleState, map[int]*store.TitlePart, seasonStatuses) {
 	title, err := s.st.TitleByIdentity(ctx, kind, tmdbID, 0, "")
 	if errors.Is(err, store.ErrNotFound) {
-		return TitleState{}, nil
+		return TitleState{}, nil, seasonStatuses{}
 	}
-	fail := func(err error) (TitleState, map[int]*store.TitlePart) {
+	fail := func(err error) (TitleState, map[int]*store.TitlePart, seasonStatuses) {
 		log.Printf("acquire: what acquire tracks of %s %d: %v", kind, tmdbID, err)
 		// The cause is in the log; the page only says that it happened.
-		return TitleState{Error: "acquire's own records of it could not be read"}, nil
+		return TitleState{Error: "acquire's own records of it could not be read"}, nil, seasonStatuses{}
 	}
 	if err != nil {
 		return fail(err)
@@ -245,21 +272,42 @@ func (s *Service) titleState(ctx context.Context, kind string, tmdbID int64) (Ti
 				ReleaseKind: t.ReleaseKind, AirDate: t.AirDate}
 		}
 	}
-	return st, parts
+	row, err := s.st.TitleRowByID(ctx, title.ID)
+	if err != nil {
+		return fail(err)
+	}
+	st.Status = row.Status
+	var statuses seasonStatuses
+	if kind == "series" {
+		seasons, err := s.st.TitleSeasons(ctx, title.ID)
+		if err != nil {
+			return fail(err)
+		}
+		// a season acquire has read none of is a title's with no targets
+		statuses = seasonStatuses{read: map[int]string{}, unread: store.LibraryStatus(store.TitleRow{Monitored: title.Monitored})}
+		for _, r := range seasons {
+			statuses.read[r.Season] = r.Status
+		}
+	}
+	return st, parts, statuses
 }
 
 // pageSeasons are a series' seasons as its page lists them, each with what
 // acquire tracks of it. Specials (season 0) are listed only once some of
 // them aired: acquire never tracks them (tmdb.SeriesInventory), so they are
-// TMDB's alone.
-func pageSeasons(seasons []tmdb.SeasonInfo, parts map[int]*store.TitlePart, now time.Time) []PageSeason {
+// TMDB's alone, and have no status.
+func pageSeasons(seasons []tmdb.SeasonInfo, parts map[int]*store.TitlePart, statuses seasonStatuses, now time.Time) []PageSeason {
 	today := now.UTC().Format("2006-01-02")
 	out := []PageSeason{}
 	for _, si := range seasons {
 		if si.Number == 0 && (si.EpisodeCount == 0 || si.AirDate == "" || si.AirDate > today) {
 			continue
 		}
-		out = append(out, PageSeason{SeasonInfo: si, Special: si.Number == 0, Acquire: parts[si.Number]})
+		ps := PageSeason{SeasonInfo: si, Special: si.Number == 0, Acquire: parts[si.Number]}
+		if !ps.Special {
+			ps.Status = statuses.of(si.Number)
+		}
+		out = append(out, ps)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		// specials last, as a season of their own
