@@ -12,7 +12,7 @@ import { discoverFacts, lastSearch, markRequested, refOf, titleAddress, wasReque
 import { CardFacts, NoPicture, TmdbNotice } from '../components/Bits'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
-import { words } from '../lib/words'
+import { holdingStatusWords, words } from '../lib/words'
 
 export function Discover({
   api,
@@ -132,7 +132,7 @@ export function Discover({
                 <div className="acq__card-action">
                   {h.inLibrary ? (
                     <Button size="sm" disabled block>
-                      in library
+                      {holdingStatusWords.inLibrary}
                     </Button>
                   ) : (
                     <Button size="sm" variant="primary" block disabled={requested} onClick={() => void request(h)}>

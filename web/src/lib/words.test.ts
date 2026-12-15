@@ -114,8 +114,8 @@ describe('the console’s own source files', () => {
    * term of one word is not. A sentence is said in the word lists, never in the code that draws the box or a row.
    */
   const readings = (code: string): string[] =>
-    [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}=]*[A-Za-z][^<>{}]*)</g)]
-      .map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').replace(/\$\{[^}]*\}/g, ''))
+    [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}=;()]*[A-Za-z][^<>{}=;()]*)<|\}([^<>{}=;()]*[A-Za-z][^<>{}=;()]*)</g)]
+      .map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').replace(/\$\{[^}]*\}/g, ''))
   const isSentence = (s: string) => /[A-Za-z]+\s+[A-Za-z]+/.test(s)
   const functionBody = (file: string, name: string) =>
     new RegExp(`^(export )?function ${name}\\b[\\s\\S]*?^}`, 'm').exec(textsOf(file))?.[0] ?? ''
@@ -138,6 +138,8 @@ describe('the console’s own source files', () => {
     expect(readings(`const a = 'acquire tracks it'`).filter(isSentence)).toHaveLength(1)
     expect(readings('const a = `comes out on ${d}`').filter(isSentence)).toHaveLength(1)
     expect(readings('<div>nothing of it is grabbed</div>').filter(isSentence)).toHaveLength(1)
+    expect(readings('<span>{state.text} and nothing more is searched</span>').filter(isSentence)).toHaveLength(1)
+    expect(readings('<span>{state.text}</span>').filter(isSentence)).toEqual([])
     expect(readings(`const a = 'S${'${n}'}E${'${m}'}'; const b = "acq-title__state"; const c = W.no`).filter(isSentence)).toEqual([])
   })
 
@@ -149,6 +151,12 @@ describe('the console’s own source files', () => {
 
 describe('the fixed lists', () => {
   const lists = Object.entries(all).filter(([name]) => name.endsWith('Words'))
+  test('a status of a title’s page is one word or term, with no digit', () => {
+    for (const [key, value] of Object.entries(all.holdingStatusWords)) {
+      expect(value, key).not.toMatch(/\d/)
+      expect(value.split(' ').length, key).toBeLessThanOrEqual(3)
+    }
+  })
   test('are named, and each value is one word or a short term', () => {
     expect(lists.map(([n]) => n).sort()).toEqual([
       'clientStateWords', 'downloadStateWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords', 'grabbedFromWords', 'grabbedWords',

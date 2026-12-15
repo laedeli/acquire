@@ -67,21 +67,17 @@ export const requestStatusWords = {
  */
 export const holdingStatusWords = {
   cantRead: "can't be read",
-  inLibrary: 'in the library',
+  inLibrary: 'in library',
   notTracked: 'not tracked',
+  notMonitored: titleStatusWords.notMonitored,
   notRead: titleStatusWords.notRead,
-  noEpisodes: 'no episodes',
-  complete: titleStatusWords.complete,
-  packaging: requestStatusWords.packaging,
-  onTheWay: titleStatusWords.onTheWay,
+  unknown: titleStatusWords.unknown,
   failed: titleStatusWords.failed,
   missing: titleStatusWords.missing,
-  notOut: 'not out',
-  notChecked: 'not checked',
-  wanted: 'wanted',
-  notMonitored: titleStatusWords.notMonitored,
-  partlyHeld: 'partly held',
-  noneHeld: 'none held',
+  onTheWay: titleStatusWords.onTheWay,
+  upcoming: titleStatusWords.upcoming,
+  complete: titleStatusWords.complete,
+  packaging: requestStatusWords.packaging,
 } as const
 
 /** Who grabs what a request waits for. */
@@ -465,8 +461,6 @@ export const words = {
     /** The names of the facts of the "in acquire" box that the head's facts do not have, and its buttons. */
     box: {
       label: 'what acquire holds of the title',
-      nextEpisode: 'next episode',
-      airs: 'airs',
       homeRelease: 'home release',
       approval: 'approval',
       openRequests: 'open requests',

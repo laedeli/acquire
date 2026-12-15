@@ -28,9 +28,9 @@ import {
   type DataTableColumn,
 } from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
-import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
+import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TitleState, type TrackedTitle } from '../lib/api'
 import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
-import { holdingOf, seasonHolding, type HoldingStatus } from '../lib/holding'
+import { holdingOf, seasonHolding, type ShownStatus } from '../lib/holding'
 import { requestStatusOf } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
@@ -363,7 +363,7 @@ export function Title({
               <h3 className="acq-title__h" id="acq-title-seasons">
                 {W.sections.seasons}
               </h3>
-              <Seasons seasons={p.seasons!} tracked={p.acquire.tracked && !p.acquire.error} />
+              <Seasons seasons={p.seasons!} acquire={p.acquire.tracked && !p.acquire.error ? p.acquire : null} />
             </section>
           )}
         </>
@@ -481,7 +481,7 @@ function RequestAction({ p, admin, asking, onRequest }: { p: TitlePage; admin: b
     )
   }
   if (p.inLibrary) {
-    return <Button disabled>in library</Button>
+    return <Button disabled>{holdingStatusWords.inLibrary}</Button>
   }
   if (!p.canRequest) {
     return (
@@ -593,23 +593,18 @@ function duration(minutes: number): string {
 }
 
 /** A status of the "in acquire" box and of the seasons' table as the design system's Status shows it; the words are the list's. */
-export const HOLDING_STATES = defineStates<HoldingStatus>({
-  cantRead: { state: 'warning', text: holdingStatusWords.cantRead },
+export const HOLDING_STATES = defineStates<ShownStatus>({
   inLibrary: { state: 'success', text: holdingStatusWords.inLibrary },
   notTracked: { state: 'neutral', text: holdingStatusWords.notTracked },
+  notMonitored: { state: 'neutral', text: holdingStatusWords.notMonitored },
   notRead: { state: 'neutral', text: holdingStatusWords.notRead },
-  noEpisodes: { state: 'neutral', text: holdingStatusWords.noEpisodes },
-  complete: { state: 'success', text: holdingStatusWords.complete },
-  packaging: { state: 'information', text: holdingStatusWords.packaging },
-  onTheWay: { state: 'information', text: holdingStatusWords.onTheWay },
+  unknown: { state: 'warning', text: holdingStatusWords.unknown },
   failed: { state: 'error', text: holdingStatusWords.failed },
   missing: { state: 'warning', text: holdingStatusWords.missing },
-  notOut: { state: 'neutral', text: holdingStatusWords.notOut },
-  notChecked: { state: 'neutral', text: holdingStatusWords.notChecked },
-  wanted: { state: 'neutral', text: holdingStatusWords.wanted },
-  notMonitored: { state: 'neutral', text: holdingStatusWords.notMonitored },
-  partlyHeld: { state: 'neutral', text: holdingStatusWords.partlyHeld },
-  noneHeld: { state: 'neutral', text: holdingStatusWords.noneHeld },
+  onTheWay: { state: 'information', text: holdingStatusWords.onTheWay },
+  upcoming: { state: 'neutral', text: holdingStatusWords.upcoming },
+  complete: { state: 'success', text: holdingStatusWords.complete },
+  packaging: { state: 'information', text: holdingStatusWords.packaging },
 })
 
 /** How many episodes of a series are held, on the way, missing, upcoming and failed (its episodes stand in the head's facts). */
@@ -628,32 +623,36 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 /**
  * What the "in acquire" box says beside its status, a name and a value each, in this order: a series' episodes held,
- * on the way, missing, upcoming and failed; the next episode and the day it airs; a movie's home release (a day, or
- * no date where the catalog gives none); the approval a request waits for; monitored, where it is not; and holdings
- * asked, where the catalog has not said what the library holds. A fact the data cannot prove is left out.
+ * on the way, missing, upcoming and failed; the next episode and its next air date; a movie's home release (a day, or
+ * no date where the catalog gives none); and, where the status is unknown, its causes: holdings asked (the catalog has
+ * not said what the library holds) and approval (awaiting). A fact the status says is not said again, and a fact the
+ * data cannot prove is left out.
  */
 export function holdingFacts(p: TitlePage): { id: string; name: string; value: ReactNode }[] {
   const a = p.acquire
   const B = W.box
   const out: { id: string; name: string; value: ReactNode }[] = []
-  const unknown = { id: 'holdingsChecked', name: W.facts.holdingsChecked, value: W.unknown }
+  const R = words.requests.facts
   if (a.error) return out
   if (!a.tracked) {
-    if (!p.inLibrary && p.libraryState === 'unknown') out.push(unknown)
+    // the library could not be asked: what it holds of the name is not known
+    if (!p.inLibrary && p.libraryState === 'unknown') out.push({ id: 'inLibrary', name: holdingStatusWords.inLibrary, value: W.unknown })
     return out
   }
   if (p.mediaType === 'series' && a.episodes > 0) out.push(...partFacts(a))
   if (a.next) {
-    out.push({ id: 'nextEpisode', name: B.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
-    out.push({ id: 'airs', name: B.airs, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} /> })
+    out.push({ id: 'nextEpisode', name: R.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
+    out.push({ id: 'nextAir', name: R.nextAir, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} /> })
   }
   if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0) {
     if (a.movie?.releasePending) out.push({ id: 'homeRelease', name: B.homeRelease, value: W.noDate })
     else if (a.movie?.airDate) out.push({ id: 'homeRelease', name: B.homeRelease, value: <DateOrEmpty value={a.movie.airDate} read={W.noDate} relative={false} /> })
   }
-  if (a.heldForApproval) out.push({ id: 'approval', name: B.approval, value: requestStatusWords.waiting })
-  else if (!a.monitored) out.push({ id: 'monitored', name: W.facts.monitored, value: W.no })
-  if (!a.holdingsKnown) out.push(unknown)
+  // the status "unknown" has two causes; each is a fact. No other status has one: they say themselves.
+  if (holdingOf(p) === 'unknown') {
+    if (!a.holdingsKnown) out.push({ id: 'holdingsChecked', name: W.facts.holdingsChecked, value: W.unknown })
+    if (a.heldForApproval) out.push({ id: 'approval', name: B.approval, value: requestStatusWords.awaiting })
+  }
   return out
 }
 
@@ -673,16 +672,17 @@ function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string)
   const a = p.acquire
   const facts = holdingFacts(p)
   const detail = requestDetailFacts(p)
+  const status = holdingOf(p)
   return (
     <div className="acq-title__state">
       <div className="acq-title__state-head">
-        {a.error ? (
+        {status === 'cantRead' ? (
           // acquire's own records could not be read: the term, and the server's text under details, as a failure is shown
-          <Banner state="error" details={<Facts items={[{ id: 'reason', name: W.details.reason, value: a.error }]} />}>
-            {HOLDING_STATES.cantRead.text}
+          <Banner state="error" details={<Facts items={[{ id: 'reason', name: W.details.reason, value: a.error ?? '' }]} />}>
+            {holdingStatusWords.cantRead}
           </Banner>
         ) : (
-          <StatusCell {...HOLDING_STATES[holdingOf(p)]} />
+          <StatusCell {...HOLDING_STATES[status]} />
         )}
       </div>
       {p.mediaType === 'series' && a.tracked && !a.error && a.episodes > 0 && <Progress name={p.title} value={(a.held / a.episodes) * 100} />}
@@ -717,8 +717,9 @@ export function seasonOwnName(s: PageSeason): string {
  * its status and, in a row whose episodes are not all held, the bar. Counts are right-aligned, a zero is a 0. A title
  * acquire does not track has no counts and no status to show, so those columns are left out.
  */
-export function pageSeasonColumns(tracked: boolean, named: boolean): DataTableColumn<PageSeason>[] {
+export function pageSeasonColumns(acquire: TitleState | null, named: boolean): DataTableColumn<PageSeason>[] {
   const C = W.seasons.columns
+  const tracked = acquire !== null
   const count = (id: string, header: string, importance: 'high' | 'medium' | 'low', value: (x: TitlePart) => number): DataTableColumn<PageSeason> => ({
     id,
     header,
@@ -753,7 +754,7 @@ export function pageSeasonColumns(tracked: boolean, named: boolean): DataTableCo
             header: C.status,
             importance: 'high' as const,
             sortable: false,
-            cell: (s: PageSeason) => <StatusCell {...HOLDING_STATES[seasonHolding(s, true)!]} />,
+            cell: (s: PageSeason) => <StatusCell {...HOLDING_STATES[seasonHolding(s, acquire)!]} />,
           },
           {
             id: 'progress',
@@ -775,14 +776,13 @@ export function pageSeasonColumns(tracked: boolean, named: boolean): DataTableCo
 }
 
 /** The seasons of a series, one table, a row a season. */
-function Seasons({ seasons, tracked }: { seasons: PageSeason[]; tracked: boolean }) {
+function Seasons({ seasons, acquire }: { seasons: PageSeason[]; acquire: TitleState | null }) {
   return (
     <DataTable<PageSeason>
       aria-label={W.seasons.tableLabel}
-      columns={pageSeasonColumns(tracked, seasons.some((s) => seasonOwnName(s)))}
+      columns={pageSeasonColumns(acquire,seasons.some((s) => seasonOwnName(s)))}
       rows={seasons}
       rowKey={(s) => String(s.number)}
-      rowLabel={(s) => (s.special ? W.seasons.specials : `${W.seasons.columns.season} ${s.number}`)}
       manualSort
       stickyHeader={false}
       dense

@@ -9,6 +9,8 @@ import { DataTable } from '@nalet/design-system'
 import type { PageRequest, PageSeason, TitlePage, TitleState } from '../lib/api'
 import { HOLDING_STATES, Title, holdingFacts, pageSeasonColumns, requestDetailFacts, seasonOwnName } from './Title'
 import { ApiError, type Api } from '../lib/api'
+import { stripTags } from '../lib/stripTags'
+import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -50,12 +52,15 @@ const movie = (acquire: Partial<TitleState>, more: Partial<TitlePage> = {}) =>
 
 /** The facts as name → value, a node value as its text. */
 const asText = (p: TitlePage) =>
-  holdingFacts(p).map((f) => [f.name, typeof f.value === 'string' ? f.value : renderToStaticMarkup(<>{f.value}</>).replace(/<[^>]*>/g, '').trim()])
+  holdingFacts(p).map((f) => [f.name, typeof f.value === 'string' ? f.value : stripTags(renderToStaticMarkup(<>{f.value}</>)).trim()])
 
 describe('the facts of the "in acquire" box', () => {
-  test('the next episode and the day it airs are two facts, in the console’s date form', () => {
+  test('the next episode and the day it airs are two facts, in the console’s date form, named as the library names them', () => {
     const f = asText(pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }))
-    expect(f.filter((x) => x[0] === 'next episode' || x[0] === 'airs')).toEqual([['next episode', 'S04E03'], ['airs', '20 Dec 2026']])
+    expect(f.filter((x) => x[0] === words.requests.facts.nextEpisode || x[0] === words.requests.facts.nextAir)).toEqual([
+      ['next episode', 'S04E03'],
+      ['next air date', '20 Dec 2026'],
+    ])
   })
   test('a movie with no home release date says "no date"', () => {
     expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, releasePending: true } }))).toEqual([['home release', 'no date']])
@@ -66,21 +71,29 @@ describe('the facts of the "in acquire" box', () => {
   test('a movie not out with no date at all says nothing but its status', () => {
     expect(asText(movie({ unaired: 1 }))).toEqual([])
   })
-  test('a title held for approval says "approval: waiting", and no monitored fact', () => {
-    expect(asText(movie({ heldForApproval: true, monitored: false }))).toEqual([['approval', 'waiting']])
+  test('a title held for approval says "approval: awaiting", the requests list’s word, by reference', () => {
+    expect(asText(movie({ heldForApproval: true }))).toEqual([['approval', requestStatusWords.awaiting]])
+    expect(requestStatusWords.awaiting).toBe('awaiting')
   })
-  test('a title tracked but not monitored says "monitored: no"', () => {
-    expect(asText(movie({ monitored: false }))).toEqual([['monitored', 'no']])
+  test('a title not monitored has no fact of it: the status says it', () => {
+    expect(asText(movie({ monitored: false }))).toEqual([])
+    expect(asText(movie({ monitored: false, holdingsKnown: false, heldForApproval: true }))).toEqual([])
   })
   test('holdings the catalog has not told yet are "holdings asked: unknown"', () => {
     expect(asText(movie({ holdingsKnown: false }))).toEqual([['holdings asked', 'unknown']])
+  })
+  test('the status unknown has both its causes as facts', () => {
+    expect(asText(movie({ holdingsKnown: false, heldForApproval: true }))).toEqual([['holdings asked', 'unknown'], ['approval', 'awaiting']])
+  })
+  test('no cause is a fact where another status comes first: not read says itself', () => {
+    expect(asText(movie({ episodes: 0, heldForApproval: true, holdingsKnown: false }))).toEqual([])
   })
   test('a title acquire does not track: nothing where the library holds one or a request makes acquire follow it', () => {
     expect(asText(pageOf('series', { tracked: false }, { inLibrary: true }))).toEqual([])
     expect(asText(pageOf('series', { tracked: false }))).toEqual([])
   })
-  test('a title acquire does not track, and the library could not be asked: "holdings asked: unknown"', () => {
-    expect(asText(pageOf('series', { tracked: false }, { libraryState: 'unknown' }))).toEqual([['holdings asked', 'unknown']])
+  test('a title acquire does not track, and the library could not be asked: "in library: unknown"', () => {
+    expect(asText(pageOf('series', { tracked: false }, { libraryState: 'unknown' }))).toEqual([[holdingStatusWords.inLibrary, 'unknown']])
   })
   test('a title that cannot be read has no fact', () => {
     expect(asText(pageOf('series', { error: 'the store said no' }))).toEqual([])
@@ -121,10 +134,20 @@ async function show(page: TitlePage) {
 }
 const box = () => host!.querySelector('section[aria-labelledby="acq-title-acquire"]')!
 
+describe('the state map of the statuses', () => {
+  test('says each status as its list does: a term, no digit, at most three words', () => {
+    for (const [key, s] of Object.entries(HOLDING_STATES)) {
+      expect(s.text, key).toBe(holdingStatusWords[key as keyof typeof HOLDING_STATES])
+      expect(s.text, key).not.toMatch(/\d/)
+      expect(s.text.split(' ').length, key).toBeLessThanOrEqual(3)
+    }
+  })
+})
+
 describe('the box on the page', () => {
   test('a status of the list, without a count, and the missing count once, as its fact', async () => {
     await show(pageOf('series', {}))
-    expect(box().textContent).toContain(HOLDING_STATES.missing.text)
+    expect(box().textContent).toContain(HOLDING_STATES.failed.text)
     expect(box().textContent).not.toMatch(/\d+ missing/)
     expect([...box().querySelectorAll('dt')].filter((d) => d.textContent === 'missing')).toHaveLength(1)
   })
@@ -136,6 +159,36 @@ describe('the box on the page', () => {
     // the banner's disclosure is named details; its heading is the term alone
     expect(box().textContent).toContain('details')
     expect(box().querySelector('[role="alert"], [role="status"]')?.textContent ?? '').not.toContain('the store said no')
+  })
+  const status = () => box().querySelector('.acq-title__state-head')!.textContent ?? ''
+  const factNames = () => [...box().querySelectorAll('dt')].map((d) => d.textContent)
+  test('a movie not monitored: the status says it, and no fact says it again', async () => {
+    await show(movie({ monitored: false }))
+    expect(status()).toContain('not monitored')
+    expect(factNames()).toEqual([])
+    expect(box().textContent).not.toContain('monitored: no')
+  })
+  test('a series not monitored: the status says it, the counts stay, no monitored fact', async () => {
+    await show(pageOf('series', { monitored: false }))
+    expect(status()).toContain('not monitored')
+    expect(factNames()).toEqual(['held', 'on the way', 'missing', 'upcoming', 'failed'])
+  })
+  test('holdings not known: the status unknown, its cause "holdings asked" as the one fact', async () => {
+    await show(movie({ holdingsKnown: false }))
+    expect(status()).toContain('unknown')
+    expect(factNames()).toEqual(['holdings asked'])
+  })
+  test('held for approval: the status unknown, its cause "approval: awaiting"', async () => {
+    await show(movie({ heldForApproval: true }))
+    expect(status()).toContain('unknown')
+    expect(factNames()).toEqual(['approval'])
+    expect(box().querySelector('dd')!.textContent).toBe('awaiting')
+  })
+  test('a title the library holds, acquire does not track: the status is the request button’s word', async () => {
+    await show(pageOf('movie', { tracked: false }, { inLibrary: true }))
+    expect(status()).toContain(holdingStatusWords.inLibrary)
+    const button = [...host!.querySelectorAll('button')].find((b) => b.disabled && b.textContent === holdingStatusWords.inLibrary)
+    expect(button).toBeDefined()
   })
   test('the request’s text stands under details, and the button is there', async () => {
     await show(pageOf('movie', {}, { request: { id: 'w1', status: 'pending', detail: 'out to watch at home', requestedAt: '2026-12-01T10:00:00Z', mine: true } as PageRequest }))
@@ -157,10 +210,10 @@ const SEASONS: PageSeason[] = [
   season(0, { name: 'Specials', special: true, acquire: null, airDate: undefined }),
 ]
 
-const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
-const table = (tracked: boolean, seasons = SEASONS) =>
+const text = (s: string) => stripTags(s, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
+const table = (tracked: boolean | Partial<TitleState>, seasons = SEASONS) =>
   renderToStaticMarkup(
-    <DataTable<PageSeason> columns={pageSeasonColumns(tracked, seasons.some((s) => seasonOwnName(s)))} rows={seasons} rowKey={(s) => String(s.number)} aria-label="seasons" manualSort />,
+    <DataTable<PageSeason> columns={pageSeasonColumns(tracked === false ? null : state(tracked === true ? {} : tracked),seasons.some((s) => seasonOwnName(s)))} rows={seasons} rowKey={(s) => String(s.number)} aria-label="seasons" manualSort />,
   )
 const headers = (html: string) => [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]))
 const rows = (html: string) =>
@@ -189,9 +242,20 @@ describe('the seasons’ table of a title acquire tracks', () => {
     expect(r[1].slice(2, 9)).toEqual(['2024', '8', '5', '1', '2', '0', '1'])
     expect(r[2].slice(4, 9)).toEqual(['0', '0', '0', '8', '0'])
   })
-  test('the status is of the list, the same function as the box: complete, missing, partly held, none held', () => {
+  test('the status is of the list, the same function as the box: complete, failed, upcoming, not read, not tracked', () => {
     const r = rows(table(true))
-    expect(r.map((x) => word(x[9]))).toEqual(['complete', 'missing', 'none held', 'no episodes', 'not tracked'])
+    expect(r.map((x) => word(x[9]))).toEqual(['complete', 'failed', 'upcoming', 'not read', 'not tracked'])
+  })
+  test('a title not monitored: each season says so, the specials stay not tracked', () => {
+    expect(rows(table({ monitored: false })).map((x) => word(x[9]))).toEqual(['not monitored', 'not monitored', 'not monitored', 'not monitored', 'not tracked'])
+  })
+  test('a title of unknown holdings, or held for approval: each season with targets says unknown', () => {
+    expect(rows(table({ holdingsKnown: false })).map((x) => word(x[9]))).toEqual(['unknown', 'unknown', 'unknown', 'not read', 'not tracked'])
+    expect(rows(table({ heldForApproval: true })).map((x) => word(x[9]))).toEqual(['unknown', 'unknown', 'unknown', 'not read', 'not tracked'])
+  })
+  test('no status of the table is a word the library list names otherwise', () => {
+    const said = rows(table(true)).map((x) => word(x[9]))
+    for (const gone of ['no episodes', 'not out', 'not checked', 'partly held', 'none held', 'wanted']) expect(said).not.toContain(gone)
   })
   test('a season with no targets, and the specials, show no counts', () => {
     const r = rows(table(true))

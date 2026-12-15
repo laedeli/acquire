@@ -1758,19 +1758,24 @@ The views, in the navigation's groups.
   top; one gone back to comes back where it was left, once its details are
   read again. **in acquire**
   says, from acquire's own records, what it holds or wants of the title: one
-  status, a term of a fixed list without a count (*complete*, *missing*, *on
-  the way*, *partly held*, *none held*, *no episodes*, *not out*, *not read*,
-  *not checked*, *wanted*, *not monitored*, *packaging*, *failed*, *in the
-  library* for a title it does not track and the library holds, *not tracked*,
-  *can't be read*), and the facts beside it, a name and a value each: of a
-  series how many of its episodes are **held**, **on the way**, **missing**
-  (as the missing view says it), **upcoming** and **failed**, a zero shown as
-  `0` (its **episodes** stand in the head's facts); the **next episode** and
-  the day it **airs**; of a movie not out, its **home release** (a day, or
-  *no date*); **approval** (*waiting*) for a title held for an admin's
-  approval; **monitored** (*no*) where it is not; and **holdings asked**
-  (*unknown*) while the catalog has not said what the library holds. Nothing
-  is a sentence: a fact the records cannot prove is left out. When acquire's
+  status, the library's own (the first that holds of *not monitored*, *not
+  read* (no targets), *unknown* (the holdings are not known, or the title is
+  held for an admin's approval), *failed*, *missing*, *on the way*,
+  *upcoming*; else *complete*, as the library list says it, so a title reads
+  the same there and here), a movie held but not yet playable being
+  *packaging*; and, for a title it does not track, *in library* where the
+  library holds one of the name (the word of the request button), else *not
+  tracked*; or *can't be read*. Beside it stand the facts, a name and a value
+  each: of a series how many of its episodes are **held**, **on the way**,
+  **missing** (as the missing view says it), **upcoming** and **failed**, a
+  zero shown as `0` (its **episodes** stand in the head's facts); the **next
+  episode** and its **next air date**; of a movie not out, its **home
+  release** (a day, or *no date*); and, where the status is *unknown*, its
+  causes: **holdings asked** (*unknown*) while the catalog has not said what
+  the library holds, and **approval** (*awaiting*) for a title held for an
+  admin's approval. A fact the status says is not said again (no fact says
+  *not monitored*). Nothing is a sentence: a fact the records cannot prove is
+  left out. When acquire's
   own records cannot be read the box says *can't be read*, and the server's
   text stands under **details** as the fact **reason**; the server's own text
   about the request (its note, or its reason where it failed) stands under
@@ -1780,10 +1785,12 @@ The views, in the navigation's groups.
   is left out when none has), **aired** (the year) and **episodes**; for a title
   acquire tracks also **held**, **on the way**, **missing**, **upcoming** and
   **failed** (right-aligned counts, a zero shown as `0`), the **status** — the
-  series' own function on the season's counts, *not tracked* for the specials
-  and *no episodes* for a season acquire has no episodes of — and, in a row whose
-  episodes are not all held, the **progress** bar. For a title acquire does not
-  track the counts, the status and the bar are left out. The table has no poster
+  series' own list and order on the season's counts, *not tracked* for the
+  specials and *not read* for a season acquire has no episodes of — and, in a
+  row whose episodes are not all held, the **progress** bar. For a title
+  acquire does not track the counts, the status and the bar are left out.
+  Specials are listed only once some of them aired, and only as TMDB's:
+  acquire does not track them. The table has no poster
   per season; on a narrow screen its lower columns move under the row. The request action is the card's — the same
   call, the user role or an admin, and *in library* for a title the catalog
   holds —, and once a request exists its status (the requests list's) stands
