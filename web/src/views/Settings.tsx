@@ -4,7 +4,7 @@
 // A setting is a name and its control: a switch's label is the setting's name and its two states read on and off, or
 // the two values where they are not that; a hint is one short line that says what the value means. What a section does
 // as a whole is one sentence under its heading, which leads to its part of the docs. Words are in lib/words.ts.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text } from '@nalet/design-system'
 import { Save } from 'lucide-react'
 import {
@@ -19,7 +19,8 @@ import {
   type SubtitleSettings,
 } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
-import { failureText } from '../lib/dialog'
+import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
 import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts } from '../lib/settings'
 import { words } from '../lib/words'
 
@@ -77,7 +78,7 @@ export function Settings({ api, admin, onChanged }: { api: Api; admin: boolean; 
 function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void }) {
   const [draft, setDraft] = useState<SearchSettings | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   // the save the server asks a second yes for: its reason, its token, and the settings that were sent
@@ -85,15 +86,17 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
   const confirmed = useRef(false)
   const opener = useRef<HTMLElement | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .searchSettings()
       .then(setDraft)
-      .catch((e) => setError(String(e.message || e)))
+      .catch((e) => setError(failureOf(e)))
   }, [api])
+  useEffect(load, [load])
 
-  if (error && !draft) return <Text variant="muted">{error}</Text>
-  if (!draft) return null
+  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (!draft) return <Loading />
 
   function done() {
     setSaved(true)
@@ -107,7 +110,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
     // the save button is off while it saves, which drops the focus: the dialog gives it back to this button
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSaving(true)
-    setError('')
+    setError(null)
     setFields({})
     try {
       setDraft(await api.saveSearchSettings(draft, ''))
@@ -119,7 +122,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
         setAsking({ reason: e.message, token: e.confirm, draft })
       } else {
         if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-        setError(failureText(e))
+        setError(failureOf(e))
       }
     } finally {
       setSaving(false)
@@ -132,7 +135,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
   return (
     <div className="acq__settings">
       <SectionHead title={A.title} intro={A.intro} docs={A.docs} saving={saving} saved={saved} onSave={() => void save()} />
-      {error && <Text variant="muted">{error}</Text>}
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <div className="acq__settings-row">
         <Field label={A.searchFirst.label} error={fields.preferProtocol} hint={A.searchFirst.hint}>
           <Select
@@ -224,7 +227,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
           verb={words.dialog.saveSettings.verb}
           onClose={() => {
             // left without the second yes, the save did not happen: the reason stands over the form, as it did
-            if (!confirmed.current) setError(asking.reason)
+            if (!confirmed.current) setError({ cause: 'failed', detail: asking.reason })
             setAsking(null)
             requestAnimationFrame(() => opener.current?.focus())
           }}
@@ -237,7 +240,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
               // errors per field: the dialog is left, the form marks every field the answer names and shows the failure, as the first save does
               if (e instanceof ApiError && e.status === 422) {
                 setFields(e.fields)
-                setError(failureText(e))
+                setError(failureOf(e))
                 confirmed.current = true
                 return
               }
@@ -260,28 +263,30 @@ function Requests({ api }: { api: Api }) {
   const [draft, setDraft] = useState<RequestSettings | null>(null)
   const [people, setPeople] = useState<RequestPerson[]>([])
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .requestSettings()
       .then(setDraft)
-      .catch((e) => setError(String(e.message || e)))
+      .catch((e) => setError(failureOf(e)))
     api
       .requestPeople()
       .then(setPeople)
       .catch(() => undefined)
   }, [api])
+  useEffect(load, [load])
 
-  if (error && !draft) return <Text variant="muted">{error}</Text>
-  if (!draft) return null
+  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (!draft) return <Loading />
 
   async function save() {
     if (!draft) return
     setSaving(true)
-    setError('')
+    setError(null)
     setFields({})
     try {
       setDraft(await api.saveRequestSettings(draft))
@@ -289,7 +294,7 @@ function Requests({ api }: { api: Api }) {
       setTimeout(() => setSaved(false), 2500)
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
-      setError(String((e as Error).message || e))
+      setError(failureOf(e))
     } finally {
       setSaving(false)
     }
@@ -304,7 +309,7 @@ function Requests({ api }: { api: Api }) {
   return (
     <div className="acq__settings">
       <SectionHead title={Q.title} intro={Q.intro} docs={Q.docs} saving={saving} saved={saved} onSave={() => void save()} />
-      {error && <Text variant="muted">{error}</Text>}
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <Field label={Q.approval.label} hint={Q.approval.hint}>
         <Switch
           checked={draft.autoApprove}
@@ -469,34 +474,36 @@ function RuleForm({
 function Subtitles({ api }: { api: Api }) {
   const [draft, setDraft] = useState<SubtitleSettings | null>(null)
   const [overview, setOverview] = useState<SubtitleOverview | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .subtitleSettings()
       .then(setDraft)
-      .catch((e) => setError(String(e.message || e)))
+      .catch((e) => setError(failureOf(e)))
     api
       .subtitleOverview()
       .then(setOverview)
       .catch(() => undefined)
   }, [api])
+  useEffect(load, [load])
 
-  if (error && !draft) return <Text variant="muted">{error}</Text>
-  if (!draft) return null
+  if (error && !draft) return <LoadFailed failure={error} onRetry={load} />
+  if (!draft) return <Loading />
 
   async function save() {
     if (!draft) return
     setSaving(true)
-    setError('')
+    setError(null)
     try {
       setDraft(await api.saveSubtitleSettings(draft))
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setError(failureOf(e))
     } finally {
       setSaving(false)
     }
@@ -509,7 +516,7 @@ function Subtitles({ api }: { api: Api }) {
   return (
     <div className="acq__settings">
       <SectionHead title={Sx.title} intro={Sx.intro} docs={Sx.docs} saving={saving} saved={saved} onSave={() => void save()} />
-      {error && <Text variant="muted">{error}</Text>}
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       {facts.length > 0 && <Facts aria-label={Sx.title} items={facts} columns={3} />}
       <Field label={Sx.downloading.label} hint={Sx.downloading.hint}>
         <Switch
@@ -534,21 +541,27 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   const [profiles, setProfiles] = useState<QualityProfile[]>([])
   const [draft, setDraft] = useState<QualityProfile | null>(null)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
   const [saved, setSaved] = useState(false)
+  // the profiles have been read: before that there is nothing to say of their absence
+  const [read, setRead] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .profiles()
       .then((ps) => {
         setProfiles(ps)
         setDraft(ps.find((p) => p.isDefault) || ps[0] || null)
+        setRead(true)
       })
-      .catch((e) => setError(String(e.message || e)))
+      .catch((e) => setError(failureOf(e)))
   }, [api])
+  useEffect(load, [load])
 
-  if (error) return <Text variant="muted">{error}</Text>
-  if (!draft) return <Text variant="muted">{W.profile.none}</Text>
+  if (error && !read) return <LoadFailed failure={error} onRetry={load} />
+  if (!read) return <Loading />
+  if (!draft) return <NothingYet title={W.profile.none} />
 
   const cfg = draft.config
   const set = (patch: Partial<QualityProfile['config']>) =>
@@ -557,13 +570,13 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   async function save() {
     if (!draft) return
     setSaving(true)
-    setError('')
+    setError(null)
     try {
       await api.saveProfile(draft)
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setError(failureOf(e))
     } finally {
       setSaving(false)
     }
@@ -590,6 +603,7 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   return (
     <div className="acq__settings">
       <SectionHead title={draft.name} docs={W.profile.docs} saving={saving} saved={saved} onSave={admin ? () => void save() : undefined} />
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <Facts
         aria-label={draft.name}
         items={[

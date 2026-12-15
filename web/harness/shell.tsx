@@ -16,7 +16,10 @@
 //   /shell.html?grabfail=2        the second call of a grab fails (a title of 450 targets: series:2006)
 //   /shell.html?setup=needs       search sources and clients not set up (setup=ready: nothing open; default: the search and grab part degraded)
 //   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
-//   /shell.html?writes=confirm422  the second yes answers 422 with two field errors; ?removes=1  a removed row stays gone//   /shell.html?host=height     a shell that gives the app a height (host=area: everything under its top bar)
+//   /shell.html?writes=confirm422  the second yes answers 422 with two field errors; ?removes=1  a removed row stays gone
+//   /shell.html?fail=wanted,downloads  those reads answer 502 (failfrom=2: only from the second ask on, a refresh that fails after a good read)
+//   /shell.html?hold=wanted       that read never answers (the loading state); ?empty=wanted,download-clients  those lists answer with nothing in them
+//   /shell.html?host=height     a shell that gives the app a height (host=area: everything under its top bar)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Console } from '../src/Console'
@@ -38,6 +41,10 @@ stubFetch(base, {
   delay: Number(params.get('delay')) || undefined,
   writes: (params.get('writes') ?? undefined) as StubOptions['writes'],
   removes: params.get('removes') === '1',
+  fail: params.get('fail')?.split(',').filter(Boolean),
+  failFrom: Number(params.get('failfrom')) || undefined,
+  hold: params.get('hold')?.split(',').filter(Boolean),
+  empty: params.get('empty')?.split(',').filter(Boolean),
 })
 
 function Shell() {

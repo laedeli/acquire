@@ -11,12 +11,13 @@ import {
   Input,
   Facts,
   Table,
-  Text,
   type TableColumn,
 } from '@nalet/design-system'
 import { Search as SearchIcon } from 'lucide-react'
 import type { Api, Candidate, Source, Wanted } from '../lib/api'
 import { Empty } from '../components/Bits'
+import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
 import { bytes } from '../lib/format'
 import { words } from '../lib/words'
 
@@ -53,7 +54,9 @@ export function Search({
   const [incomplete, setIncomplete] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
+  // the failure of the last search (the results on screen stay), and of a grab
+  const [searchFailure, setSearchFailure] = useState<Failure | null>(null)
+  const [error, setError] = useState<Failure | null>(null)
   const [note, setNote] = useState<GrabNote | null>(null)
 
   const enabled = sources.filter((i) => i.enabled)
@@ -61,14 +64,15 @@ export function Search({
   async function run() {
     if (!q.trim()) return
     setLoading(true)
-    setError('')
+    setError(null)
+    setSearchFailure(null)
     setNote(null)
     try {
       const res = await api.search(q.trim(), [...scope])
       setRows(res.candidates)
       setIncomplete(res.incomplete)
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setSearchFailure(failureOf(e))
     } finally {
       setLoading(false)
     }
@@ -83,13 +87,13 @@ export function Search({
         c.title.toLowerCase().includes(w.title.toLowerCase().slice(0, 12)),
     )
     setBusy(candidateKey(c))
-    setError('')
+    setError(null)
     try {
       await api.grabFound(c, { wantedId: match?.id, title: q.trim() })
       setNote(grabNote(match?.title))
       refresh()
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setError(failureOf(e))
     } finally {
       setBusy('')
     }
@@ -185,7 +189,9 @@ export function Search({
         </div>
       </div>
 
-      {error && <Text variant="muted">{error}</Text>}
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+      {/* a search that failed over results on screen: they stay, the banner says why they may be old */}
+      {searchFailure && rows && <FailureBanner failure={searchFailure} onRetry={() => void run()} />}
       {(note || (rows && incomplete.length > 0)) && (
         <Facts
           items={[
@@ -194,15 +200,9 @@ export function Search({
           ]}
         />
       )}
-      {rows && (
-        <Table
-          columns={columns}
-          rows={rows}
-          rowKey={candidateKey}
-          dense
-          empty={<Text variant="muted">{W.empty}</Text>}
-        />
-      )}
+      {!rows && loading && <Loading />}
+      {!rows && searchFailure && <LoadFailed failure={searchFailure} onRetry={() => void run()} />}
+      {rows && <Table columns={columns} rows={rows} rowKey={candidateKey} dense empty={<NothingYet title={W.empty} />} />}
     </>
   )
 }

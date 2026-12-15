@@ -1,0 +1,409 @@
+// @vitest-environment jsdom
+// The states of every list view, on the harness's made-up data (answered at the fetch level, harness/stub.ts): loading
+// (the table's own line, or the design system's spinner), a load that failed (the cause as one term, `try again`, the
+// server's text under details), nothing yet (a short term, the step that adds the first item), the data, a refresh that
+// failed over data on screen (the data stays, a banner says why), and an action that failed (a banner, never muted text).
+import { act, type ReactElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { makeApi } from '../lib/api'
+import { failureOf, READ, LOADING, afterRead } from '../lib/states'
+import { lastSearch } from '../lib/discover'
+import { words } from '../lib/words'
+import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
+import { ApiError } from '../lib/api'
+import { Console } from '../Console'
+import { Clients } from './Clients'
+import { Discover } from './Discover'
+import { Downloads } from './Downloads'
+import { Indexers } from './Indexers'
+import { Library } from './Library'
+import { Requests } from './Requests'
+import { Search } from './Search'
+import { Settings } from './Settings'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+beforeAll(() => {
+  class RO {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  g.ResizeObserver = g.ResizeObserver ?? RO
+  const w = window as unknown as Record<string, unknown>
+  w.matchMedia =
+    w.matchMedia ?? ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  w.fetch = w.fetch ?? (() => Promise.reject(new Error('no network')))
+  w.requestAnimationFrame = (cb: FrameRequestCallback) => window.setTimeout(() => cb(0), 0)
+  w.cancelAnimationFrame = (id: number) => window.clearTimeout(id)
+})
+
+let host: HTMLDivElement | undefined
+let root: Root | undefined
+afterEach(() => {
+  act(() => root?.unmount())
+  host?.remove()
+  host = root = undefined
+  delete (window as unknown as { __calls?: unknown }).__calls
+  // discover keeps the last search it ran
+  lastSearch.q = ''
+  lastSearch.hits = null
+})
+
+const wait = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+async function mount(el: ReactElement) {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root!.render(el))
+  await wait(150)
+}
+const click = (el: Element | null) => {
+  if (!el) throw new Error('nothing to press')
+  return act(async () => void el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+}
+const text = (el: Element | null) => {
+  if (!el) return ''
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const parts: string[] = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) parts.push(n.textContent ?? '')
+  return parts.join(' ').replace(/\s+/g, ' ').trim()
+}
+const shown = () => text(host ?? null)
+/** The title of the state on show: the design system's empty state. */
+const heading = () => text(host!.querySelector('.nc-illu__title'))
+const button = (name: string) => [...host!.querySelectorAll('button')].find((b) => text(b) === name) ?? null
+const banner = () => host!.querySelector('.nc-strip')
+const api = (o: StubOptions = {}) => {
+  stubFetch('/stub/', o)
+  return makeApi('/stub/', stubToken(true), () => undefined)
+}
+const busyTable = () => host!.querySelector('.nc-dt--loading, [aria-busy="true"]')
+const rowCount = () => host!.querySelectorAll('tr[data-kind="row"]').length
+
+const S = words.states
+const SERVER = S.cause.serverError
+const NOTHING = () => undefined
+
+/** What every failed load shows: the cause as one term, try again, and the server's text under details. */
+function expectLoadFailed() {
+  expect(heading()).toBe(SERVER)
+  expect(button(S.tryAgain)).not.toBeNull()
+  expect(shown()).toContain('upstream connect error')
+  // the server's text is behind the empty state's own disclosure
+  expect(text(host!.querySelector('.nc-illu__toggle'))).toBe(words.dialog.details)
+  expect(text(host!.querySelector('.nc-illu__details'))).toContain('upstream connect error')
+}
+/** What a failed action shows: an error banner with the cause's term and details, not muted text. */
+function expectBannerFailure() {
+  const b = banner()
+  expect(b).not.toBeNull()
+  expect(text(b)).toContain(SERVER)
+  expect(text(b?.querySelector('.nc-strip__toggle') ?? null)).toBe(words.dialog.details)
+  expect(text(b)).toContain('the invented server refused it')
+}
+
+describe('requests', () => {
+  const rows = async (a: ReturnType<typeof api>) => a.wanted()
+  const view = async (a: ReturnType<typeof api>, load = READ, list?: Awaited<ReturnType<typeof rows>>) =>
+    mount(<Requests api={a} rows={list ?? (await rows(a))} load={load} downloads={[]} admin autoGrab refresh={NOTHING} />)
+  test('loading: the table’s own line, no text', async () => {
+    const a = api()
+    await view(a, LOADING, [])
+    expect(busyTable()).not.toBeNull()
+    expect(shown()).not.toContain('loading')
+    expect(rowCount()).toBe(0)
+  })
+  test('failed load: the cause, try again, details', async () => {
+    const a = api()
+    await view(a, afterRead(LOADING, failureOf(new ApiError(502, 'upstream connect error'))), [])
+    expectLoadFailed()
+    expect(host!.querySelector('table, [role="grid"]')).toBeNull()
+  })
+  test('empty: the short term of the list, and no sentence under it', async () => {
+    const a = api()
+    await view(a, READ, [])
+    expect(heading()).toBe(words.requests.empty)
+    expect(words.requests.empty).toBe('no requests')
+    expect(host!.querySelector('.nc-empty p, .nc-empty__description')).toBeNull()
+  })
+  test('data: the rows', async () => {
+    const a = api()
+    await view(a)
+    expect(rowCount()).toBeGreaterThan(3)
+    expect(banner()).toBeNull()
+  })
+  test('a refresh that failed after a good load keeps the rows and says so in a banner with try again', async () => {
+    const a = api()
+    await view(a, afterRead(READ, failureOf(new ApiError(502, 'upstream connect error'))))
+    expect(rowCount()).toBeGreaterThan(3)
+    expect(text(banner())).toContain(SERVER)
+    expect(button(S.tryAgain)).not.toBeNull()
+  })
+  test('a failed action: an error banner with the cause and the server’s text', async () => {
+    const a = api({ writes: 'fail' })
+    await view(a)
+    const trigger = host!.querySelector<HTMLElement>('button[aria-label="actions The Copper Lantern"]')
+    await click(trigger)
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === words.requests.actions.approve) ?? null)
+    await wait(200)
+    expectBannerFailure()
+    expect(rowCount()).toBeGreaterThan(3)
+  })
+})
+
+describe('downloads', () => {
+  const view = async (a: ReturnType<typeof api>, load = READ, list?: Awaited<ReturnType<typeof a.downloads>>) =>
+    mount(<Downloads api={a} rows={list ?? (await a.downloads())} load={load} clients={[]} admin refresh={NOTHING} />)
+  test('loading: the table’s own line, no text', async () => {
+    await view(api(), LOADING, [])
+    expect(busyTable()).not.toBeNull()
+    expect(shown()).not.toContain('loading')
+  })
+  test('failed load: the cause, try again, details', async () => {
+    await view(api(), afterRead(LOADING, failureOf(new ApiError(502, 'upstream connect error'))), [])
+    expectLoadFailed()
+  })
+  test('empty: no downloads', async () => {
+    await view(api(), READ, [])
+    expect(heading()).toBe(words.downloads.empty)
+    expect(words.downloads.empty).toBe('no downloads')
+  })
+  test('data: the rows, each with a bar named by its download', async () => {
+    await view(api())
+    expect(rowCount()).toBeGreaterThan(3)
+    expect(host!.querySelectorAll('.nc-progress progress[aria-label]').length).toBeGreaterThan(3)
+  })
+  test('a refresh that failed after a good load keeps the rows and says so', async () => {
+    await view(api(), afterRead(READ, failureOf(new ApiError(502, 'upstream connect error'))))
+    expect(rowCount()).toBeGreaterThan(3)
+    expect(text(banner())).toContain(SERVER)
+  })
+  test('a failed action: an error banner', async () => {
+    const a = api({ writes: 'fail' })
+    await view(a)
+    const trigger = host!.querySelector<HTMLElement>('button[aria-label^="actions "]:not([disabled])')
+    await click(trigger)
+    await click([...document.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')].find((i) => text(i) === words.downloads.actions.pause) ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('clients', () => {
+  test('loading: the design system’s spinner, no text', async () => {
+    await mount(<Clients api={api({ hold: ['download-clients'] })} admin />)
+    expect(host!.querySelector('.acq__loading')).not.toBeNull()
+    expect(shown()).not.toContain('loading…')
+  })
+  test('failed load: the cause, try again, details', async () => {
+    await mount(<Clients api={api({ fail: ['download-clients'] })} admin />)
+    expectLoadFailed()
+  })
+  test('empty: no clients, and the step that adds the first one as its button', async () => {
+    await mount(<Clients api={api({ empty: ['download-clients'] })} admin />)
+    expect(host!.querySelector('.nc-empty, [class*="empty"]')).not.toBeNull()
+    expect(shown()).toContain(words.clients.empty)
+    const adds = [...host!.querySelectorAll('button')].filter((b) => text(b) === words.clients.add)
+    expect(adds.length).toBe(2)
+    await click(adds[1])
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+  test('data: the rows', async () => {
+    await mount(<Clients api={api()} admin />)
+    expect(rowCount()).toBeGreaterThan(0)
+    expect(banner()).toBeNull()
+  })
+  test('a failed action: an error banner', async () => {
+    await mount(<Clients api={api({ writes: 'fail' })} admin />)
+    // the first client is managed and has no toggle
+    await click(host!.querySelector<HTMLElement>('button[aria-label="actions client-2"]'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === words.clients.actions.disable || text(i) === words.clients.actions.enable) ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('search sources', () => {
+  const mountIt = (o: StubOptions) => mount(<Indexers api={api(o)} admin preferProtocol="usenet" onChanged={NOTHING} />)
+  test('loading: the spinner', async () => {
+    await mountIt({ hold: ['indexers'] })
+    expect(host!.querySelector('.acq__loading')).not.toBeNull()
+  })
+  test('failed load: the cause, try again, details', async () => {
+    await mountIt({ fail: ['indexers'] })
+    expectLoadFailed()
+  })
+  test('empty: no search sources, and the step that adds the first one', async () => {
+    await mountIt({ empty: ['indexers'] })
+    expect(shown()).toContain(words.sources.empty)
+    expect([...host!.querySelectorAll('button')].filter((b) => text(b) === words.sources.add).length).toBe(2)
+  })
+  test('data: the rows', async () => {
+    await mountIt({})
+    expect(rowCount()).toBeGreaterThan(0)
+  })
+  test('a failed action: an error banner', async () => {
+    await mountIt({ writes: 'fail' })
+    const trigger = host!.querySelector<HTMLElement>('button[aria-label^="actions "]')
+    await click(trigger)
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === words.sources.actions.disable || text(i) === words.sources.actions.enable) ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('settings', () => {
+  test('loading: the spinner in each section', async () => {
+    await mount(<Settings api={api({ hold: ['settings/search', 'settings/requests', 'settings/subtitles', 'profiles'] })} admin />)
+    expect(host!.querySelectorAll('.acq__loading').length).toBe(4)
+  })
+  test('failed load: the cause, try again, details, in the section that failed', async () => {
+    await mount(<Settings api={api({ fail: ['settings/search'] })} admin />)
+    expect(heading()).toBe(SERVER)
+    expect(button(S.tryAgain)).not.toBeNull()
+    expect(shown()).toContain('upstream connect error')
+  })
+  test('data: the sections', async () => {
+    await mount(<Settings api={api()} admin />)
+    // the made-up settings answer after a short pause
+    await wait(800)
+    expect(shown()).toContain(words.settings.searchAndGrab.title)
+    expect(banner()).toBeNull()
+  })
+  test('a failed save: an error banner', async () => {
+    await mount(<Settings api={api({ writes: 'fail' })} admin />)
+    await wait(800)
+    await click([...host!.querySelectorAll('button')].find((b) => text(b) === words.settings.save) ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('search', () => {
+  const sources = async (a: ReturnType<typeof api>) => (await a.sources()).sources
+  const run = async (o: StubOptions) => {
+    const a = api(o)
+    await mount(<Search api={a} sources={await sources(a)} wanted={[]} admin refresh={NOTHING} />)
+    const input = host!.querySelector<HTMLInputElement>('input')!
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      set.call(input, 'quiet')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click(button(words.search.search))
+    await wait(250)
+  }
+  test('failed load: the cause, try again, details', async () => {
+    await run({ fail: ['search'] })
+    expectLoadFailed()
+  })
+  test('empty: no releases', async () => {
+    await run({ empty: ['search'] })
+    expect(shown()).toContain(words.search.empty)
+    expect(words.search.empty).toBe('no releases')
+  })
+  test('data: the releases', async () => {
+    await run({})
+    expect(host!.querySelectorAll('tbody tr').length).toBeGreaterThan(1)
+  })
+  test('a failed grab: an error banner', async () => {
+    await run({ writes: 'fail' })
+    await click([...host!.querySelectorAll('button')].find((b) => text(b) === words.search.grab.button) ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('discover', () => {
+  const run = async (o: StubOptions) => {
+    await mount(<Discover api={api(o)} initialQuery="quiet" refresh={NOTHING} onOpen={NOTHING} onSearched={NOTHING} />)
+    await wait(250)
+  }
+  test('failed load: the cause, try again, details', async () => {
+    await run({ fail: ['discover'] })
+    expectLoadFailed()
+  })
+  test('empty: no titles', async () => {
+    await run({ empty: ['discover'] })
+    expect(shown()).toContain(words.discover.empty)
+  })
+  test('data: the cards', async () => {
+    await run({})
+    expect(host!.querySelectorAll('.acq__card').length).toBeGreaterThan(0)
+  })
+  test('a failed request: an error banner', async () => {
+    await run({ writes: 'fail' })
+    await click([...host!.querySelectorAll('button')].find((b) => text(b) === 'request') ?? null)
+    await wait(200)
+    expectBannerFailure()
+  })
+})
+
+describe('library', () => {
+  const mountIt = (o: StubOptions) => mount(<Library api={api(o)} tick={0} />)
+  test('loading: the table’s own line, no text', async () => {
+    await mountIt({ hold: ['titles'] })
+    expect(busyTable()).not.toBeNull()
+    expect(shown()).not.toContain('loading')
+  })
+  test('failed load: the cause, try again, details', async () => {
+    await mountIt({ library: 'error' })
+    expectLoadFailed()
+  })
+  test('empty: no titles, no sentence under it', async () => {
+    await mountIt({ library: 'empty' })
+    expect(shown()).toContain(words.library.empty)
+    expect(words.library.empty).toBe('no titles')
+  })
+  test('data: the rows', async () => {
+    await mountIt({ library: 'statuses' })
+    expect(rowCount()).toBeGreaterThan(5)
+  })
+})
+
+describe('the console reads the requests and the downloads for their views', () => {
+  const at = async (view: string, o: StubOptions) => {
+    stubFetch('/stub/', o)
+    window.location.hash = '#/' + view
+    await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
+    await wait(300)
+  }
+  afterEach(() => {
+    window.location.hash = ''
+  })
+  test('requests: loading, failed load, empty, data', async () => {
+    await at('requests', { hold: ['wanted'] })
+    expect(busyTable()).not.toBeNull()
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('requests', { fail: ['wanted'] })
+    expectLoadFailed()
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('requests', { empty: ['wanted'] })
+    expect(heading()).toBe(words.requests.empty)
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('requests', {})
+    expect(rowCount()).toBeGreaterThan(3)
+  })
+  test('downloads: loading, failed load, empty, data', async () => {
+    await at('downloads', { hold: ['downloads'] })
+    expect(busyTable()).not.toBeNull()
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('downloads', { fail: ['downloads'] })
+    expectLoadFailed()
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('downloads', { empty: ['downloads'] })
+    expect(heading()).toBe(words.downloads.empty)
+    await act(async () => root!.unmount())
+    host!.remove()
+    await at('downloads', {})
+    expect(rowCount()).toBeGreaterThan(3)
+  })
+})

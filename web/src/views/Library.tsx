@@ -10,7 +10,6 @@
 // filtered and sorted in memory.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Banner,
   Button,
   DataTable,
   EmptyState,
@@ -44,6 +43,8 @@ import {
 } from '../lib/library'
 import { DateOrEmpty, Empty, TitleLink, TitleLinks } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
+import { FailureBanner, LoadFailed } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 
 const PAGE = 100
@@ -200,7 +201,7 @@ export function Library({
 }) {
   const [rows, setRows] = useState<TitleRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState<Failure | null>(null)
   const [s, setS] = useState<LibraryQuery>(start)
   // how many rows were shown and where the content was scrolled, for the way back from a title's page: the filter is in
   // the address, this is in the history entry (lib/viewstate.ts)
@@ -211,9 +212,9 @@ export function Library({
   const load = useCallback(async () => {
     try {
       setRows(await api.titles())
-      setLoadError('')
+      setLoadError(null)
     } catch (e) {
-      setLoadError(String((e as Error).message || e))
+      setLoadError(failureOf(e))
     } finally {
       setLoading(false)
     }
@@ -237,7 +238,7 @@ export function Library({
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
   const clearFilters = () => setS(cleared)
 
-  const totals = knownTabCounts(rows, loading, loadError)
+  const totals = knownTabCounts(rows, loading, loadError?.detail ?? '')
   const tabs: FilterTab[] = (['all', 'series', 'movies'] as const).map((id) => ({
     id,
     label: W.tabs[id],
@@ -267,22 +268,12 @@ export function Library({
         dense
         // the table drawn here is the one the rows fill: it starts with the page it grows by
         growing={PAGE}
-        empty={<p className="acq__note">{W.loading}</p>}
       />
     )
   } else if (!rows.length && loadError) {
-    body = (
-      <EmptyState
-        illustration="error"
-        title={W.loadFailed}
-        description={W.loadFailedLine}
-        headingLevel={3}
-        actions={<Button onClick={() => void load()}>{W.tryAgain}</Button>}
-        details={loadError}
-      />
-    )
+    body = <LoadFailed failure={loadError} onRetry={() => void load()} />
   } else if (!rows.length) {
-    body = <EmptyState illustration="empty" title={W.empty} description={W.emptyLine} headingLevel={3} />
+    body = <EmptyState illustration="empty" title={W.empty} headingLevel={3} />
   } else if (!shown.length) {
     body = (
       <EmptyState
@@ -308,19 +299,7 @@ export function Library({
         onTabChange={(id) => set({ tab: id as LibraryTab })}
         tabsLabel={W.tabsLabel}
         messages={
-          loadError && rows.length ? (
-            <Banner
-              state="warning"
-              details={loadError}
-              actions={
-                <Button size="sm" variant="ghost" onClick={() => void load()}>
-                  {W.tryAgain}
-                </Button>
-              }
-            >
-              {W.refreshFailed}
-            </Banner>
-          ) : undefined
+          loadError && rows.length ? <FailureBanner failure={loadError} onRetry={() => void load()} /> : undefined
         }
         filterBar={
           rows.length > 0 ? (

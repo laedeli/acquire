@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { makeApi, type Download, type Wanted } from '../lib/api'
 import { words } from '../lib/words'
+import { READ } from '../lib/states'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
 import { Clients } from './Clients'
 import { Downloads } from './Downloads'
@@ -105,7 +106,7 @@ const CASES: Case[] = [
     request: 'DELETE wanted/request-1',
     show: async (o) => {
       const a = api(o)
-      await mount(<Requests api={a} rows={await a.wanted()} downloads={[]} admin autoGrab refresh={() => undefined} />)
+      await mount(<Requests api={a} rows={await a.wanted()} load={READ} downloads={[]} admin autoGrab refresh={() => undefined} />)
       return choose('The Copper Lantern', 'remove')
     },
   },
@@ -118,7 +119,7 @@ const CASES: Case[] = [
     request: 'POST downloads/client-1/job-3/cancel',
     show: async (o) => {
       const a = api(o)
-      await mount(<Downloads api={a} rows={await a.downloads()} clients={[]} admin refresh={() => undefined} />)
+      await mount(<Downloads api={a} rows={await a.downloads()} load={READ} clients={[]} admin refresh={() => undefined} />)
       return choose('Lunar.Circuit.2019.1080p.WEB', words.downloads.actions.cancel)
     },
   },
@@ -216,7 +217,7 @@ describe.each(CASES)('$name', (c) => {
 describe('the magnet link', () => {
   const open = async (o: StubOptions = {}) => {
     const a = api(o)
-    await mount(<Requests api={a} rows={await a.wanted()} downloads={[]} admin autoGrab refresh={() => undefined} />)
+    await mount(<Requests api={a} rows={await a.wanted()} load={READ} downloads={[]} admin autoGrab refresh={() => undefined} />)
     return choose('Quiet Station', 'magnet')
   }
   const field = () => dialog()?.querySelector<HTMLInputElement>('input') ?? null
@@ -476,8 +477,8 @@ describe('the focus after a confirm that removes the row', () => {
       useEffect(read, [])
       return (
         <>
-          <Requests api={a} rows={wanted} downloads={[]} admin autoGrab refresh={read} />
-          <Downloads api={a} rows={downloads} clients={[]} admin refresh={read} />
+          <Requests api={a} rows={wanted} load={READ} downloads={[]} admin autoGrab refresh={read} />
+          <Downloads api={a} rows={downloads} load={READ} clients={[]} admin refresh={read} />
         </>
       )
     }
@@ -503,7 +504,7 @@ describe('the facts of the remove-download dialog are the ones the row proves', 
     const a = api()
     const rows = change(await a.downloads())
     const row = rows.find((d) => d.clientJobId === jobId)!
-    await mount(<Downloads api={a} rows={rows} clients={[]} admin refresh={() => undefined} />)
+    await mount(<Downloads api={a} rows={rows} load={READ} clients={[]} admin refresh={() => undefined} />)
     await choose(row.title, words.downloads.actions.cancel)
     return { shown: text(dialog()), title: row.title }
   }
@@ -545,7 +546,7 @@ describe('the following of the remove-request dialog is said only where the list
   const shownFor = async (change: (rows: Wanted[]) => Wanted[]) => {
     const a = api()
     const rows = change(await a.wanted())
-    await mount(<Requests api={a} rows={rows} downloads={[]} admin autoGrab refresh={() => undefined} />)
+    await mount(<Requests api={a} rows={rows} load={READ} downloads={[]} admin autoGrab refresh={() => undefined} />)
     await choose('The Copper Lantern', 'remove')
     return text(dialog())
   }

@@ -1,0 +1,66 @@
+// The states of a view, drawn one way everywhere: a table's own loading line (a spinner where there is no table), the
+// error empty state when nothing loaded, an error banner when a send failed or a refresh did over a list on screen, and
+// the empty state with a short term as its title, and the step that adds the first item as its button. Each says a
+// cause by one term of the list (lib/states.ts) and keeps the server's own text under details.
+import type { ReactNode } from 'react'
+import { Banner, Button, EmptyState, Spinner } from '@nalet/design-system'
+import { causeWord, type Failure, type ListState } from '../lib/states'
+import { words } from '../lib/words'
+
+const W = words.states
+
+/** Nothing loaded, and the read failed: the cause, `try again`, and the server's text under details. */
+export function LoadFailed({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
+  return (
+    <EmptyState
+      illustration="error"
+      title={causeWord(failure)}
+      headingLevel={3}
+      actions={<Button onClick={onRetry}>{W.tryAgain}</Button>}
+      details={failure.detail}
+    />
+  )
+}
+
+/**
+ * A send failed, or a refresh did over a list that stays on screen: an error banner with the cause's term and the
+ * server's text under details, as the dialogs show their failures. `onRetry` is for a read, `onDismiss` for a send.
+ */
+export function FailureBanner({ failure, onRetry, onDismiss }: { failure: Failure; onRetry?: () => void; onDismiss?: () => void }) {
+  return (
+    <Banner
+      state="error"
+      details={failure.detail}
+      onDismiss={onDismiss}
+      actions={
+        onRetry ? (
+          <Button size="sm" variant="ghost" onClick={onRetry}>
+            {W.tryAgain}
+          </Button>
+        ) : undefined
+      }
+    >
+      {causeWord(failure)}
+    </Banner>
+  )
+}
+
+/** Nothing yet: a short term as the title, and the step that adds the first item as its action, where there is one. */
+export function NothingYet({ title, action }: { title: string; action?: ReactNode }) {
+  return <EmptyState size="sm" illustration="empty" title={title} headingLevel={3} actions={action} />
+}
+
+/** A view that has no table, while its first read is under way. */
+export function Loading() {
+  return (
+    <div className="acq__loading">
+      <Spinner size={24} />
+    </div>
+  )
+}
+
+/** The props a view gives its table for the state it is in: the loading line while nothing has been read, the empty state when the read found nothing. */
+export const tableState = (state: ListState, empty: ReactNode) => ({
+  loading: state === 'loading',
+  empty: state === 'empty' ? empty : undefined,
+})

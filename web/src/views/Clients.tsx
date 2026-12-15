@@ -45,6 +45,8 @@ import {
   type Fact,
 } from '../lib/connections'
 import { clientStateWords, gatewayStatusWords, words } from '../lib/words'
+import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
 
 const W = words.clients
 const D = words.dialog
@@ -166,7 +168,9 @@ export function clientColumns(a: ClientActions): DataTableColumn<DownloadClient>
 export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; onChanged?: () => void }) {
   const [list, setList] = useState<ClientList | null>(null)
   const [types, setTypes] = useState<ClientType[]>([])
-  const [error, setError] = useState('')
+  // the last read's failure (the list on screen stays), and the failure of a send
+  const [loadFailure, setLoadFailure] = useState<Failure | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState<DownloadClient | 'new' | null>(null)
   const [busy, setBusy] = useState('')
@@ -177,9 +181,9 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
       const [l, t] = await Promise.all([api.downloadClients(), api.clientTypes()])
       setList(l)
       setTypes(t)
-      setError('')
+      setLoadFailure(null)
     } catch (e) {
-      setError(errText(e))
+      setLoadFailure(failureOf(e))
     }
   }, [api])
 
@@ -190,13 +194,14 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
   async function toggle(c: DownloadClient) {
     setBusy(c.id)
     setNote('')
+    setFailure(null)
     try {
       const res = await api.updateClient(c.id, toInput(c, { enabled: !c.enabled }), c.revision)
       if (!res.sync.applied) setNote(`saved, but the gateway has not applied it: ${res.sync.error || 'unknown'}`)
       await load()
       onChanged?.()
     } catch (e) {
-      setError(errText(e))
+      setFailure(failureOf(e))
     } finally {
       setBusy('')
     }
@@ -230,8 +235,8 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
   }
 
   if (!admin) return <Text variant="muted">{W.onlyAdmin}</Text>
-  if (error && !list) return <Text variant="muted">{error}</Text>
-  if (!list) return <Text variant="muted">loading…</Text>
+  if (loadFailure && !list) return <LoadFailed failure={loadFailure} onRetry={() => void load()} />
+  if (!list) return <Loading />
 
   const columns = clientColumns({
     busy,
@@ -255,13 +260,15 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
       <div className="acq__settings-head" style={{ maxWidth: 'none', marginBottom: 'var(--s-3)' }}>
         <Gateway list={list} />
         <Button variant="primary" leading={<Plus size={14} />} onClick={() => setEditing('new')}>
-          add client
+          {W.add}
         </Button>
       </div>
       <Text variant="muted" as="p">
         {W.intro}
       </Text>
-      {error && <Text variant="muted">{error}</Text>}
+      {failure && <FailureBanner failure={failure} onDismiss={() => setFailure(null)} />}
+      {/* a refresh that failed over the list on screen: the list stays, the banner says why it may be old */}
+      {loadFailure && <FailureBanner failure={loadFailure} onRetry={() => void load()} />}
       {note && <Text variant="muted">{note}</Text>}
       <DataTable<DownloadClient>
         aria-label={W.tableLabel}
@@ -274,7 +281,16 @@ export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; o
         hasRowDetails={() => true}
         dense
         className="acq-list acq-list--tight"
-        empty={<Text variant="muted">{W.empty}</Text>}
+        empty={
+          <NothingYet
+            title={W.empty}
+            action={
+              <Button leading={<Plus size={14} />} onClick={() => setEditing('new')}>
+                {W.add}
+              </Button>
+            }
+          />
+        }
       />
       {removing && (
         <ActionDialog

@@ -44,6 +44,7 @@ import { keepView } from './lib/viewstate'
 import { parseTrackedAddress } from './lib/tracked'
 import { TitleLinks } from './components/Bits'
 import { words } from './lib/words'
+import { LOADING, afterRead, failureOf, type Load } from './lib/states'
 import { Search } from './views/Search'
 import { Settings } from './views/Settings'
 
@@ -319,10 +320,15 @@ export function Console({
     }
   }, [api])
 
+  // where each list stands: nothing read yet, or the failure of the last read (the list on screen stays)
+  const [wantedLoad, setWantedLoad] = useState<Load>(LOADING)
+  const [downloadsLoad, setDownloadsLoad] = useState<Load>(LOADING)
   const loadLists = useCallback(async () => {
     const [w, d] = await Promise.allSettled([api.wanted(), api.downloads()])
     if (w.status === 'fulfilled') setWanted(w.value)
     if (d.status === 'fulfilled') setDownloads(d.value)
+    setWantedLoad((prev) => afterRead(prev, w.status === 'fulfilled' ? null : failureOf(w.reason)))
+    setDownloadsLoad((prev) => afterRead(prev, d.status === 'fulfilled' ? null : failureOf(d.reason)))
   }, [api])
 
   const loadSide = useCallback(async () => {
@@ -454,6 +460,7 @@ export function Console({
                 <Requests
                   api={api}
                   rows={wanted}
+                  load={wantedLoad}
                   downloads={downloads}
                   admin={admin}
                   autoGrab={!!config?.autoGrab}
@@ -464,6 +471,7 @@ export function Console({
                 <Downloads
                   api={api}
                   rows={downloads}
+                  load={downloadsLoad}
                   clients={clients}
                   admin={admin}
                   refresh={() => void loadLists()}

@@ -114,6 +114,8 @@ function downloads(): Download[] {
     job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88, { wantedId: 'tg_2', titleId: SERIES[8].titleId }),
     job(4, name(SERIES[8].title, 'S01E03'), 'queued', 0),
     job(5, name(SERIES[10].title, 'S02E11'), 'queued', 0),
+    // downloading, and the client reports no speed: stalled
+    job(10, name(SERIES[5].title, 'S02E02'), 'downloading', 14, { speedBps: 0, etaSec: null }),
     job(6, name(SERIES[10].title, 'S02E10'), 'completed', 100),
     job(7, name(MOVIES[4], '2021'), 'completed', 100),
     job(8, name(SERIES[13].title, 'S04E01'), 'failed', 47, { error: 'par repair failed: 412 blocks missing' }),
@@ -267,6 +269,14 @@ export type StubOptions = {
   writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422'
   /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
   removes?: boolean
+  /** The reads (by path, "wanted", "downloads", "download-clients", "indexers", "discover", "search", "settings/search", …) that answer HTTP 502. */
+  fail?: string[]
+  /** The n-th call of a read in `fail` is the first that fails: 2 is a refresh that fails after a good read (default 1). */
+  failFrom?: number
+  /** The reads (by path) that never answer: the view stays in its loading state. */
+  hold?: string[]
+  /** The lists (by path: "wanted", "downloads", "download-clients", "indexers", "discover", "search") that answer with nothing in them. */
+  empty?: string[]
 }
 
 /**
@@ -307,6 +317,8 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   // the targets of tracked titles a grab queued, and how many grab calls were made
   const taken = new Set<string>()
   let grabCalls = 0
+  // how many times each read was asked, for `failFrom`
+  const readCalls: Record<string, number> = {}
   // the writes whose answer the console reads
   const saved = async (current: Promise<{ revision: number }>, sent: object) => ({ ...(await current), ...sent, revision: (await current).revision + 1 })
   const writes: Record<string, (sent: never) => unknown> = {
@@ -418,6 +430,14 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       return json(titlePage(kind as 'movie' | 'tv', Number(id), discover(''), requests))
     }
     const read = reads[path]
+    if (path in reads && options.hold?.includes(path)) return new Promise<Response>(() => undefined)
+    if (path in reads && options.fail?.includes(path) && (readCalls[path] = (readCalls[path] ?? 0) + 1) >= (options.failFrom ?? 1)) {
+      return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
+    }
+    if (path in reads && options.empty?.includes(path)) {
+      const none: Record<string, unknown> = { wanted: [], downloads: [], discover: [], 'download-clients': { ...downloadClients(), clients: [] }, indexers: { ...sources(), sources: [] }, search: { candidates: [], incomplete: [] } }
+      if (path in none) return json(none[path])
+    }
     return read ? json(await read(url.searchParams)) : new Response('not found', { status: 404 })
   }
 }

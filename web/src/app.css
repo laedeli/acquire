@@ -42,6 +42,13 @@
   max-width: 100%;
 }
 
+/* A view's first read, where it has no table: the design system's spinner, in the place of the content. */
+.acq__loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-6);
+}
+
 /* Secondary line under a value: numbers, client state, reasons. */
 .acq__sub {
   margin-top: var(--s-1);

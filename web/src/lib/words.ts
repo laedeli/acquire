@@ -127,6 +127,22 @@ export const subtitleSourceWords = {
 } as const
 
 export const words = {
+  /**
+   * What every view says when a read or a send fails: one term of the list by cause, `try again`, and the server's own
+   * text under details (the dialogs' `details`).
+   */
+  states: {
+    tryAgain: 'try again',
+    cause: {
+      signedOut: 'signed out',
+      notAllowed: 'not allowed',
+      notFound: 'not found',
+      serverError: 'server error',
+      unreachable: 'unreachable',
+      failed: 'failed',
+    },
+  },
+  discover: { empty: 'no titles' },
   settings: {
     save: 'save',
     saved: 'saved',
@@ -207,7 +223,7 @@ export const words = {
       docs: 'the-console',
       profiles: 'profiles',
       default: 'default',
-      none: 'no quality profile configured',
+      none: 'no profiles',
       preferProtocol: { label: 'prefer protocol', hint: 'which kind of source wins when both are available', usenet: 'usenet (NZB first)', torrent: 'torrent first', any: 'no preference' },
       resolutions: { label: 'resolutions', hint: 'the first listed wins; unticked: never preferred' },
       codecs: { label: 'preferred codecs', hint: 'comma separated, e.g. x265, hevc' },
@@ -222,7 +238,8 @@ export const words = {
     title: 'clients',
     /** The one sentence under the heading. */
     intro: 'a grab goes to the enabled client that handles its protocol, lowest priority first.',
-    empty: 'no download client yet',
+    empty: 'no clients',
+    add: 'add client',
     onlyAdmin: 'download clients are managed by an admin',
     gateway: { status: 'gateway', revision: 'revision', gatewayRevision: 'gateway revision', refused: 'refused', key: 'ACQUIRE_CONFIG_KEY', set: 'set', notSet: 'not set' },
     test: { result: 'result', version: 'version', error: 'error', reachable: 'reachable', unreachable: 'unreachable', testing: 'testing…' },
@@ -265,7 +282,8 @@ export const words = {
     /** The names of the facts in a row's details. */
     facts: { address: 'address', reason: 'reason' },
     /** The line of the empty list. */
-    empty: 'no search source yet',
+    empty: 'no search sources',
+    add: 'add source',
     caps: { server: 'server', read: 'caps read', tvSearch: 'tv search', movieSearch: 'movie search' },
     /** The one sentence over the definition's form. */
     addIntro: 'paste a site definition, or pick its .yml file; its settings come next.',
@@ -322,7 +340,7 @@ export const words = {
     noGrab: 'nothing to grab',
     noFrom: 'not a series',
     noProgress: 'no download',
-    empty: 'nothing requested yet',
+    empty: 'no requests',
     actions: { approve: 'approve', decline: 'decline', findGrab: 'find & grab', releases: 'releases', magnet: 'magnet', remove: 'remove' },
     /** The names of the facts in a row's details. */
     facts: {
@@ -349,7 +367,7 @@ export const words = {
     noSpeed: 'not moving',
     noLeft: 'no estimate',
     noFinish: 'not finished',
-    empty: 'no downloads yet',
+    empty: 'no downloads',
     /** A download's bar: what it says where it does not run. */
     progress: { stalled: 'stalled', queued: 'queued' },
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },
@@ -394,13 +412,7 @@ export const words = {
       missing: 'missing',
       nextAir: 'next air date',
     },
-    loading: 'loading the library…',
-    loadFailed: "couldn't load the library",
-    loadFailedLine: 'the list of tracked titles could not be read.',
-    refreshFailed: "couldn't refresh the library",
-    tryAgain: 'try again',
-    empty: 'no titles yet',
-    emptyLine: 'a title requested in discover is tracked here.',
+    empty: 'no titles',
     noMatch: 'no titles match',
     noMatchLine: 'nothing in this list fits the search and filters.',
     clearFilters: 'clear filters',
@@ -555,7 +567,7 @@ export const words = {
     rejected: 'rejected',
     /** Read for what the empty mark stands for. */
     noSeeders: 'not a torrent',
-    empty: 'nothing found',
+    empty: 'no releases',
     scope: { name: 'sources', all: 'all enabled', selected: '{n} selected' },
     noAnswer: 'no answer from',
     grab: { button: 'grab', request: 'request', created: 'created', forRequest: 'for request' },

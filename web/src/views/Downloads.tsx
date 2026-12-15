@@ -3,12 +3,13 @@
 // visible instead of vanishing. A row's details hold what the columns have no room for: the failure's reason, the
 // size and what is done of it, the people it comes from and the client's own state. The client's numbers stand over the list, one row each.
 import { useState, type ReactNode } from 'react'
-import { ActionMenu, DataTable, Facts, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { ActionMenu, DataTable, Facts, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
 import { downloadBar } from '../lib/progress'
-import { failureText } from '../lib/dialog'
+import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
+import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { eta, speed } from '../lib/format'
 import { telemetryFacts, type Fact } from '../lib/requests'
 import { downloadStateWords, words } from '../lib/words'
@@ -108,18 +109,21 @@ export function downloadActions(d: Download, a: Pick<Actions, 'onControl'>) {
 export function Downloads({
   api,
   rows,
+  load,
   clients,
   admin,
   refresh,
 }: {
   api: Api
   rows: Download[]
+  /** Where the list stands: unread, or the last read's failure. */
+  load: Load
   clients: ClientStatus[]
   admin: boolean
   refresh: () => void
 }) {
   const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
 
   // the download whose cancelling is asked for
   const [cancelling, setCancelling] = useState<Download | null>(null)
@@ -127,7 +131,7 @@ export function Downloads({
   // send an action on a download; it throws where it failed
   async function send(d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') {
     setBusy(d.adapter + d.clientJobId)
-    setError('')
+    setError(null)
     try {
       await api.control(d.adapter, d.clientJobId, action)
       refresh()
@@ -141,30 +145,37 @@ export function Downloads({
     try {
       await send(d, action)
     } catch (e) {
-      setError(failureText(e))
+      setError(failureOf(e))
     }
   }
 
   const details = (d: Download): ReactNode => <Facts items={downloadFacts(d)} />
+  const state = listState(load, rows.length)
 
   return (
     <>
       <ClientTable clients={clients} />
-      {error && <Text variant="muted">{error}</Text>}
-      <DataTable<Download>
-        aria-label={W.title}
-        columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
-        rows={rows}
-        rowKey={keyOf}
-        manualSort
-        popinBelow={DOWNLOADS_POPIN}
-        rowDetails={details}
-        hasRowDetails={(d) => downloadFacts(d).length > 0}
-        rowHighlight={(d) => (d.state === 'failed' ? 'error' : undefined)}
-        dense
-        className="acq-list"
-        empty={<Text variant="muted">{W.empty}</Text>}
-      />
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+      {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
+      {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
+      {state === 'failed' && load.failure ? (
+        <LoadFailed failure={load.failure} onRetry={refresh} />
+      ) : (
+        <DataTable<Download>
+          aria-label={W.title}
+          columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
+          rows={rows}
+          rowKey={keyOf}
+          manualSort
+          popinBelow={DOWNLOADS_POPIN}
+          rowDetails={details}
+          hasRowDetails={(d) => downloadFacts(d).length > 0}
+          rowHighlight={(d) => (d.state === 'failed' ? 'error' : undefined)}
+          dense
+          className="acq-list"
+          {...tableState(state, <NothingYet title={W.empty} />)}
+        />
+      )}
       {cancelling && (
         <ActionDialog
           title={D.cancelDownload.title}

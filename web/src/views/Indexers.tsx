@@ -44,6 +44,8 @@ import { DateOrEmpty, Empty } from '../components/Bits'
 import { ago } from '../lib/format'
 import { enabledFacts, keyStoredAt, protocolName, sourceFacts, sourceHealthFacts, sourceHealthOf, sourceTestFacts, type Fact } from '../lib/connections'
 import { sourceHealthWords, words } from '../lib/words'
+import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
 
 const W = words.sources
 const D = words.dialog
@@ -144,7 +146,9 @@ export function Indexers({
   onChanged: () => void
 }) {
   const [list, setList] = useState<SourceList | null>(null)
-  const [error, setError] = useState('')
+  // the last read's failure (the list on screen stays), and the failure of a send
+  const [loadFailure, setLoadFailure] = useState<Failure | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState<Source | 'new' | null>(null)
   const [adding, setAdding] = useState(false)
@@ -156,9 +160,9 @@ export function Indexers({
   const load = useCallback(async () => {
     try {
       setList(await api.sources())
-      setError('')
+      setLoadFailure(null)
     } catch (e) {
-      setError(errText(e))
+      setLoadFailure(failureOf(e))
     }
   }, [api])
 
@@ -175,11 +179,12 @@ export function Indexers({
   async function toggle(s: Source) {
     setBusy(s.id)
     setNote('')
+    setFailure(null)
     try {
       await api.updateSource(s.id, toInput(s, { enabled: !s.enabled }), s.revision)
       await changed()
     } catch (e) {
-      setError(errText(e))
+      setFailure(failureOf(e))
     } finally {
       setBusy(0)
     }
@@ -211,8 +216,8 @@ export function Indexers({
   }
 
   if (!admin) return <Text variant="muted">{W.onlyAdmin}</Text>
-  if (error && !list) return <Text variant="muted">{error}</Text>
-  if (!list) return <Text variant="muted">loading…</Text>
+  if (loadFailure && !list) return <LoadFailed failure={loadFailure} onRetry={() => void load()} />
+  if (!list) return <Loading />
 
   const columns = sourceColumns({
     busy,
@@ -249,14 +254,16 @@ export function Indexers({
             add from a site definition
           </Button>
           <Button variant="primary" leading={<Plus size={14} />} onClick={() => setEditing('new')}>
-            add source
+            {W.add}
           </Button>
         </div>
       </div>
       <Text variant="muted" as="p">
         {W.intro}
       </Text>
-      {error && <Text variant="muted">{error}</Text>}
+      {failure && <FailureBanner failure={failure} onDismiss={() => setFailure(null)} />}
+      {/* a refresh that failed over the list on screen: the list stays, the banner says why it may be old */}
+      {loadFailure && <FailureBanner failure={loadFailure} onRetry={() => void load()} />}
       {note && <Text variant="muted">{note}</Text>}
       <DataTable<Source>
         aria-label={W.tableLabel}
@@ -269,7 +276,16 @@ export function Indexers({
         hasRowDetails={() => true}
         dense
         className="acq-list acq-list--tight"
-        empty={<Text variant="muted">{W.empty}</Text>}
+        empty={
+          <NothingYet
+            title={W.empty}
+            action={
+              <Button leading={<Plus size={14} />} onClick={() => setEditing('new')}>
+                {W.add}
+              </Button>
+            }
+          />
+        }
       />
       {removing && (
         <ActionDialog

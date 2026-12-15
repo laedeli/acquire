@@ -8,12 +8,14 @@
 // admin may await an admin's approval: its title is followed meanwhile, nothing of it searched or grabbed, and an admin
 // approves or declines it here. The value logic is in lib/requests.ts.
 import { useState, type ReactNode } from 'react'
-import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
 import { requestBar } from '../lib/progress'
-import { failureText, magnetProblem } from '../lib/dialog'
+import { magnetProblem } from '../lib/dialog'
+import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
+import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { followsSeries, fromOf, grabbedOf, hasRequestDetails, progressOf, requestFacts, requestStatusOf } from '../lib/requests'
 import { grabbedFromWords, grabbedWords, requestStatusWords, words } from '../lib/words'
@@ -199,6 +201,7 @@ export function MagnetDialog({ w, onClose, onConfirm }: { w: Wanted; onClose: ()
 export function Requests({
   api,
   rows,
+  load,
   downloads,
   admin,
   autoGrab,
@@ -206,6 +209,8 @@ export function Requests({
 }: {
   api: Api
   rows: Wanted[]
+  /** Where the list stands: unread, or the last read's failure. */
+  load: Load
   downloads: Download[]
   admin: boolean
   autoGrab: boolean
@@ -213,7 +218,7 @@ export function Requests({
 }) {
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState<Wanted | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Failure | null>(null)
   // the dialog that is open: remove the request, or grab it by a magnet link
   const [asking, setAsking] = useState<{ kind: 'remove' | 'magnet'; w: Wanted } | null>(null)
 
@@ -228,7 +233,7 @@ export function Requests({
   // run an action on a request; it throws where it failed
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id)
-    setError('')
+    setError(null)
     try {
       await fn()
       refresh()
@@ -236,12 +241,12 @@ export function Requests({
       setBusy('')
     }
   }
-  // an action without a dialog: its failure is the line over the table
+  // an action without a dialog: its failure is the banner over the table
   async function act(id: string, fn: () => Promise<unknown>) {
     try {
       await run(id, fn)
     } catch (e) {
-      setError(failureText(e))
+      setError(failureOf(e))
     }
   }
 
@@ -262,23 +267,31 @@ export function Requests({
     <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} /> : f.value }))} />
   )
 
+  const state = listState(load, rows.length)
+
   return (
     <>
-      {error && <Text variant="muted">{error}</Text>}
-      <DataTable<Wanted>
-        aria-label={W.tableLabel}
-        columns={columns}
-        rows={rows}
-        rowKey={(w) => w.id}
-        manualSort
-        popinBelow={REQUESTS_POPIN}
-        rowDetails={details}
-        hasRowDetails={(w) => hasRequestDetails(w, admin, downloadOf(w))}
-        rowHighlight={(w) => (w.status === 'failed' ? 'error' : undefined)}
-        dense
-        className="acq-list"
-        empty={<Text variant="muted">{W.empty}</Text>}
-      />
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+      {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
+      {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
+      {state === 'failed' && load.failure ? (
+        <LoadFailed failure={load.failure} onRetry={refresh} />
+      ) : (
+        <DataTable<Wanted>
+          aria-label={W.tableLabel}
+          columns={columns}
+          rows={rows}
+          rowKey={(w) => w.id}
+          manualSort
+          popinBelow={REQUESTS_POPIN}
+          rowDetails={details}
+          hasRowDetails={(w) => hasRequestDetails(w, admin, downloadOf(w))}
+          rowHighlight={(w) => (w.status === 'failed' ? 'error' : undefined)}
+          dense
+          className="acq-list"
+          {...tableState(state, <NothingYet title={W.empty} />)}
+        />
+      )}
       {asking?.kind === 'remove' && (
         <RemoveRequestDialog
           w={asking.w}

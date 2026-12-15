@@ -10,6 +10,9 @@ import { Search } from 'lucide-react'
 import type { Api, DiscoverHit } from '../lib/api'
 import { lastSearch, markRequested, refOf, titleAddress, wasRequested, type TitleRef } from '../lib/discover'
 import { NoPicture, TmdbNotice } from '../components/Bits'
+import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
+import { failureOf, type Failure } from '../lib/states'
+import { words } from '../lib/words'
 
 export function Discover({
   api,
@@ -35,7 +38,9 @@ export function Discover({
   const [searched, setSearched] = useState(kept ? initial : '')
   const [loading, setLoading] = useState(false)
   const [, requestedNow] = useReducer((n: number) => n + 1, 0)
-  const [error, setError] = useState('')
+  // the failure of the last search (the results on screen stay), and of a request
+  const [searchFailure, setSearchFailure] = useState<Failure | null>(null)
+  const [error, setError] = useState<Failure | null>(null)
 
   // Arriving from chino's "Request this" carries the title in ?q= — run that
   // search immediately instead of showing an empty box the user must re-submit.
@@ -53,7 +58,8 @@ export function Discover({
     const query = q.trim()
     if (!query) return
     setLoading(true)
-    setError('')
+    setError(null)
+    setSearchFailure(null)
     try {
       const found = await api.discover(query)
       setHits(found)
@@ -62,20 +68,21 @@ export function Discover({
       lastSearch.hits = found
       onSearched(query)
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setSearchFailure(failureOf(e))
     } finally {
       setLoading(false)
     }
   }
 
   async function request(h: DiscoverHit) {
+    setError(null)
     try {
       await api.request(h)
       markRequested(refOf(h))
       requestedNow()
       refresh()
     } catch (e) {
-      setError(String((e as Error).message || e))
+      setError(failureOf(e))
     }
   }
 
@@ -101,8 +108,12 @@ export function Discover({
           search
         </Button>
       </div>
-      {error && <Text variant="muted">{error}</Text>}
-      {hits && !hits.length && <Text variant="muted">nothing found for “{searched}”.</Text>}
+      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+      {/* a search that failed over results on screen: they stay, the banner says why they may be old */}
+      {searchFailure && hits && <FailureBanner failure={searchFailure} onRetry={() => void search()} />}
+      {!hits && loading && <Loading />}
+      {!hits && searchFailure && <LoadFailed failure={searchFailure} onRetry={() => void search()} />}
+      {hits && !hits.length && <NothingYet title={words.discover.empty} />}
       <div className="acq__grid">
         {(hits || []).map((h) => {
           const requested = wasRequested(refOf(h))
