@@ -124,8 +124,8 @@ describe('the clients table', () => {
     expect(clientFacts(client({ localPath: '/x' })).find((f) => f.id === 'acquireFolder')?.value).toBe('/x')
   })
   test('pins the widths at which it moves columns under the row', () => {
-    expect(CLIENTS_POPIN).toEqual({ low: 556, medium: 469 })
-    expect(CLIENT_POPIN).toEqual({ low: 460, medium: 310 })
+    expect(CLIENTS_POPIN).toEqual({ low: 532, medium: 445 })
+    expect(CLIENT_POPIN).toEqual({ low: 498, medium: 349 })
   })
 })
 
@@ -146,6 +146,6 @@ describe('the search sources table', () => {
     expect(f.map((x) => [x.id, x.value])).toEqual([['address', 'http://host/api'], ['server', 'Sample'], ['movies', words.sources.categories.all], ['tv', '2000'], ['queries', '4 of 100'], ['downloads', '0']])
   })
   test('pins the widths at which it moves columns under the row', () => {
-    expect(SOURCES_POPIN).toEqual({ low: 667, medium: 591 })
+    expect(SOURCES_POPIN).toEqual({ low: 643, medium: 567 })
   })
 })

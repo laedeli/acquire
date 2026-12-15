@@ -798,6 +798,10 @@ div.acq__no-picture {
   white-space: normal;
   min-width: 6rem;
 }
+/* Tables whose first column is a short name (clients, search sources): the name keeps less room, so the narrowest box still shows the state. */
+.acq-list--tight .nc-dt__primary {
+  min-width: 4.5rem;
+}
 /* A name with no space in it (a release, a download's file) breaks where the box ends, not past it. */
 .acq-list .acq__mono {
   white-space: normal;

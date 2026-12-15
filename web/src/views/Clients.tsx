@@ -80,8 +80,8 @@ function Gateway({ list }: { list: ClientList }) {
   return <Facts aria-label={W.gateway.status} items={items} columns={3} />
 }
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 557 px to show every column, 470 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
-export const CLIENTS_POPIN = { low: 556, medium: 469 } as const
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 533 px to show every column, 446 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
+export const CLIENTS_POPIN = { low: 532, medium: 445 } as const
 
 type ClientActions = { busy: string; onToggle: (c: DownloadClient) => void; onTest: (c: DownloadClient) => void; onEdit: (c: DownloadClient) => void; onRemove: (c: DownloadClient) => void }
 
@@ -268,7 +268,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
         rowDetails={details}
         hasRowDetails={() => true}
         dense
-        className="acq-list"
+        className="acq-list acq-list--tight"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
       {editing && (

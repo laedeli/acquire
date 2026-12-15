@@ -79,8 +79,8 @@ export function secretsOf(s: Source): string {
   return `${secret.filter((f) => f.set).length} of ${secret.length} stored`
 }
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 668 px to show every column, 592 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
-export const SOURCES_POPIN = { low: 667, medium: 591 } as const
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness: 644 px to show every column, 568 to show all but the low one. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
+export const SOURCES_POPIN = { low: 643, medium: 567 } as const
 
 type SourceActions = { busy: number; onToggle: (s: Source) => void; onTest: (s: Source) => void; onEdit: (s: Source) => void; onRemove: (s: Source) => void }
 
@@ -264,7 +264,7 @@ export function Indexers({
         rowDetails={details}
         hasRowDetails={() => true}
         dense
-        className="acq-list"
+        className="acq-list acq-list--tight"
         empty={<Text variant="muted">{W.empty}</Text>}
       />
       {editing && (editing === 'new' || editing.kind !== 'definition') && (

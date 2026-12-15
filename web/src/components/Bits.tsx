@@ -105,8 +105,8 @@ export const clientStatusOf = (c: ClientStatus): 'reachable' | 'unreachable' | '
 /** The names a client's own numbers have (a gateway's own keys), as columns: "active_news_servers" reads "active news servers". */
 export const clientDetailKeys = (clients: ClientStatus[]): string[] => [...new Set(clients.flatMap((c) => Object.keys(c.detail || {})))].sort()
 
-/** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 461 px show all, 311 all but the numbers (each the need less 1; the two columns left are 184 wide). */
-export const CLIENT_POPIN = { low: 460, medium: 310 } as const
+/** The table widths (px) at and below which the clients' own numbers, and then their disk and speed, move under the row: 499 px show all, 349 all but the numbers (each the need less 1). */
+export const CLIENT_POPIN = { low: 498, medium: 349 } as const
 
 /**
  * The download clients' own numbers over the list, a row each and one fact per column: its status, the speed it
@@ -137,6 +137,7 @@ export function ClientTable({ clients }: { clients: ClientStatus[] }) {
       rowKey={(c) => c.id || c.name}
       manualSort
       popinBelow={CLIENT_POPIN}
+      className="acq-list acq-list--tight"
       dense
       stickyHeader={false}
     />
