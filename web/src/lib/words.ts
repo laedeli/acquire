@@ -646,7 +646,7 @@ export const words = {
     noVersion: 'plain',
     header: {
       label: 'titles and downloads',
-      left: 'left today',
+      left: 'account left today',
       automatic: 'automatic today',
       renews: 'renews',
       languagesSet: 'languages set',

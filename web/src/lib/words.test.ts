@@ -27,7 +27,7 @@ describe('the words of the console', () => {
     expect(EVERYTHING.filter((t) => t.text.includes('·') || t.text.includes('•')).map((t) => t.path.join('.'))).toEqual([])
   })
 
-  test('say each thing with one word: reason, disabled, seeders, status, time left, left today', () => {
+  test('say each thing with one word: reason, disabled, seeders, status, time left, account left today', () => {
     for (const old of [/^error$/, /switched off/, /\bseeds\b/, /\bstate\b/, /on (its|their) way/, /holdings checked/]) {
       expect(EVERYTHING.filter((t) => old.test(t.text)).map((t) => `${t.path.join('.')}: ${t.text}`), String(old)).toEqual([])
     }
@@ -35,7 +35,8 @@ describe('the words of the console', () => {
     expect(w.requests.columns.grab).toBe('grab')
     expect(w.downloads.facts.left).toBe('time left')
     expect(w.downloads.columns.left).toBe('time left')
-    expect(w.subtitles.header.left).toBe('left today')
+    expect(w.subtitles.header.left).toBe('account left today')
+    expect(w.subtitles.header.left).toBe(w.settings.subtitles.facts.left)
     expect(w.missing.columns.status).toBe('status')
     expect(w.search.columns.seeders).toBe('seeders')
     expect([w.clients.test.reason, w.sources.test.reason, w.downloads.clients.reason]).toEqual(['reason', 'reason', 'reason'])
