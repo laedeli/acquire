@@ -1470,7 +1470,7 @@ authenticated. Clients read it with **fetch-streaming** rather than
 | `GET` | `/api/missing?limit=` | any signed-in | the backlog: aired, monitored targets the library does not hold, listed by TMDB, of holdings acquire knows, each with its state, detail and last search `{missing, holdings: {known, unknown, reason, lastAt}, autoGrab, autoGrabNew, newWithinDays, airDelayHours, airTimes, airDelayAfterAirstampMinutes}` — the last six what is grabbed on its own, and when |
 | `GET` | `/api/series` | any signed-in | every tracked series with episodes, held, missing, on their way, unaired, whether its holdings are known, and whether a request follows it (`followed`) |
 | `GET` | `/api/titles` | any signed-in | every tracked title, movies and series, in one list ordered by sort title `{titles}`; a row each: `titleId`, `kind` (`series`, `movie`), `tmdbId`, `tvdbId`, `title`, `year`, `runs` (`running`, `ended`; `""` for a movie, or where the title's status says neither), `monitored`, `followed`, `episodes` (1 for a movie), `held`, `missing` (aired, not held, wanted or failed), `onTheWay` (a grab under way), `upcoming` (monitored, not held, listed, not aired), `failed` (the part of `missing` whose last grab failed), `holdingsKnown`, `holdingsAt`, `nextAirAt` (the earliest air moment of what is upcoming, or `null`), `seasonsMissing` (the numbers of the seasons with something missing), `status` — the first that holds of `notMonitored`, `notRead` (no targets yet), `unknown` (holdings not known, an aired monitored episode added since they were read, or the title waits for an admin's approval), `failed`, `missing`, `onTheWay`, `upcoming`, else `complete`. `missing` and `onTheWay` of a title are its rows in `/api/missing` |
-| `GET` | `/api/titles/{id}` | any signed-in | a tracked title's page, by its `titleId` (`series:<TMDB id>`, `movie:<TMDB id>`, or the id of a title without a TMDB id): `{title, seasons, targets, request, page, pageState}`. `title` is the title's row of `/api/titles`. `seasons` (a series; `[]` for a movie) are the newest first, the specials last: `season`, `name` (TMDB's), `special`, `read` (`false` for a season TMDB lists and acquire has not read: its counts are 0 and its status `notRead`), `airDate` (TMDB's, else its first episode's), `episodes`, `held`, `missing`, `onTheWay`, `upcoming`, `failed` and `status` (a title's, told of the season). `targets` are a movie's one target or a series' episodes by season and episode — those TMDB lists and the held ones it no longer does, as `episodes` counts them —: `id`, `season`, `episode`, `title` (TMDB's episode title), `airDate`, `status` — one of `held`, `missing`, `onTheWay`, `failed`, `upcoming`, `notMonitored`, and `unknown` for an aired, monitored target that is not held and not missing because its title's holdings are unknown or it waits for an admin's approval; each target is counted in the one count its status names —, `monitored`, `progress` (whole per cent of the download under way, 100 once it finished and its file waits; `null` for none), `lastSearchAt`, `result` (`found`, `none`, `error`; `""` for a target never searched or whose release was only seen in a list), `releases` (how many the search found, `null` where it did not say), `bestRelease`, `detail` (the server's reason for its state), `heldPlayable` and, for an admin alone, `grabs` (its newest three: `id`, `state`, `detail`, `releaseTitle`, `via`, `replaces`, `createdAt`). `request` is the request there is, as on discover's page (who asked for it, `requestedByName` and `requestedVia`, for an admin alone). `page` is discover's page of the title, TMDB's details kept six hours (`GET /api/discover/...`); `null` where `pageState` says why: `none` (no TMDB id), `off` (no TMDB key), `unknown` (TMDB does not know it), `unreachable` (TMDB did not answer); `""` when it is there. A series' `seasons` list acquire's own seasons alone while `page` is `null`. `404` for a title acquire does not track; a title that cannot be read answers a fixed sentence, never the database's own words |
+| `GET` | `/api/titles/{id}` | any signed-in | a tracked title's page, by its `titleId` (`series:<TMDB id>`, `movie:<TMDB id>`, or the id of a title without a TMDB id): `{title, seasons, targets, request, page, pageState}`. `title` is the title's row of `/api/titles`. `seasons` (a series; `[]` for a movie) are the newest first, the specials last: `season`, `name` (TMDB's), `special`, `read` (`false` for a season TMDB lists and acquire has not read: its counts are 0 and its status `notRead`), `airDate` (TMDB's, else its first episode's), `episodes`, `held`, `missing`, `onTheWay`, `upcoming`, `failed` and `status` (a title's, told of the season: a season none of whose targets is monitored is `notMonitored`). `targets` are a movie's one target or a series' episodes by season and episode — those TMDB lists and the held ones it no longer does, as `episodes` counts them —: `id`, `season`, `episode`, `title` (TMDB's episode title), `airDate`, `status` — one of `held`, `missing`, `onTheWay`, `failed`, `upcoming`, `notMonitored`, and `unknown` for an aired, monitored target that is not held and not missing because its title's holdings are unknown or it waits for an admin's approval; of the statuses `held` is counted in `held`, `missing` and `failed` in `missing` (`failed` in `failed` too), `onTheWay` in `onTheWay` and `upcoming` in `upcoming`, and `notMonitored` and `unknown` in none of the counts, so the counts of a title or a season need not add up to its `episodes` —, `monitored`, `progress` (whole per cent of the download under way, 100 once it finished and its file waits; `null` for none), `lastSearchAt`, `result` (`found`, `none`, `error`; `""` for a target never searched or whose release was only seen in a list), `releases` (how many the search found, `null` where it did not say), `bestRelease`, `detail` (the server's reason for its state), `heldPlayable` and, for an admin alone, `grabs` (its newest three: `id`, `state`, `detail`, `releaseTitle`, `via`, `replaces`, `createdAt`). `request` is the request there is, as on discover's page (who asked for it, `requestedByName` and `requestedVia`, for an admin alone). `page` is discover's page of the title, TMDB's details kept six hours (`GET /api/discover/...`); `null` where `pageState` says why: `none` (no TMDB id), `off` (no TMDB key), `unknown` (TMDB does not know it), `unreachable` (TMDB did not answer); `""` when it is there. A series' `seasons` list acquire's own seasons alone while `page` is `null`. The id is unescaped once, as `GET /api/targets/{id}` and its sub-routes read theirs: `series%3A1` is `series:1`, `series%253A1` is the id `series%3A1`; an id that cannot be one (an invalid escape, a NUL or other control character, bytes that are not UTF-8, empty, or over 256 bytes) is a `404` on both. `404` for a title acquire does not track; a title that cannot be read answers a fixed sentence, never the database's own words |
 | `GET` | `/api/counts` | any signed-in | the headline numbers, with the titles and targets of unknown holdings |
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
 | `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
@@ -1602,7 +1602,10 @@ The views, in the navigation's groups.
   some titles — *can't be checked*, which lists those titles. Rows are grouped
   by series and season (movies in a group of their own), searchable by title
   or `S04E07`, filterable by kind and air date, and shown a hundred at a time.
-  Each row says its state in words — missing, on its way, needs attention —
+  A series' heading and a movie's row lead to the title's page; **back** from
+  it (its own link or the browser's button) returns the view with the tab,
+  search, facets and sort it had, the rows it showed and its place (kept in the
+  history entry; a link or a reload opens it fresh). Each row says its state in words — missing, on its way, needs attention —
   and why: not searched yet, found a release, nothing found and when it is
   looked at again, search failed, seen in a source's newest releases — searched
   first once its wait is over, the release and when on hover —, no id a source
@@ -1632,8 +1635,11 @@ The views, in the navigation's groups.
   that holds, as the server says it. Nothing in a cell — a zero, no year, no
   season missing, no next air date — is the table's empty mark, read as what
   it stands for. The title, and a press on its row, lead to the title's own
-  page (below), whether or not it has a TMDB id; **back** returns to the list
-  as it was left, its tab, search, facets, sort and place. On a narrow screen
+  page (below), whether or not it has a TMDB id; **back** — the page's own link
+  and the browser's button — returns to the list as it was left: its tab,
+  search, facets and sort are in the address, and the number of rows shown, how
+  far it was scrolled and the row opened (brought into view) are in the history
+  entry, which a link or a reload does not carry. On a narrow screen
   the status stays beside the title and the other columns move under it. The
   list is read in one call and shown a hundred rows at a time.
 
@@ -1657,16 +1663,18 @@ The views, in the navigation's groups.
   source's, left empty where it is only "Season N"), **aired**, **episodes**,
   **held**, **missing**, **on the way**, **upcoming**, **status**, one of *not
   monitored*, *not read*, *unknown*, *failed*, *missing*, *on the way*,
-  *upcoming*, *complete*. A season TMDB lists and acquire has not read is
-  *not read*, with counts of `0` and nothing to open. A season opens to its
+  *upcoming*, *complete*; a season none of whose targets is monitored is *not
+  monitored*, one with some monitored reads by those. A season TMDB lists and
+  acquire has not read is *not read*, with counts of `0` and nothing to open. A season opens to its
   **episodes** table: **no.**, **title**, **aired**, **status**, **progress**
   (the download's, in per cent), **last search** (a date), **result** (*found*,
   *nothing found*, *failed*) and **releases** (how many the search found); the
   status is one of *held*, *missing*, *on the way*, *failed*, *upcoming*,
   *not monitored* (and *unknown* for an aired, monitored episode whose title's
-  holdings are unknown or that waits for approval). Seasons whose status is not
-  *complete* are open when the page opens; the specials, seasons that are
-  complete and seasons not read are closed. A movie shows its one target in the
+  holdings are unknown or that waits for approval). Seasons with something to
+  look at (*unknown*, *failed*, *missing*, *on the way*, *upcoming*) are open
+  when the page opens; the specials, seasons that are complete, seasons not
+  monitored and seasons not read are closed. A movie shows its one target in the
   same table. Free text is only in a row's **details**: the server's reason, the
   best release's name and, for an admin, the newest grabs of the target.
   Admin actions are the ones **missing** has: per row **pick a release** and
@@ -1674,8 +1682,17 @@ The views, in the navigation's groups.
   and **grab N selected** for the rows ticked, each of more than one target
   confirmed with the count; and, new for a held episode or movie, **replace
   the file** (`POST /api/targets/{id}/pick` with `replace: true`). A grab of
-  more than 200 targets is sent in calls of 200. Others see the same page with
-  no actions and no requester. The page's tables never scroll sideways: below
+  more than 200 targets is sent in calls of 200. A grab that sent everything and
+  skipped nothing says one fact in a toast (*8 queued*); otherwise a banner,
+  titled *grab partly queued* (*grab not queued* where nothing went), gives the
+  counts *queued*, *skipped* and *not sent* (a zero shown as `0`) and, in its
+  details, what a failed call said. After a call that failed the page reads
+  the title again and only the targets not sent stay selected, so a repeat
+  sends only those. The head has no request badge: **request** is offered only
+  where a request is possible (none exists, the account may ask and the library
+  does not hold the title, and the title is not complete), and who asked is the
+  **requested by** fact. Others see the same page with no actions and no
+  requester. The page's tables never scroll sideways: below
   730 px of table the low columns (aired, episodes, held, upcoming; of the
   episodes aired, last search, releases) move under the row's number, below
   570 (episodes) and 480 (seasons) the medium ones too.
