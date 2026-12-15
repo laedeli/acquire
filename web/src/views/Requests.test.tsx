@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
@@ -22,10 +23,14 @@ const a = (admin: boolean, downloadOf: (w: Wanted) => Download | undefined = () 
 })
 const table = (rows: Wanted[], admin = true) =>
   renderToStaticMarkup(<DataTable<Wanted> columns={requestColumns(a(admin))} rows={rows} rowKey={(w) => w.id} aria-label="requests" />)
-const text = (m: string) => m.replace(/<[^>]*>/g, '').trim()
-const headers = (html: string) => [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]))
+const dom = (html: string) => {
+  const d = document.createElement('div')
+  d.innerHTML = html
+  return d
+}
+const headers = (html: string) => [...dom(html).querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '')
 const cells = (html: string) =>
-  html.split('<tbody')[1].split('</tr>').filter((r) => r.includes('<td') || r.includes('<th')).map((r) => [...r.matchAll(/<(td|th)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => text(m[2])))
+  [...dom(html).querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td, th')].map((c) => c.textContent?.trim() ?? '')).filter((r) => r.length > 0)
 
 describe('the requests table', () => {
   test('has one fact per column, in this order, and a column of actions and of who asked for an admin alone', () => {
