@@ -214,7 +214,9 @@ describe('who reads the setup status, and when', () => {
     await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={() => undefined} />)
     await wait(500)
     expect(reads()).toBe(0)
-    const save = [...document.querySelectorAll('button')].find((b) => text(b) === 'save')
+    // a form without changes sends nothing: change a value first
+    await act(async () => void document.querySelector('input[type="checkbox"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    const save = [...document.querySelectorAll('button')].find((b) => text(b) === 'save changes')
     await act(async () => void save?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
     await wait(300)
     expect(reads()).toBe(1)

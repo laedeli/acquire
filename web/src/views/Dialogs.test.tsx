@@ -296,7 +296,9 @@ describe('the server’s second question when the search settings are saved', ()
   const open = async (o: StubOptions) => {
     await mount(<Settings api={api({ writes: 'confirm', ...o })} admin />)
     await wait(300)
-    const save = [...document.querySelectorAll('button')].find((b) => text(b) === 'save') ?? null
+    // a form without changes sends nothing: change a value first
+    await click(document.querySelector('input[type="checkbox"]'))
+    const save = [...document.querySelectorAll('button')].find((b) => text(b) === words.settings.saveChanges) ?? null
     save?.focus()
     await click(save)
     await wait(150)

@@ -1,12 +1,12 @@
 // Settings: how acquire searches and grabs, how requests are approved, the subtitles (their languages, their source and
 // whether they come on their own) and the quality profile that decides which release wins.
 //
-// A setting is a name and its control: a switch's label is the setting's name and its two states read on and off, or
-// the two values where they are not that; a hint is one short line that says what the value means. What a section does
-// as a whole is one sentence under its heading, which leads to its part of the docs. Words are in lib/words.ts.
+// A setting is a name and its control: an option that waits for the save is a checkbox whose label is the setting's
+// name; a hint is one short line that says what the value means. What a section does as a whole is one sentence under
+// its heading, which leads to its part of the docs. Each section is a form with its footer at its end (components/
+// SettingsForm.tsx). Words are in lib/words.ts.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, Divider, Facts, Field, Input, Select, Switch, Text, TextLink } from '@nalet/design-system'
-import { Save } from 'lucide-react'
+import { Badge, Button, Checkbox, Facts, Field, Input, Select, Text, TextLink } from '@nalet/design-system'
 import {
   ApiError,
   type Api,
@@ -19,6 +19,7 @@ import {
   type SubtitleSettings,
 } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
+import { SettingsForm, differs, savedToast } from '../components/SettingsForm'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
 import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts } from '../lib/settings'
@@ -28,9 +29,9 @@ const W = words.settings
 
 /**
  * A section's head: its name, which leads to its part of the docs, the one sentence that says what the section does as
- * a whole, and its save button.
+ * a whole. Saving is the footer's of the form under it.
  */
-function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: ReactNode; intro?: string; docs: string; saving: boolean; saved: boolean; onSave?: () => void }) {
+function SectionHead({ title, intro, docs }: { title: ReactNode; intro?: string; docs: string }) {
   return (
     <div className="acq__settings-head">
       <div>
@@ -45,11 +46,6 @@ function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: Rea
           </Text>
         )}
       </div>
-      {onSave && (
-        <Button variant="primary" loading={saving} leading={<Save size={14} />} onClick={onSave}>
-          {saved ? W.saved : W.save}
-        </Button>
-      )}
     </div>
   )
 }
@@ -58,14 +54,11 @@ function SectionHead({ title, intro, docs, saving, saved, onSave }: { title: Rea
 function SectionFailed({ title, docs, failure, onRetry }: { title: ReactNode; docs: string; failure: Failure; onRetry: () => void }) {
   return (
     <div className="acq__settings">
-      <SectionHead title={title} docs={docs} saving={false} saved={false} />
+      <SectionHead title={title} docs={docs} />
       <LoadFailed failure={failure} onRetry={onRetry} />
     </div>
   )
 }
-
-/** A switch's two states, as the setting's value: "on" and "off", or the two values where they are not that. */
-const onOff = (on: boolean, values: readonly [string, string] = [W.on, W.off]) => (on ? values[0] : values[1])
 
 const RESOLUTIONS = ['2160p', '1080p', '720p', '480p']
 
@@ -89,10 +82,11 @@ export function Settings({ api, admin, onChanged }: { api: Api; admin: boolean; 
  */
 function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void }) {
   const [draft, setDraft] = useState<SearchSettings | null>(null)
+  // the values as the server has them: the form is clean when the draft equals them
+  const [stored, setStored] = useState<SearchSettings | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
   // the save the server asks a second yes for: its reason, its token, and the settings that were sent
   const [asking, setAsking] = useState<{ reason: string; token: string; draft: SearchSettings } | null>(null)
   const confirmed = useRef(false)
@@ -102,7 +96,10 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
     setError(null)
     api
       .searchSettings()
-      .then(setDraft)
+      .then((s) => {
+        setDraft(s)
+        setStored(s)
+      })
       .catch((e) => setError(failureOf(e)))
   }, [api])
   useEffect(load, [load])
@@ -110,11 +107,18 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
   if (error && !draft) return <SectionFailed title={W.searchAndGrab.title} docs={W.searchAndGrab.docs} failure={error} onRetry={load} />
   if (!draft) return <Loading />
 
-  function done() {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2500)
+  function done(s: SearchSettings) {
+    setDraft(s)
+    setStored(s)
+    savedToast()
     // the grab policy is a setup part: its mark is read again
     onChanged?.()
+  }
+
+  function cancel() {
+    setDraft(stored)
+    setFields({})
+    setError(null)
   }
 
   async function save() {
@@ -125,8 +129,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
     setError(null)
     setFields({})
     try {
-      setDraft(await api.saveSearchSettings(draft, ''))
-      done()
+      done(await api.saveSearchSettings(draft, ''))
     } catch (e) {
       // A refusal an admin may confirm: its reason is shown in a dialog, and on a yes the save goes again with its token.
       if (e instanceof ApiError && e.status === 409 && e.confirm) {
@@ -145,8 +148,8 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
   const airTimes = draft.airTimes === 'tvmaze' ? airTimesFacts(draft.airTimesStatus) : []
 
   return (
-    <div className="acq__settings">
-      <SectionHead title={A.title} intro={A.intro} docs={A.docs} saving={saving} saved={saved} onSave={() => void save()} />
+    <SettingsForm dirty={differs(draft, stored)} saving={saving} onSave={() => void save()} onCancel={cancel}>
+      <SectionHead title={A.title} intro={A.intro} docs={A.docs} />
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <div className="acq__settings-row">
         <Field label={A.searchFirst.label} error={fields.preferProtocol} hint={A.searchFirst.hint}>
@@ -177,11 +180,11 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
         </Field>
       </div>
       <div className="acq__settings-row">
-        <Field label={A.grabNew.label} error={fields.autoGrabNew} hint={A.grabNew.hint}>
-          <Switch
+        <Field error={fields.autoGrabNew} hint={A.grabNew.hint}>
+          <Checkbox
             checked={draft.autoGrabNew}
             onChange={(e) => setDraft({ ...draft, autoGrabNew: e.currentTarget.checked })}
-            label={onOff(draft.autoGrabNew)}
+            label={A.grabNew.label}
           />
         </Field>
         <Field label={A.newWithin.label} error={fields.newWithinDays} hint={A.newWithin.hint}>
@@ -224,11 +227,11 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
           {draft.airTimesStatus.warning}
         </Text>
       )}
-      <Field label={A.everything.label} error={fields.autoGrab} hint={A.everything.hint}>
-        <Switch
+      <Field error={fields.autoGrab} hint={A.everything.hint}>
+        <Checkbox
           checked={draft.autoGrab}
           onChange={(e) => setDraft({ ...draft, autoGrab: e.currentTarget.checked })}
-          label={onOff(draft.autoGrab)}
+          label={A.everything.label}
         />
       </Field>
       {asking && (
@@ -245,9 +248,9 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
           }}
           onConfirm={async () => {
             try {
-              setDraft(await api.saveSearchSettings(asking.draft, asking.token))
+              const s = await api.saveSearchSettings(asking.draft, asking.token)
               confirmed.current = true
-              done()
+              done(s)
             } catch (e) {
               // errors per field: the dialog is left, the form marks every field the answer names and shows the failure, as the first save does
               if (e instanceof ApiError && e.status === 422) {
@@ -261,8 +264,7 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
           }}
         />
       )}
-      <Divider />
-    </div>
+    </SettingsForm>
   )
 }
 
@@ -273,17 +275,20 @@ function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void })
  */
 function Requests({ api }: { api: Api }) {
   const [draft, setDraft] = useState<RequestSettings | null>(null)
+  const [stored, setStored] = useState<RequestSettings | null>(null)
   const [people, setPeople] = useState<RequestPerson[]>([])
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   const load = useCallback(() => {
     setError(null)
     api
       .requestSettings()
-      .then(setDraft)
+      .then((s) => {
+        setDraft(s)
+        setStored(s)
+      })
       .catch((e) => setError(failureOf(e)))
     api
       .requestPeople()
@@ -301,15 +306,22 @@ function Requests({ api }: { api: Api }) {
     setError(null)
     setFields({})
     try {
-      setDraft(await api.saveRequestSettings(draft))
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      const s = await api.saveRequestSettings(draft)
+      setDraft(s)
+      setStored(s)
+      savedToast()
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) setFields(e.fields)
       setError(failureOf(e))
     } finally {
       setSaving(false)
     }
+  }
+
+  function cancel() {
+    setDraft(stored)
+    setFields({})
+    setError(null)
   }
 
   const setRule = (i: number, patch: Partial<RequestRule>) =>
@@ -319,14 +331,14 @@ function Requests({ api }: { api: Api }) {
 
   const Q = W.requests
   return (
-    <div className="acq__settings">
-      <SectionHead title={Q.title} intro={Q.intro} docs={Q.docs} saving={saving} saved={saved} onSave={() => void save()} />
+    <SettingsForm dirty={differs(draft, stored)} saving={saving} onSave={() => void save()} onCancel={cancel}>
+      <SectionHead title={Q.title} intro={Q.intro} docs={Q.docs} />
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <Field label={Q.approval.label} hint={Q.approval.hint}>
-        <Switch
+        <Checkbox
           checked={draft.autoApprove}
           onChange={(e) => setDraft({ ...draft, autoApprove: e.currentTarget.checked })}
-          label={onOff(draft.autoApprove, [Q.approval.at, Q.approval.admin])}
+          label={Q.approval.at}
         />
       </Field>
       {draft.rules.map((rule, i) => (
@@ -347,8 +359,7 @@ function Requests({ api }: { api: Api }) {
           {Q.rule.add}
         </Button>
       </div>
-      <Divider />
-    </div>
+    </SettingsForm>
   )
 }
 
@@ -403,8 +414,8 @@ function RuleForm({
         <Field label={R.name.label} error={fields.name} hint={R.name.hint}>
           <Input value={rule.name} onChange={(e) => onChange({ name: e.currentTarget.value })} />
         </Field>
-        <Field label={R.active.label} error={fields.enabled}>
-          <Switch checked={rule.enabled} onChange={(e) => onChange({ enabled: e.currentTarget.checked })} label={onOff(rule.enabled, [W.yes, W.no])} />
+        <Field error={fields.enabled}>
+          <Checkbox checked={rule.enabled} onChange={(e) => onChange({ enabled: e.currentTarget.checked })} label={R.active.label} />
         </Field>
       </div>
       <div className="acq__settings-row">
@@ -485,16 +496,19 @@ function RuleForm({
  */
 function Subtitles({ api }: { api: Api }) {
   const [draft, setDraft] = useState<SubtitleSettings | null>(null)
+  const [stored, setStored] = useState<SubtitleSettings | null>(null)
   const [overview, setOverview] = useState<SubtitleOverview | null>(null)
   const [error, setError] = useState<Failure | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   const load = useCallback(() => {
     setError(null)
     api
       .subtitleSettings()
-      .then(setDraft)
+      .then((s) => {
+        setDraft(s)
+        setStored(s)
+      })
       .catch((e) => setError(failureOf(e)))
     api
       .subtitleOverview()
@@ -511,9 +525,10 @@ function Subtitles({ api }: { api: Api }) {
     setSaving(true)
     setError(null)
     try {
-      setDraft(await api.saveSubtitleSettings(draft))
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      const s = await api.saveSubtitleSettings(draft)
+      setDraft(s)
+      setStored(s)
+      savedToast()
     } catch (e) {
       setError(failureOf(e))
     } finally {
@@ -521,40 +536,44 @@ function Subtitles({ api }: { api: Api }) {
     }
   }
 
+  function cancel() {
+    setDraft(stored)
+    setError(null)
+  }
+
   const o = overview
   const Sx = W.subtitles
   const facts = [...languageFacts(o), ...subtitleSourceFacts(o)]
 
   return (
-    <div className="acq__settings">
-      <SectionHead title={Sx.title} intro={Sx.intro} docs={Sx.docs} saving={saving} saved={saved} onSave={() => void save()} />
+    <SettingsForm dirty={differs(draft, stored)} saving={saving} onSave={() => void save()} onCancel={cancel}>
+      <SectionHead title={Sx.title} intro={Sx.intro} docs={Sx.docs} />
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       {facts.length > 0 && <Facts aria-label={Sx.title} items={facts} columns={1} />}
-      <Field label={Sx.downloading.label} hint={Sx.downloading.hint}>
-        <Switch
+      <Field hint={Sx.downloading.hint}>
+        <Checkbox
           checked={draft.auto}
           onChange={(e) => setDraft({ ...draft, auto: e.currentTarget.checked })}
-          label={onOff(draft.auto)}
+          label={Sx.downloading.label}
         />
       </Field>
-      <Field label={Sx.machine.label} hint={Sx.machine.hint}>
-        <Switch
+      <Field hint={Sx.machine.hint}>
+        <Checkbox
           checked={draft.allowMachineTranslated}
           onChange={(e) => setDraft({ ...draft, allowMachineTranslated: e.currentTarget.checked })}
-          label={onOff(draft.allowMachineTranslated, [Sx.machine.allowed, Sx.machine.picked])}
+          label={Sx.machine.label}
         />
       </Field>
-      <Divider />
-    </div>
+    </SettingsForm>
   )
 }
 
 function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
   const [profiles, setProfiles] = useState<QualityProfile[]>([])
   const [draft, setDraft] = useState<QualityProfile | null>(null)
+  const [stored, setStored] = useState<QualityProfile | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<Failure | null>(null)
-  const [saved, setSaved] = useState(false)
   // the profiles have been read: before that there is nothing to say of their absence
   const [read, setRead] = useState(false)
 
@@ -564,7 +583,9 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
       .profiles()
       .then((ps) => {
         setProfiles(ps)
-        setDraft(ps.find((p) => p.isDefault) || ps[0] || null)
+        const first = ps.find((p) => p.isDefault) || ps[0] || null
+        setDraft(first)
+        setStored(first)
         setRead(true)
       })
       .catch((e) => setError(failureOf(e)))
@@ -585,13 +606,18 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
     setError(null)
     try {
       await api.saveProfile(draft)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      setStored(draft)
+      savedToast()
     } catch (e) {
       setError(failureOf(e))
     } finally {
       setSaving(false)
     }
+  }
+
+  function cancel() {
+    setDraft(stored)
+    setError(null)
   }
 
   // Resolutions are an ORDERED preference, so moving one changes which wins.
@@ -612,9 +638,9 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
     set({ resolutions: list })
   }
 
-  return (
-    <div className="acq__settings">
-      <SectionHead title={draft.name} docs={W.profile.docs} saving={saving} saved={saved} onSave={admin ? () => void save() : undefined} />
+  const body = (
+    <>
+      <SectionHead title={draft.name} docs={W.profile.docs} />
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       <Facts
         aria-label={draft.name}
@@ -624,7 +650,8 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
         ]}
         columns={3}
       />
-
+      {/* someone who may not save sees the values and cannot change them: no footer, the fields stand read-only */}
+      <fieldset className="acq__fieldset" disabled={!admin}>
       <Field label={W.profile.preferProtocol.label} hint={W.profile.preferProtocol.hint}>
         <Select
           value={cfg.preferProtocol}
@@ -705,7 +732,16 @@ function QualityProfileSettings({ api, admin }: { api: Api; admin: boolean }) {
         onChange={(e) => set({ preferHdr: e.currentTarget.checked })}
         label={W.profile.hdr}
       />
-    </div>
+      </fieldset>
+    </>
+  )
+
+  return admin ? (
+    <SettingsForm dirty={differs(draft, stored)} saving={saving} onSave={() => void save()} onCancel={cancel}>
+      {body}
+    </SettingsForm>
+  ) : (
+    <div className="acq__settings">{body}</div>
   )
 }
 

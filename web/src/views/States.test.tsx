@@ -314,7 +314,9 @@ describe('settings', () => {
   test('a failed save: an error banner', async () => {
     await mount(<Settings api={api({ writes: 'fail' })} admin />)
     await wait(800)
-    await click([...host!.querySelectorAll('button')].find((b) => text(b) === words.settings.save) ?? null)
+    // a form without changes sends nothing: change a value first
+    await click(host!.querySelector('input[type="checkbox"]'))
+    await click([...host!.querySelectorAll('button')].find((b) => text(b) === words.settings.saveChanges) ?? null)
     await wait(200)
     expectBannerFailure()
   })

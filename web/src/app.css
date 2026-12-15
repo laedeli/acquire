@@ -520,6 +520,38 @@ div.acq__no-picture {
   max-width: 640px;
 }
 
+/* The footer of a settings form: held at the bottom of the scrolling content while its section is taller than the
+   screen, and at the end of the section otherwise. The signal takes the room, the buttons stay at the end. */
+.acq__settings-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding-block: var(--s-3);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.acq__settings-signal {
+  /* no width of its own: on a narrow screen its words wrap and the buttons stay in the one row */
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The fields of a section that may not be changed: a fieldset that draws as the grid it replaces. */
+.acq__fieldset {
+  display: grid;
+  gap: var(--s-4);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
 .acq__settings-head {
   display: flex;
   align-items: flex-start;

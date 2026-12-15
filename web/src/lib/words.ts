@@ -242,6 +242,12 @@ export const words = {
   },
   settings: {
     save: 'save',
+    /** The footer of a settings form: the signal, the quiet button and the one emphasized button. */
+    unsaved: 'unsaved changes',
+    cancel: 'cancel',
+    saveChanges: 'save changes',
+    /** The toast of a save that sent nothing, and the toast of a save that worked. */
+    noChanges: 'no changes',
     saved: 'saved',
     on: 'on',
     off: 'off',
