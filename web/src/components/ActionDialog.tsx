@@ -8,7 +8,7 @@
 // gives the focus back to what opened it.
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Banner, Button, Facts, Modal } from '@nalet/design-system'
-import { DialogRun } from '../lib/dialog'
+import { DialogRun, landAfterRemoval, placeOfRow, type RemovedRow } from '../lib/dialog'
 import { words } from '../lib/words'
 
 const W = words.dialog
@@ -28,6 +28,8 @@ export function ActionDialog({
   onConfirm,
   check,
   field,
+  details,
+  removes,
 }: {
   title: string
   facts: DialogFact[]
@@ -41,6 +43,10 @@ export function ActionDialog({
   check?: () => boolean
   /** A field of the dialog; it is told when a send is under way, to switch itself off. */
   field?: (busy: boolean) => ReactNode
+  /** The server's own text of the question the dialog asks, shown under details (open); never as a fact's value. */
+  details?: string
+  /** The row a good send removes from a table: once the list is read again the focus goes to the row that took its place (lib/dialog.ts). */
+  removes?: RemovedRow
 }) {
   const [run] = useState(() => new DialogRun())
   const { busy, failure } = useSyncExternalStore(run.subscribe, run.snapshot)
@@ -54,14 +60,26 @@ export function ActionDialog({
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  // a pressed button that switches itself off drops the focus to the page: it stays in the dialog
+  // While a send runs the focus stays in the dialog: a pressed button that switches itself off, and a click on the
+  // backdrop, drop it to the page, and the Tab that follows would leave the dialog for what is behind it.
   useEffect(() => {
     if (!busy) return
-    const frame = requestAnimationFrame(() => {
+    const dialog = () => body.current?.closest<HTMLElement>('[role="dialog"]') ?? null
+    const keep = () => {
       const on = document.activeElement
-      if (on === document.body || (on instanceof HTMLButtonElement && on.disabled)) body.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
-    })
-    return () => cancelAnimationFrame(frame)
+      if (on === document.body || !on || (on instanceof HTMLButtonElement && on.disabled)) dialog()?.focus()
+    }
+    let frame = requestAnimationFrame(keep)
+    const lost = (e: FocusEvent) => {
+      if (e.relatedTarget) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(keep)
+    }
+    document.addEventListener('focusout', lost)
+    return () => {
+      document.removeEventListener('focusout', lost)
+      cancelAnimationFrame(frame)
+    }
   }, [busy])
 
   // a failure takes the focus, so it is read and the button can be pressed again
@@ -71,14 +89,19 @@ export function ActionDialog({
 
   async function confirm() {
     if (check && !check()) return
-    if ((await run.confirm(onConfirm)) === 'done') onClose()
+    // where the row stands now, before the send: its place is what the focus is given to afterwards
+    const was = removes ? placeOfRow(removes) : null
+    if ((await run.confirm(onConfirm)) === 'done') {
+      onClose()
+      if (removes && was) landAfterRemoval(removes, was)
+    }
   }
 
   return (
     <Modal
       open
       title={title}
-      // a dialog is not left while its send runs: its failure would have nowhere to show
+      // Esc, the backdrop and the close button do nothing while the send runs: its failure would have nowhere to show
       onClose={() => {
         if (!run.snapshot().busy) onClose()
       }}
@@ -103,6 +126,12 @@ export function ActionDialog({
         }}
       >
         <Facts items={facts} aria-label={title} />
+        {details && (
+          <details open className="acq__dialog-details">
+            <summary>{W.details}</summary>
+            <div className="acq__mono">{details}</div>
+          </details>
+        )}
         {field && <div className="acq__dialog-field">{field(busy)}</div>}
         {failure && (
           <div ref={failed} tabIndex={-1} className="acq__dialog-failure">

@@ -20,6 +20,86 @@ export const failureText = (e: unknown): string => String((e as Error)?.message 
 /** Why a magnet link cannot be sent, as one word of the list; null where it can. The only rule is that something is typed. */
 export const magnetProblem = (value: string): string | null => (value.trim() ? null : words.dialog.empty)
 
+/** A row a dialog removes: the name of its table, and the name of the row's own menu button (the opener). */
+export interface RemovedRow {
+  table: string
+  opener: string
+}
+
+/** The design system's table rows: the ones its arrow keys move between, one of them the table's single tab stop. */
+const ROWS = 'tr[data-nc-item][data-kind="row"]'
+const FIRST_CONTROL = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+
+const gridOf = (name: string, doc: Document): HTMLElement | null =>
+  [...doc.querySelectorAll<HTMLElement>('[role="grid"], [role="treegrid"]')].find((g) => g.getAttribute('aria-label') === name) ?? null
+
+/** Where the row is now: its place among the table's rows, and how many there are; null if the table or the row is not there. */
+export function placeOfRow(row: RemovedRow, doc: Document = document): { index: number; count: number } | null {
+  const grid = gridOf(row.table, doc)
+  if (!grid) return null
+  const rows = [...grid.querySelectorAll<HTMLElement>(ROWS)]
+  const index = rows.findIndex((r) => [...r.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === row.opener))
+  return index < 0 ? null : { index, count: rows.length }
+}
+
+const rowsIn = (table: string, doc: Document): number => gridOf(table, doc)?.querySelectorAll(ROWS).length ?? 0
+
+/**
+ * Where the focus goes once a row is removed and the list is read again: the
+ * row that took its place, as the design system's table keeps row focus; the
+ * one before it if it was the last; with no row left, the view's first control
+ * (its add button), else its heading, made focusable the design system's way
+ * (tabindex -1). Never the page.
+ */
+export function focusAfterRemoval(row: RemovedRow, was: { index: number }, doc: Document = document): HTMLElement | null {
+  const grid = gridOf(row.table, doc)
+  if (!grid) return null
+  const rows = [...grid.querySelectorAll<HTMLElement>(ROWS)]
+  let target: HTMLElement | null = rows.length ? rows[Math.min(was.index, rows.length - 1)] : null
+  if (!target) {
+    const view = grid.closest<HTMLElement>('.acq__main') ?? grid.closest('.nc-dt')?.parentElement ?? grid.parentElement
+    const outside = (el: Element) => !el.closest('.nc-dt') && !el.closest('.acq__setup')
+    target = [...(view?.querySelectorAll<HTMLElement>(FIRST_CONTROL) ?? [])].find(outside) ?? null
+    if (!target) {
+      target = [...(view?.querySelectorAll<HTMLElement>('h1, h2, [role="heading"]') ?? [])].find(outside) ?? null
+      target?.setAttribute('tabindex', '-1')
+    }
+    target ??= grid.closest<HTMLElement>('.nc-dt')
+    if (target && !target.matches(FIRST_CONTROL) && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+  }
+  target?.focus()
+  return target
+}
+
+/**
+ * Called when a removing dialog's send is done: waits until the dialog is gone
+ * and the list has been read again without the row (or a short while), then
+ * puts the focus where `focusAfterRemoval` says. It stands apart from the
+ * dialog, which is unmounted by then.
+ */
+export function landAfterRemoval(row: RemovedRow, was: { index: number; count: number }, doc: Document = document, waitMs = 3000): void {
+  let finished = false
+  const ready = () => !doc.querySelector('[role="dialog"]') && rowsIn(row.table, doc) < was.count
+  const land = () => {
+    if (finished) return
+    finished = true
+    observer.disconnect()
+    clearTimeout(timer)
+    // the design system gives the focus back to the opener in the frames after the dialog closes: this comes after it
+    requestAnimationFrame(() => requestAnimationFrame(() => void focusAfterRemoval(row, was, doc)))
+  }
+  const observer = new MutationObserver(() => {
+    if (!gridOf(row.table, doc)) {
+      finished = true
+      observer.disconnect()
+      clearTimeout(timer)
+    } else if (ready()) land()
+  })
+  const timer = setTimeout(land, waitMs)
+  observer.observe(doc.body, { childList: true, subtree: true })
+  if (ready()) land()
+}
+
 export class DialogRun {
   private state: DialogState = { busy: false, failure: null }
   private readonly listeners = new Set<() => void>()

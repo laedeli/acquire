@@ -163,7 +163,7 @@ export function clientColumns(a: ClientActions): DataTableColumn<DownloadClient>
   ]
 }
 
-export function Clients({ api, admin }: { api: Api; admin: boolean }) {
+export function Clients({ api, admin, onChanged }: { api: Api; admin: boolean; onChanged?: () => void }) {
   const [list, setList] = useState<ClientList | null>(null)
   const [types, setTypes] = useState<ClientType[]>([])
   const [error, setError] = useState('')
@@ -194,6 +194,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
       const res = await api.updateClient(c.id, toInput(c, { enabled: !c.enabled }), c.revision)
       if (!res.sync.applied) setNote(`saved, but the gateway has not applied it: ${res.sync.error || 'unknown'}`)
       await load()
+      onChanged?.()
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -211,6 +212,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
     try {
       await api.deleteClient(c.id, c.revision)
       await load()
+      onChanged?.()
     } finally {
       setBusy('')
     }
@@ -279,10 +281,12 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
           title={D.removeClient.title}
           facts={[
             { id: 'client', name: D.names.client, value: removing.id },
+            { id: 'goes', name: D.names.goes, value: D.removeClient.goes },
             { id: 'stays', name: D.names.stays, value: D.removeClient.stays },
           ]}
           verb={D.removeClient.verb}
           danger
+          removes={{ table: W.tableLabel, opener: `${W.columns.actions} ${removing.id}` }}
           onClose={() => setRemoving(null)}
           onConfirm={() => remove(removing)}
         />
@@ -298,6 +302,7 @@ export function Clients({ api, admin }: { api: Api; admin: boolean }) {
             setEditing(null)
             setNote(msg)
             void load()
+            onChanged?.()
           }}
         />
       )}

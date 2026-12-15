@@ -264,7 +264,11 @@ export type StubOptions = {
   /** Every write waits this many ms before it is answered. */
   delay?: number
   /** fail: every write answers 500; confirm: saving the search settings answers 409 with a token until it is sent back. */
-  writes?: 'fail' | 'confirm' | 'confirmfail'
+  writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422'
+  /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
+  removes?: boolean
+  /** Hold every write until the page calls `window.__release()` (a send that stays under way). */
+  hold?: boolean
 }
 
 /**
@@ -276,14 +280,16 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   const library = options.library === 'statuses' ? makeLibraryStatuses() : makeLibrary()
   const real = window.fetch.bind(window)
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  // what a write removed (with `removes`), by its kind and id; the reads leave it out
+  const removed = new Set<string>()
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
     config: () => pause(options.config === 'slow' ? 2000 : 0).then(() => ({ adminRole: ADMIN_ROLE, autoGrab: true })),
-    wanted,
-    downloads,
+    wanted: () => wanted().filter((w) => !removed.has(`wanted/${w.id}`)),
+    downloads: () => downloads().filter((d) => !removed.has(`downloads/${d.clientJobId}`)),
     clients: () => CLIENTS,
     setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'ready' ? SETUP_READY : SETUP),
-    indexers: sources,
-    'download-clients': downloadClients,
+    indexers: () => ({ ...sources(), sources: sources().sources.filter((s) => !removed.has(`indexers/${s.id}`)) }),
+    'download-clients': () => ({ ...downloadClients(), clients: downloadClients().clients.filter((c) => !removed.has(`download-clients/${c.id}`)) }),
     'download-clients/types': () => CLIENT_TYPES,
     'settings/search': () => api.searchSettings(),
     'settings/requests': () => api.requestSettings(),
@@ -365,14 +371,25 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       // every write the page made, for the harness's scripts to compare
       ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
       if (options.delay) await pause(options.delay)
+      if (options.hold) await new Promise<void>((r) => ((window as unknown as { __release?: () => void }).__release = r))
       if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
-      if ((options.writes === 'confirm' || options.writes === 'confirmfail') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
+      if ((options.writes === 'confirm' || options.writes === 'confirmfail' || options.writes === 'confirm422') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
         return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {
           status: 409,
           headers: { 'Content-Type': 'application/json' },
         })
       }
       if (options.writes === 'confirmfail') return new Response('the invented server refused it\n', { status: 500 })
+      if (options.writes === 'confirm422' && method === 'PUT' && path === 'settings/search') {
+        return new Response(
+          JSON.stringify({ fieldErrors: [{ field: 'storageFloorGb', message: 'must be at least 1' }, { field: 'newWithinDays', message: 'must be between 1 and 90' }] }),
+          { status: 422, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (options.removes) {
+        const gone = /^(?:(wanted|download-clients|indexers)\/([^/?]+)|downloads\/[^/]+\/([^/]+)\/cancel)/.exec(path)
+        if (gone && (method === 'DELETE' || method === 'POST')) removed.add(gone[3] ? `downloads/${gone[3]}` : `${gone[1]}/${decodeURIComponent(gone[2])}`)
+      }
       if (`${method} ${path}` === 'POST targets/grab') {
         // the calls the page made, for the harness's scripts to count
         ;((window as unknown as { __grabCalls?: string[][] }).__grabCalls ??= []).push((JSON.parse(String(init?.body ?? '{}')) as { targetIds: string[] }).targetIds)

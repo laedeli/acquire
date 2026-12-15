@@ -143,9 +143,12 @@ export function RemoveRequestDialog({ w, onClose, onConfirm }: { w: Wanted; onCl
       facts={[
         { id: 'title', name: D.names.title, value: w.title },
         { id: 'status', name: D.names.status, value: requestStatusWords[requestStatusOf(w.status)] },
+        // the last request of a title that is followed ends the following: said where the request has a title
+        ...(w.titleId ? [{ id: 'following', name: D.names.following, value: D.removeRequest.ends }] : []),
       ]}
       verb={D.removeRequest.verb}
       danger
+      removes={{ table: words.requests.tableLabel, opener: `${words.requests.columns.actions} ${w.title}` }}
       onClose={onClose}
       onConfirm={onConfirm}
     />

@@ -288,22 +288,28 @@ export const words = {
     cancel: 'cancel',
     failed: 'failed',
     empty: 'empty',
-    names: { title: 'title', status: 'status', download: 'download', client: 'client', source: 'source', request: 'request', stays: 'stays', reason: 'reason' },
-    removeRequest: { title: 'remove request', verb: 'remove' },
+    details: 'details',
+    names: {
+      title: 'title', status: 'status', download: 'download', client: 'client', source: 'source', request: 'request', stays: 'stays', goes: 'goes',
+      release: 'release', following: 'following', key: 'key', usageCounters: 'usage counters', confirmation: 'confirmation',
+    },
+    removeRequest: { title: 'remove request', verb: 'remove', ends: 'ends' },
     magnet: { title: 'grab magnet', verb: 'grab', label: 'magnet or .torrent URL' },
-    cancelDownload: { title: 'cancel download', verb: 'stop' },
-    removeClient: { title: 'remove client', verb: 'remove', stays: 'finished downloads' },
-    removeSource: { title: 'remove search source', verb: 'remove', stays: 'grab history' },
-    saveSettings: { title: 'save search and grab', verb: 'save' },
+    cancelDownload: { title: 'remove download', verb: 'remove', request: 'wanted', release: 'blocked' },
+    removeClient: { title: 'remove client', verb: 'remove', goes: 'credentials', stays: 'finished downloads' },
+    removeSource: { title: 'remove search source', verb: 'remove', removed: 'removed', stays: 'grab history' },
+    saveSettings: { title: 'save search and grab', verb: 'save', needed: 'needed' },
   },
   /** The setup notice over requests and search: a status, the parts that are open, and the way to them. */
   setup: {
     needs: 'setup incomplete',
     degraded: 'setup degraded',
-    names: { missing: 'missing', degraded: 'degraded' },
+    names: { missing: 'missing', degraded: 'degraded', parts: 'parts' },
+    /** The name of the group of the platform's own summaries under details. */
+    summary: 'summary',
     configure: 'configure',
     parts: { sources: 'search sources', clients: 'clients', 'grab-policy': 'search and grab' },
-    /** The side navigation's name for a setup view that still needs setup, for a screen reader. */
+    /** The side navigation's word, for a screen reader, for a setup view whose part is missing; a degraded part is announced `names.degraded`. */
     needsSetup: 'needs setup',
   },
   requests: {
@@ -344,7 +350,7 @@ export const words = {
     noLeft: 'no estimate',
     noFinish: 'not finished',
     empty: 'no downloads yet',
-    actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'cancel' },
+    actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },
     /** The names of the facts in a row's details, and of a request's under way. */
     facts: { reason: 'reason', done: 'done', size: 'size', speed: 'speed', left: 'left', seeders: 'seeders', health: 'health', clientState: 'client state' },
     /** The client's own numbers, over the list. */

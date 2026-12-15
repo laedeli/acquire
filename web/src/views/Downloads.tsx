@@ -164,11 +164,13 @@ export function Downloads({
           title={D.cancelDownload.title}
           facts={[
             { id: 'download', name: D.names.download, value: cancelling.title || cancelling.clientJobId },
-            { id: 'client', name: D.names.client, value: cancelling.adapter },
-            { id: 'state', name: D.names.status, value: downloadStateWords[downloadStateOf(cancelling.state)] },
+            // what the server does besides: the request is wanted again, and the release is not taken for it again
+            { id: 'request', name: D.names.request, value: D.cancelDownload.request },
+            { id: 'release', name: D.names.release, value: D.cancelDownload.release },
           ]}
           verb={D.cancelDownload.verb}
           danger
+          removes={{ table: W.title, opener: `${W.columns.actions} ${cancelling.title || cancelling.clientJobId}` }}
           onClose={() => setCancelling(null)}
           onConfirm={() => send(cancelling, 'cancel')}
         />

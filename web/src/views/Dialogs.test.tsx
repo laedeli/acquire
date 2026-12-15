@@ -3,7 +3,7 @@
 // also records every write): for each dialog, what it shows, that cancel and Esc send nothing, that confirm sends the
 // request once however often it is pressed, that a failure keeps it open with the server's own text under details,
 // that a good send closes it, and where the focus goes. The pure send is lib/dialog.test.ts.
-import { act, type ReactElement } from 'react'
+import { act, useEffect, useState, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { makeApi } from '../lib/api'
@@ -99,7 +99,8 @@ const CASES: Case[] = [
   {
     name: 'removing a request',
     title: D.removeRequest.title,
-    shown: 'title The Copper Lantern status awaiting',
+    // an awaiting request has a title it follows, so the last request's end of the following is said
+    shown: 'title The Copper Lantern status awaiting following ends',
     verb: D.removeRequest.verb,
     request: 'DELETE wanted/request-1',
     show: async (o) => {
@@ -111,19 +112,19 @@ const CASES: Case[] = [
   {
     name: 'cancelling a download',
     title: D.cancelDownload.title,
-    shown: 'download Lunar.Circuit.2019.1080p.WEB client client-1 status downloading',
+    shown: `download Lunar.Circuit.2019.1080p.WEB request ${D.cancelDownload.request} release ${D.cancelDownload.release}`,
     verb: D.cancelDownload.verb,
     request: 'POST downloads/client-1/job-3/cancel',
     show: async (o) => {
       const a = api(o)
       await mount(<Downloads api={a} rows={await a.downloads()} clients={[]} admin refresh={() => undefined} />)
-      return choose('Lunar.Circuit.2019.1080p.WEB', 'cancel')
+      return choose('Lunar.Circuit.2019.1080p.WEB', words.downloads.actions.cancel)
     },
   },
   {
     name: 'removing a client',
     title: D.removeClient.title,
-    shown: `client client-2 stays ${D.removeClient.stays}`,
+    shown: `client client-2 goes ${D.removeClient.goes} stays ${D.removeClient.stays}`,
     verb: D.removeClient.verb,
     request: 'DELETE download-clients/client-2',
     show: async (o) => {
@@ -134,7 +135,7 @@ const CASES: Case[] = [
   {
     name: 'removing a search source',
     title: D.removeSource.title,
-    shown: `source source-a stays ${D.removeSource.stays}`,
+    shown: `source source-a key ${D.removeSource.removed} usage counters ${D.removeSource.removed} stays ${D.removeSource.stays}`,
     verb: D.removeSource.verb,
     request: 'DELETE indexers/1',
     show: async (o) => {
@@ -299,10 +300,14 @@ describe('the server’s second question when the search settings are saved', ()
   }
   const sent = () => calls().map((c) => c.replace(/ \{.*$/, ' '))
 
-  test('shows the server’s reason as a fact and asks the second yes in the same dialog', async () => {
+  test('says the confirmation is needed as a status, the server’s reason only under details, and asks the second yes in the same dialog', async () => {
     await open({})
     expect(text(dialog()?.querySelector('.nc-modal__title') ?? null)).toBe(D.saveSettings.title)
-    expect(text(dialog())).toContain('reason series that run have no air times yet')
+    expect(text(dialog())).toContain(`${D.names.confirmation} ${D.saveSettings.needed}`)
+    const details = dialog()?.querySelector('details')
+    expect(details?.open).toBe(true)
+    expect(text(details ?? null)).toBe(`${D.details} series that run have no air times yet`)
+    expect(text(dialog()?.querySelector('dl') ?? null)).not.toContain('series that run')
     expect(sent()).toEqual([FIRST])
   })
 
@@ -335,6 +340,168 @@ describe('the server’s second question when the search settings are saved', ()
     await click(button(D.saveSettings.verb))
     await wait(120)
     expect(sent()).toEqual([FIRST, 'PUT settings/search?confirm=token-1 ', 'PUT settings/search?confirm=token-1 '])
+  })
+
+  test('a failed second request with errors per field closes it, marks every field the answer names and shows that failure, not the first reason', async () => {
+    const save = await open({ writes: 'confirm422' })
+    await click(button(D.saveSettings.verb))
+    await wait(150)
+    expect(dialog()).toBeNull()
+    expect(sent()).toEqual([FIRST, 'PUT settings/search?confirm=token-1 '])
+    const marked = [...document.querySelectorAll('[aria-invalid="true"]')].map((e) => e.closest('.nc-field')?.querySelector('label')?.textContent)
+    expect(marked.sort()).toEqual([words.settings.searchAndGrab.floor.label, words.settings.searchAndGrab.newWithin.label].sort())
+    expect(text(document.body)).toContain('must be at least 1')
+    expect(text(document.body)).toContain('must be between 1 and 90')
+    expect(text(document.body)).not.toContain('series that run have no air times yet')
+    expect(document.activeElement).toBe(save)
+  })
+
+  test('another failure of the second request (a 500) keeps it open with failed, the form untouched', async () => {
+    await open({ writes: 'confirmfail' })
+    await click(button(D.saveSettings.verb))
+    await wait(120)
+    expect(dialog()).not.toBeNull()
+    expect(text(dialog())).toContain(D.failed)
+    expect(document.querySelectorAll('[aria-invalid="true"]').length).toBe(0)
+  })
+})
+
+describe('a dialog while its send runs', () => {
+  const start = async () => {
+    await CASES[2].show({ delay: 400 })
+    await click(button(CASES[2].verb))
+  }
+  const blur = () => act(async () => void (document.activeElement as HTMLElement | null)?.blur())
+
+  test('is not left by Esc, the backdrop or the close button, and the focus stays inside it', async () => {
+    await start()
+    expect(dialog()?.querySelector('button[aria-busy="true"]')).not.toBeNull()
+    // a click on the backdrop drops the focus to the page, as the browser does
+    await act(async () => {
+      const backdrop = document.querySelector('.nc-modal__backdrop')
+      backdrop?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      backdrop?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await blur()
+    await wait(60)
+    expect(dialog()).not.toBeNull()
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
+    await key('Escape')
+    await click(dialog()?.querySelector('.nc-modal__close') ?? null)
+    await blur()
+    await wait(60)
+    expect(dialog()).not.toBeNull()
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
+    expect(calls()).toEqual([CASES[2].request])
+    await wait(500)
+    expect(dialog()).toBeNull()
+  })
+})
+
+describe('the focus after a confirm that removes the row', () => {
+  const tableOf = (name: string) => [...document.querySelectorAll('[role="grid"]')].find((g) => g.getAttribute('aria-label') === name)
+  const rowsOf = (name: string) => [...(tableOf(name)?.querySelectorAll('tr[data-nc-item][data-kind="row"]') ?? [])] as HTMLElement[]
+  /** What the focus is on: the tag, the role, and the name a person reads. */
+  const where = () => {
+    const a = document.activeElement as HTMLElement | null
+    return a ? { tag: a.tagName.toLowerCase(), text: text(a).slice(0, 40), isRow: a.matches('tr[data-nc-item][data-kind="row"]') } : null
+  }
+  const confirm = async (verb: string) => {
+    await click(button(verb))
+    await wait(500)
+  }
+
+  async function sources() {
+    await mount(<Indexers api={api({ removes: true })} admin preferProtocol="usenet" onChanged={() => undefined} />)
+    return words.sources.tableLabel
+  }
+
+  test('a middle row: the row that took its place', async () => {
+    const table = await sources()
+    const before = rowsOf(table).map((r) => text(r))
+    expect(before.length).toBe(7)
+    await choose('source-c', 'remove')
+    await confirm(D.removeSource.verb)
+    const after = rowsOf(table)
+    expect(after.length).toBe(6)
+    expect(where()?.isRow).toBe(true)
+    expect(document.activeElement).toBe(after[2])
+    expect(text(after[2])).toContain('site-d')
+  })
+
+  test('the last row: the row before it', async () => {
+    const table = await sources()
+    await choose('site-g', 'remove')
+    await confirm(D.removeSource.verb)
+    const after = rowsOf(table)
+    expect(after.length).toBe(6)
+    expect(document.activeElement).toBe(after[5])
+    expect(text(after[5])).toContain('site-f')
+  })
+
+  test('a client that is the last row: the row before it', async () => {
+    await mount(<Clients api={api({ removes: true })} admin />)
+    const table = words.clients.tableLabel
+    await choose('client-2', 'remove')
+    await confirm(D.removeClient.verb)
+    expect(rowsOf(table).length).toBe(1)
+    expect(document.activeElement).toBe(rowsOf(table)[0])
+    expect(text(rowsOf(table)[0])).toContain('client-1')
+  })
+
+  test('the only row: the view’s first control (its add button), and never the page', async () => {
+    const a = api({ removes: true })
+    // six of the seven sources are gone before the view is read
+    await Promise.all([1, 2, 3, 4, 5, 6].map((id) => a.deleteSource(id, 3)))
+    await mount(<Indexers api={a} admin preferProtocol="usenet" onChanged={() => undefined} />)
+    const table = words.sources.tableLabel
+    expect(rowsOf(table).length).toBe(1)
+    await choose('site-g', 'remove')
+    await confirm(D.removeSource.verb)
+    expect(rowsOf(table).length).toBe(0)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(where()).toMatchObject({ tag: 'button', text: expect.stringContaining('add') })
+  })
+
+  test('a request and a download, in lists that really lose the row', async () => {
+    const a = api({ removes: true })
+    function Live() {
+      const [wanted, setWanted] = useState<Awaited<ReturnType<typeof a.wanted>>>([])
+      const [downloads, setDownloads] = useState<Awaited<ReturnType<typeof a.downloads>>>([])
+      const read = () => {
+        void a.wanted().then(setWanted)
+        void a.downloads().then(setDownloads)
+      }
+      useEffect(read, [])
+      return (
+        <>
+          <Requests api={a} rows={wanted} downloads={[]} admin autoGrab refresh={read} />
+          <Downloads api={a} rows={downloads} clients={[]} admin refresh={read} />
+        </>
+      )
+    }
+    await mount(<Live />)
+    const requests = words.requests.tableLabel
+    const was = rowsOf(requests).length
+    await choose('The Copper Lantern', 'remove')
+    await confirm(D.removeRequest.verb)
+    expect(rowsOf(requests).length).toBe(was - 1)
+    expect(document.activeElement).toBe(rowsOf(requests)[0])
+    const downloads = words.downloads.title
+    const had = rowsOf(downloads).length
+    await choose('Lunar.Circuit.2019.1080p.WEB', words.downloads.actions.cancel)
+    await confirm(D.cancelDownload.verb)
+    expect(rowsOf(downloads).length).toBe(had - 1)
+    expect(where()?.isRow).toBe(true)
+    expect(tableOf(downloads)?.contains(document.activeElement)).toBe(true)
+  })
+})
+
+describe('what is shown to a person who is not an admin', () => {
+  test('the dialogs’ views send nothing and show no dialog', async () => {
+    await mount(<Clients api={api()} admin={false} />)
+    expect(dialog()).toBeNull()
+    expect(calls()).toEqual([])
   })
 })
 

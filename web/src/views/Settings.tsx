@@ -56,10 +56,10 @@ const onOff = (on: boolean, values: readonly [string, string] = [W.on, W.off]) =
 
 const RESOLUTIONS = ['2160p', '1080p', '720p', '480p']
 
-export function Settings({ api, admin }: { api: Api; admin: boolean }) {
+export function Settings({ api, admin, onChanged }: { api: Api; admin: boolean; onChanged?: () => void }) {
   return (
     <div className="acq__settings-stack">
-      {admin && <SearchAndGrab api={api} />}
+      {admin && <SearchAndGrab api={api} onChanged={onChanged} />}
       {admin && <Requests api={api} />}
       {admin && <Subtitles api={api} />}
       <QualityProfileSettings api={api} admin={admin} />
@@ -74,7 +74,7 @@ export function Settings({ api, admin }: { api: Api; admin: boolean }) {
  * everything missing. Switching either on while series that run have no air
  * times from TVmaze yet asks the admin to confirm it first.
  */
-function SearchAndGrab({ api }: { api: Api }) {
+function SearchAndGrab({ api, onChanged }: { api: Api; onChanged?: () => void }) {
   const [draft, setDraft] = useState<SearchSettings | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -98,6 +98,8 @@ function SearchAndGrab({ api }: { api: Api }) {
   function done() {
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
+    // the grab policy is a setup part: its mark is read again
+    onChanged?.()
   }
 
   async function save() {
@@ -217,7 +219,8 @@ function SearchAndGrab({ api }: { api: Api }) {
       {asking && (
         <ActionDialog
           title={words.dialog.saveSettings.title}
-          facts={[{ id: 'reason', name: words.dialog.names.reason, value: asking.reason }]}
+          facts={[{ id: 'confirmation', name: words.dialog.names.confirmation, value: words.dialog.saveSettings.needed }]}
+          details={asking.reason}
           verb={words.dialog.saveSettings.verb}
           onClose={() => {
             // left without the second yes, the save did not happen: the reason stands over the form, as it did
@@ -226,9 +229,20 @@ function SearchAndGrab({ api }: { api: Api }) {
             requestAnimationFrame(() => opener.current?.focus())
           }}
           onConfirm={async () => {
-            setDraft(await api.saveSearchSettings(asking.draft, asking.token))
-            confirmed.current = true
-            done()
+            try {
+              setDraft(await api.saveSearchSettings(asking.draft, asking.token))
+              confirmed.current = true
+              done()
+            } catch (e) {
+              // errors per field: the dialog is left, the form marks every field the answer names and shows the failure, as the first save does
+              if (e instanceof ApiError && e.status === 422) {
+                setFields(e.fields)
+                setError(failureText(e))
+                confirmed.current = true
+                return
+              }
+              throw e
+            }
           }}
         />
       )}

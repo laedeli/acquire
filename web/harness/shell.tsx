@@ -16,7 +16,8 @@
 //   /shell.html?grabfail=2        the second call of a grab fails (a title of 450 targets: series:2006)
 //   /shell.html?setup=needs       search sources and clients not set up (setup=ready: nothing open; default: the search and grab part degraded)
 //   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
-//   /shell.html?host=height      a shell that gives the app a height (host=area: everything under its top bar)
+//   /shell.html?writes=confirm422  the second yes answers 422 with two field errors; ?removes=1  a removed row stays gone; ?hold=1  a write waits for window.__release()
+//   /shell.html?host=height     a shell that gives the app a height (host=area: everything under its top bar)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Console } from '../src/Console'
@@ -37,6 +38,8 @@ stubFetch(base, {
   setup: (params.get('setup') ?? undefined) as StubOptions['setup'],
   delay: Number(params.get('delay')) || undefined,
   writes: (params.get('writes') ?? undefined) as StubOptions['writes'],
+  removes: params.get('removes') === '1',
+  hold: params.get('hold') === '1',
 })
 
 function Shell() {

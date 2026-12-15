@@ -624,6 +624,16 @@ div.acq__no-picture {
   margin-top: var(--s-3);
 }
 
+/* The server's own text of a question, under details, open. */
+.acq__dialog-details {
+  margin-top: var(--s-3);
+  overflow-wrap: anywhere;
+}
+
+.acq__dialog-details summary {
+  cursor: pointer;
+}
+
 .acq__dialog-failure:focus {
   outline: none;
 }

@@ -276,10 +276,14 @@ export function Indexers({
           title={D.removeSource.title}
           facts={[
             { id: 'source', name: D.names.source, value: removing.name },
+            // what is deleted with it, and what is kept
+            { id: 'key', name: D.names.key, value: D.removeSource.removed },
+            { id: 'usage', name: D.names.usageCounters, value: D.removeSource.removed },
             { id: 'stays', name: D.names.stays, value: D.removeSource.stays },
           ]}
           verb={D.removeSource.verb}
           danger
+          removes={{ table: W.tableLabel, opener: `${W.columns.actions} ${removing.name}` }}
           onClose={() => setRemoving(null)}
           onConfirm={() => remove(removing)}
         />
