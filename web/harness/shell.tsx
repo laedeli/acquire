@@ -36,6 +36,8 @@ stubFetch(base, {
   admin: params.get('admin') !== '0',
   library: (params.get('library') ?? undefined) as StubOptions['library'],
   tracked: params.get('tracked') === 'off' ? 'off' : undefined,
+  pageState: (params.get('pagestate') ?? undefined) as StubOptions['pageState'],
+  noFailed: params.get('nofailed') === '1',
   grabFail: Number(params.get('grabfail')) || undefined,
   setup: (params.get('setup') ?? undefined) as StubOptions['setup'],
   delay: Number(params.get('delay')) || undefined,

@@ -43,6 +43,20 @@ describe('a title with dollar signs', () => {
     expect(dialog?.textContent).toContain("releases for Ca$$h Money $& Co $' $`")
   })
 
+  test('a source that did not answer is one fact, a name and the sources: no sentence, no dash', async () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root!.render(<ReleasePicker title="x" load={() => Promise.resolve({ candidates: [], incomplete: ['source-a', 'source-b'] })} pick={() => Promise.resolve()} onClose={() => undefined} onGrabbed={() => undefined} />),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect([...dialog.querySelectorAll('dt')].map((e) => e.textContent)).toEqual(['no answer from'])
+    expect([...dialog.querySelectorAll('dd')].map((e) => e.textContent)).toEqual(['source-a, source-b'])
+    expect(dialog.textContent).not.toContain('incomplete')
+    expect(dialog.textContent).not.toContain('—')
+  })
+
   test('is the back label as it is', () => {
     expect(backLabel('Ca$$h $& Money')).toBe('back to Ca$$h $& Money')
   })

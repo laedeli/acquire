@@ -29,7 +29,7 @@ describe('the facts of a version', () => {
     expect(items).toEqual([
       { name: 'source', value: 'Source A' },
       { name: 'release', value: 'Harbour.S01E03.1080p' },
-      { name: 'fit', value: 'matches this release' },
+      { name: 'fit', value: 'release' },
       { name: 'fingerprint', value: 'matches' },
       { name: 'downloads', value: '12,345' },
       { name: 'rating', value: '7.6' },
@@ -66,7 +66,7 @@ describe('the facts of a version', () => {
     expect(items).toEqual([
       { name: 'source', value: 'Source B' },
       { name: 'release', value: 'Harbour.WEB' },
-      { name: 'fit', value: 'matches this file' },
+      { name: 'fit', value: 'file' },
     ])
   })
 
@@ -96,10 +96,10 @@ describe('whether a row has details', () => {
   test('a status line is enough', () => {
     expect(hasDetails(item({ detail: 'not searched yet' }), SOURCE)).toBe(true)
   })
-  test('a row that needs attention has them when it has facts', () => {
+  test('a row that failed has them when it has facts', () => {
     expect(hasDetails(item({ status: 'attention', found: found() }), SOURCE)).toBe(true)
   })
-  test('a row that does not need attention, without a status line, has none, whatever facts it holds', () => {
+  test('a row that did not fail, without a status line, has none, whatever facts it holds', () => {
     expect(hasDetails(item({ status: 'waiting', found: found() }), SOURCE)).toBe(false)
   })
   test('a row without a status line or facts has none', () => {

@@ -9,7 +9,7 @@ describe('how far the air times are', () => {
   test('are counts, each a fact, with zero as 0', () => {
     const f = airTimesFacts(st({ pending: 0, held: 0 }))
     expect(f.map((x) => `${x.name}=${x.value}`)).toEqual([
-      'read=790 of 814', 'not known to TVmaze=20', 'not read yet=0', 'read again=0', 'episodes held=0', 'held after a move=0', 'ended, no answer=0',
+      'read=790 of 814', 'not known=20', 'not read yet=0', 'read again=0', 'episodes held=0', 'held after a move=0', 'ended, no answer=0',
     ])
   })
   test('tell a series not read from one read again, and give the last error only with something pending', () => {

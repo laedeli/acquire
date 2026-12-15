@@ -259,6 +259,10 @@ export type StubOptions = {
   library?: LibraryScenario
   /** off: GET titles/{id} finds no title, so a discover page shows as it did before the tracked page (the picture to compare). */
   tracked?: 'off'
+  /** What a tracked title's page says of discover's part of it (series:local-7 has none): off, unknown or unreachable. */
+  pageState?: 'off' | 'unknown' | 'unreachable'
+  /** The missing view's list without its failed rows (the failed tab empty). */
+  noFailed?: boolean
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), ready (nothing open); default one part degraded. */
@@ -266,7 +270,7 @@ export type StubOptions = {
   /** Every write waits this many ms before it is answered. */
   delay?: number
   /** fail: every write answers 500; confirm: saving the search settings answers 409 with a token until it is sent back. */
-  writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422'
+  writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422' | 'enabled422'
   /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
   removes?: boolean
   /** The reads (by path, "wanted", "downloads", "download-clients", "indexers", "discover", "search", "settings/search", …) that answer HTTP 502. */
@@ -303,7 +307,10 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     'settings/requests': () => api.requestSettings(),
     'settings/subtitles': () => api.subtitleSettings(),
     profiles: () => api.profiles(),
-    missing: (q) => api.missing(Number(q.get('limit')) || 500),
+    missing: async (q) => {
+      const answer = await api.missing(Number(q.get('limit')) || 500)
+      return options.noFailed ? { ...answer, missing: answer.missing.filter((r) => r.state !== 'failed') } : answer
+    },
     counts: () => api.counts(),
     series: () => api.series().then((series) => ({ series })),
     titles: () => ({ titles: options.library === 'empty' ? [] : library }),
@@ -382,6 +389,9 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
       if (options.delay) await pause(options.delay)
       if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
+      if (options.writes === 'enabled422' && method === 'PUT' && /^indexers\//.test(path)) {
+        return new Response(JSON.stringify({ fieldErrors: [{ field: 'enabled', message: 'the definition cannot run here' }] }), { status: 422, headers: { 'Content-Type': 'application/json' } })
+      }
       if ((options.writes === 'confirm' || options.writes === 'confirmfail' || options.writes === 'confirm422') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
         return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {
           status: 409,
@@ -411,6 +421,9 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     if (path === 'titles' && options.library === 'error') return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
     // a title's page; ids 404 and 502 answer as a title TMDB does not know, and TMDB not answering
     // a target's typed search: the same made-up releases as the search view
+    // a request's releases: the same made-up releases, one source of them not answering
+    const releasesOf = /^wanted\/(.+)\/releases$/.exec(path)
+    if (releasesOf) return json(search(decodeURIComponent(releasesOf[1])))
     const found = /^targets\/(.+)\/search$/.exec(path)
     if (found) return json({ candidates: search(decodeURIComponent(found[1])).candidates })
     const tracked = /^titles\/(.+)$/.exec(path)
@@ -418,6 +431,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
       await pause(120)
       const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests, taken)
+      if (page && options.pageState) page.pageState = options.pageState
       return page ? json(page) : new Response('no such title\n', { status: 404 })
     }
     const title = /^discover\/(movie|tv)\/(\d+)$/.exec(path)
@@ -425,6 +439,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       const [, kind, id] = title
       const what = `${kind === 'movie' ? 'movie' : 'series'} ${id}`
       if (id === '404') return new Response(`TMDB does not know ${what}\n`, { status: 404 })
+      if (id === '503') return new Response(`TMDB is not set up\n`, { status: 503 })
       if (id === '502') return new Response(`TMDB did not answer for ${what}; try again in a while\n`, { status: 502 })
       await pause(350)
       return json(titlePage(kind as 'movie' | 'tv', Number(id), discover(''), requests))

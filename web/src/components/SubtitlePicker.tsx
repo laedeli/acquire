@@ -4,17 +4,17 @@
 // rating — and a person takes one. A search costs no download; taking one
 // does, from the account's own downloads, at once.
 //
-// Each row is its release's name, with how it fits ("matches this file",
-// "matches this release", "may be out of sync"), its downloads and rating,
+// Each row is its release's name, with how it fits ("file", "release",
+// "title only"), its downloads and rating,
 // and the quiet flags that say more: AI for a machine translation, hearing
 // impaired, Traditional. One that can't fit a single file — in parts, made
 // for another title — says so and can't be taken; a machine translation can,
 // by a person. How the search was made is under details.
 import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
-import { Badge, Banner, Button, KeepCase, Modal, Table, Text, formatCount, type TableColumn } from '@nalet/design-system'
+import { Badge, Banner, Button, Facts, KeepCase, Modal, Table, Text, formatCount, type Fact, type TableColumn } from '@nalet/design-system'
 import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
-import { fitWords } from '../lib/format'
+import { fitWord } from '../lib/format'
 import { words } from '../lib/words'
 import { Loading } from './States'
 
@@ -118,7 +118,7 @@ export function SubtitlePicker({
     {
       key: 'match',
       header: S.facts.fit,
-      render: (c) => <Badge tone={FIT_TONE[c.match] ?? 'amber'}>{fitWords(c.match)}</Badge>,
+      render: (c) => <Badge tone={FIT_TONE[c.match] ?? 'amber'}>{fitWord(c.match)}</Badge>,
     },
     { key: 'downloads', header: S.facts.downloads, align: 'right', render: (c) => formatCount(c.downloads) },
     { key: 'rating', header: S.facts.rating, align: 'right', render: (c) => (c.votes > 0 ? c.rating.toFixed(1) : W.noRating) },
@@ -140,16 +140,17 @@ export function SubtitlePicker({
     },
   ]
 
-  const how: string[] = []
+  const how: Fact[] = []
   if (result) {
-    how.push(
-      result.hash ? W.how.byFile : `${W.how.byTitle}${result.original ? fill(W.how.noFingerprint, { original: result.original }) : ''}`,
-    )
-    if (result.release) how.push(fill(W.how.release, { release: result.release }))
+    how.push({ id: 'searchedBy', name: W.how.searchedBy, value: result.hash ? W.how.byFile : W.how.byTitle })
+    if (!result.hash && result.original) how.push({ id: 'noFingerprint', name: W.how.noFingerprint, value: result.original })
+    if (result.release) how.push({ id: 'release', name: W.how.release, value: result.release })
     if (quota?.known) {
-      how.push(
-        fill(W.how.account, { source: source, left: formatCount(Math.max(quota.remaining, 0)), allowed: formatCount(quota.allowed) }),
-      )
+      how.push({
+        id: 'account',
+        name: W.how.account,
+        value: fill(W.how.accountValue, { left: formatCount(Math.max(quota.remaining, 0)), allowed: formatCount(quota.allowed) }),
+      })
     }
   }
   const using =
@@ -175,13 +176,7 @@ export function SubtitlePicker({
           </Text>
           <details className="acq__details">
             <summary>{S.dialog.details}</summary>
-            <div className="acq__lines">
-              {how.map((l) => (
-                <span key={l} className="acq__sub">
-                  {l}
-                </span>
-              ))}
-            </div>
+            <Facts items={how} />
           </details>
           <Table
             columns={columns}

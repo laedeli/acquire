@@ -58,30 +58,35 @@ const CONFIG_RETRY_MS = 5_000
 // inside the portal's route for the app (/portal/app/acquire#/downloads), which
 // the shell's own router leaves alone. A view's address is #/ and its id. The
 // app opens on the first view, and that is where its tile leads.
+const NAV = words.navigation
 const GROUPS = [
   {
-    name: 'work',
+    // the group's id is its address of old; its name is what the navigation shows
+    id: 'work',
+    name: NAV.groups.work,
     views: [
-      { id: 'requests', name: 'requests', icon: Inbox },
-      { id: 'downloads', name: 'downloads', icon: DownloadIcon },
-      { id: 'missing', name: 'missing', icon: SearchX },
-      { id: 'library', name: words.library.title, icon: LibraryIcon },
-      { id: 'subtitles', name: 'subtitles', icon: Captions },
+      { id: 'requests', name: NAV.views.requests, icon: Inbox },
+      { id: 'downloads', name: NAV.views.downloads, icon: DownloadIcon },
+      { id: 'missing', name: NAV.views.missing, icon: SearchX },
+      { id: 'library', name: NAV.views.library, icon: LibraryIcon },
+      { id: 'subtitles', name: NAV.views.subtitles, icon: Captions },
     ],
   },
   {
-    name: 'find',
+    id: 'find',
+    name: NAV.groups.find,
     views: [
-      { id: 'search', name: 'search', icon: SearchIcon },
-      { id: 'discover', name: 'discover', icon: Compass },
+      { id: 'search', name: NAV.views.search, icon: SearchIcon },
+      { id: 'discover', name: NAV.views.discover, icon: Compass },
     ],
   },
   {
-    name: 'setup',
+    id: 'setup',
+    name: NAV.groups.setup,
     views: [
-      { id: 'indexers', name: 'search sources', icon: Rss },
-      { id: 'clients', name: 'clients', icon: HardDrive },
-      { id: 'settings', name: 'settings', icon: SettingsIcon },
+      { id: 'indexers', name: NAV.views.indexers, icon: Rss },
+      { id: 'clients', name: NAV.views.clients, icon: HardDrive },
+      { id: 'settings', name: NAV.views.settings, icon: SettingsIcon },
     ],
   },
 ] as const
@@ -91,7 +96,7 @@ type View = (typeof GROUPS)[number]['views'][number]['id']
 const VIEWS: readonly View[] = GROUPS.flatMap((g) => g.views.map((v) => v.id))
 const FIRST: View = GROUPS[0].views[0].id
 /** The views of the setup group: an admin's. */
-const SETUP: readonly View[] = GROUPS.filter((g) => g.name === 'setup').flatMap((g) => g.views.map((v) => v.id))
+const SETUP: readonly View[] = GROUPS.filter((g) => g.id === 'setup').flatMap((g) => g.views.map((v) => v.id))
 
 const isView = (id: string): id is View => (VIEWS as readonly string[]).includes(id)
 const address = (view: View) => '#/' + view
@@ -332,10 +337,12 @@ export function Console({
   }, [api])
 
   const loadSide = useCallback(async () => {
+    // what only an admin may read is not asked of anyone else: that read is a rejection nobody reads
+    const notAsked = () => Promise.reject(new Error())
     const [c, i, p] = await Promise.allSettled([
       api.clients(),
-      admin ? api.sources() : Promise.reject(new Error('not admin')),
-      admin ? api.searchSettings() : Promise.reject(new Error('not admin')),
+      admin ? api.sources() : notAsked(),
+      admin ? api.searchSettings() : notAsked(),
     ])
     if (c.status === 'fulfilled') setClients(c.value)
     if (i.status === 'fulfilled') setSources(i.value.sources)
@@ -396,11 +403,11 @@ export function Console({
   // its name and its address, and the two numbers someone acts on.
   const groups = useMemo<SideNavGroup[]>(() => {
     const counts: Partial<Record<View, number>> = { requests: wanted.length, downloads: active }
-    return GROUPS.filter((g) => admin || g.name !== 'setup').map((g) => ({
+    return GROUPS.filter((g) => admin || g.id !== 'setup').map((g) => ({
       name: g.name,
       views: g.views.map((v) => {
         // a setup view whose section is not ready carries the navigation's own mark
-        const state = g.name === 'setup' ? needSetup.get(v.id) : undefined
+        const state = g.id === 'setup' ? needSetup.get(v.id) : undefined
         return {
           href: address(v.id),
           name: v.name,
@@ -550,8 +557,8 @@ export function Console({
               {setup && role === undefined && configFailed && (
                 <EmptyState
                   illustration="error"
-                  title="acquire doesn't answer"
-                  description="who may change the setup isn't known until acquire answers. this view opens then; it asks again every few seconds."
+                  title={words.navigation.unreachable.title}
+                  description={words.navigation.unreachable.descriptionLine}
                   headingLevel={2}
                 />
               )}

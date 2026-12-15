@@ -430,7 +430,7 @@ export function Title({
               </dd>
             </>
           )}
-          <dt>{W.about.tmdb}</dt>
+          <dt>{W.about.id}</dt>
           <dd className="acq__mono">
             {p.mediaType === 'movie' ? W.kind.movie : W.about.tv} {p.tmdbId}
           </dd>

@@ -1,4 +1,5 @@
 // Display helpers. Deliberately terse and lowercase, to match the house voice.
+import { fitWords } from './words'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
 
@@ -54,13 +55,16 @@ export function realmRoles(accessToken: string | undefined): string[] {
   }
 }
 
-/** How a subtitle fits a title's file, in words. */
-export function fitWords(match: string | undefined): string {
+/**
+ * How a subtitle fits a title's file: made for this file, for its release, or found by the title and the language
+ * alone (the server's `unknown`, and a row that has no match at all).
+ */
+export function fitWord(match: string | undefined): string {
   switch (match) {
     case 'file':
-      return 'matches this file'
+      return fitWords.file
     case 'release':
-      return 'matches this release'
+      return fitWords.release
   }
-  return 'may be out of sync'
+  return fitWords.titleOnly
 }

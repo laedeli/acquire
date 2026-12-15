@@ -28,6 +28,29 @@ describe('the words of the console', () => {
     expect(EVERYTHING.filter((t) => t.text.includes('·') || t.text.includes('•')).map((t) => t.path.join('.'))).toEqual([])
   })
 
+  /** The names of the data sources that occur in the console, lowercase. */
+  const SOURCE_NAMES = ['tmdb', 'tvmaze', 'tvdb', 'imdb', 'youtube', 'opensubtitles', 'themoviedb']
+  /** A text that may name a data source, by its path, and why: where the name is the value itself. */
+  const MAY_NAME_A_SOURCE: Record<string, string> = {
+    'words.tmdbNoticeLine': "the attribution the catalog's terms require, word for word",
+    'words.settings.searchAndGrab.airTimes.tvmaze': 'the option of the setting that chooses the source of the air times',
+    'words.subtitles.banners.missingDetails': 'a settings key the admin has to set',
+  }
+
+  test('name no data source in any text, but the three that are the name itself', () => {
+    const named = EVERYTHING.filter((t) => SOURCE_NAMES.some((n) => t.text.toLowerCase().includes(n))).map((t) => t.path.join('.'))
+    expect(named.filter((p) => !(p in MAY_NAME_A_SOURCE))).toEqual([])
+    // the allow list holds only what is there
+    expect(named.sort()).toEqual(Object.keys(MAY_NAME_A_SOURCE).sort())
+  })
+
+  test('say a failed row, a tab and a count with one word, failed', () => {
+    const w = all.words
+    expect([w.missing.needsAttention, w.missing.heading.attention, w.subtitles.heading.attention]).toEqual(['failed', 'failed', 'failed'])
+    expect(EVERYTHING.filter((t) => /attention/.test(t.text)).map((t) => `${t.path.join('.')}: ${t.text}`)).toEqual([])
+    expect([w.missing.states.noAttentionTitle, w.subtitles.empty.attentionTitle]).toEqual(['nothing failed', 'nothing failed'])
+  })
+
   test('say each thing with one word: reason, disabled, seeders, status, time left, account left today', () => {
     for (const old of [/^error$/, /switched off/, /\bseeds\b/, /\bstate\b/, /on (its|their) way/, /holdings checked/]) {
       expect(EVERYTHING.filter((t) => old.test(t.text)).map((t) => `${t.path.join('.')}: ${t.text}`), String(old)).toEqual([])
@@ -151,10 +174,10 @@ describe('the console’s own source files', () => {
 })
 
 /**
- * The words of the views and the components: no text a person reads is written in a file under src/views or
- * src/components, it stands in lib/words.ts. The files are read as syntax, not as lines.
+ * The words of the console: no text a person reads is written in a file under src (the views, the components, the
+ * helpers of lib and Console.tsx), it stands in lib/words.ts. The files are read as syntax, not as lines.
  *
- * SEEN, in a view or a component (a test file is not read):
+ * SEEN, in any file under src but the word lists (a test file is not read):
  *   1. text in the markup: any JSX text with two letters in a row;
  *   2. a string or a template with two letters in a row (the `${…}` parts left out) as the value of a prop that
  *      carries visible text (TEXT_PROPS), also behind a `?:`, `||`, `&&` or `??`;
@@ -165,17 +188,27 @@ describe('the console’s own source files', () => {
  *   6. any other string or template of two words or more (a letter, a space, a letter), wherever it stands.
  * NOT SEEN: a one-word string kept in a variable and drawn later; a string with no two letters in a row (a dash, an
  * ellipsis, a separator, `S` and a number); text made by a function from lib/ (that file's words are in the lists);
- * text in a `.ts` helper of lib/ (its own guards are above); a string built from parts with `+`; and what is not a
+ * a string built from parts with `+`; and what is not a
  * string, such as a regular expression. NOT FLAGGED on purpose: class names, ids, keys, hrefs, test ids, roles, types,
  * tones, variants and sizes (a prop not in TEXT_PROPS), an operand of a comparison or a `case`, an import, a type, and
  * the argument of a call that looks a string up (includes, startsWith, querySelector, addEventListener, open …).
  */
-describe('the views and the components keep no text of their own', () => {
-  const found = import.meta.glob(['/src/views/*.{ts,tsx}', '/src/components/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+describe('the console keeps no text of its own', () => {
+  /** Every .ts and .tsx file under src, subfolders too; the tests are left out by the pattern (they are not what a person runs). */
+  const all = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
     query: '?raw',
     import: 'default',
     eager: true,
   }) as Record<string, string>
+  /** A file the guard does not read, by its path under src, and why. */
+  const LEFT_OUT: Record<string, string> = {
+    'lib/words.ts': 'the word lists themselves: where every text stands',
+  }
+  /** A text the guard finds that no person reads as text (an id, a direction), by "file: text", and why. */
+  const NOT_A_TEXT: Record<string, string> = {
+    'lib/library.ts: ascending': 'a sort direction id, the value of the key `title` (the sort by title)',
+  }
+  const found = Object.fromEntries(Object.entries(all).filter(([f]) => !(f.replace('/src/', '') in LEFT_OUT))) as Record<string, string>
   const TEXT_PROPS = new Set(['label', 'hint', 'title', 'description', 'placeholder', 'heading', 'alt', 'aria-label', 'details', 'name'])
   const TEXT_KEYS = new Set(['label', 'header', 'text', 'title', 'description', 'placeholder', 'heading', 'hint', 'name'])
   const TEXT_CALLS = new Set(['toast', 'setError', 'setNote'])
@@ -237,16 +270,33 @@ describe('the views and the components keep no text of their own', () => {
     return out
   }
 
-  test('are read: every view and every component, and no test', () => {
+  test('are read: every file under src, subfolders too, but the word lists and the tests', () => {
     const names = Object.keys(found).map((f) => f.replace('/src/', ''))
-    expect(names.length).toBeGreaterThan(15)
-    expect(names).toEqual(expect.arrayContaining(['views/Missing.tsx', 'views/Subtitles.tsx', 'views/Title.tsx', 'components/SubtitlePicker.tsx', 'components/ReleasePicker.tsx']))
+    expect(names.length).toBeGreaterThan(30)
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'Console.tsx', 'views/Missing.tsx', 'views/Subtitles.tsx', 'views/Title.tsx', 'components/SubtitlePicker.tsx', 'components/ReleasePicker.tsx',
+        'lib/api.ts', 'lib/format.ts', 'lib/states.ts', 'lib/connections.ts', 'lib/settings.ts',
+      ]),
+    )
     expect(names.filter((f) => f.includes('.test.'))).toEqual([])
+    // each file left out is there, and is not read
+    for (const f of Object.keys(LEFT_OUT)) {
+      expect(Object.keys(all).map((n) => n.replace('/src/', '')), f).toContain(f)
+      expect(names, f).not.toContain(f)
+    }
   })
 
+  const OWN = () =>
+    Object.entries(found).flatMap(([f, code]) => ownTexts(f.replace('/src/', ''), code).map((t) => ({ line: `${t.at} ${t.shape}: ${t.text}`, key: `${f.replace('/src/', '')}: ${t.text}` })))
+
   test('write no text a person reads: it stands in the word lists', () => {
-    const own = Object.entries(found).flatMap(([f, code]) => ownTexts(f.replace('/src/', ''), code).map((t) => `${t.at} ${t.shape}: ${t.text}`))
-    expect(own).toEqual([])
+    expect(OWN().filter((t) => !(t.key in NOT_A_TEXT)).map((t) => t.line)).toEqual([])
+  })
+
+  test('list a text that is no text only while the guard finds it', () => {
+    const keys = new Set(OWN().map((t) => t.key))
+    for (const k of Object.keys(NOT_A_TEXT)) expect(keys.has(k), k).toBe(true)
   })
 
   test('see the shapes it names, and leave class names, keys, comparisons and lookups alone', () => {
@@ -266,14 +316,14 @@ describe('the views and the components keep no text of their own', () => {
 
 describe('a placeholder is filled with fill(), never with String.replace', () => {
   // String.replace reads `$$`, `$&`, `` $` `` and `$'` in the data it writes; fill() writes it as it is.
-  const files = import.meta.glob(['/src/views/**/*.{ts,tsx}', '/src/components/**/*.{ts,tsx}', '/src/lib/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+  const files = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
     query: '?raw',
     import: 'default',
     eager: true,
   }) as Record<string, string>
   const REPLACING_A_PLACEHOLDER = /\.replace\(\s*['"]\{/
 
-  test('no file under views, components or lib calls .replace(\'{…}\', …)', () => {
+  test('no file under src calls .replace(\'{…}\', …)', () => {
     expect(Object.keys(files).length).toBeGreaterThan(30)
     const bad = Object.entries(files)
       .filter(([, code]) => REPLACING_A_PLACEHOLDER.test(code))
@@ -298,7 +348,7 @@ describe('the fixed lists', () => {
   })
   test('are named, and each value is one word or a short term', () => {
     expect(lists.map(([n]) => n).sort()).toEqual([
-      'clientStateWords', 'downloadStateWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords', 'grabbedFromWords', 'grabbedWords',
+      'clientStateWords', 'downloadStateWords', 'fitWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords', 'grabbedFromWords', 'grabbedWords',
       'heldBackWords', 'holdingStatusWords', 'requestStatusWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetStatusWords', 'titleStatusWords',
     ])
     for (const [name, list] of lists) {

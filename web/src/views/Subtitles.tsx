@@ -3,12 +3,12 @@
 //
 // Automatic downloads do the routine work: new arrivals first, then what was
 // asked for, then the rest of the library, within the day's download limit.
-// So the view leads with the exceptions: what needs attention, what no source
+// So the view leads with the exceptions: what failed, what no source
 // has, what waits for a later day. One status per title and language, in
-// words — has subtitles, on the way, waiting, not found, needs attention —
+// words — has subtitles, on the way, waiting, not found, failed —
 // and the line under it says why or what happens next. The source, how a
 // subtitle fits the file and the file's name are a row's details: shown on a
-// row that needs attention, in the row's menu on the others.
+// row that failed, in the row's menu on the others.
 //
 // The anatomy is the missing view's: tabs with counts, a language facet and a
 // search, rows grouped by series and season (movies in a group of their
@@ -47,7 +47,7 @@ import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
 import { DateOrEmpty, Empty } from '../components/Bits'
 import { SubtitlePicker } from '../components/SubtitlePicker'
-import { fitWords } from '../lib/format'
+import { fitWord } from '../lib/format'
 import { languageScope } from '../lib/settings'
 import { Loading } from '../components/States'
 import { requestStatusWords, titleStatusWords, words } from '../lib/words'
@@ -137,7 +137,7 @@ export function subtitleFacts(r: SubtitleItem, source: string): FactItem[] {
   if (f) {
     items.push({ name: F.source, value: f.source || source })
     items.push({ name: F.release, value: f.release || f.fileName })
-    items.push({ name: F.fit, value: fitWords(f.match) })
+    items.push({ name: F.fit, value: fitWord(f.match) })
     if (f.hashMatch) items.push({ name: F.fingerprint, value: W.values.matches })
     items.push({ name: F.downloads, value: formatCount(f.downloads) })
     if (f.votes > 0) items.push({ name: F.rating, value: f.rating.toFixed(1) })
@@ -147,7 +147,7 @@ export function subtitleFacts(r: SubtitleItem, source: string): FactItem[] {
   } else if (r.release) {
     items.push({ name: F.source, value: source })
     items.push({ name: F.release, value: r.release })
-    items.push({ name: F.fit, value: fitWords(r.match) })
+    items.push({ name: F.fit, value: fitWord(r.match) })
   }
   if (r.why) items.push({ name: F.reported, value: r.why })
   if (r.original) items.push({ name: F.original, value: r.original })
@@ -708,7 +708,7 @@ export function Subtitles({
               items={[
                 { id: 'source', name: words.subtitles.facts.source, value: <KeepCase>{source}</KeepCase> },
                 { id: 'release', name: words.subtitles.facts.release, value: previewing.row.release },
-                { id: 'fit', name: words.subtitles.facts.fit, value: fitWords(previewing.row.match) },
+                { id: 'fit', name: words.subtitles.facts.fit, value: fitWord(previewing.row.match) },
               ]}
             />
           )}

@@ -1,6 +1,7 @@
 // The acquire REST surface. Every call carries the signed-in user's bearer;
 // a 401 means the session lapsed, which the portal shell handles by signing
 // the user in again.
+import { words } from './words'
 
 // What the console reads from /api/config: the realm role that makes a user an
 // admin, and whether "find & grab" has a source and a client to work with.
@@ -649,7 +650,7 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
     })
     if (res.status === 401) {
       onUnauthorized()
-      throw new ApiError(401, 'session expired')
+      throw new ApiError(401, words.states.sessionExpired)
     }
     if (res.status === 422) {
       // Validation: map the field list onto the form rather than showing JSON.

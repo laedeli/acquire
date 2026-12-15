@@ -1025,12 +1025,14 @@ function DefinitionDialog({
             <Input type="number" value={grabLimit} onChange={(e) => setGrabLimit(e.currentTarget.value)} />
           </Field>
         </div>
-        <Switch
-          checked={enabled && !cannotRun}
-          disabled={!!cannotRun}
-          onChange={(e) => setEnabled(e.currentTarget.checked)}
-          label={fields.enabled ? fill(W.form.enabledWith, { reason: fields.enabled }) : words.form.enabled}
-        />
+        <Field error={fields.enabled}>
+          <Switch
+            checked={enabled && !cannotRun}
+            disabled={!!cannotRun}
+            onChange={(e) => setEnabled(e.currentTarget.checked)}
+            label={words.form.enabled}
+          />
+        </Field>
         <Checkbox checked={replacing} onChange={(e) => setReplacing(e.currentTarget.checked)} label={W.form.replace} />
         {replacing && (
           <Field label={W.form.newDefinition} hint={W.hints.newDefinition}>

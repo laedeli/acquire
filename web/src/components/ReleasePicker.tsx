@@ -5,7 +5,7 @@
 // bound to every wanted episode the release covers.
 import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
+import { Badge, Button, Facts, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
 import type { Candidate, SearchResult } from '../lib/api'
 import { bytes } from '../lib/format'
 import { candidateKey } from '../views/Search'
@@ -119,7 +119,7 @@ export function ReleasePicker({
       {error && <Text variant="muted">{error}</Text>}
       {!rows && !error && <Loading />}
       {rows && incomplete.length > 0 && (
-        <Text variant="muted">{W.incomplete} {incomplete.join(', ')}.</Text>
+        <Facts items={[{ id: 'noAnswer', name: S.noAnswer, value: incomplete.join(', ') }]} />
       )}
       {rows && (
         <Table

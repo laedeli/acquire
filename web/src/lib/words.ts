@@ -145,13 +145,43 @@ export const subtitleSourceWords = {
   setUp: 'set up',
 } as const
 
+/** How a subtitle fits a title's file, by the id the server gives (`match`); a value this list does not know reads "title only". */
+export const fitWords = {
+  file: 'file',
+  release: 'release',
+  titleOnly: 'title only',
+} as const
+
 export const words = {
+  /** The side navigation: its groups and its views, in the order shown (Console.tsx). */
+  navigation: {
+    groups: { work: 'work', find: 'find', setup: 'setup' },
+    views: {
+      requests: 'requests',
+      downloads: 'downloads',
+      missing: 'missing',
+      library: 'library',
+      subtitles: 'subtitles',
+      search: 'search',
+      discover: 'discover',
+      indexers: 'search sources',
+      clients: 'clients',
+      settings: 'settings',
+    },
+    /** In a setup view's place while the config cannot be read. */
+    unreachable: {
+      title: 'acquire unreachable',
+      descriptionLine: "who may change the setup isn't known until acquire answers. this view opens then; it asks again every few seconds.",
+    },
+  },
   /**
    * What every view says when a read or a send fails: one term of the list by cause, `try again`, and the server's own
    * text under details (the dialogs' `details`).
    */
   states: {
     tryAgain: 'try again',
+    /** The text of a read refused with 401, which a view shows under details. */
+    sessionExpired: 'session expired',
     cause: {
       signedOut: 'signed out',
       notAllowed: 'not allowed',
@@ -170,7 +200,6 @@ export const words = {
   releasePicker: {
     title: 'releases for {title}',
     seasonPack: 'season pack',
-    incomplete: 'incomplete — no answer from',
     empty: 'no releases found.',
     noSeeders: '—',
   },
@@ -184,13 +213,15 @@ export const words = {
     noRating: '—',
     /** The languages whose name the data gives otherwise, by tag. */
     languages: { 'zh-Hans': 'Chinese (Simplified)', 'zh-Hant': 'Chinese (Traditional)', 'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese' },
-    /** How the search was made, under details; `{original}`, `{release}`, `{source}`, `{left}` and `{allowed}` are filled in. */
+    /** How the search was made, under details, as facts: names and values; `{left}` and `{allowed}` are filled in. */
     how: {
-      byFile: "searched by the file's fingerprint, the title and the language",
-      byTitle: 'searched by the title and the language',
-      noFingerprint: ' — no fingerprint: {original}',
-      release: 'the release: {release}',
-      account: 'the {source} account: {left} of {allowed} downloads left today',
+      searchedBy: 'searched by',
+      byFile: 'file fingerprint, title, language',
+      byTitle: 'title, language',
+      noFingerprint: 'no fingerprint',
+      release: 'release',
+      account: 'account left today',
+      accountValue: '{left} of {allowed}',
     },
     /** What using a version costs: `{n}` is what the account has left. */
     using: {
@@ -229,9 +260,9 @@ export const words = {
       everything: { label: 'everything missing', hint: 'the backlog too; off: only searched' },
     },
     airTimes: {
-      label: "TVmaze's air times",
+      label: 'air times',
       read: 'read',
-      unknown: 'not known to TVmaze',
+      unknown: 'not known',
       notRead: 'not read yet',
       readAgain: 'read again',
       held: 'episodes held',
@@ -395,7 +426,7 @@ export const words = {
       apiPath: 'api path',
       apiPathHint: '/api for most sources',
       apiKey: 'api key',
-      keyStored: 'a key is stored — type to replace it',
+      keyStored: 'a key is stored; type to replace it',
       keyNew: 'stored encrypted; never shown again; empty for a public source',
       removeKey: 'remove the stored key',
       movieCategories: 'movie categories',
@@ -404,13 +435,12 @@ export const words = {
       categoriesFree: 'category ids, comma separated; test to list the source’s own',
       queriesPerDay: 'queries per day',
       downloadsPerDay: 'downloads per day',
-      limitHint: 'empty for no limit',
-      enabledWith: 'enabled — {reason}',
+      limitHint: 'empty: no limit',
       definition: 'definition',
       definitionHint: "YAML, as the community's collection writes it",
       definitionPlaceholder: 'id: …\nname: …\nlinks:\n  - https://…',
       pickFile: 'pick a .yml file',
-      fileTooLarge: 'the file is larger than 1 MiB — that is no site definition.',
+      fileTooLarge: 'larger than 1 MiB',
       notReadable: 'the site definition cannot be read:',
       newNotReadable: 'the new definition cannot be read:',
       typeToReplace: 'type to replace it',
@@ -420,8 +450,8 @@ export const words = {
       linkHint: "the site's address to use, of the ones the definition names",
       replace: 'replace the definition with a newer version',
       newDefinition: 'new definition',
-      cannotRunLine: 'cannot run here: {reason}. the source stays off; a newer version of the definition may run.',
-      added: '{name} added from its site definition — fill in its settings and test it.',
+      cannotRunLine: 'cannot run here: {reason}',
+      added: '{name} added',
       saved: '{name} saved.',
       savedNoCaps: '{name} saved, but its caps could not be read: {error}',
       secrets: '{n} of {total} stored',
@@ -526,7 +556,7 @@ export const words = {
       status: 'status',
     },
     kind: { series: 'series', movie: 'movie' },
-    search: { label: 'search titles', placeholder: 'title, year or tmdb id' },
+    search: { label: 'search titles', placeholder: 'title, year or id' },
     facets: {
       status: 'status',
       runs: 'runs',
@@ -566,10 +596,10 @@ export const words = {
     backToDiscover: 'back to discover',
     posterOf: 'poster of {title}',
     originalTitle: 'original title:',
-    trailer: 'trailer on youtube',
-    noOverview: 'TMDB has no overview of it.',
+    trailer: 'trailer',
+    noOverview: 'no overview',
     /** The names of the lines under "about". */
-    about: { directedBy: 'directed by', createdBy: 'created by', network: 'network', networks: 'networks', released: 'released', tmdb: 'tmdb', tv: 'tv' },
+    about: { directedBy: 'directed by', createdBy: 'created by', network: 'network', networks: 'networks', released: 'released', id: 'id', tv: 'tv' },
     notFound: 'no such title',
     notFoundLine: 'acquire does not track it.',
     loadFailed: "this title can't be shown",
@@ -734,9 +764,9 @@ export const words = {
     replaced: 'picked a release to replace the file of {name}',
     /** Why discover's part of the page is not there. */
     pageState: {
-      off: 'TMDB is not set up',
-      unknown: "TMDB doesn't know this title",
-      unreachable: "TMDB doesn't answer",
+      off: 'title details not set up',
+      unknown: 'title details not found',
+      unreachable: 'title details unreachable',
     },
   },
   search: {
@@ -756,7 +786,7 @@ export const words = {
     columns: { episode: 'episode', status: 'status', grab: 'grab', search: 'search', searchAgain: 'next search', lastAsked: 'last asked', actions: 'actions' },
     tabsLabel: 'filter missing by status',
     /** The status a row needs attention for; the others are the title statuses'. */
-    needsAttention: 'needs attention',
+    needsAttention: 'failed',
     /** The tabs that no count heading has a word for. */
     tabs: { unaired: 'not yet aired', unknown: "can't be checked" },
     /** The label of the table, the list's own and the selection's. */
@@ -808,7 +838,7 @@ export const words = {
       doneSomeUnknownLine: "nothing is missing of the titles whose holdings are known. {n} can't be checked.",
       doneLine: 'every aired, monitored episode and movie is in the library — or nothing is monitored yet.',
       noMatches: 'no matches',
-      noAttentionTitle: 'nothing needs attention',
+      noAttentionTitle: 'nothing failed',
       noAttentionLine: 'no grab has failed.',
       noWayTitle: 'nothing on the way',
       noWayLine: 'no grab is under way right now.',
@@ -816,7 +846,7 @@ export const words = {
     /** The search and the facets over the list. */
     filters: { placeholder: 'search titles or S04E07', aired: 'aired', anyTime: 'any time', week: 'this week', month: 'this month', older: 'older' },
     /** What the toolbar counts on a tab: "12 missing". */
-    heading: { missing: 'missing', way: 'on the way', attention: 'need attention' },
+    heading: { missing: 'missing', way: 'on the way', attention: 'failed' },
     /** Where a grab stands, one word. */
     grab: { queued: 'queued', grabbed: 'grabbed', downloaded: 'downloaded', waiting: 'waiting', failed: 'failed' },
     /**
@@ -899,7 +929,7 @@ export const words = {
     },
     /** The empty states of the list, by tab and by setup. */
     empty: {
-      attentionTitle: 'nothing needs attention',
+      attentionTitle: 'nothing failed',
       attentionManualLine: 'Automatic downloads are off, so subtitles are downloaded when you find or pick them. Titles that no source has are under “not found”; found ones wait for you under “waiting”.',
       attentionAutoLine: 'Subtitles are downloaded on their own. Titles that no source has are under “not found”; found ones that wait for a later day are under “waiting”.',
       notfoundTitle: 'every search found one',
@@ -930,7 +960,7 @@ export const words = {
     noNextTry: 'no try planned',
     noAired: 'no date',
     /** What the toolbar counts on a tab: "12 not found". */
-    heading: { attention: 'need attention', notfound: 'not found', waiting: 'waiting', way: 'on the way', has: 'with subtitles' },
+    heading: { attention: 'failed', notfound: 'not found', waiting: 'waiting', way: 'on the way', has: 'with subtitles' },
     /** The server's status line for the row, as the data gives it. */
     note: 'note',
     /** The names of the facts of a version, in a row's details. */
