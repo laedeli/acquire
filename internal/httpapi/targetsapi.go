@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/laedeli/acquire/internal/app"
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -80,11 +78,16 @@ func (s *Server) pickTarget(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "release or source is required", http.StatusBadRequest)
 		return
 	}
+	id, ok := pathID(r)
+	if !ok {
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	}
 	pick := s.svc.GrabTargetCandidate
 	if body.Replace {
 		pick = s.svc.ReplaceTargetCandidate
 	}
-	g, err := pick(r.Context(), chi.URLParam(r, "id"), c)
+	g, err := pick(r.Context(), id, c)
 	var ng *store.NotGrabbableError
 	switch {
 	case err == nil:
@@ -111,7 +114,11 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
-	id := chi.URLParam(r, "id")
+	id, ok := pathID(r)
+	if !ok {
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	}
 	t, err := s.st.GetTarget(r.Context(), id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):

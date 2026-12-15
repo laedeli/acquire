@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -105,5 +106,187 @@ func TestTitleFailsWithAFixedSentence(t *testing.T) {
 	}
 	if got := strings.TrimSpace(w.Body.String()); got != titleFailed {
 		t.Errorf("body %q, want %q", got, titleFailed)
+	}
+}
+
+// seedRoleTitle is a series with a request asked for by a named person and a
+// grab bound to its one episode: what only an admin may read of its page.
+func seedRoleTitle(t *testing.T, s *Server, st *store.Store) string {
+	t.Helper()
+	ctx := context.Background()
+	const id = "series:990961"
+	if err := st.UpsertTitle(ctx, store.Title{TMDBID: 990961, Kind: "series", Title: "The Paper Lantern", SortTitle: "paper lantern", Year: 2022, Monitored: true}); err != nil {
+		t.Fatal(err)
+	}
+	season, ep := 1, 1
+	target := store.TargetID(id, &season, &ep)
+	if err := st.UpsertTarget(ctx, store.Target{ID: target, TitleID: id, Kind: "episode", SeasonNumber: &season, EpisodeNumber: &ep, Monitored: true, State: "wanted"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.svc.Request(ctx, store.Wanted{TMDBID: 990961, MediaType: "tv", Title: "The Paper Lantern", Year: 2022},
+		app.Requester{Sub: "asker-1", Name: "Ada Example"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReserveTargetGrab(ctx, store.TargetGrab{ID: "tg_role", TitleID: id, ReleaseTitle: "The.Paper.Lantern.S01E01.1080p", Via: "pick"}, target, []string{target}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// The role gate of GET /api/titles/{id}, at the handler: who asked for the
+// request, and each target's newest grabs, are an admin's; a user reads the
+// page without them (no key at all, not an empty one); nobody signed in reads
+// nothing.
+func TestTitleShowsRequesterAndGrabsToAnAdminAlone(t *testing.T) {
+	s, st := testServer(t)
+	id := seedRoleTitle(t, s, st)
+
+	read := func(roles ...string) (string, map[string]any) {
+		t.Helper()
+		w := getTitleAs(s, id, roles...)
+		if w.Code != http.StatusOK {
+			t.Fatalf("roles %v: %d %s", roles, w.Code, w.Body.String())
+		}
+		var page map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String(), page
+	}
+	targetOf := func(page map[string]any) map[string]any {
+		t.Helper()
+		targets, _ := page["targets"].([]any)
+		if len(targets) != 1 {
+			t.Fatalf("targets %v, want one", page["targets"])
+		}
+		return targets[0].(map[string]any)
+	}
+
+	body, page := read("zaentrum-admin")
+	req, _ := page["request"].(map[string]any)
+	if req == nil || req["requestedByName"] != "Ada Example" {
+		t.Errorf("an admin reads who asked: %s", body)
+	}
+	if grabs, _ := targetOf(page)["grabs"].([]any); len(grabs) != 1 {
+		t.Errorf("an admin reads the target's grabs: %s", body)
+	}
+
+	for _, roles := range [][]string{{"zaentrum-user"}, {}} {
+		body, page := read(roles...)
+		req, _ := page["request"].(map[string]any)
+		if req == nil {
+			t.Fatalf("roles %v: the request is there for everyone: %s", roles, body)
+		}
+		if _, has := req["requestedByName"]; has {
+			t.Errorf("roles %v: a user reads who asked: %s", roles, body)
+		}
+		if _, has := req["requestedVia"]; has {
+			t.Errorf("roles %v: a user reads where the request came from: %s", roles, body)
+		}
+		if _, has := targetOf(page)["grabs"]; has {
+			t.Errorf("roles %v: a user reads the target's grabs: %s", roles, body)
+		}
+		if strings.Contains(body, "Ada Example") || strings.Contains(body, "The.Paper.Lantern.S01E01") {
+			t.Errorf("roles %v: the body names the asker or a release: %s", roles, body)
+		}
+	}
+
+	// signed in is a must
+	signedIn := NewServer(config.Config{OIDCIssuer: "https://sso.example.org/realms/example"}, s.svc, st, nil)
+	if w := request(signedIn.Handler(), http.MethodGet, "/api/titles/"+id); w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "Ada Example") {
+		t.Errorf("without a sign-in: %d %s, want 401", w.Code, w.Body.String())
+	}
+}
+
+// getByPath calls the router with a path as a client writes it: raw is the
+// escaped path, as the server receives it, and what net/http makes of it
+// (Path, RawPath) is what the router sees.
+func getByPath(t *testing.T, s *Server, raw string) *httptest.ResponseRecorder {
+	t.Helper()
+	u, err := url.ParseRequestURI(raw)
+	if err != nil {
+		// an invalid escape never reaches a handler: net/http refuses it with
+		// 400 first; the router is shown what it would carry
+		u = &url.URL{Path: raw, RawPath: raw}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.URL, r.RequestURI = u, raw
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	return w
+}
+
+// An id in a path is unescaped exactly once, the same way for a title and a
+// target: %3A is a colon, %253A is the three characters %3A and finds
+// nothing, and what cannot be an id — a NUL byte, an invalid escape, bytes
+// that are not UTF-8, a control character, an empty or very long id — is a
+// 404, never a 500.
+func TestAnIdInAPathIsUnescapedOnce(t *testing.T) {
+	s, st := testServer(t)
+	id := seedRoleTitle(t, s, st)
+	season, ep := 1, 1
+	target := store.TargetID(id, &season, &ep)
+
+	for path, want := range map[string]int{
+		"/api/titles/series:990961":                         http.StatusOK,
+		"/api/titles/series%3A990961":                       http.StatusOK,
+		"/api/titles/series%3a990961":                       http.StatusOK,
+		"/api/titles/series%253A990961":                     http.StatusNotFound, // once: the id is series%3A990961
+		"/api/titles/series%25253A1":                        http.StatusNotFound,
+		"/api/titles/series%3A990961%00":                    http.StatusNotFound,
+		"/api/titles/series%00":                             http.StatusNotFound,
+		"/api/titles/%00":                                   http.StatusNotFound,
+		"/api/titles/series%zz":                             http.StatusNotFound,
+		"/api/titles/series%3":                              http.StatusNotFound,
+		"/api/titles/series%ff":                             http.StatusNotFound, // not UTF-8
+		"/api/titles/series%0A990961":                       http.StatusNotFound, // a control character
+		"/api/titles/" + strings.Repeat("a", maxIDLength+1): http.StatusNotFound,
+		"/api/titles/..%2F..%2Fapi%2Fstatus":                http.StatusNotFound,
+		"/api/titles/series%27%3B--":                        http.StatusNotFound,
+	} {
+		if w := getByPath(t, s, path); w.Code != want {
+			t.Errorf("GET %s -> %d %s, want %d", path, w.Code, strings.TrimSpace(w.Body.String()), want)
+		}
+	}
+
+	// the targets' calls read the id the same way; an admin's (auth is off
+	// here, every caller is one)
+	enc := strings.ReplaceAll(target, ":", "%3A")
+	for path, want := range map[string]int{
+		"/api/targets/" + target: http.StatusOK,
+		"/api/targets/" + enc:    http.StatusOK,
+		"/api/targets/" + strings.ReplaceAll(target, ":", "%253A"): http.StatusNotFound,
+		"/api/targets/" + enc + "%00":                              http.StatusNotFound,
+		"/api/targets/%00":                                         http.StatusNotFound,
+		"/api/targets/series%zz":                                   http.StatusNotFound,
+		"/api/targets/series%ff":                                   http.StatusNotFound,
+	} {
+		if w := getByPath(t, s, path); w.Code != want {
+			t.Errorf("GET %s -> %d %s, want %d", path, w.Code, strings.TrimSpace(w.Body.String()), want)
+		}
+	}
+	for _, id := range []string{"%00", "series%00", "series%zz", "series%ff"} {
+		for _, suffix := range []string{"/search", "/pick"} {
+			method, body := http.MethodGet, ""
+			if suffix == "/pick" {
+				method, body = http.MethodPost, `{"release":"x","source":"y"}`
+			}
+			u, err := url.ParseRequestURI("/api/targets/" + id + suffix)
+			if err != nil {
+				u = &url.URL{Path: "/api/targets/" + id + suffix, RawPath: "/api/targets/" + id + suffix}
+			}
+			r := httptest.NewRequest(method, "/", strings.NewReader(body))
+			r.URL = u
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("%s /api/targets/%s%s -> %d %s, want 404", method, id, suffix, w.Code, strings.TrimSpace(w.Body.String()))
+			}
+		}
+	}
+	// the escaped colon reaches the target's search and pick routes as it does
+	// the read: past the id, to the real work (no source is set up here)
+	if w := getByPath(t, s, "/api/targets/"+enc+"/search"); w.Code == http.StatusNotFound {
+		t.Errorf("GET /api/targets/%s/search -> %d, want the id to be found", enc, w.Code)
 	}
 }

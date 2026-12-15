@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-chi/chi/v5"
@@ -1142,6 +1144,37 @@ func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"titles": out})
 }
 
+// maxIDLength bounds an id a path names: a title's or a target's is a few dozen
+// bytes (series:1396, series:1396:s02e005).
+const maxIDLength = 256
+
+// pathID is the {id} of a route, unescaped exactly once, the same way for the
+// titles and the targets: the router matches on the escaped path when there
+// is one (RawPath, set where the escaping is not the default one, as an
+// escaped colon is), so its parameter is escaped then and plain otherwise —
+// unescaping what is plain would unescape an id twice (series%253A1 would find
+// series:1). false for what cannot be an id: an invalid escape, an empty id, a
+// NUL or other control character, bytes that are not UTF-8, or one too long.
+// The id reaches the database only as a bound parameter.
+func pathID(r *http.Request) (string, bool) {
+	id := chi.URLParam(r, "id")
+	if r.URL.RawPath != "" {
+		var err error
+		if id, err = url.PathUnescape(id); err != nil {
+			return "", false
+		}
+	}
+	if id == "" || len(id) > maxIDLength || !utf8.ValidString(id) {
+		return "", false
+	}
+	for _, c := range id {
+		if unicode.IsControl(c) {
+			return "", false
+		}
+	}
+	return id, true
+}
+
 // titleFailed is what GET /api/titles/{id} answers when the title cannot be read.
 const titleFailed = "couldn't read the title"
 
@@ -1158,9 +1191,8 @@ func (s *Server) getTitle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	by := s.requester(ctx)
 	mayRequest := by.Admin || hasRole(ctx, s.cfg.UserRole)
-	// a path carrying an escaped colon (series%3A1) reaches the router escaped
-	id, err := url.PathUnescape(chi.URLParam(r, "id"))
-	if err != nil {
+	id, ok := pathID(r)
+	if !ok {
 		http.Error(w, "no such title", http.StatusNotFound)
 		return
 	}
@@ -1258,7 +1290,12 @@ func (s *Server) searchTarget(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden: requires "+s.cfg.AdminRole, http.StatusForbidden)
 		return
 	}
-	out, err := s.svc.SearchTarget(r.Context(), chi.URLParam(r, "id"))
+	id, ok := pathID(r)
+	if !ok {
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	}
+	out, err := s.svc.SearchTarget(r.Context(), id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
