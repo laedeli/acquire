@@ -34,7 +34,7 @@ describe('the facts of a version', () => {
       { name: 'downloads', value: '12,345' },
       { name: 'rating', value: '7.6' },
       { name: 'hearing impaired', value: 'yes' },
-      { name: 'script', value: 'Traditional' },
+      { name: 'script', value: 'traditional' },
       { name: 'file', value: 'other.srt' },
     ])
   })
@@ -93,8 +93,9 @@ const STATES: [string, Partial<SubtitleItem>, [string, string][]][] = [
   ['found: downloads off', { status: 'waiting', queue: 'downloads off' }, [['queue', 'downloads off']]],
   ['found: the daily limit', { status: 'waiting', queue: 'daily limit', queueWaitDays: 3 }, [['queue', 'daily limit'], ['wait', '3 days']]],
   ['found: the daily limit, one day', { status: 'waiting', queue: 'daily limit', queueWaitDays: 1 }, [['queue', 'daily limit'], ['wait', '1 day']]],
-  ['wanted: asked', { status: 'way', asked: true }, []],
+  ['wanted: asked', { status: 'way', asked: true, search: 'asked' }, [['search', 'asked']]],
   ['wanted: with trouble', { status: 'waiting', trouble: 'the search failed' }, [['trouble', 'the search failed']]],
+  ['wanted: never searched', { status: 'waiting', search: 'not searched' }, [['search', 'not searched']]],
   ['wanted: plain', { status: 'waiting' }, []],
   ['not found', { status: 'notfound', trouble: 'nothing found' }, [['trouble', 'nothing found']]],
   ['not found, the other script', { status: 'notfound', trouble: 'nothing found', otherScript: 'hant' }, [['trouble', 'nothing found'], ['other script', 'traditional']]],
@@ -125,10 +126,11 @@ describe('a row\'s own facts', () => {
   test('the status line is not read: a row with one and no facts has no details', () => {
     expect(rowFacts(item({ detail: 'came with the file' }))).toEqual([])
     expect(hasDetails(item({ detail: 'not searched yet' }), SOURCE)).toBe(false)
+    expect(hasDetails(item({ detail: 'not searched yet', search: 'not searched' }), SOURCE)).toBe(true)
   })
 
   test('a value the lists do not hold is not drawn', () => {
-    const r = item({ retry: 'sometime' as never, source: 'elsewhere' as never, otherScript: 'x' as never, queue: 'later' as never })
+    const r = item({ retry: 'sometime' as never, source: 'elsewhere' as never, otherScript: 'x' as never, queue: 'later' as never, search: 'maybe' as never })
     expect(rowFacts(r)).toEqual([])
   })
 

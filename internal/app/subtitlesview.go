@@ -163,6 +163,9 @@ type SubtitleItem struct {
 	// QueueWaitDays is the days a match waits for the daily limit, with
 	// SubQueueDailyLimit alone; absent otherwise.
 	QueueWaitDays *int `json:"queueWaitDays,omitempty"`
+	// Search is the search of a wanted row that has no trouble (the SubSearch…
+	// constants); empty on every other row.
+	Search string `json:"search,omitempty"`
 	// Why is what the details say: the source's or the catalog's own words.
 	Why     string     `json:"why,omitempty"`
 	NextAt  *time.Time `json:"nextAt"`
@@ -282,12 +285,12 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 		it.Why = w.Detail
 		switch {
 		case w.AskedAt != nil:
-			it.Status, it.Detail = SubStatusWay, "asked for · searched next"
+			it.Status, it.Detail, it.Search = SubStatusWay, "asked for · searched next", SubSearchAsked
 		case w.Trouble != "":
 			it.Status, it.Detail = SubStatusWaiting, w.Trouble+" · "+nextInLine(w.NextAt)
 			it.Trouble = troubleWords(w.Trouble)
 		default:
-			it.Status, it.Detail = SubStatusWaiting, "not searched yet"
+			it.Status, it.Detail, it.Search = SubStatusWaiting, "not searched yet", SubSearchNotSearched
 		}
 	case store.SubtitleNotFound:
 		trouble := w.Trouble

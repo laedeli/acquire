@@ -1100,6 +1100,7 @@ export type SubtitleRetry = 'same' | 'another' | 'none'
 export type SubtitleSource = 'acquire' | 'file' | 'separately' | 'ai'
 export type SubtitleScript = 'hans' | 'hant'
 export type SubtitleQueue = 'today' | 'daily limit' | 'downloads off' | 'not attachable'
+export type SubtitleSearch = 'asked' | 'not searched'
 
 export type SubtitleKey = { itemId: string; language: string }
 
@@ -1169,6 +1170,8 @@ export type SubtitleItem = {
   queue?: SubtitleQueue
   /** The days a match waits for the daily limit (with queue "daily limit" alone). */
   queueWaitDays?: number
+  /** The search of a wanted row with no trouble: asked for, or never done. Empty on every other row. */
+  search?: SubtitleSearch
   /** The source's or the catalog's own words, for the details. */
   why?: string
   nextAt: string | null

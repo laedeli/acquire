@@ -944,7 +944,7 @@ export const words = {
       disabledLine: 'Subtitles are disabled, so nothing is searched for.',
       noMatchesLine: 'Nothing in this list fits the search and the language.',
     },
-    version: { ai: 'AI', traditional: 'Traditional' },
+    version: { ai: 'AI', traditional: 'traditional' },
     noVersion: 'plain',
     header: {
       label: 'titles and downloads',
@@ -970,6 +970,7 @@ export const words = {
       origin: 'origin',
       otherScript: 'other script',
       queue: 'queue',
+      search: 'search',
       wait: 'wait',
       source: 'source',
       release: 'release',
@@ -985,12 +986,14 @@ export const words = {
       added: 'added',
     },
     /** The values the flags take: shown only where they are set. */
-    values: { matches: 'matches', yes: 'yes', traditional: 'Traditional' },
+    values: { matches: 'matches', yes: 'yes', traditional: 'traditional' },
     /** The fixed lists of a row's facts, by the server's value. */
     retry: { same: 'same version', another: 'another version', none: 'none' },
     origin: { acquire: 'acquire', file: 'file', separately: 'added separately', ai: 'AI' },
     script: { hans: 'simplified', hant: 'traditional' },
     queue: { today: 'today', 'daily limit': 'daily limit', 'downloads off': 'downloads off', 'not attachable': 'not attachable' },
+    /** A wanted row's search; "not searched" is the missing view's word for the same thing (`noSearch`). */
+    search: { asked: 'asked', 'not searched': 'not searched' },
     /** The days a match waits for the daily limit: "1 day", "3 days". */
     waitDays: { one: '{n} day', other: '{n} days' },
   },

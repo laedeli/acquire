@@ -169,6 +169,7 @@ export function rowFacts(r: SubtitleItem): FactItem[] {
   if (r.status === 'attention') items.push({ name: F.failures, value: formatCount(r.failures) })
   if (r.source && W.origin[r.source]) items.push({ name: F.origin, value: W.origin[r.source] })
   if (r.otherScript && W.script[r.otherScript]) items.push({ name: F.otherScript, value: W.script[r.otherScript] })
+  if (r.search && W.search[r.search]) items.push({ name: F.search, value: W.search[r.search] })
   if (r.queue && W.queue[r.queue]) items.push({ name: F.queue, value: W.queue[r.queue] })
   if (r.queue === 'daily limit' && r.queueWaitDays != null) {
     items.push({ name: F.wait, value: fill(r.queueWaitDays === 1 ? W.waitDays.one : W.waitDays.other, { n: formatCount(r.queueWaitDays) }) })

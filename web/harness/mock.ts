@@ -430,7 +430,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
           const searched = r() < 0.6
           const fit = (['file', 'release', 'unknown'] as const)[Math.floor(r() * 3)]
           row = { ...base, language: l.tag, languageName: l.name, status: 'waiting', nextAt: null, asked: false, removable: false, preview: false,
-            detail: 'not searched yet', failures: 0,
+            detail: 'not searched yet', search: searched ? undefined : 'not searched', failures: 0,
             found: searched ? candidate(base.title, at, l.tag, fit, true, r) : null,
             why: searched ? `2 found; the best ${{ file: 'made for this file', release: 'made for this release', unknown: 'may be out of sync' }[fit]}` : undefined }
         }
@@ -481,7 +481,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
       why: 'the catalog takes no subtitle for this title now' }),
     spec(5, { status: 'waiting', found: foundOne(5), queue: 'downloads off', detail: 'found · automatic downloads are off: pick it to download' }),
     spec(6, { status: 'waiting', trouble: 'the search failed', nextAt: soon, detail: 'the search failed · again in 5h', why: 'the search failed: the source did not answer (HTTP 503)' }),
-    spec(7, { status: 'way', asked: true, detail: 'asked for · searched next' }),
+    spec(7, { status: 'way', asked: true, search: 'asked', detail: 'asked for · searched next' }),
     spec(8, { status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 2, nextAt: soon, found: foundOne(8),
       detail: 'the catalog refused it · tries another version in 5h', why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)' }),
     spec(9, { status: 'attention', trouble: 'the source refused the file', retry: 'none', failures: 1, nextAt: later, found: foundOne(9),
@@ -494,7 +494,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
       why: 'only 2 machine-translated — never taken on their own' }),
     spec(13, { status: 'waiting', found: foundOne(13), queue: 'daily limit', queueWaitDays: 3,
       detail: 'found · waits for the daily download limit (about 3 days)' }),
-    spec(14, { status: 'waiting', detail: 'not searched yet' }),
+    spec(14, { status: 'waiting', search: 'not searched', detail: 'not searched yet' }),
     spec(15, { status: 'notfound', language: 'zh', languageName: 'Chinese', trouble: 'nothing found', otherScript: 'hans', nextAt: later,
       detail: 'nothing found · has one in Simplified characters · again in 6 days', why: 'nothing in this language' }),
   )
@@ -590,7 +590,7 @@ export function mockSubtitlesApi(scenario: SubtitleScenario, chinese: SubtitleCh
       rows = rows.map((x) => {
         if (!set.has(`${x.itemId}|${x.language}`) || x.status === 'has') return x
         n++
-        return { ...x, status: 'way', asked: true, detail: 'asked for · searched next' }
+        return { ...x, status: 'way', asked: true, search: 'asked', detail: 'asked for · searched next' }
       })
       return pause({ queued: keys.slice(0, n), skipped: keys.length - n })
     },

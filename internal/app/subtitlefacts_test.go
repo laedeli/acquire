@@ -12,13 +12,13 @@ import (
 
 // facts is what an item says apart; its line is checked in the tests above.
 type facts struct {
-	status, trouble, retry, source, other, queue string
-	failures                                     int
-	wait                                         int // 0: absent
+	status, trouble, retry, source, other, queue, search string
+	failures                                             int
+	wait                                                 int // 0: absent
 }
 
 func factsOf(it SubtitleItem) facts {
-	f := facts{status: it.Status, trouble: it.Trouble, retry: it.Retry, source: it.Source, other: it.OtherScript, queue: it.Queue,
+	f := facts{status: it.Status, trouble: it.Trouble, retry: it.Retry, source: it.Source, other: it.OtherScript, queue: it.Queue, search: it.Search,
 		failures: it.Failures}
 	if it.QueueWaitDays != nil {
 		f.wait = *it.QueueWaitDays
@@ -73,10 +73,10 @@ func TestEveryStateSaysItsFactsApart(t *testing.T) {
 		{name: "found: the next day", budget: 3, left: 2, auto: true, pos: 2, want: store.SubtitleWant{State: store.SubtitleFound},
 			facts: facts{status: SubStatusWaiting, queue: SubQueueDailyLimit, wait: 1}},
 
-		{name: "wanted: asked", want: store.SubtitleWant{State: store.SubtitleWanted, AskedAt: &in3h}, facts: facts{status: SubStatusWay}},
+		{name: "wanted: asked", want: store.SubtitleWant{State: store.SubtitleWanted, AskedAt: &in3h}, facts: facts{status: SubStatusWay, search: SubSearchAsked}},
 		{name: "wanted: with trouble", want: store.SubtitleWant{State: store.SubtitleWanted, Trouble: TroubleSearchFailed, NextAt: &in3h},
 			facts: facts{status: SubStatusWaiting, trouble: TroubleSearchFailed}},
-		{name: "wanted: plain", want: store.SubtitleWant{State: store.SubtitleWanted}, facts: facts{status: SubStatusWaiting}},
+		{name: "wanted: plain", want: store.SubtitleWant{State: store.SubtitleWanted}, facts: facts{status: SubStatusWaiting, search: SubSearchNotSearched}},
 
 		{name: "not found", want: store.SubtitleWant{State: store.SubtitleNotFound, Trouble: TroubleNothingFound, NextAt: &in9d},
 			facts: facts{status: SubStatusNotFound, trouble: TroubleNothingFound}},
@@ -87,7 +87,7 @@ func TestEveryStateSaysItsFactsApart(t *testing.T) {
 		{name: "not found: the title has the other script", want: store.SubtitleWant{State: store.SubtitleNotFound, Trouble: TroubleNothingFound,
 			NextAt: &in9d, OtherScript: "hant"}, facts: facts{status: SubStatusNotFound, trouble: TroubleNothingFound, other: SubScriptHant}},
 		{name: "wanted: the title has the other script", want: store.SubtitleWant{State: store.SubtitleWanted, OtherScript: "hans"},
-			facts: facts{status: SubStatusWaiting, other: SubScriptHans}},
+			facts: facts{status: SubStatusWaiting, search: SubSearchNotSearched, other: SubScriptHans}},
 
 		{name: "failed: another version", want: store.SubtitleWant{State: store.SubtitleFailed, Trouble: TroubleCatalogRefused,
 			Retry: store.SubtitleRetryAnother, NextAt: &in3h, Failures: 1},
@@ -168,7 +168,7 @@ func TestTheFactsInTheJSON(t *testing.T) {
 	if m["source"] != "separately" || m["detail"] != "added separately" {
 		t.Errorf("source and line: %v %v", m["source"], m["detail"])
 	}
-	for _, k := range []string{"trouble", "retry", "otherScript", "queue", "queueWaitDays"} {
+	for _, k := range []string{"trouble", "retry", "otherScript", "queue", "queueWaitDays", "search"} {
 		if _, ok := m[k]; ok {
 			t.Errorf("%s is sent on a row without it", k)
 		}

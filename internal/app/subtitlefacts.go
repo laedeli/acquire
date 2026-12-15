@@ -24,6 +24,13 @@ const (
 	SubQueueNotAttachable = "not attachable" // the title can't take a subtitle yet
 )
 
+// The state of a wanted row's search where nothing else says it
+// (SubtitleItem.Search).
+const (
+	SubSearchAsked       = "asked"        // an admin asked for it to be searched next
+	SubSearchNotSearched = "not searched" // it was never searched
+)
+
 // The kind of the next try of a failed want (SubtitleItem.Retry).
 const (
 	SubRetrySame    = store.SubtitleRetrySame
