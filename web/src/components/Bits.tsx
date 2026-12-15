@@ -1,9 +1,11 @@
 // Small shared pieces: the console's own progress bar, status tones, a missing
 // picture's stand-in and the per-client health chips.
+import { createContext, useContext, type ReactNode } from 'react'
 import { Badge } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus, Download } from '../lib/api'
 import { bytes, eta, health, pct, speed } from '../lib/format'
+import { trackedAddress } from '../lib/tracked'
 
 /** Square accent-filled bar on a border-coloured track — the house convention. */
 export function ProgressBar({ value }: { value: number }) {
@@ -114,5 +116,33 @@ export function ClientChips({ clients }: { clients: ClientStatus[] }) {
         )
       })}
     </div>
+  )
+}
+
+/**
+ * How the console opens a tracked title's page from a link: it keeps the place of the list the link is in and says where
+ * the page was opened from, so "back" brings the list as it was left. Without it (a view on its own) a link is a plain link.
+ */
+export const TitleLinks = createContext<((href: string) => void) | null>(null)
+
+/** The address a link to a tracked title's page has, which holds whatever the page's own address is. */
+export const titleLinkHref = (id: string) =>
+  (typeof window === 'undefined' ? '' : window.location.pathname + window.location.search) + trackedAddress(id)
+
+/** A name that opens the tracked title's page: the one way in from a view that names a title. */
+export function TitleLink({ id, children }: { id: string; children: ReactNode }) {
+  const open = useContext(TitleLinks)
+  return (
+    <a
+      href={titleLinkHref(id)}
+      onClick={(e) => {
+        // a click that asks for a new tab or window goes by the link
+        if (!open || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        open(trackedAddress(id))
+      }}
+    >
+      {children}
+    </a>
   )
 }

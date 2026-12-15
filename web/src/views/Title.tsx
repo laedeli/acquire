@@ -12,14 +12,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, EmptyState, Heading, KeepCase, Spinner, Text, type BadgeTone } from '@nalet/design-system'
 import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
-import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart } from '../lib/api'
+import { ApiError, type Api, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TrackedTitle } from '../lib/api'
 import { markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
 import { ago, requestedLine } from '../lib/format'
+import { backLabel, trackedIdOf } from '../lib/tracked'
+import { words } from '../lib/words'
 import { NoPicture, ProgressBar, StatusBadge, TmdbNotice } from '../components/Bits'
+import { Tracked } from './Tracked'
+
+const W = words.titlePage
 
 export function Title({
   api,
   at,
+  trackedId,
+  tick,
   query,
   from,
   admin,
@@ -30,14 +37,20 @@ export function Title({
   refresh,
 }: {
   api: Api
-  at: TitleRef
+  /** The title discover names by its TMDB id; a title acquire tracks shows its tracked page. */
+  at?: TitleRef
+  /** The title acquire tracks, by its id: #/library/<id>. One of the two is given. */
+  trackedId?: string
+  /** The console's live changes: the tracked page reads the title again. */
+  tick: number
   /** An admin sees who asked for the request there is, by name. */
   admin: boolean
   /** The search the page was opened from, which the list it goes back to shows. */
   query: string
   /** Where the page was opened from: "back" goes there, and says so; null goes to the list. */
   from: Origin | null
-  onBack: () => void
+  /** Back to where the page was opened from; where there is no such place, to the address given. */
+  onBack: (fallback?: string) => void
   /** Open the page of a title this one points to, from this one (its name). */
   onOpen: (ref: TitleRef, from: string) => void
   /** The page's data arrived and is drawn: it may go to where it was left. */
@@ -47,20 +60,38 @@ export function Title({
   /** The lists the side navigation counts, after a request. */
   refresh: () => void
 }) {
+  // a title acquire tracks has its tracked page, which carries discover's; one it does not has discover's alone
   const [page, setPage] = useState<TitlePage | null>(null)
+  const [tracked, setTracked] = useState<TrackedTitle | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [asking, setAsking] = useState(false)
   const [requestError, setRequestError] = useState('')
+  const kind = at?.kind
+  const tmdbId = at?.id
+
+  /** The title as acquire says it now: tracked, or — a discovery address of a title it does not track — discover's page. */
+  const read = useCallback(async (): Promise<{ tracked: TrackedTitle | null; page: TitlePage | null }> => {
+    if (trackedId) return { tracked: await api.trackedTitle(trackedId), page: null }
+    const ref = { kind: kind!, id: tmdbId! }
+    try {
+      return { tracked: await api.trackedTitle(trackedIdOf(ref)), page: null }
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e
+      return { tracked: null, page: await api.title(ref.kind, ref.id) }
+    }
+  }, [api, trackedId, kind, tmdbId])
 
   useEffect(() => {
     let live = true
     setPage(null)
+    setTracked(null)
     setError(null)
-    api
-      .title(at.kind, at.id)
-      .then((p) => {
-        if (live) setPage(p)
+    read()
+      .then((v) => {
+        if (!live) return
+        setTracked(v.tracked)
+        setPage(v.page)
       })
       .catch((e: Error) => {
         if (live) setError(e)
@@ -68,29 +99,39 @@ export function Title({
     return () => {
       live = false
     }
-  }, [api, at.kind, at.id, attempt])
+  }, [read, attempt])
 
   // Once, when the page is first drawn with its data — not when a request
   // reads it again.
   const shown = useRef(false)
   useLayoutEffect(() => {
-    if (!page || shown.current) return
+    if (!(page || tracked) || shown.current) return
     shown.current = true
     onShown()
-  }, [page, onShown])
+  }, [page, tracked, onShown])
 
-  // After a request: the page again, as acquire says it now, in place.
+  // After a request or a grab, and when the console says something changed: the page again, as acquire says it now, in place.
   const reload = useCallback(() => {
-    api
-      .title(at.kind, at.id)
-      .then(setPage)
+    read()
+      .then((v) => {
+        setTracked(v.tracked)
+        setPage(v.page)
+      })
       .catch(() => undefined)
-  }, [api, at.kind, at.id])
+  }, [read])
+  const firstTick = useRef(tick)
+  useEffect(() => {
+    if (tick !== firstTick.current) {
+      firstTick.current = tick
+      reload()
+    }
+  }, [tick, reload])
 
   async function request(p: TitlePage) {
     setAsking(true)
     setRequestError('')
     try {
+      const ref = at ?? refOf(p)
       const w = await api.request({
         tmdbId: p.tmdbId,
         mediaType: p.mediaType,
@@ -100,20 +141,19 @@ export function Title({
         overview: p.overview,
         inLibrary: p.inLibrary,
       })
-      markRequested(at)
-      setPage({
-        ...p,
-        request: {
-          id: w.id,
-          status: w.status,
-          detail: w.detail,
-          approval: w.approval,
-          requestedAt: w.requestedAt,
-          mine: true,
-          requestedByName: w.requestedByName,
-          requestedVia: w.requestedVia,
-        },
-      })
+      markRequested(ref)
+      const asked = {
+        id: w.id,
+        status: w.status,
+        detail: w.detail,
+        approval: w.approval,
+        requestedAt: w.requestedAt,
+        mine: true,
+        requestedByName: w.requestedByName,
+        requestedVia: w.requestedVia,
+      }
+      if (tracked) setTracked({ ...tracked, request: asked, page: tracked.page ? { ...tracked.page, request: asked } : null })
+      else setPage({ ...p, request: asked })
       refresh()
       reload()
     } catch (e) {
@@ -126,22 +166,38 @@ export function Title({
   // The way back stays in reach while the page scrolls: a bar held at the top
   // of the box the layout scrolls the content in. It says where it goes: the
   // title's page this one was opened from, or the list.
-  const back = (
-    <div className="acq-title__bar">
-      <Button className="acq-title__back" variant="ghost" size="sm" leading={<ArrowLeft size={15} />} onClick={onBack}>
-        {from?.from === 'title'
-          ? `back to ${from.name || 'the previous title'}`
+  // A tracked title's page opened from a view of the console goes back to it; one opened by its own address, to the library.
+  const backText =
+    from?.from === 'view'
+      ? backLabel(from.view)
+      : from?.from === 'title'
+        ? `back to ${from.name || 'the previous title'}`
+        : trackedId
+          ? backLabel('library')
           : query.trim()
             ? `back to “${query.trim()}”`
-            : 'back to discover'}
+            : 'back to discover'
+  const back = (
+    <div className="acq-title__bar">
+      <Button
+        className="acq-title__back"
+        variant="ghost"
+        size="sm"
+        leading={<ArrowLeft size={15} />}
+        onClick={() => onBack(trackedId ? '#/library' : undefined)}
+      >
+        {backText}
       </Button>
     </div>
   )
 
   if (error) {
     const status = error instanceof ApiError ? error.status : 0
-    const title =
-      status === 404
+    const title = trackedId
+      ? status === 404
+        ? W.notFound
+        : W.loadFailed
+      : status === 404
         ? "TMDB doesn't know this title"
         : status === 503
           ? "TMDB isn't set up"
@@ -167,19 +223,38 @@ export function Title({
       </div>
     )
   }
-  if (!page) {
+  if (!page && !tracked) {
     return (
       <div className="acq-title">
         {back}
         <div className="acq-title__loading" role="status">
           <Spinner />
-          <Text variant="muted">reading it from TMDB…</Text>
+          <Text variant="muted">{trackedId ? W.loading : 'reading it from TMDB…'}</Text>
         </div>
       </div>
     )
   }
 
-  const p = page
+  // discover's page: a tracked title carries it, or nothing of it (no TMDB id, TMDB not answering)
+  const p = tracked ? tracked.page : page
+  if (!p) {
+    // a tracked title without discover's page: its name, and what acquire tracks of it
+    const t = tracked!
+    return (
+      <article className="acq-title" aria-labelledby="acq-title-name">
+        {back}
+        <header className="acq-title__plain">
+          <div className="acq-title__kind">{t.title.kind}</div>
+          <Heading level={2} id="acq-title-name">
+            {t.title.title}
+            {t.title.year > 0 && <span className="acq-title__year">{t.title.year}</span>}
+          </Heading>
+          {t.pageState !== 'none' && t.pageState !== '' && <Text variant="muted">{W.pageState[t.pageState]}</Text>}
+        </header>
+        <Tracked api={api} title={t} admin={admin} onChanged={reload} />
+      </article>
+    )
+  }
   const people = p.mediaType === 'movie' ? p.directors : p.creators
   return (
     <article className="acq-title" aria-labelledby="acq-title-name">
@@ -200,14 +275,25 @@ export function Title({
               {p.year > 0 && <span className="acq-title__year">{p.year}</span>}
             </Heading>
             {p.originalTitle && <div className="acq__sub">original title: {p.originalTitle}</div>}
-            <div className="acq-title__facts">
-              <span>{facts(p).join(' · ')}</span>
-              {p.certification && (
-                <Badge>
-                  <KeepCase>{p.certification}</KeepCase>
-                </Badge>
-              )}
-            </div>
+            {/* a tracked title's facts are names and values under its head (views/Tracked.tsx) */}
+            {tracked ? (
+              p.certification && (
+                <div className="acq-title__facts">
+                  <Badge>
+                    <KeepCase>{p.certification}</KeepCase>
+                  </Badge>
+                </div>
+              )
+            ) : (
+              <div className="acq-title__facts">
+                <span>{facts(p).join(' · ')}</span>
+                {p.certification && (
+                  <Badge>
+                    <KeepCase>{p.certification}</KeepCase>
+                  </Badge>
+                )}
+              </div>
+            )}
             {p.tagline && <p className="acq-title__tagline">{p.tagline}</p>}
             <div className="acq-title__actions">
               <RequestAction p={p} admin={admin} asking={asking} onRequest={() => void request(p)} />
@@ -228,26 +314,36 @@ export function Title({
         </div>
       </header>
 
-      <p className="acq-title__overview">{p.overview || 'TMDB has no overview of it.'}</p>
+      {tracked ? (
+        p.overview && <p className="acq-title__overview">{p.overview}</p>
+      ) : (
+        <p className="acq-title__overview">{p.overview || 'TMDB has no overview of it.'}</p>
+      )}
 
-      <section className="acq-title__section" aria-labelledby="acq-title-acquire">
-        <h3 className="acq-title__h" id="acq-title-acquire">
-          in acquire
-        </h3>
-        <InAcquire p={p} onNavigate={onNavigate} />
-      </section>
+      {tracked ? (
+        <Tracked api={api} title={tracked} admin={admin} onChanged={reload} />
+      ) : (
+        <>
+          <section className="acq-title__section" aria-labelledby="acq-title-acquire">
+            <h3 className="acq-title__h" id="acq-title-acquire">
+              in acquire
+            </h3>
+            <InAcquire p={p} onNavigate={onNavigate} />
+          </section>
 
-      {p.mediaType === 'series' && (p.seasons?.length ?? 0) > 0 && (
-        <section className="acq-title__section" aria-labelledby="acq-title-seasons">
-          <h3 className="acq-title__h" id="acq-title-seasons">
-            seasons
-          </h3>
-          <ul className="acq-title__seasons">
-            {p.seasons!.map((s) => (
-              <Season key={s.number} s={s} tracked={p.acquire.tracked} />
-            ))}
-          </ul>
-        </section>
+          {p.mediaType === 'series' && (p.seasons?.length ?? 0) > 0 && (
+            <section className="acq-title__section" aria-labelledby="acq-title-seasons">
+              <h3 className="acq-title__h" id="acq-title-seasons">
+                seasons
+              </h3>
+              <ul className="acq-title__seasons">
+                {p.seasons!.map((s) => (
+                  <Season key={s.number} s={s} tracked={p.acquire.tracked} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
 
       {p.cast.length > 0 && (

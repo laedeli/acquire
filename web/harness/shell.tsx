@@ -10,6 +10,9 @@
 //   /shell.html?subtitles=off     the subtitles view on another library of mock.ts (library|calm|off|unset|error)
 //   /shell.html#/library?tab=series&status=missing   the library view, its tab, facets and sort in the address
 //   /shell.html?library=statuses  the library view with six titles of every status (empty: none; error: it can't be read)
+//   /shell.html?tracked=off       a tracked title's address finds no title (a discover page as it was before the tracked page)
+//   /shell.html#/library/series%3A1022  a tracked title's page (series:2001 complete, series:2002 specials and a season not read,
+//                                 movie:2003 a movie, series:local-7 no TMDB id, series:2005 a season of 100 episodes)
 //   /shell.html?host=height       a shell that gives the app a height (host=area: everything under its top bar)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -26,6 +29,7 @@ stubFetch(base, {
   subtitles: (params.get('subtitles') ?? undefined) as StubOptions['subtitles'],
   admin: params.get('admin') !== '0',
   library: (params.get('library') ?? undefined) as StubOptions['library'],
+  tracked: params.get('tracked') === 'off' ? 'off' : undefined,
 })
 
 function Shell() {

@@ -50,7 +50,7 @@ import {
 } from '@nalet/design-system'
 import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
-import { Empty } from '../components/Bits'
+import { Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { ago } from '../lib/format'
 import { words } from '../lib/words'
@@ -351,7 +351,8 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       {
         id: 'item',
         header: 'episode',
-        cell: (r) => <IdentifierCell title={r.kind === 'movie' ? r.title : coords(r)} />,
+        // a movie's name opens its page; a series' is the group's heading above its episodes
+        cell: (r) => <IdentifierCell title={r.kind === 'movie' ? <TitleLink id={r.titleId}>{r.title}</TitleLink> : coords(r)} />,
         sortValue: (r) => rowName(r),
       },
       {
@@ -417,7 +418,9 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   )
 
   const noun = tab === 'way' || tab === 'attention' ? W.heading[tab] : W.heading.missing
-  const groupHeader = (g: DataTableGroup<MissingRow>) => groupName(g.rows, g.key)
+  // a series' heading opens its page; the movies' heading names no title
+  const groupHeader = (g: DataTableGroup<MissingRow>) =>
+    g.key === 'movies' ? groupName(g.rows, g.key) : <TitleLink id={g.rows[0].titleId}>{groupName(g.rows, g.key)}</TitleLink>
   const groupAction = (g: DataTableGroup<MissingRow>) => {
     if (!admin) return null
     const can = g.rows.filter(grabbable)

@@ -15,7 +15,7 @@ import { useState } from 'react'
 import { Button, Table, Text, type TableColumn } from '@nalet/design-system'
 import { Check, Download as DownloadIcon, Link2, Search, Trash2, X } from 'lucide-react'
 import type { Api, Download, Wanted } from '../lib/api'
-import { ProgressBar, StatusBadge, TelemetryLine } from '../components/Bits'
+import { ProgressBar, StatusBadge, TelemetryLine, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { ago, requestedLine } from '../lib/format'
 
@@ -106,7 +106,7 @@ export function Requests({
       header: 'title',
       render: (w) => (
         <div>
-          <span className="acq__mono">{w.title}</span>{' '}
+          <span className="acq__mono">{w.titleId ? <TitleLink id={w.titleId}>{w.title}</TitleLink> : w.title}</span>{' '}
           <Text variant="muted" as="span">
             {w.year || ''}
           </Text>

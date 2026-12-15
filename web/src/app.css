@@ -726,3 +726,53 @@ div.acq__no-picture {
 .acq__view .nc-dt__primary {
   white-space: normal;
 }
+
+/* A tracked title's page: the plain head of a title discover has no page for, the
+   details of a row (facts, then the newest grabs in a table of their own), and a
+   release's long name, which breaks anywhere rather than widen the table. */
+.acq-title__plain {
+  margin: 0 0 var(--nc-space-4, 1rem);
+}
+.acq-tracked__details {
+  display: grid;
+  gap: var(--nc-space-3, 0.75rem);
+  min-width: 0;
+  max-width: 100%;
+}
+.acq-tracked__release {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A season's episodes fill the room the season's row has: the details' own side
+   padding is room a narrow screen's table needs. */
+.acq-tracked .nc-dt__details {
+  padding-inline: 0;
+}
+
+/* The tables here have few columns at a narrow width (the rest sit under the
+   row): they still fill the box, as a table of the room's width does. */
+.acq-tracked .nc-dt__table {
+  display: table;
+}
+
+/* A column under the row's name is a name and a value; where the row is narrower
+   than the longest of them, the value goes under its name and does not widen the table. */
+.acq-tracked .nc-dt__popin {
+  white-space: normal;
+}
+
+/* An episode's title is the one free text of the columns: it breaks at its spaces
+   before the table asks for the room of the whole of it. */
+.acq-tracked__wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a narrow screen the cells give up half their side padding, which is what a row
+   with a status of two words and its menu needs to stay inside the box. */
+.acq-tracked .nc-dt--narrow .nc-dt__th,
+.acq-tracked .nc-dt--narrow .nc-dt__cell {
+  padding-left: var(--s-1);
+  padding-right: var(--s-1);
+}

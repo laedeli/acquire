@@ -123,11 +123,10 @@ describe('the library table', () => {
     expect(marks.length).toBe(3) // year, seasons missing, next air date; a count is never one
   })
 
-  test('links a title to its page, and names one without a TMDB id plainly', () => {
+  test('links every title to its own page, one without a TMDB id too', () => {
     const html = table()
-    expect(html).toContain('href="#/discover/tv/901"')
-    expect(html).toMatch(/<a href="#\/discover\/tv\/901">The Quiet Harbour<\/a>/)
-    expect(html).not.toMatch(/<a[^>]*>North Quay<\/a>/)
+    expect(html).toMatch(/<a href="#\/library\/The%20Quiet%20Harbour">The Quiet Harbour<\/a>/)
+    expect(html).toMatch(/<a href="#\/library\/North%20Quay">North Quay<\/a>/)
   })
 })
 

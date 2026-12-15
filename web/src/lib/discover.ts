@@ -39,11 +39,12 @@ export function wasRequested(r: TitleRef): boolean {
 }
 
 /**
- * Where a title's page was opened from in the console: discover's list, or
- * another title's page, by its name. A page opened from a link, a new tab or
+ * Where a title's page was opened from in the console: discover's list,
+ * another title's page, by its name, or a view of the console that names the
+ * title (the library, missing, requests, downloads), by its id. A page opened from a link, a new tab or
  * a fresh load has none: its way back is to the list.
  */
-export type Origin = { from: 'list' } | { from: 'title'; name: string }
+export type Origin = { from: 'list' } | { from: 'title'; name: string } | { from: 'view'; view: string }
 
 // The keys of the origin and of the place a page was left at in a history
 // entry's state, beside whatever the host's router keeps there.
@@ -64,8 +65,9 @@ function remember(key: string, value: unknown) {
 export function originOf(state: unknown): Origin | null {
   const o = state && typeof state === 'object' ? (state as Record<string, unknown>)[ORIGIN] : null
   if (!o || typeof o !== 'object') return null
-  const { from, name } = o as { from?: unknown; name?: unknown }
+  const { from, name, view } = o as { from?: unknown; name?: unknown; view?: unknown }
   if (from === 'list') return { from: 'list' }
+  if (from === 'view' && typeof view === 'string' && view) return { from: 'view', view }
   if (from === 'title') return { from: 'title', name: typeof name === 'string' ? name : '' }
   return null
 }

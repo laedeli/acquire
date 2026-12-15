@@ -40,6 +40,8 @@ import { Missing } from './views/Missing'
 import { Subtitles } from './views/Subtitles'
 import { Library } from './views/Library'
 import { parseLibrary } from './lib/library'
+import { parseTrackedAddress } from './lib/tracked'
+import { TitleLinks } from './components/Bits'
 import { words } from './lib/words'
 import { Search } from './views/Search'
 import { Settings } from './views/Settings'
@@ -96,9 +98,11 @@ const address = (view: View) => '#/' + view
  * Where the address leads: a view, and in discover a title's page —
  * #/discover/movie/<tmdb id> or #/discover/tv/<tmdb id> —, which keeps
  * discover current in the navigation, with where the page was opened from
- * (its history entry's origin; null for none).
+ * (its history entry's origin; null for none). In the library a title acquire
+ * tracks has its page too, #/library/<title id>; so has one discover names, when
+ * acquire tracks it (the page itself finds that out).
  */
-type Route = { view: View; title?: TitleRef; from?: Origin | null }
+type Route = { view: View; title?: TitleRef; from?: Origin | null; trackedId?: string }
 
 /**
  * The address the series view had, #/series: the library on its series tab,
@@ -111,6 +115,10 @@ export function routeFromHash(hash = window.location.hash): Route {
   const [id, kind, tmdb] = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   if (id === OLD_SERIES) return { view: 'library' }
   if (!isView(id)) return { view: FIRST }
+  if (id === 'library') {
+    const trackedId = parseTrackedAddress(hash)
+    return trackedId ? { view: id, trackedId, from: originOf(window.history.state) } : { view: id }
+  }
   if (id === 'discover' && (kind === 'movie' || kind === 'tv') && /^[1-9]\d{0,9}$/.test(tmdb ?? '')) {
     return { view: id, title: { kind, id: Number(tmdb) }, from: originOf(window.history.state) }
   }
@@ -180,13 +188,27 @@ export function Console({
   // list before it comes back as it was, where it was left; from a link, it
   // opens the list of the search the address carries.
   const listTop = useRef<number | null>(null)
+  // the view whose list was left for a title's page: its place is brought back to it
+  const listView = useRef('')
   // the view's root, inside the box the layout scrolls the content in
   const content = useRef<HTMLDivElement>(null)
   const scrolled = () => content.current?.parentElement?.scrollTop ?? 0
   const openTitle = useCallback((ref: TitleRef, q: string) => {
     listTop.current = scrolled()
+    listView.current = 'discover'
     window.location.hash = titleAddress(ref, q)
     recordOrigin({ from: 'list' })
+  }, [])
+  // A name of a title in a view — a library row, a missing group, a request, a
+  // download — opens its tracked page, an entry of the history of its own that
+  // records the view it was opened from; the way back brings the list as it was
+  // left: its address holds the tab, the search, the facets and the sort.
+  const viewRef = useRef<View>(FIRST)
+  const openTracked = useCallback((href: string) => {
+    listTop.current = scrolled()
+    listView.current = viewRef.current
+    window.location.hash = href
+    recordOrigin({ from: 'view', view: viewRef.current })
   }, [])
   // From a title's page, the search it carries goes along; the list's place
   // stays the one it was left at, and this page's is kept in its own entry
@@ -196,14 +218,14 @@ export function Console({
     window.location.hash = titleAddress(ref, queryFromAddress())
     recordOrigin({ from: 'title', name })
   }, [])
-  const back = useCallback(() => {
+  const back = useCallback((fallback?: string) => {
     if (originOf(window.history.state)) {
       // forward again finds the page where it was left too
       recordTop(scrolled())
       window.history.back()
       return
     }
-    window.location.hash = listAddress(queryFromAddress())
+    window.location.hash = fallback ?? listAddress(queryFromAddress())
   }, [])
   // A title's page whose data arrived goes to where it was left, as its
   // history entry says: only now has it the height to be scrolled in. A page
@@ -338,7 +360,8 @@ export function Console({
         )
         if (i < 0) return [d, ...prev]
         const next = prev.slice()
-        next[i] = d
+        // the telemetry does not say which title a download is bound to; the list did
+        next[i] = { ...d, titleId: d.titleId ?? prev[i].titleId }
         return next
       }),
     onChanged: () => {
@@ -373,16 +396,18 @@ export function Console({
   // the last one was left; discover's list, back from a title's page, where it
   // was left; a title's page that was left goes there once its data arrived
   // (titleShown).
-  const titleKey = route.title ? `${route.title.kind}/${route.title.id}` : ''
+  const titleKey = route.title ? `${route.title.kind}/${route.title.id}` : route.trackedId ? encodeURIComponent(route.trackedId) : ''
   const at = shown ? shown + (titleKey ? '/' + titleKey : '') : ''
   const lastAt = useRef(at)
+  viewRef.current = view
   useLayoutEffect(() => {
     const box = content.current?.parentElement
-    const backFromTitle = at === 'discover' && lastAt.current.startsWith('discover/')
+    // back from a title's page to the list it was opened from
+    const backFromTitle = !at.includes('/') && at === listView.current && lastAt.current.startsWith(at + '/')
     lastAt.current = at
     if (!box) return
     box.scrollTop = backFromTitle && listTop.current != null ? listTop.current : 0
-    if (!at.startsWith('discover')) listTop.current = null
+    if (!listView.current || !at.startsWith(listView.current)) listTop.current = null
   }, [at])
 
   return (
@@ -400,6 +425,7 @@ export function Console({
           }}
         >
           {/* No main landmark: the shell's page has one around the app. */}
+          <TitleLinks.Provider value={openTracked}>
           <div className="acq__main" ref={content}>
             {/* Requests and search are where a missing setup step bites. */}
             {(shown === 'requests' || shown === 'search') && <SetupBanner api={api} admin={admin} onNavigate={open} />}
@@ -423,8 +449,24 @@ export function Console({
               />
             )}
             {shown === 'missing' && <Missing api={api} admin={admin} tick={tick} />}
-            {shown === 'library' && (
+            {shown === 'library' && !route.trackedId && (
               <Library key={libraryKey} api={api} tick={tick} start={parseLibrary(window.location.hash)} onAddress={libraryAddressed} />
+            )}
+            {shown === 'library' && route.trackedId && (
+              <Title
+                key={titleKey}
+                api={api}
+                trackedId={route.trackedId}
+                tick={tick}
+                query=""
+                from={route.from ?? null}
+                admin={admin}
+                onBack={back}
+                onOpen={openFromTitle}
+                onShown={titleShown}
+                onNavigate={open}
+                refresh={() => void loadLists()}
+              />
             )}
             {/* its way to settings is an admin's, as the setup group is */}
             {shown === 'subtitles' && <Subtitles api={api} admin={admin} tick={tick} onNavigate={admin ? open : undefined} />}
@@ -451,6 +493,7 @@ export function Console({
                 key={titleKey}
                 api={api}
                 at={route.title}
+                tick={tick}
                 query={queryFromAddress()}
                 from={route.from ?? null}
                 admin={admin}
@@ -476,6 +519,7 @@ export function Console({
               />
             )}
           </div>
+          </TitleLinks.Provider>
         </AppLayout>
       </div>
       {/* Transient feedback after an action ("8 episodes queued"), for every view. */}

@@ -1631,10 +1631,54 @@ The views, in the navigation's groups.
   *failed*, *missing*, *on the way*, *upcoming* and *complete* — the first
   that holds, as the server says it. Nothing in a cell — a zero, no year, no
   season missing, no next air date — is the table's empty mark, read as what
-  it stands for. The title, and a press on its row, lead to discover's page
-  of it. On a narrow screen the status stays
-  beside the title and the other columns move under it. The list is read in
-  one call and shown a hundred rows at a time.
+  it stands for. The title, and a press on its row, lead to the title's own
+  page (below), whether or not it has a TMDB id; **back** returns to the list
+  as it was left, its tab, search, facets, sort and place. On a narrow screen
+  the status stays beside the title and the other columns move under it. The
+  list is read in one call and shown a hundred rows at a time.
+
+  **A tracked title's page** is at `#/library/<title id>`
+  (`#/library/series%3A1022`); `#/discover/<kind>/<TMDB id>` of a title acquire
+  tracks shows the same page, and a title discover shows that acquire does not
+  track keeps discover's page as it was. One call reads it
+  (`GET /api/titles/{id}`), and its address leads there from a library row, a
+  series group's heading and a movie's row in **missing**, a request's title in
+  **requests**, a download's title in **downloads** (where its grab is bound to
+  a target) and a discover card of a tracked title. The page opens with
+  discover's own head (backdrop, poster, tagline, overview) where TMDB has the
+  title, a plain title where it has none, and then the **facts**, one name and
+  one value each, in this order: **status**, **kind**, **year**, **runs**,
+  **monitored**, **requested by** (admins only), **holdings checked** (a
+  date, or *unknown*), **episodes**, **held**, **missing**, **on the way**,
+  **upcoming**, **failed**, **next air date**. A zero is shown as `0`; a fact
+  that has no value is the table's empty mark, read as what it stands for.
+  A series then has a **seasons** table, the newest first and the specials
+  last, one fact per column: **season** (the number), **name** (the metadata
+  source's, left empty where it is only "Season N"), **aired**, **episodes**,
+  **held**, **missing**, **on the way**, **upcoming**, **status**, one of *not
+  monitored*, *not read*, *unknown*, *failed*, *missing*, *on the way*,
+  *upcoming*, *complete*. A season TMDB lists and acquire has not read is
+  *not read*, with counts of `0` and nothing to open. A season opens to its
+  **episodes** table: **no.**, **title**, **aired**, **status**, **progress**
+  (the download's, in per cent), **last search** (a date), **result** (*found*,
+  *nothing found*, *failed*) and **releases** (how many the search found); the
+  status is one of *held*, *missing*, *on the way*, *failed*, *upcoming*,
+  *not monitored* (and *unknown* for an aired, monitored episode whose title's
+  holdings are unknown or that waits for approval). Seasons whose status is not
+  *complete* are open when the page opens; the specials, seasons that are
+  complete and seasons not read are closed. A movie shows its one target in the
+  same table. Free text is only in a row's **details**: the server's reason, the
+  best release's name and, for an admin, the newest grabs of the target.
+  Admin actions are the ones **missing** has: per row **pick a release** and
+  **grab now**; **grab all missing** for a season (its menu) and for the title,
+  and **grab N selected** for the rows ticked, each of more than one target
+  confirmed with the count; and, new for a held episode or movie, **replace
+  the file** (`POST /api/targets/{id}/pick` with `replace: true`). A grab of
+  more than 200 targets is sent in calls of 200. Others see the same page with
+  no actions and no requester. The page's tables never scroll sideways: below
+  730 px of table the low columns (aired, episodes, held, upcoming; of the
+  episodes aired, last search, releases) move under the row's number, below
+  570 (episodes) and 480 (seasons) the medium ones too.
 - **subtitles** — subtitles from OpenSubtitles.com in the configured
   languages, a worklist that opens on what needs you: tabs with counts (*needs attention*, *not
   found*, *waiting*, *on its way*, *with subtitles*), a language facet, rows grouped
@@ -1730,7 +1774,12 @@ and sort in the address; `?library=statuses` three series and three movies
 of each status, `empty` none, `error` a failed read); discover's
 results by their search (`#/discover?q=quiet`), each card opening an invented
 title's page — `#/discover/movie/1020` a movie, `#/discover/tv/1022` a series
-acquire follows, handed over for someone by an admin script,
+acquire follows, handed over for someone by an admin script (its tracked
+page too, `#/library/series%3A1022`; `series%3A2001` a complete series,
+`series%3A2002` one with specials and a season not read, `movie%3A2003` a movie,
+`series%3Alocal-7` a title without a TMDB id, `series%3A2005` a season of 100
+episodes; `?tracked=off` shows a discover page as it was before the tracked
+page),
 `#/discover/tv/1021` one the library holds, `404` and `502` for the errors —,
 with pictures drawn in the page; each page recommends the search's other
 titles of its kind and finds the others alike, opening their pages. The

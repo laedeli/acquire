@@ -23,6 +23,7 @@ import type {
 } from '../src/lib/api'
 import { makeBacklog, makeLibrary, makeLibraryStatuses, mockSubtitlesApi, type LibraryScenario, type SubtitleScenario } from './mock'
 import { discoverHits, titlePage } from './titles'
+import { trackedFor } from './tracked'
 
 /** The realm role the stub's config names as the admin's. */
 const ADMIN_ROLE = 'acquire-admin'
@@ -109,8 +110,8 @@ function downloads(): Download[] {
   const name = (title: string, at: string) => `${title.replace(/ /g, '.')}.${at}.1080p.WEB`
   return [
     job(3, name(MOVIES[0], '2019'), 'downloading', 62),
-    job(1, name(SERIES[0].title, 'S03E05'), 'downloading', 31),
-    job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88),
+    job(1, name(SERIES[0].title, 'S03E05'), 'downloading', 31, { titleId: 'series:1022' }),
+    job(2, name(SERIES[8].title, 'S01E02'), 'downloading', 88, { titleId: SERIES[8].titleId }),
     job(4, name(SERIES[8].title, 'S01E03'), 'queued', 0),
     job(5, name(SERIES[10].title, 'S02E11'), 'queued', 0),
     job(6, name(SERIES[10].title, 'S02E10'), 'completed', 100),
@@ -243,6 +244,8 @@ export type StubOptions = {
   admin?: boolean
   /** The library view's titles (mock.ts): 2,500 of every status, six of each status (statuses), none, or an error (HTTP 502). */
   library?: LibraryScenario
+  /** off: GET titles/{id} finds no title, so a discover page shows as it did before the tracked page (the picture to compare). */
+  tracked?: 'off'
 }
 
 /**
@@ -337,6 +340,16 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     if (path === 'config' && options.config === 'fail') return new Response('upstream connect error', { status: 503 })
     if (path === 'titles' && options.library === 'error') return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
     // a title's page; ids 404 and 502 answer as a title TMDB does not know, and TMDB not answering
+    // a target's typed search: the same made-up releases as the search view
+    const found = /^targets\/(.+)\/search$/.exec(path)
+    if (found) return json({ candidates: search(decodeURIComponent(found[1])).candidates })
+    const tracked = /^titles\/(.+)$/.exec(path)
+    if (tracked) {
+      if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
+      await pause(120)
+      const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests)
+      return page ? json(page) : new Response('no such title\n', { status: 404 })
+    }
     const title = /^discover\/(movie|tv)\/(\d+)$/.exec(path)
     if (title) {
       const [, kind, id] = title

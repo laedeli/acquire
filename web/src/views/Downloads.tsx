@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Button, Table, Text, type TableColumn } from '@nalet/design-system'
 import { Pause, Play, RotateCw, X } from 'lucide-react'
 import type { Api, ClientStatus, Download } from '../lib/api'
-import { ClientChips, ProgressBar, StatusBadge, TelemetryLine } from '../components/Bits'
+import { ClientChips, ProgressBar, StatusBadge, TelemetryLine, TitleLink } from '../components/Bits'
 import { ago } from '../lib/format'
 
 export function Downloads({
@@ -43,7 +43,7 @@ export function Downloads({
       header: 'title',
       render: (d) => (
         <div>
-          <span className="acq__mono">{d.title || d.clientJobId}</span>
+          <span className="acq__mono">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
           <div className="acq__sub">
             {d.adapter}
             {d.finishedAt ? ` · finished ${ago(d.finishedAt)}` : ''}

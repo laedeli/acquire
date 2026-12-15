@@ -2,6 +2,7 @@
 // how it filters and sorts the titles in memory, the tabs' totals, and where a
 // title's row leads. Pure functions, so each is tested on its own.
 import type { LibraryStatus, TitleRow } from './api'
+import { trackedAddress } from './tracked'
 
 export type LibraryTab = 'all' | 'series' | 'movies'
 export type LibrarySort = 'title' | 'year' | 'missing' | 'nextAir'
@@ -165,10 +166,7 @@ export function knownTabCounts(rows: readonly TitleRow[], loading: boolean, load
 export const seasonsText = (r: TitleRow) => r.seasonsMissing.join(', ')
 
 /**
- * Where a title's row leads. Until a tracked title has a page of its own, the
- * page discover has of it, by its TMDB id; nowhere for a title without one.
+ * Where a title's row leads: its page, #/library/<title id>. Every tracked title has one, a title without a TMDB id
+ * too.
  */
-export function titleHref(r: TitleRow): string | null {
-  if (!(r.tmdbId > 0)) return null
-  return `#/discover/${r.kind === 'movie' ? 'movie' : 'tv'}/${r.tmdbId}`
-}
+export const titleHref = (r: TitleRow): string => trackedAddress(r.titleId)

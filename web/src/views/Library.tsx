@@ -8,7 +8,7 @@
 // (lib/library.ts), so a filtered list can be linked and survives a reload.
 // About 2,500 rows on a real installation: they are read in one call and
 // filtered and sorted in memory.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Banner,
   Button,
@@ -43,7 +43,7 @@ import {
   type LibraryQuery,
   type LibraryTab,
 } from '../lib/library'
-import { Empty } from '../components/Bits'
+import { Empty, TitleLink, TitleLinks } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
 
 const PAGE = 100
@@ -73,10 +73,9 @@ function Count({ n }: { n: number }) {
   return <>{formatCount(n)}</>
 }
 
-/** The title, a link to where its row leads where it leads anywhere. */
+/** The title, a link to its page. */
 function TitleName({ row }: { row: TitleRow }) {
-  const href = titleHref(row)
-  return <IdentifierCell title={href ? <a href={href}>{row.title}</a> : row.title} />
+  return <IdentifierCell title={<TitleLink id={row.titleId}>{row.title}</TitleLink>} />
 }
 
 /**
@@ -239,9 +238,12 @@ export function Library({
 
   const sort: DataTableSort = { columnId: s.sort, direction: s.dir }
   const onSortChange = (next: DataTableSort) => setS((prev) => sortedByHeader(prev, next))
+  // a row leads where its title's link does, the way the console opens a title's page
+  const openTitle = useContext(TitleLinks)
   const openRow = (r: TitleRow) => {
     const href = titleHref(r)
-    if (href) window.location.hash = href
+    if (openTitle) openTitle(href)
+    else window.location.hash = href
   }
 
   let body: ReactNode

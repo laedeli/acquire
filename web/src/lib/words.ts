@@ -14,6 +14,17 @@ export const titleStatusWords = {
   complete: 'complete',
 } as const
 
+/** A target's one status on a title's page, by the id the server gives (GET /api/titles/{id}). */
+export const targetStatusWords = {
+  held: 'held',
+  missing: 'missing',
+  onTheWay: 'on the way',
+  failed: 'failed',
+  upcoming: 'upcoming',
+  notMonitored: 'not monitored',
+  unknown: 'unknown',
+} as const
+
 export const words = {
   library: {
     /** The view's name, in the navigation and as its heading. */
@@ -66,6 +77,130 @@ export const words = {
     /** Read for what the table's empty mark stands for: no year, no season missing. */
     noYear: 'no year',
     noSeasons: 'none',
+  },
+  /** A tracked title's page (views/Title.tsx, views/Tracked.tsx). */
+  titlePage: {
+    /** The way back: where the page was opened from. */
+    backTo: 'back to {place}',
+    backToLibrary: 'back to library',
+    loading: 'loading the title…',
+    notFound: 'no such title',
+    notFoundLine: 'acquire does not track it.',
+    loadFailed: "this title can't be shown",
+    tryAgain: 'try again',
+    refreshFailed: "couldn't refresh the title",
+    /** The kind of a title, over its name. */
+    kind: { series: 'series', movie: 'movie' },
+    sections: { facts: 'facts', seasons: 'seasons', episodes: 'episodes', target: 'target' },
+    /** The head's list of names and values. */
+    facts: {
+      label: 'what acquire tracks of the title',
+      status: 'status',
+      kind: 'kind',
+      year: 'year',
+      runs: 'runs',
+      monitored: 'monitored',
+      requestedBy: 'requested by',
+      holdingsChecked: 'holdings checked',
+      episodes: 'episodes',
+      held: 'held',
+      missing: 'missing',
+      onTheWay: 'on the way',
+      upcoming: 'upcoming',
+      failed: 'failed',
+      nextAirDate: 'next air date',
+    },
+    runs: { running: 'running', ended: 'ended' },
+    yes: 'yes',
+    no: 'no',
+    /** The value of holdings checked while acquire has not asked the catalog. */
+    unknown: 'unknown',
+    /** Read for what a dash stands for. */
+    noYear: 'no year',
+    noRuns: 'no value',
+    noRequester: 'no name',
+    noDate: 'no date',
+    seasons: {
+      tableLabel: 'seasons',
+      columns: {
+        season: 'season',
+        name: 'name',
+        aired: 'aired',
+        episodes: 'episodes',
+        held: 'held',
+        missing: 'missing',
+        onTheWay: 'on the way',
+        upcoming: 'upcoming',
+        status: 'status',
+      },
+      noName: 'no name',
+      noAired: 'no date',
+      empty: 'no seasons yet',
+      actions: 'actions',
+      actionsFor: 'actions for season {season}',
+      /** The name an episodes table has by its season. */
+      episodesOf: 'episodes of season {season}',
+    },
+    episodes: {
+      tableLabel: 'episodes',
+      movieLabel: 'target',
+      columns: {
+        number: 'no.',
+        title: 'title',
+        aired: 'aired',
+        status: 'status',
+        progress: 'progress',
+        lastSearch: 'last search',
+        result: 'result',
+        releases: 'releases',
+      },
+      empty: 'no target yet',
+      noNumber: 'no number',
+      noTitle: 'no title',
+      noAired: 'no date',
+      noProgress: 'no download',
+      noSearch: 'not searched',
+      noResult: 'not searched',
+      noReleases: 'not counted',
+      actions: 'actions',
+      /** A row's name for its menu and its details toggle: "S04E07", or the movie. */
+      rowName: { movie: 'the movie' },
+    },
+    result: { found: 'found', none: 'nothing found', error: 'failed' },
+    /** The names of the facts in a row's details. */
+    details: { reason: 'reason', bestRelease: 'best release' },
+    grabs: {
+      label: 'newest grabs',
+      columns: { when: 'grabbed', release: 'release', via: 'via', state: 'state' },
+      replaces: 'replaces the file',
+    },
+    actions: {
+      pick: 'pick a release',
+      grab: 'grab now',
+      replace: 'replace the file',
+      grabAll: 'grab all missing',
+      /** The toolbar's heading: what the page holds to grab. */
+      toolbar: 'episodes of the title',
+      toolbarHeading: '{n} missing',
+      grabSelected: 'grab {n} selected',
+      selectAll: 'select all {n}',
+    },
+    confirm: {
+      title: 'grab {n} missing',
+      body: 'a search and grab of the best release is queued for each, one after another.',
+      yes: 'grab {n}',
+      no: 'cancel',
+    },
+    toast: { skipped: '{n} skipped: held already or under way', asked: 'asking the catalog…' },
+    actionFailed: "couldn't queue the grab.",
+    picked: 'picked a release for {name}',
+    replaced: 'picked a release to replace the file of {name}',
+    /** Why discover's part of the page is not there. */
+    pageState: {
+      off: 'TMDB is not set up',
+      unknown: "TMDB doesn't know this title",
+      unreachable: "TMDB doesn't answer",
+    },
   },
   missing: {
     groupMovies: 'movies',

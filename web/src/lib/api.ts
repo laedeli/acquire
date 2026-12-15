@@ -97,6 +97,8 @@ export interface Download {
   finishedAt: string | null
   /** Its import stopped (it failed too often, or the catalog refused it): an admin may start it again. */
   importStopped?: boolean
+  /** The tracked title a download of a target grab is bound to; absent for a request's download. */
+  titleId?: string
 }
 
 export interface ClientStatus {
@@ -824,6 +826,9 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
     series: () => call<{ series: SeriesRow[] }>('series').then((r) => r.series ?? []),
     /** Every tracked title, movies and series: the library view's rows. */
     titles: () => call<{ titles: TitleRow[] }>('titles').then((r) => r.titles ?? []),
+    /** A tracked title's page: its seasons, its targets, and discover's page of it. */
+    trackedTitle: (id: string) =>
+      call<TrackedTitle>('titles/' + idPath(id)).then((t) => ({ ...t, seasons: t.seasons ?? [], targets: t.targets ?? [] })),
     // Grabs bound to targets (admin): queued per episode or for a selection,
     // and a pick among one target's typed search results.
     grabTargets: (targetIds: string[]) =>
@@ -832,11 +837,15 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
         body: JSON.stringify({ targetIds }),
       }),
     targetReleases: (id: string) =>
-      call<{ candidates: Candidate[] | null }>('targets/' + encodeURIComponent(id) + '/search').then(
+      call<{ candidates: Candidate[] | null }>('targets/' + idPath(id) + '/search').then(
         (r): SearchResult => ({ candidates: r.candidates ?? [], incomplete: [] }),
       ),
-    pickTarget: (id: string, c: Candidate) =>
-      call<unknown>('targets/' + encodeURIComponent(id) + '/pick', { method: 'POST', body: JSON.stringify(c) }),
+    // replace: the release replaces the file the library holds of a held target.
+    pickTarget: (id: string, c: Candidate, replace = false) =>
+      call<unknown>('targets/' + idPath(id) + '/pick', {
+        method: 'POST',
+        body: JSON.stringify(replace ? { ...c, replace: true } : c),
+      }),
     reconcileHoldings: () => call<unknown>('holdings/reconcile', { method: 'POST' }),
     // Subtitles in the instance's languages: the view's header and list (any
     // signed-in user), a search, a pick, a removal and a selection put first
@@ -985,6 +994,86 @@ export type TitleRow = {
   seasonsMissing: number[]
   status: LibraryStatus
 }
+
+/** A target's status on a title's page, the first that holds. */
+export type TargetStatus = 'held' | 'missing' | 'onTheWay' | 'failed' | 'upcoming' | 'notMonitored' | 'unknown'
+
+/** What the last search of a target came to; '' for none. */
+export type SearchResultId = 'found' | 'none' | 'error' | ''
+
+/** One season of a tracked series' page (GET /api/titles/{id}): acquire's counts, its status, and TMDB's name and first air date. */
+export type TrackedSeason = {
+  season: number
+  /** TMDB's name; "" where it lists none. */
+  name: string
+  special?: boolean
+  /** False for a season TMDB lists and acquire has not read: its counts are 0. */
+  read: boolean
+  /** A date, "" for none. */
+  airDate: string
+  episodes: number
+  held: number
+  missing: number
+  onTheWay: number
+  upcoming: number
+  failed: number
+  status: LibraryStatus
+}
+
+/** One of a target's newest grabs, an admin's to see. */
+export type TrackedGrab = {
+  id: string
+  state: string
+  detail: string
+  releaseTitle: string
+  via: string
+  replaces: boolean
+  createdAt: string
+}
+
+/** A movie's target, or an episode, of a tracked title's page: one fact per field. */
+export type TrackedTarget = {
+  id: string
+  season: number | null
+  episode: number | null
+  /** TMDB's episode title; "" for none. */
+  title: string
+  airDate: string | null
+  status: TargetStatus
+  monitored: boolean
+  /** The download under way, in whole per cent; null for none. */
+  progress: number | null
+  lastSearchAt: string | null
+  result: SearchResultId
+  /** How many releases the last search found; null where it did not say. */
+  releases: number | null
+  bestRelease: string
+  /** The server's reason for the target's state. */
+  detail: string
+  heldPlayable: boolean
+  grabs?: TrackedGrab[]
+}
+
+/** Why discover's page is not there: no TMDB id, no TMDB key, TMDB does not know it, TMDB did not answer; "" when it is. */
+export type PageState = '' | 'none' | 'off' | 'unknown' | 'unreachable'
+
+/** A tracked title's page (GET /api/titles/{id}). */
+export type TrackedTitle = {
+  title: TitleRow
+  /** A series' seasons, the newest first, the specials last. */
+  seasons: TrackedSeason[]
+  targets: TrackedTarget[]
+  request: PageRequest | null
+  /** Discover's page of the title; null where pageState says why not. */
+  page: TitlePage | null
+  pageState: PageState
+}
+
+/**
+ * A title's or target's id in a path: escaped, but for its colons (series:1396:s02e005), which the router
+ * hands on escaped otherwise.
+ */
+export const idPath = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ':')
 
 export type Counts = {
   titles: number

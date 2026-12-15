@@ -1,0 +1,169 @@
+// A tracked title's page, apart from its drawing: its address, the head's facts
+// as names and values, which seasons are open, which targets can be grabbed or
+// replaced and what a grab of them is confirmed with, and the words of each
+// cell. Pure functions, so each is tested on its own. The statuses are the
+// server's (GET /api/titles/{id}): nothing here decides one.
+import { formatCount } from '@nalet/design-system'
+import type { LibraryStatus, TargetStatus, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
+import type { TitleRef } from './discover'
+import { targetStatusWords, titleStatusWords, words } from './words'
+
+const W = words.titlePage
+
+/** The address of a tracked title's page: #/library/<title id>. */
+export const trackedAddress = (id: string) => `#/library/${encodeURIComponent(id)}`
+
+/**
+ * The title id an address names, #/library/<title id>[?…]; null for any other address, and for the library's own.
+ * A title's id may carry a colon (series:1396) and any other character a source gave it.
+ */
+export function parseTrackedAddress(hash: string): string | null {
+  const [path] = hash.replace(/^#\/?/, '').split('?')
+  const [view, id, ...rest] = path.split('/')
+  if (view !== 'library' || !id || rest.length) return null
+  try {
+    return decodeURIComponent(id) || null
+  } catch {
+    return null
+  }
+}
+
+/** The id acquire gives a title discover names by its TMDB id: series:<id>, movie:<id>. */
+export const trackedIdOf = (ref: TitleRef) => `${ref.kind === 'movie' ? 'movie' : 'series'}:${ref.id}`
+
+/** Where a title's page was opened from, in words: "back to missing". */
+export const backLabel = (view: string) => (view === 'library' ? W.backToLibrary : W.backTo.replace('{place}', view))
+
+// ── the head's facts ─────────────────────────────────────────────────────────
+
+/** A fact's value, as data: the view draws each kind its own way. */
+export type FactValue =
+  | { type: 'status'; status: LibraryStatus }
+  | { type: 'text'; text: string }
+  | { type: 'count'; n: number }
+  | { type: 'date'; at: string | null }
+  | { type: 'empty'; read: string }
+
+export type FactRow = { id: string; name: string; value: FactValue }
+
+const text = (t: string): FactValue => ({ type: 'text', text: t })
+const count = (n: number): FactValue => ({ type: 'count', n })
+
+/**
+ * The head's facts, in the order they are read: status, kind, year, runs, monitored, requested by (an admin's alone),
+ * holdings checked (a date, or "unknown"), episodes, held, missing, on the way, upcoming, failed, next air date.
+ * One fact each, and a count of zero is a count.
+ */
+export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {
+  const r = t.title
+  const F = W.facts
+  const requester = t.request?.requestedByName
+  return [
+    { id: 'status', name: F.status, value: { type: 'status', status: r.status } },
+    { id: 'kind', name: F.kind, value: text(W.kind[r.kind]) },
+    { id: 'year', name: F.year, value: r.year > 0 ? text(String(r.year)) : { type: 'empty', read: W.noYear } },
+    { id: 'runs', name: F.runs, value: r.runs ? text(W.runs[r.runs]) : { type: 'empty', read: W.noRuns } },
+    { id: 'monitored', name: F.monitored, value: text(r.monitored ? W.yes : W.no) },
+    ...(admin
+      ? [{ id: 'requestedBy', name: F.requestedBy, value: requester ? text(requester) : ({ type: 'empty', read: W.noRequester } as FactValue) }]
+      : []),
+    { id: 'holdingsChecked', name: F.holdingsChecked, value: r.holdingsAt ? { type: 'date', at: r.holdingsAt } : text(W.unknown) },
+    { id: 'episodes', name: F.episodes, value: count(r.episodes) },
+    { id: 'held', name: F.held, value: count(r.held) },
+    { id: 'missing', name: F.missing, value: count(r.missing) },
+    { id: 'onTheWay', name: F.onTheWay, value: count(r.onTheWay) },
+    { id: 'upcoming', name: F.upcoming, value: count(r.upcoming) },
+    { id: 'failed', name: F.failed, value: count(r.failed) },
+    { id: 'nextAirDate', name: F.nextAirDate, value: { type: 'date', at: r.nextAirAt } },
+  ]
+}
+
+// ── seasons ──────────────────────────────────────────────────────────────────
+
+export const seasonKey = (s: TrackedSeason) => String(s.season)
+
+/** TMDB names most seasons "Season 3": a name that is just the number is none. */
+export function seasonName(s: TrackedSeason): string {
+  const name = s.name.trim()
+  return /^season \d+$/i.test(name) ? '' : name
+}
+
+/** Whether a season has episodes to open to: one acquire has read, with some. */
+export const hasEpisodes = (s: TrackedSeason) => s.read && s.episodes > 0
+
+/** The seasons that open of themselves: those whose status is not complete. The specials stay closed. */
+export const opensOfItself = (s: TrackedSeason) => hasEpisodes(s) && !s.special && s.status !== 'complete'
+
+/** The keys of the seasons open when the page is first drawn. */
+export const openSeasonKeys = (seasons: readonly TrackedSeason[]): string[] => seasons.filter(opensOfItself).map(seasonKey)
+
+/** A season's targets, in the order of their episodes. */
+export const targetsOfSeason = (targets: readonly TrackedTarget[], season: number): TrackedTarget[] =>
+  targets.filter((t) => t.season === season).sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
+
+// ── actions ──────────────────────────────────────────────────────────────────
+
+/** A target a grab can take: the rows the missing view lists, wanted or failed. */
+export const grabbable = (t: Pick<TrackedTarget, 'status'>) => t.status === 'missing' || t.status === 'failed'
+
+/** A target whose file a pick can replace. */
+export const replaceable = (t: Pick<TrackedTarget, 'status'>) => t.status === 'held'
+
+/** The ids of what a grab of all that is missing takes: of the title, or of one season. */
+export const missingIds = (targets: readonly TrackedTarget[], season?: number): string[] =>
+  targets.filter((t) => grabbable(t) && (season === undefined || t.season === season)).map((t) => t.id)
+
+/** More than one target is confirmed with their count. */
+export const needsConfirm = (n: number) => n > 1
+
+/** The server takes this many targets in one call. */
+export const GRAB_LIMIT = 200
+
+/** The ids in the calls the server takes, in order. */
+export function chunks<T>(items: readonly T[], size = GRAB_LIMIT): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/** "8 episodes queued", "1 movie queued": what a grab queued, as the missing view says it. */
+export function queuedLabel(movies: number, episodes: number): string {
+  const part = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`
+  if (movies && episodes) return `${part(episodes, 'episode', 'episodes')} and ${part(movies, 'movie', 'movies')} queued`
+  if (movies) return `${part(movies, 'movie', 'movies')} queued`
+  return `${part(episodes, 'episode', 'episodes')} queued`
+}
+
+/** What a target is called in an action's name: "S04E07", or the movie. */
+export function targetName(t: Pick<TrackedTarget, 'season' | 'episode'>): string {
+  if (t.season == null || t.episode == null) return W.episodes.rowName.movie
+  return `S${String(t.season).padStart(2, '0')}E${String(t.episode).padStart(2, '0')}`
+}
+
+// ── the cells of a target ────────────────────────────────────────────────────
+
+/** A target's status in the words of the list. */
+export const targetStatusText = (s: TargetStatus) => targetStatusWords[s]
+
+/** A season's or a title's status in the words of the list. */
+export const seasonStatusText = (s: LibraryStatus) => titleStatusWords[s]
+
+/** A download's progress as the cell says it: "62%"; null for none. */
+export const progressText = (t: Pick<TrackedTarget, 'progress'>): string | null => (t.progress == null ? null : `${t.progress}%`)
+
+/** What the last search came to, one term of the list; null for a target never searched. */
+export const resultText = (t: Pick<TrackedTarget, 'result'>): string | null => (t.result ? W.result[t.result] : null)
+
+/** The episode's number alone: the season stands in the row above. */
+export const numberText = (t: Pick<TrackedTarget, 'episode'>): string | null => (t.episode == null ? null : String(t.episode))
+
+/** Whether a row has more to say than its columns: the server's reason, the best release, the newest grabs. */
+export const hasDetails = (t: TrackedTarget) => !!t.detail || !!t.bestRelease || (t.grabs?.length ?? 0) > 0
+
+/** What a row says beyond its columns, each as a fact of its own. */
+export function detailItems(t: TrackedTarget): { name: string; value: string }[] {
+  return [
+    ...(t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
+    ...(t.bestRelease ? [{ name: W.details.bestRelease, value: t.bestRelease }] : []),
+  ]
+}

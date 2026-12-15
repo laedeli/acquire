@@ -169,10 +169,11 @@ describe('the sort', () => {
 })
 
 describe('a row', () => {
-  test('leads to discover\'s page of the title by its TMDB id, or nowhere without one', () => {
-    expect(titleHref(ROWS[1])).toBe('#/discover/movie/502')
-    expect(titleHref(ROWS[0])).toBe('#/discover/tv/501')
-    expect(titleHref(ROWS[6])).toBeNull()
+  test('leads to the title\'s own page by its title id, with or without a TMDB id', () => {
+    expect(titleHref(ROWS[1])).toBe('#/library/' + encodeURIComponent(ROWS[1].titleId))
+    expect(titleHref(ROWS[0])).toBe('#/library/' + encodeURIComponent(ROWS[0].titleId))
+    expect(ROWS[6].tmdbId).toBe(0)
+    expect(titleHref(ROWS[6])).toBe('#/library/' + encodeURIComponent(ROWS[6].titleId))
   })
   test('names the seasons with something missing by their numbers', () => {
     expect(seasonsText(ROWS[0])).toBe('2, 3')
