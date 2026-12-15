@@ -1895,7 +1895,9 @@ commands, checks and console.
 The action **request** is `POST /api/apps/requests` `{"kind": "movie" or
 "series", "tmdb": …}`: it asks for the title for the person, as the console's
 request does — what it is called is TMDB's, never the call's —, and the app
-says *Asked for* the title. It is offered for a title the library does not
+says *Requested* (a toast with no title in it; the toast of **withdraw** is
+*Withdrawn*, and a page of discover with nothing to show says *nothing here
+yet*). It is offered for a title the library does not
 hold that the person did not ask for yet, and not for one an admin declined;
 an admin is offered it on a request awaiting approval, or declined, and
 asking approves it. Asking for a title someone asked for already makes the
@@ -1992,16 +1994,18 @@ the size and the speed, no time left; one adapter reports nothing yet.
 
 **A requests row** says the title, its line (*2010 · movie*), its state, when
 it was asked for and, for an admin alone, a note of who asked: the names
-(*Ada Example, Vic Example and 1 more*), else how many people (*1 person*,
-*3 people*), within 80 characters. A person who asked for nothing reads
+alone (*Ada Example, Vic Example*), within 80 characters, and no count in it.
+How many more asked is the row's own field `more` (a number, 0 where nobody
+else asked; for an admin alone); where nobody is named the note is left out
+and `more` is the count. A person who asked for nothing reads
 *A title you ask for on its page is listed here.*
 
 **A progress** (19.C21). A request on its way, or failed, also gives its
 numbers, which the apps draw as a progress bar with a value line they write
 themselves: on its row of the requests page and under its page's status
 (`progress` on the list's row and on the page, each value a path into the
-answer's `progress`: `{step, share?, done?, total?, episodes?, of?, speed?,
-left?, words?}`). Only what acquire knows is given, every other number left
+answer's `progress`: `{step, share?, done?, total?, episodes?, of?, failed?,
+speed?, left?, words?, lastReport?}`). Only what acquire knows is given, every other number left
 out, never guessed: of a movie the bytes done and in all and the share done
 where every download reports its size, the bytes a second, and the seconds
 left where every download runs and reports them — none while one still sits
@@ -2012,9 +2016,13 @@ left of its downloads under way. The step is `coming` (the bar's state
 its reports stopped, with acquire's words why and no speed or time left; and
 `failed` with the words acquire has for it. A request preparing, held,
 waiting for approval or declined gives none, nor one of which nothing is
-reported yet. The words after the numbers are *waiting in the download
-queue*, *stalled*, *no report for 10 minutes*, *retrying*, *not retried* and
-*the last grab of 1 episode failed*. A portal from before 19.C21
+reported yet. The words after the numbers are one term of a fixed list:
+*queued*, *stalled*, *no report*, *retrying*, *not retried* and *some
+failed*. A count and a time stand in fields of their own: `failed` (of a
+series, how many of its episodes failed, 0 where none; left out for a movie)
+and `lastReport` (the time of the client's last report, with *no report*).
+The declaration draws neither yet; they are answered for the apps that learn
+to. A portal from before 19.C21
 leaves the progress out as a field it doesn't know, and installs acquire as
 before.
 
