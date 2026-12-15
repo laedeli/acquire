@@ -88,9 +88,9 @@ func TestTitlesAnswerTheLibrarysRows(t *testing.T) {
 	}
 }
 
-// When the titles cannot be read the client gets a fixed sentence, never
+// When the titles cannot be read the client gets a fixed text, never
 // the database's own error, which can name its user and address.
-func TestTitlesFailWithAFixedSentence(t *testing.T) {
+func TestTitlesFailWithAFixedText(t *testing.T) {
 	s, st := testServer(t)
 	st.Close()
 	w := httptest.NewRecorder()
@@ -99,7 +99,7 @@ func TestTitlesFailWithAFixedSentence(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("%d %s, want 500", w.Code, w.Body.String())
 	}
-	if got := strings.TrimSpace(w.Body.String()); got != titlesFailed {
-		t.Errorf("body %q, want %q", got, titlesFailed)
+	if got := strings.TrimSpace(w.Body.String()); got != textDatabase {
+		t.Errorf("body %q, want %q", got, textDatabase)
 	}
 }

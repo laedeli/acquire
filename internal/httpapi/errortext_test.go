@@ -36,7 +36,9 @@ func unreachableServer(t *testing.T) *Server {
 	}
 	t.Cleanup(st.Close)
 	cfg := config.Config{AdminRole: "zaentrum-admin", UserRole: "zaentrum-user"}
-	gw := gateway.New("http://"+strings.ToLower(marker)+".invalid:1", nil)
+	// nothing listens at 127.0.0.1:1 and no name is looked up; the marker is
+	// the address's user part, which a failed call's text keeps
+	gw := gateway.New("http://"+marker+"@127.0.0.1:1", nil)
 	return NewServer(cfg, app.New(cfg, st, gw, nil, nil, nil, nil), st, nil)
 }
 
@@ -83,7 +85,7 @@ func TestFailuresAnswerAFixedText(t *testing.T) {
 		{"a target", "GET", "/api/targets/t1", "", 500, db},
 		{"pause a job", "POST", "/api/downloads/qb/j1/pause", "", 502, req},
 		{"start an import again", "POST", "/api/downloads/qb/j1/import", "", 500, req},
-		{"import from an incumbent", "POST", "/api/import/intent", `{"baseUrl":"http://` + strings.ToLower(marker) + `.invalid:1","kind":"series"}`, 502, imp},
+		{"import from an incumbent", "POST", "/api/import/intent", `{"baseUrl":"http://` + marker + `@127.0.0.1:1","kind":"series"}`, 502, imp},
 		{"subtitles", "GET", "/api/subtitles", "", 500, db},
 		{"download clients", "GET", "/api/download-clients", "", 500, req},
 		{"search sources", "GET", "/api/indexers", "", 500, req},
@@ -151,7 +153,7 @@ func TestHealthDoesNotAnswerTheDatabasesWords(t *testing.T) {
 type failingKeys struct{}
 
 func (failingKeys) VerifySignature(context.Context, string) ([]byte, error) {
-	return nil, errors.New("fetching keys from https://" + strings.ToLower(marker) + ".invalid/certs: dial tcp: no such host")
+	return nil, errors.New("fetching keys from https://" + marker + "@127.0.0.1:1/certs: dial tcp: connection refused")
 }
 
 // A token that does not verify is 401 with a fixed text, whatever the
@@ -182,18 +184,34 @@ func TestInvalidTokenAnswersAFixedText(t *testing.T) {
 	}
 }
 
-// Where the catalog could not say what the library holds, a client reads one
-// fixed text; none stays none.
-func TestCatalogReason(t *testing.T) {
-	if got := catalogReason(""); got != "" {
-		t.Errorf("catalogReason(\"\") = %q, want none", got)
+// Refused tokens are written to the log at most once a minute, the line after
+// a quiet minute saying how many were left out. A clock the test sets.
+func TestRefusedTokensAreLoggedOncePerMinute(t *testing.T) {
+	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	v := NewVerifier("https://sso.example.org/realms/example")
+	v.now = func() time.Time { return at }
+	err := errors.New("token refused " + marker)
+	out := logged(t, func() {
+		v.logRefused(err) // written
+		for range 4 {
+			at = at.Add(10 * time.Second)
+			v.logRefused(err) // left out
+		}
+		at = at.Add(30 * time.Second) // 70 s after the first line
+		v.logRefused(err)             // written, with the 4 left out
+		at = at.Add(time.Second)
+		v.logRefused(err) // left out again
+	})
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines, want 2: %q", len(lines), out)
 	}
-	for _, in := range []string{
-		"could not ask the catalog: dial tcp " + marker,
-		"the catalog holds a title of this name without an identity (item " + marker + ")",
-	} {
-		if got := catalogReason(in); got != textCatalog {
-			t.Errorf("catalogReason(%q) = %q, want %q", in, got, textCatalog)
+	if strings.Contains(lines[0], "more since") || !strings.Contains(lines[1], "(4 more since the last line)") {
+		t.Errorf("the lines: %q", lines)
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, marker) {
+			t.Errorf("the line does not hold the verifier's words: %q", l)
 		}
 	}
 }
@@ -206,7 +224,7 @@ func TestHoldingsReasonIsNotTheCatalogsWords(t *testing.T) {
 	if err := st.UpsertTitle(ctx, store.Title{TMDBID: 990961, Kind: "series", Title: "Quiet Harbour", SortTitle: "quiet harbour", Year: 2021, Monitored: true, Status: "continuing"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.HoldingsUnknown(ctx, nil, "could not ask the catalog: dial tcp "+marker+".invalid:443"); err != nil {
+	if _, err := st.HoldingsUnknown(ctx, nil, "could not ask the catalog: dial tcp "+marker+"@127.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"/api/series", "/api/missing"} {
@@ -218,8 +236,8 @@ func TestHoldingsReasonIsNotTheCatalogsWords(t *testing.T) {
 		if strings.Contains(body, marker) {
 			t.Errorf("GET %s names the marker: %s", target, body)
 		}
-		if !strings.Contains(body, textCatalog) {
-			t.Errorf("GET %s does not say %q: %s", target, textCatalog, body)
+		if !strings.Contains(body, app.HoldingsUnreachable) {
+			t.Errorf("GET %s does not say %q: %s", target, app.HoldingsUnreachable, body)
 		}
 	}
 }

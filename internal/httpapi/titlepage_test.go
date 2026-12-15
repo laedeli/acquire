@@ -95,17 +95,17 @@ func TestTitleAnswersATrackedTitlesPage(t *testing.T) {
 	}
 }
 
-// When the title cannot be read the client gets a fixed sentence, never the
+// When the title cannot be read the client gets a fixed text, never the
 // database's own error, which can name its user and address.
-func TestTitleFailsWithAFixedSentence(t *testing.T) {
+func TestTitleFailsWithAFixedText(t *testing.T) {
 	s, st := testServer(t)
 	st.Close()
 	w := getTitleAs(s, "series:990951", "zaentrum-user")
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("%d %s, want 500", w.Code, w.Body.String())
 	}
-	if got := strings.TrimSpace(w.Body.String()); got != titleFailed {
-		t.Errorf("body %q, want %q", got, titleFailed)
+	if got := strings.TrimSpace(w.Body.String()); got != textDatabase {
+		t.Errorf("body %q, want %q", got, textDatabase)
 	}
 }
 

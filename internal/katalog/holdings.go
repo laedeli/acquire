@@ -35,12 +35,16 @@ type HoldingsError struct {
 	Body string
 }
 
+// RefusedWords begin the text of a HoldingsError for a 401 or a 403, so that
+// a reason kept as text can be told as the catalog refusing acquire.
+const RefusedWords = "katalog-api refused acquire's service account"
+
 func (e *HoldingsError) Error() string {
 	switch e.Code {
 	case http.StatusUnauthorized:
-		return "katalog-api refused acquire's service account (HTTP 401): its token must carry the audience katalog-api accepts"
+		return RefusedWords + " (HTTP 401): its token must carry the audience katalog-api accepts"
 	case http.StatusForbidden:
-		return "katalog-api refused acquire's service account (HTTP 403): holdings are never served to a request capped at an age"
+		return RefusedWords + " (HTTP 403): holdings are never served to a request capped at an age"
 	}
 	if b := strings.TrimSpace(e.Body); b != "" {
 		return fmt.Sprintf("katalog-api holdings: HTTP %d: %s", e.Code, b)

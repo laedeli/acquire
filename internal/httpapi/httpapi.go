@@ -51,9 +51,44 @@ type Verifier struct {
 	mu     sync.Mutex
 	ver    *oidc.IDTokenVerifier
 	ready  bool
+
+	// A token that does not verify is written to the log at most once per
+	// refusedEvery, with how many were left out since the last line: acquire
+	// writes no line per request, and anyone can send a token that fails.
+	logMu      sync.Mutex
+	logLast    time.Time
+	logLeftOut int
+	now        func() time.Time // the clock; nil is time.Now
 }
 
+// refusedEvery is the least time between two log lines for refused tokens.
+const refusedEvery = time.Minute
+
 func NewVerifier(issuer string) *Verifier { return &Verifier{issuer: strings.TrimSpace(issuer)} }
+
+// logRefused writes the verifier's words for a token that did not verify,
+// unless one was written less than refusedEvery ago.
+func (v *Verifier) logRefused(err error) {
+	now := time.Now
+	if v.now != nil {
+		now = v.now
+	}
+	v.logMu.Lock()
+	t := now()
+	if !v.logLast.IsZero() && t.Sub(v.logLast) < refusedEvery {
+		v.logLeftOut++
+		v.logMu.Unlock()
+		return
+	}
+	left := v.logLeftOut
+	v.logLast, v.logLeftOut = t, 0
+	v.logMu.Unlock()
+	if left > 0 {
+		log.Printf("acquire: a bearer token did not verify: %v (%d more since the last line)", tmdb.Quiet(err), left)
+		return
+	}
+	log.Printf("acquire: a bearer token did not verify: %v", tmdb.Quiet(err))
+}
 
 func (v *Verifier) enabled() bool { return v.issuer != "" }
 
@@ -92,7 +127,8 @@ func (v *Verifier) middleware(next http.Handler) http.Handler {
 		}
 		tok, err := v.ver.Verify(r.Context(), strings.TrimPrefix(authz, "Bearer "))
 		if err != nil {
-			failed(w, http.StatusUnauthorized, textToken, "a bearer token did not verify", err)
+			v.logRefused(err)
+			http.Error(w, textToken, http.StatusUnauthorized)
 			return
 		}
 		var claims struct {
@@ -1121,13 +1157,10 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	// the catalog's own words stay here too
 	for i := range out {
-		out[i].HoldingsError = catalogReason(out[i].HoldingsError)
+		out[i].HoldingsError = app.HoldingsReasonFor(out[i].HoldingsError)
 	}
 	writeJSON(w, 200, map[string]any{"series": out})
 }
-
-// titlesFailed is what GET /api/titles answers when the titles cannot be read.
-const titlesFailed = "couldn't read the titles"
 
 // listTitles is the library view's list: every tracked title, movies and
 // series, with its counts and its one status, for anyone signed in.
@@ -1136,10 +1169,7 @@ const titlesFailed = "couldn't read the titles"
 func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
 	out, err := s.st.TitlesOverview(r.Context())
 	if err != nil {
-		// the database's own words can name its user and address: they go
-		// to the log, the client gets a fixed sentence
-		log.Printf("acquire: the library's titles: %v", err)
-		http.Error(w, titlesFailed, http.StatusInternalServerError)
+		failed(w, http.StatusInternalServerError, textDatabase, "the library's titles", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"titles": out})
@@ -1176,9 +1206,6 @@ func pathID(r *http.Request) (string, bool) {
 	return id, true
 }
 
-// titleFailed is what GET /api/titles/{id} answers when the title cannot be read.
-const titleFailed = "couldn't read the title"
-
 // getTitle is a tracked title's page, for anyone signed in: the title as the
 // library lists it, a series' seasons, its targets — an episode or a movie
 // each — with their statuses, last searches and downloads under way, the
@@ -1202,10 +1229,9 @@ func (s *Server) getTitle(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		http.Error(w, "no such title", http.StatusNotFound)
 	case err != nil:
-		// the database's own words can name its user and address: they go
-		// to the log, the client gets a fixed sentence
-		log.Printf("acquire: a tracked title's page: %v", err)
-		http.Error(w, titleFailed, http.StatusInternalServerError)
+		// only the database fails here: TMDB's own failure is the page's
+		// pageState, not an error
+		failed(w, http.StatusInternalServerError, textDatabase, "a tracked title's page", err)
 	default:
 		writeJSON(w, http.StatusOK, page)
 	}
@@ -1250,7 +1276,7 @@ func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the catalog's own words stay on the server
-	holdings.Reason = catalogReason(holdings.Reason)
+	holdings.Reason = app.HoldingsReasonFor(holdings.Reason)
 	pol := s.svc.GrabPolicy(r.Context())
 	writeJSON(w, 200, map[string]any{"missing": out, "holdings": holdings,
 		"autoGrab": pol.AutoGrab, "autoGrabNew": pol.AutoGrabNew, "newWithinDays": pol.NewWithinDays, "airDelayHours": pol.AirDelayHours,

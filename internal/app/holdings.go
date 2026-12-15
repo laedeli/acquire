@@ -37,7 +37,40 @@ const (
 	holdingsRun = 30 * time.Minute
 	// holdingsUnsupported is what a title whose holdings cannot be known says.
 	holdingsUnsupported = "the catalog does not answer holdings by identity yet (katalog-api GET /api/v1/holdings)"
+	// withoutIdentityWords begin the reason of a title the catalog holds
+	// without an identity (heldWithoutIdentity.Error).
+	withoutIdentityWords = "the catalog holds a title of this name without an identity"
+	// holdingsLogged is how many failed titles of one reconcile are written
+	// to the log in full; the closing line counts the rest.
+	holdingsLogged = 5
 )
+
+// What a client reads of a reason for unknown holdings that is not acquire's
+// own wording: one of these two, whatever the catalog's or the network's text.
+// The console picks its line by looking for "refused" and "unreachable"
+// (holdingsReason in web/src/views/Missing.tsx).
+const (
+	HoldingsRefused     = "catalog refused"
+	HoldingsUnreachable = "catalog unreachable"
+)
+
+// HoldingsReasonFor is a title's reason for unknown holdings as a client may
+// read it: none stays none, acquire's own wordings (holdingsUnsupported, and
+// the one of a title held without an identity) stay as they are, the catalog
+// refusing acquire's account is HoldingsRefused, and any other reason — the
+// catalog's or the network's own text, which can name an address — is
+// HoldingsUnreachable.
+func HoldingsReasonFor(reason string) string {
+	switch {
+	case reason == "":
+		return ""
+	case reason == holdingsUnsupported, strings.HasPrefix(reason, withoutIdentityWords):
+		return reason
+	case strings.Contains(reason, katalog.RefusedWords):
+		return HoldingsRefused
+	}
+	return HoldingsUnreachable
+}
 
 // HoldingsRun is what one reconcile did.
 type HoldingsRun struct {
@@ -101,6 +134,7 @@ func (s *Service) ReconcileHoldings(ctx context.Context, titleIDs ...string) (Ho
 	}
 	run.Supported = true
 	ns := &namesakes{read: map[string]error{}, byName: map[string][]katalog.ListedTitle{}}
+	written, unwritten := 0, 0 // failures written to the log in full, and not
 	for _, t := range titles {
 		if ctx.Err() != nil {
 			run.Error = ctx.Err().Error()
@@ -119,8 +153,15 @@ func (s *Service) ReconcileHoldings(ctx context.Context, titleIDs ...string) (Ho
 		case err != nil:
 			run.Failed++
 			// the catalog's own words reach no client (the API answers a fixed
-			// text): this line is where they are read
-			log.Printf("acquire holdings: title %s: %v", t.ID, err)
+			// text): this line is where they are read. A catalog that goes
+			// away mid-run fails every title left: only the first few are
+			// written, the closing line counts the rest.
+			if written < holdingsLogged {
+				written++
+				log.Printf("acquire holdings: title %s: %v", t.ID, err)
+			} else {
+				unwritten++
+			}
 			_ = s.st.HoldingsFailed(wctx, []string{t.ID}, err.Error())
 		default:
 			run.Known++
@@ -129,8 +170,12 @@ func (s *Service) ReconcileHoldings(ctx context.Context, titleIDs ...string) (Ho
 		}
 		cancel()
 	}
-	log.Printf("acquire holdings: %d title(s) — %d known, %d held without an identity, %d failed; %d target(s) held, %d no longer held",
+	closing := fmt.Sprintf("acquire holdings: %d title(s) — %d known, %d held without an identity, %d failed; %d target(s) held, %d no longer held",
 		run.Titles, run.Known, run.Unknown, run.Failed, run.Held, run.Released)
+	if unwritten > 0 {
+		closing += fmt.Sprintf("; %d failure(s) not written to the log (the first %d are)", unwritten, holdingsLogged)
+	}
+	log.Print(closing)
 	s.notify()
 	return run, nil
 }
@@ -251,7 +296,7 @@ func heldEpisodes(sh katalog.SeriesHoldings) []store.HeldEpisode {
 type heldWithoutIdentity struct{ item katalog.ListedTitle }
 
 func (e heldWithoutIdentity) Error() string {
-	return fmt.Sprintf("the catalog holds a title of this name without an identity (item %s, %q): "+
+	return fmt.Sprintf(withoutIdentityWords+" (item %s, %q): "+
 		"what it holds of it cannot be known until that item carries one", e.item.ItemID, e.item.Title)
 }
 

@@ -26,9 +26,6 @@ const (
 	textImport = "import failed"
 	// textToken: a bearer token that does not verify.
 	textToken = "invalid token"
-	// textCatalog is the reason every title of unknown holdings gives, in
-	// place of the catalog's own text.
-	textCatalog = "catalog unreachable"
 )
 
 // failed answers a failure with a fixed text and writes the error to the log,
@@ -48,14 +45,4 @@ func approveFailed(w http.ResponseWriter, err error) {
 		return
 	}
 	failed(w, http.StatusInternalServerError, textDatabase, "approving a request for a grab", err)
-}
-
-// catalogReason is a title's reason for unknown holdings as a client reads it:
-// none stays none, any other is textCatalog. The catalog's own text is
-// logged where it is met (app.ReconcileHoldings) and never leaves the server.
-func catalogReason(reason string) string {
-	if reason == "" {
-		return ""
-	}
-	return textCatalog
 }
