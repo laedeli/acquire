@@ -56,6 +56,7 @@ describe('the facts over the missing list', () => {
 describe('the search view', () => {
   test('names its scope in two words or a count', () => {
     expect(scopeOf(0)).toBe(words.search.scope.all)
+    expect(scopeOf(1)).toBe(words.search.scope.selected.replace('{n}', '1'))
     expect(scopeOf(3)).toBe(words.search.scope.selected.replace('{n}', '3'))
   })
   test('says what a grab does as a name and a value', () => {

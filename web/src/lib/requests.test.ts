@@ -82,6 +82,8 @@ describe('a row’s progress', () => {
   test('is the download’s per cent where one is under way, else a series’ share held, else nothing', () => {
     expect(progressOf(want(), job({ progressPct: 62.4 }))).toBe(62)
     expect(progressOf(want(), undefined)).toBe(75)
+    // a share rounds to the nearest per cent, not down
+    expect(progressOf(want({ progress: series({ episodes: 3, held: 2 }) }), undefined)).toBe(67)
     expect(progressOf(want({ progress: movie() }), undefined)).toBeNull()
     expect(progressOf(want({ progress: series({ episodes: 0, held: 0 }) }), undefined)).toBeNull()
     expect(progressOf(want(), job({ progressPct: 140 }))).toBe(100)
