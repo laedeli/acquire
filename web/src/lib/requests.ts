@@ -15,6 +15,18 @@ export function requestStatusOf(status: string): keyof typeof requestStatusWords
   return status in requestStatusWords && status !== 'unknown' ? (status as keyof typeof requestStatusWords) : 'unknown'
 }
 
+/** Whether a request waits for an admin: its status, as the list shows it, is awaiting (approval) or failed. */
+export const waitsForAdmin = (w: Wanted): boolean => {
+  const s = requestStatusOf(w.status)
+  return s === 'awaiting' || s === 'failed'
+}
+
+/** The number the navigation shows beside the requests: those that wait for an admin, and only for an admin; none for zero. */
+export const requestsNeedingAdmin = (rows: Wanted[], admin: boolean): number | undefined => {
+  const n = admin ? rows.filter(waitsForAdmin).length : 0
+  return n > 0 ? n : undefined
+}
+
 /** A request that follows a series: grabbed episode by episode, never as a whole. */
 export const followsSeries = (w: Wanted) => w.progress?.kind === 'series'
 

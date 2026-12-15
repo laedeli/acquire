@@ -22,12 +22,14 @@ import {
   type ClientStatus,
   type Config,
   type Download,
+  type SetupSection,
   type Source,
   type Wanted,
 } from './lib/api'
 import { useWindowFit } from './lib/fit'
 import { debounce, useEventStream } from './lib/stream'
 import { realmRoles } from './lib/format'
+import { requestsNeedingAdmin } from './lib/requests'
 import { Requests } from './views/Requests'
 import { Downloads } from './views/Downloads'
 import { Discover } from './views/Discover'
@@ -92,6 +94,32 @@ const GROUPS = [
 ] as const
 
 type View = (typeof GROUPS)[number]['views'][number]['id']
+
+/**
+ * The navigation: the groups this person may open, each view with its icon, its name and its address, and the two
+ * numbers someone acts on: the requests that wait for an admin (an admin's alone; the entry carries the navigation's
+ * attention mark while there are some) and the downloads under way.
+ */
+export function navGroups(admin: boolean, wanted: Wanted[], active: number, needSetup: Map<string, SetupSection['state']>): SideNavGroup[] {
+  const counts: Partial<Record<View, number>> = { requests: requestsNeedingAdmin(wanted, admin), downloads: active }
+  return GROUPS.filter((g) => admin || g.id !== 'setup').map((g) => ({
+    name: g.name,
+    views: g.views.map((v) => {
+      // a setup view whose section is not ready carries the navigation's own mark
+      const state = g.id === 'setup' ? needSetup.get(v.id) : undefined
+      return {
+        href: address(v.id),
+        name: v.name,
+        icon: <Icon icon={v.icon} />,
+        count: counts[v.id],
+        // a number that waits for an admin is marked; the navigation says the word itself
+        ...(v.id === 'requests' && counts.requests ? { attention: true } : {}),
+        // the state's own word: a part that works in part is announced degraded, a missing one needs setup
+        ...(state ? { attention: true, label: `${v.name}, ${markWord(state)}` } : {}),
+      }
+    }),
+  }))
+}
 
 const VIEWS: readonly View[] = GROUPS.flatMap((g) => g.views.map((v) => v.id))
 const FIRST: View = GROUPS[0].views[0].id
@@ -401,24 +429,7 @@ export function Console({
 
   // The navigation: the groups this person may open, each view with its icon,
   // its name and its address, and the two numbers someone acts on.
-  const groups = useMemo<SideNavGroup[]>(() => {
-    const counts: Partial<Record<View, number>> = { requests: wanted.length, downloads: active }
-    return GROUPS.filter((g) => admin || g.id !== 'setup').map((g) => ({
-      name: g.name,
-      views: g.views.map((v) => {
-        // a setup view whose section is not ready carries the navigation's own mark
-        const state = g.id === 'setup' ? needSetup.get(v.id) : undefined
-        return {
-          href: address(v.id),
-          name: v.name,
-          icon: <Icon icon={v.icon} />,
-          count: counts[v.id],
-          // the state's own word: a part that works in part is announced degraded, a missing one needs setup
-          ...(state ? { attention: true, label: `${v.name}, ${markWord(state)}` } : {}),
-        }
-      }),
-    }))
-  }, [admin, wanted.length, active, needSetup])
+  const groups = useMemo(() => navGroups(admin, wanted, active, needSetup), [admin, wanted, active, needSetup])
 
   // The height the layout fills: see lib/fit.ts.
   const root = useRef<HTMLDivElement>(null)
