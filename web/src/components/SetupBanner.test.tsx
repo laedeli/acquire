@@ -182,7 +182,8 @@ describe('who reads the setup status, and when', () => {
     window.location.hash = '#/requests'
     await mount(<Console apiBase="/stub/" token={stubToken(false)} onUnauthorized={() => undefined} />)
     await wait(400)
-    expect(host!.querySelector('[role="status"]')).toBeNull()
+    // the progress bars' own end line is a status region too, empty until a bar ends
+    expect(host!.querySelector('[role="status"]:not(.nc-progress__end)')).toBeNull()
     expect(text(host)).not.toContain(W.needs)
     expect(text(host)).not.toContain(W.degraded)
     expect([...document.querySelectorAll('nav a')].filter((a) => /needs setup|degraded/.test(a.getAttribute('aria-label') ?? '')).length).toBe(0)

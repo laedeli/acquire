@@ -6,7 +6,8 @@ import { useState, type ReactNode } from 'react'
 import { ActionMenu, DataTable, Facts, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
-import { ClientTable, DateOrEmpty, Empty, ProgressBar, TitleLink } from '../components/Bits'
+import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
+import { downloadBar } from '../lib/progress'
 import { failureText } from '../lib/dialog'
 import { eta, speed } from '../lib/format'
 import { telemetryFacts, type Fact } from '../lib/requests'
@@ -72,12 +73,7 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
       header: C.progress,
       importance: 'medium',
       sortable: false,
-      cell: (d) => (
-        <div className="acq__progress">
-          <ProgressBar value={d.progressPct} />
-          <span>{Math.max(0, Math.min(100, Math.round(d.progressPct || 0)))}%</span>
-        </div>
-      ),
+      cell: (d) => <Progress name={d.title || d.clientJobId} value={d.progressPct} bar={downloadBar(d)} />,
     },
     { id: 'speed', header: C.speed, align: 'right', importance: 'low', sortable: false, cell: (d) => speed(d.speedBps) || <Empty read={W.noSpeed} /> },
     { id: 'left', header: C.left, align: 'right', importance: 'low', sortable: false, cell: (d) => eta(d.etaSec) || <Empty read={W.noLeft} /> },

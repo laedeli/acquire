@@ -11,7 +11,8 @@ import { useState, type ReactNode } from 'react'
 import { ActionMenu, DataTable, Facts, Field, Input, StatusCell, Text, defineStates, type DataTableColumn } from '@nalet/design-system'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
-import { DateOrEmpty, Empty, ProgressBar, TitleLink } from '../components/Bits'
+import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
+import { requestBar } from '../lib/progress'
 import { failureText, magnetProblem } from '../lib/dialog'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { followsSeries, fromOf, grabbedOf, hasRequestDetails, progressOf, requestFacts, requestStatusOf } from '../lib/requests'
@@ -96,10 +97,7 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
         return pct == null ? (
           <Empty read={W.noProgress} />
         ) : (
-          <div className="acq__progress">
-            <ProgressBar value={pct} />
-            <span>{pct}%</span>
-          </div>
+          <Progress name={w.title} value={pct} bar={requestBar(w.status, a.downloadOf(w))} />
         )
       },
     },

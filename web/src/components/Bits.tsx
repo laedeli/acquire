@@ -1,21 +1,21 @@
-// Small shared pieces: the console's own progress bar, status tones, a missing
+// Small shared pieces: the progress bar's name and state, status tones, a missing
 // picture's stand-in and the per-client health chips.
 import { createContext, useContext, type ReactNode } from 'react'
-import { Badge, DataTable, DateCell, Facts, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+import { Badge, DataTable, DateCell, Facts, ProgressBar, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
 import { Film, Tv, User } from 'lucide-react'
 import type { ClientStatus } from '../lib/api'
 import { bytes, speed } from '../lib/format'
 import { words } from '../lib/words'
 import { trackedAddress } from '../lib/tracked'
+import { percent, type Bar } from '../lib/progress'
 
-/** Square accent-filled bar on a border-coloured track — the house convention. */
-export function ProgressBar({ value }: { value: number }) {
-  const v = Math.max(0, Math.min(100, value || 0))
-  return (
-    <div className="acq__bar" role="progressbar" aria-valuenow={Math.round(v)}>
-      <div className="acq__bar-fill" style={{ width: `${v}%` }} />
-    </div>
-  )
+/**
+ * What progresses, as the design system's bar: named by it (a screen reader hears the name, then the value and the
+ * bar's state), valued in per cent, and paused or failed where the work is. Its size, speed and time left are facts of
+ * their own, not in the bar.
+ */
+export function Progress({ name, value, bar = { state: 'running' } }: { name: string; value: number; bar?: Bar }) {
+  return <ProgressBar aria-label={name} value={percent(value)} state={bar.state} valueText={bar.valueText} />
 }
 
 /**
