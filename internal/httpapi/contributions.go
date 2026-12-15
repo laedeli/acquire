@@ -312,7 +312,7 @@ func appsSectionDoc() *appsSection {
 		Params: []appsValue{{Name: "kind", In: "body", Values: titleKinds}, {Name: "tmdb", In: "body", Type: "int"}},
 		With:   map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
 		Call:   appsCall{Method: "POST", Path: appsRequestsPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
-		Done:   &appsDone{Toast: "Asked for {title}"}}
+		Done:   &appsDone{Toast: app.ToastRequested}}
 	// Taking back one's own ask (app.AppsWithdraw): offered where the person
 	// asked for the title, asked first, as it takes something away.
 	withdraw := appsAction{Key: "withdraw", Label: "withdraw", When: &appsWhen{Path: "canWithdraw", Is: []any{true}}, Danger: true,
@@ -320,7 +320,7 @@ func appsSectionDoc() *appsSection {
 		With:    map[string]string{"kind": "{kind}", "tmdb": "{tmdb}"},
 		Call:    appsCall{Method: "POST", Path: appsWithdrawPath, Body: map[string]any{"kind": "{kind}", "tmdb": "{tmdb}"}},
 		Confirm: &appsConfirm{Text: "Take back your request for {title}?"},
-		Done:    &appsDone{Toast: app.WithdrawToast}}
+		Done:    &appsDone{Toast: app.ToastWithdrawn}}
 
 	return &appsSection{Schema: 1, Pictures: app.AppsPictures, Contributions: []contribution{
 		{Key: "find", Slot: "search.group", Title: "not in the library",
@@ -334,7 +334,7 @@ func appsSectionDoc() *appsSection {
 			Params: ofTitle(), Read: &appsRead{Path: appsLibraryPath},
 			Show: appsShow{Template: "cards", Items: "similar", When: notHeld(), Card: card()}},
 		{Key: "discover", Slot: "page", Title: "discover", Icon: "globe", Ord: 10,
-			Show: appsShow{Template: "rows", Empty: "TMDB lists nothing to discover right now.", Rows: []appsRow{
+			Show: appsShow{Template: "rows", Empty: app.DiscoverEmpty, Rows: []appsRow{
 				{Title: "trending this week", Read: &appsRead{Path: appsDiscoverPath + app.ListTrending}, Items: "titles", Card: card()},
 				{Title: "new releases", Read: &appsRead{Path: appsDiscoverPath + app.ListNew}, Items: "titles", Card: card()},
 				{Title: "coming soon", Read: &appsRead{Path: appsDiscoverPath + app.ListSoon}, Items: "titles", Card: card()}}}},

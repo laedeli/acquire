@@ -16,11 +16,8 @@ import (
 // with it. An admin sees who still asks; who took theirs back is logged by
 // the request alone, never by name.
 
-// WithdrawToast is what the apps say once an ask is taken back, and
-// withdrawToastTitleMax the most of the title it names: a toast takes 120
-// characters (19.3.5).
-const WithdrawToast = "Took back your request for {title}"
-
+// withdrawToastTitleMax is the most of the title an answer to a withdrawal
+// names; the toast itself (ToastWithdrawn) names none.
 const withdrawToastTitleMax = 120 - len("Took back your request for ")
 
 // ErrNotAsker: a person took back an ask they did not make.
