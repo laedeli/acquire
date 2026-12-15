@@ -53,6 +53,15 @@ func TestTheAppsWordsAreFixedLists(t *testing.T) {
 			t.Errorf("%q names a title or a source", w)
 		}
 	}
+	if want := []string{"data source did not answer", "data source is off", "data source does not know the title",
+		"data source gives the title no name", "not a title"}; !slices.Equal(ErrorWords, want) {
+		t.Fatalf("the error words: %q, want %q", ErrorWords, want)
+	}
+	for _, w := range ErrorWords {
+		if !isTerm(w, 7, 40) || namesASource(w) {
+			t.Errorf("the error word %q is no term of a fixed list, or names a source", w)
+		}
+	}
 	if want := []string{"request"}; !slices.Equal(QuestionWords, want) {
 		t.Fatalf("the question's attributes: %q, want %q", QuestionWords, want)
 	}

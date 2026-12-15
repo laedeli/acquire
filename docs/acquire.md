@@ -2118,6 +2118,14 @@ portal-api seals each and fetches it with a pass. acquire reads the poster
 from TMDB at a discovery hit's size, by its file name alone, and passes it on
 only as a JPEG, PNG or WebP of 2 MiB at the most, kept a day.
 
+**Error bodies.** Where the data source is meant, an answer under
+`/api/apps/` says one of five fixed terms and never names it: *data source did
+not answer* (`502`), *data source is off* (`503`), *data source does not know
+the title* and *data source gives the title no name* (`404`), and *not a title*
+(`400`, for an id or a body that names no title). The status says the rest;
+what the source answered is logged, never answered. The console's own
+answers are as they were.
+
 **The "ready" notice.** When the catalog packages what a request asks for —
 a movie, or a series' first episode —, acquire tells each person who asked
 for it, once: a notice from acquire's service account to

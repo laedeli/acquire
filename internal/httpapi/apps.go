@@ -51,15 +51,33 @@ func titleOf(w http.ResponseWriter, r *http.Request) (string, int64, bool) {
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "tmdb"), 10, 64)
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != chi.URLParam(r, "tmdb") {
-		http.Error(w, "a title's TMDB id is a positive whole number", http.StatusBadRequest)
+		http.Error(w, app.ErrNotATitle, http.StatusBadRequest)
 		return "", 0, false
 	}
 	return kind, id, true
 }
 
+// appsTitleError is the status and the words of a title's page for the apps
+// that could not be made: the status is the console's (titlePageError, which
+// also logs the source's own error), the words one of app.ErrorWords, none
+// naming the source.
+func appsTitleError(err error, kind string, id int64) (int, string) {
+	code, _ := titlePageError(err, kind, id)
+	switch {
+	case errors.Is(err, app.ErrUnknownTitle):
+		return code, app.ErrTitleUnknown
+	case errors.Is(err, app.ErrTMDBNoName):
+		return code, app.ErrTitleNoName
+	case errors.Is(err, app.ErrTMDBOff):
+		return code, app.ErrSourceOff
+	}
+	return code, app.ErrSourceDown
+}
+
 // appsError answers a read or an action that could not be made, as a title's
-// page in the console does (titlePageError): TMDB's own error is logged,
-// never answered; one of acquire's own database is a 500 that says so.
+// page in the console does (titlePageError) but in the words of
+// app.ErrorWords: the source's own error is logged, never answered; one of
+// acquire's own database is a 500 that says so.
 func appsError(w http.ResponseWriter, err error, kind string, id int64) {
 	switch {
 	case errors.Is(err, app.ErrAppsKind):
@@ -73,7 +91,7 @@ func appsError(w http.ResponseWriter, err error, kind string, id int64) {
 		log.Printf("acquire: a request from the apps for %s %d: %v", kind, id, tmdb.Quiet(err))
 		http.Error(w, app.ErrRequestNotKept.Error(), http.StatusInternalServerError)
 	default:
-		code, msg := titlePageError(err, kind, id)
+		code, msg := appsTitleError(err, kind, id)
 		http.Error(w, msg, code)
 	}
 }
@@ -86,7 +104,7 @@ func (s *Server) appsFind(w http.ResponseWriter, r *http.Request) {
 	titles, err := s.svc.AppsFind(r.Context(), r.URL.Query().Get("q"))
 	if err != nil {
 		log.Printf("acquire: TMDB's search for the apps: %v", tmdb.Quiet(err))
-		http.Error(w, "TMDB did not answer the search; try again in a while", http.StatusBadGateway)
+		http.Error(w, app.ErrSourceDown, http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"titles": titles})
@@ -123,7 +141,7 @@ func (s *Server) appsDiscover(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		log.Printf("acquire: TMDB's list %s for the apps: %v", list, tmdb.Quiet(err))
-		http.Error(w, "TMDB did not answer; try again in a while", http.StatusBadGateway)
+		http.Error(w, app.ErrSourceDown, http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"titles": titles})
@@ -158,7 +176,7 @@ func (s *Server) appsAsk(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, appsAskBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil || in.TMDB <= 0 || (in.Kind != "movie" && in.Kind != "series") {
-		http.Error(w, `a request names a title: {"kind": "movie" or "series", "tmdb": its TMDB id}`, http.StatusBadRequest)
+		http.Error(w, app.ErrNotATitle, http.StatusBadRequest)
 		return
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
@@ -189,7 +207,7 @@ func (s *Server) appsWithdraw(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, appsAskBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil || in.TMDB <= 0 || (in.Kind != "movie" && in.Kind != "series") {
-		http.Error(w, `taking back an ask names a title: {"kind": "movie" or "series", "tmdb": its TMDB id}`, http.StatusBadRequest)
+		http.Error(w, app.ErrNotATitle, http.StatusBadRequest)
 		return
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
@@ -242,7 +260,7 @@ func (s *Server) appsPicture(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		log.Printf("acquire: a poster for the apps: %v", err)
-		http.Error(w, "TMDB did not answer; try again in a while", http.StatusBadGateway)
+		http.Error(w, app.ErrSourceDown, http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", kind)

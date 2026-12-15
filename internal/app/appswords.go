@@ -38,6 +38,20 @@ const QuestionRequest = "request"
 // QuestionWords are the attributes a question names, in one list.
 var QuestionWords = []string{QuestionRequest}
 
+// The words of an error body the apps' routes answer where the data source
+// is meant: short fixed terms that never name the source. The status code
+// says the rest.
+const (
+	ErrSourceDown   = "data source did not answer"
+	ErrSourceOff    = "data source is off"
+	ErrTitleUnknown = "data source does not know the title"
+	ErrTitleNoName  = "data source gives the title no name"
+	ErrNotATitle    = "not a title"
+)
+
+// ErrorWords are the error bodies of the apps' routes, in one list.
+var ErrorWords = []string{ErrSourceDown, ErrSourceOff, ErrTitleUnknown, ErrTitleNoName, ErrNotATitle}
+
 // WithdrawQuestion is the declared text of the withdraw action's question:
 // its attribute, then the title the answer gives.
 const WithdrawQuestion = QuestionRequest + ": {title}"
