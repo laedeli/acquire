@@ -66,14 +66,18 @@ export type TrackedSpec = {
   page?: boolean
 }
 
-export function makeTracked(spec: TrackedSpec, hits: DiscoverHit[], requests: Map<string, PageRequest>): TrackedTitle {
+/** The id a target of a title has: series:2006:s01e004 (the movie's is the title's). */
+const idOf = (titleId: string, season: number | null, n: number) => (season == null ? titleId : `${titleId}:s${String(season).padStart(2, '0')}e${String(n).padStart(3, '0')}`)
+
+/** `taken`: the targets a grab queued since the page was made; they read as on their way. */
+export function makeTracked(spec: TrackedSpec, hits: DiscoverHit[], requests: Map<string, PageRequest>, taken: ReadonlySet<string> = new Set()): TrackedTitle {
   const targets: TrackedTarget[] = []
   const seasons: TrackedSeason[] = []
   let seed = 3
   for (const s of spec.seasons ?? []) {
     const read = s.read !== false
     const base = NOW - (s.statuses.length + 60) * 7 * DAY - (3 - s.season) * 120 * DAY
-    const ts = read ? s.statuses.map((st, i) => target(spec.id, s.season, i + 1, st, base + i * 7 * DAY, seed++)) : []
+    const ts = read ? s.statuses.map((st, i) => target(spec.id, s.season, i + 1, taken.has(idOf(spec.id, s.season, i + 1)) ? 'onTheWay' : st, base + i * 7 * DAY, seed++)) : []
     targets.push(...ts)
     seasons.push({
       season: s.season, name: s.name ?? (s.season === 0 ? 'Specials' : `Season ${s.season}`), special: s.season === 0 || undefined, read,
@@ -142,6 +146,10 @@ const SPECS: TrackedSpec[] = [
   { id: 'movie:2003', title: 'The Paper Lantern', year: 2023, tmdbId: 1020, kind: 'movie', movie: 'held' },
   // (e) no TMDB id
   { id: 'series:local-7', title: 'Brass Bureau', year: 2009, tmdbId: 0, kind: 'series', page: false, seasons: [{ season: 1, statuses: ['held', 'held', 'missing', 'missing'] }] },
+  // 450 targets to grab, in three seasons: a grab of all is three calls of 200, 200 and 50
+  { id: 'series:2006', title: 'Restless Tide', year: 2014, tmdbId: 1043, kind: 'series', runs: 'running', seasons: [
+    { season: 3, statuses: rep(150, 'missing') }, { season: 2, statuses: rep(150, 'missing') }, { season: 1, statuses: rep(150, 'missing') },
+  ] },
   // a season of 100 episodes
   { id: 'series:2005', title: 'Restless Signal', year: 2012, tmdbId: 1041, kind: 'series', seasons: [
     { season: 1, statuses: Array.from({ length: 100 }, (_, i) => (i % 9 === 4 ? 'missing' : i % 23 === 7 ? 'failed' : i % 31 === 30 ? 'onTheWay' : 'held') as TargetStatus) },
@@ -149,9 +157,9 @@ const SPECS: TrackedSpec[] = [
 ]
 
 /** discover's address of a tracked title: tv/1022 → series:1022, and the others by their TMDB id. */
-export function trackedFor(id: string, library: TitleRow[], hits: DiscoverHit[], requests: Map<string, PageRequest>): TrackedTitle | null {
+export function trackedFor(id: string, library: TitleRow[], hits: DiscoverHit[], requests: Map<string, PageRequest>, taken: ReadonlySet<string> = new Set()): TrackedTitle | null {
   const spec = SPECS.find((s) => s.id === id)
-  if (spec) return makeTracked(spec, hits, requests)
+  if (spec) return makeTracked(spec, hits, requests, taken)
   if (id === 'series:404') return null
   const row: Pick<TitleRow, 'titleId' | 'title' | 'year' | 'kind' | 'episodes'> =
     library.find((t) => t.titleId === id) ?? { titleId: id, title: 'Copper Archive', year: 2015, kind: id.startsWith('movie') ? 'movie' : 'series', episodes: 8 }

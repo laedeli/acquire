@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import { keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
 import { useRef } from 'react'
@@ -85,12 +85,13 @@ describe('the place of a list, kept in its history entry', () => {
   test('a list that opens again shows the rows it showed and is scrolled where it was', async () => {
     const view = await draw({ view: 'demo', state: {}, shown: 230, top: 1800, opened: '' })
     // a page at a time: 100, 200, then the 250 there are
-    expect(rowsShown(view)).toBe(250)
-    expect(scrollBoxOf(view)!.scrollTop).toBe(1800)
+    await vi.waitFor(() => expect(rowsShown(view)).toBe(250))
+    await vi.waitFor(() => expect(scrollBoxOf(view)!.scrollTop).toBe(1800))
   })
 
   test('a list left with the first page shown opens with the first page', async () => {
     const view = await draw({ view: 'demo', state: {}, shown: 100, top: 0, opened: '' })
+    await new Promise((r) => setTimeout(r, 30))
     expect(rowsShown(view)).toBe(100)
   })
 
@@ -101,7 +102,7 @@ describe('the place of a list, kept in its history entry', () => {
     link.scrollIntoView = () => void scrolledTo++
     link.getBoundingClientRect = () => ({ top: 9000, bottom: 9020 }) as DOMRect
     scrollBoxOf(view)!.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
-    restorePlace(view, { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3' })
+    await restorePlace(view, { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3' })
     expect(scrolledTo).toBe(1)
   })
 })

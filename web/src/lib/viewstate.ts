@@ -74,14 +74,16 @@ export function keptOf(state: unknown, view: string): Kept | null {
 
 /**
  * Bring a list to where it was left: grow its table to the rows that were shown, scroll to where it was, and where
- * the opened title's row is not in view, to it.
+ * the opened title's row is not in view, to it. "Show more" adds a page at a time and draws it before the next press, so
+ * this waits a turn between them.
  */
-export function restorePlace(root: HTMLElement, kept: Kept) {
-  // "show more" adds a page at a time; each press draws its rows before the next
+export async function restorePlace(root: HTMLElement, kept: Kept) {
   for (let guard = 0; guard < 500 && rowsShown(root) < kept.shown; guard++) {
     const more = root.querySelector<HTMLButtonElement>('.nc-dt__growing button')
     if (!more) break
     more.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (!root.isConnected) return
   }
   const box = scrollBoxOf(root)
   if (!box) return
@@ -100,6 +102,6 @@ export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept 
   useEffect(() => {
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
-    restorePlace(root.current, kept)
+    void restorePlace(root.current, kept)
   }, [root, kept, ready])
 }

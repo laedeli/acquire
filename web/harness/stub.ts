@@ -246,6 +246,8 @@ export type StubOptions = {
   library?: LibraryScenario
   /** off: GET titles/{id} finds no title, so a discover page shows as it did before the tracked page (the picture to compare). */
   tracked?: 'off'
+  /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
+  grabFail?: number
 }
 
 /**
@@ -281,10 +283,19 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   }
   // the requests made from discover, by kind and TMDB id
   const requests = new Map<string, PageRequest>()
+  // the targets of tracked titles a grab queued, and how many grab calls were made
+  const taken = new Set<string>()
+  let grabCalls = 0
   // the writes whose answer the console reads
   const saved = async (current: Promise<{ revision: number }>, sent: object) => ({ ...(await current), ...sent, revision: (await current).revision + 1 })
   const writes: Record<string, (sent: never) => unknown> = {
-    'POST targets/grab': (sent: { targetIds: string[] }) => api.grabTargets(sent.targetIds),
+    // the backlog's rows queue by the mock; the targets of a tracked title (series:…, movie:…) are queued as they are asked
+    'POST targets/grab': async (sent: { targetIds: string[] }) => {
+      const mine = sent.targetIds.filter((id) => /^(series|movie):/.test(id))
+      mine.forEach((id) => taken.add(id))
+      const rows = await api.grabTargets(sent.targetIds.filter((id) => !mine.includes(id)))
+      return { queued: [...mine, ...rows.queued], skipped: rows.skipped }
+    },
     // a request from a discovery card or a title's page: approved at once for an admin, else awaiting approval
     'POST wanted': (sent: { tmdbId: number; mediaType: string; title: string; year: number; posterUrl: string }) => {
       const series = sent.mediaType !== 'movie'
@@ -334,6 +345,11 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     }
     const method = init?.method ?? 'GET'
     if (method !== 'GET') {
+      if (`${method} ${path}` === 'POST targets/grab') {
+        // the calls the page made, for the harness's scripts to count
+        ;((window as unknown as { __grabCalls?: string[][] }).__grabCalls ??= []).push((JSON.parse(String(init?.body ?? '{}')) as { targetIds: string[] }).targetIds)
+        if (options.grabFail === ++grabCalls) return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
+      }
       const write = writes[`${method} ${path}`]
       return write ? json(await write(JSON.parse(String(init?.body ?? '{}')) as never)) : new Response(null, { status: 204 })
     }
@@ -347,7 +363,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     if (tracked) {
       if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
       await pause(120)
-      const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests)
+      const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests, taken)
       return page ? json(page) : new Response('no such title\n', { status: 404 })
     }
     const title = /^discover\/(movie|tv)\/(\d+)$/.exec(path)
