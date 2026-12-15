@@ -8,7 +8,7 @@ import { EPISODES_POPIN, GRABS_POPIN, SEASONS_POPIN } from './Tracked'
 // measured to need; a change here is a change to what a list shows at a width, and moves with a picture of it.
 describe('the thresholds at which a table moves columns under the row', () => {
   test('the library’s', () => expect(LIBRARY).toEqual({ low: 888 }))
-  test('the missing view’s', () => expect(MISSING).toEqual({ low: 825, medium: 601 }))
+  test('the missing view’s', () => expect(MISSING).toEqual({ low: 825, medium: 616 }))
   test('the subtitles view’s', () => expect(SUBTITLES).toEqual({ low: 811, medium: 516 }))
   test('a title’s seasons, episodes and grabs', () => {
     expect(SEASONS_POPIN).toEqual({ low: 730, medium: 480 })
