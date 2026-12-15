@@ -664,19 +664,10 @@ div.acq__no-picture {
   margin: 0;
 }
 
-/*
- * A row's details sit in the table, which keeps its text on one line. What the
- * details say is facts and the server's own words: let them wrap, so a narrow
- * screen reads them whole instead of scrolling them sideways.
- */
-.nc-dt__details {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 /* A row's name (a title with its year) may break at its spaces, so the first column
    asks for the width of its longest word and not of the whole title; the tables
-   then need less before they have to move columns under the row. */
+   then need less before they have to move columns under the row. The system breaks
+   a word that is longer than its cell in the narrow table; it keeps a name whole. */
 .acq__view .nc-dt__primary {
   white-space: normal;
 }
@@ -721,12 +712,6 @@ div.acq__no-picture {
   box-sizing: border-box !important;
 }
 
-/* A column under the row's name is a name and a value; where the row is narrower
-   than the longest of them, the value goes under its name and does not widen the table. */
-.acq-tracked .nc-dt__popin {
-  white-space: normal;
-}
-
 /* An episode's title is the one free text of the columns: it breaks at its spaces
    before the table asks for the room of the whole of it. */
 .acq-tracked__wrap {
@@ -734,12 +719,23 @@ div.acq__no-picture {
   overflow-wrap: anywhere;
 }
 
-/* On a narrow screen the cells give up half their side padding, which is what a row
-   with a status of two words and its menu needs to stay inside the box. */
+/* On a narrow screen the cells give up half of the side padding the system gives them (4px
+   for 8px): the episodes of a season keep their menu and their status inside the box, and
+   the rows wrap less. */
 .acq-tracked .nc-dt--narrow .nc-dt__th,
 .acq-tracked .nc-dt--narrow .nc-dt__cell {
   padding-left: var(--s-1);
   padding-right: var(--s-1);
+}
+
+/* A column under the row's name is a name and a value; where the row is narrower than
+   the longest of them, the value goes under its name and does not widen the table. The
+   system lets the name of a moved value wrap; its value, and a date in it, stay on a
+   line unless this says so. */
+.acq-tracked .nc-dt__popin,
+.nc-dt__popin-value .nc-cell-date,
+.nc-dt__popin-value .nc-cell-date__abs {
+  white-space: normal;
 }
 
 /* The cells of a list that hold one term or one name stay on a line; the title, the row's name, breaks at its spaces. */
@@ -778,7 +774,8 @@ div.acq__no-picture {
   overflow-wrap: anywhere;
 }
 /* The lists that draw a title as the design system's identifier: the title keeps 7rem, which holds a normal word of
-   thirteen letters, and a string with no space (a release name) breaks where the cell ends instead of widening the table. */
+   thirteen letters, and a string with no space (a release name) breaks where the cell ends instead of widening the table.
+   The system does this for the narrow table; the wide table is as wide as its cells need, so a name breaks here too. */
 .acq__view .nc-dt__primary {
   overflow-wrap: anywhere;
 }
@@ -786,9 +783,4 @@ div.acq__no-picture {
   display: inline-block;
   min-width: 7rem;
   overflow-wrap: anywhere;
-}
-/* A date in the popins under a row wraps at its space (date, then time) instead of widening the table. */
-.nc-dt__popin-value .nc-cell-date,
-.nc-dt__popin-value .nc-cell-date__abs {
-  white-space: normal;
 }

@@ -21,6 +21,7 @@ import {
   Facts,
   IdentifierCell,
   Modal,
+  NumberCell,
   SelectionToolbar,
   StatusCell,
   defineStates,
@@ -97,9 +98,9 @@ export const TARGET_STATES = defineStates<TargetStatus>({
 
 const Count = ({ n }: { n: number }) => <>{formatCount(n)}</>
 
-/** One column of counts: right-aligned, a zero shown as 0. */
+/** One column of counts: the system's number cell, right-aligned, a zero shown as 0. */
 function counts<Row>(id: string, header: string, value: (r: Row) => number, importance: 'high' | 'medium' | 'low'): DataTableColumn<Row> {
-  return { id, header, align: 'right', importance, sortable: false, cell: (r) => <Count n={value(r)} /> }
+  return { id, header, ...(header.includes(' ') ? { wrapHeader: true } : {}), align: 'right', importance, sortable: false, cell: (r) => <NumberCell value={value(r)} /> }
 }
 
 // ── the head's facts ─────────────────────────────────────────────────────────
@@ -219,7 +220,7 @@ export function targetColumns(a: RowActions): DataTableColumn<TrackedTarget>[] {
       align: 'right',
       importance: 'low',
       sortable: false,
-      cell: (t) => (t.releases == null ? <Empty read={E.noReleases} /> : <Count n={t.releases} />),
+      cell: (t) => <NumberCell value={t.releases} />,
     },
     ...(a.admin
       ? [

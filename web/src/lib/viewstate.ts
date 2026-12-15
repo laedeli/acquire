@@ -3,7 +3,7 @@
 // opened. The browser's back button, and the page's own "back to …" link, which goes back in the history too, find the
 // list as it was left; a link opens it fresh, and a reload keeps what the history entry kept. The library keeps its filter in its address as well
 // (lib/library.ts); the rest of its place is kept here.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { remember } from './discover'
 
 const KEY = 'acquireView'
@@ -190,17 +190,16 @@ const INPUT = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']
 
 /**
  * Restore the place once, before the browser paints the view's rows (`ready`). Returns the row count to give the table
- * as its `growing`: the rows the list was left with until the place is restored, then the page it grows by.
+ * as its `growing`: the rows the list was left with, or a page. The table starts over when this number changes, so it
+ * stays the same for as long as the view lives: "show more" then adds as many rows as the list was restored with.
  */
 export function useRestorePlace(root: RefObject<HTMLElement | null>, kept: Kept | null, ready: boolean, page: number): number {
   const done = useRef(false)
-  const [settled, setSettled] = useState(false)
   useLayoutEffect(() => {
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
     restorePlace(root.current, kept)
     if (kept.offset !== undefined) holdPlace(root.current, kept)
-    setSettled(true)
   }, [root, kept, ready])
-  return settled || !kept ? page : initialRows(kept, page)
+  return initialRows(kept, page)
 }

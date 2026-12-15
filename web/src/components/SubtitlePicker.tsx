@@ -12,7 +12,7 @@
 // by a person. How the search was made is under details.
 import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
-import { Badge, Banner, Button, Facts, KeepCase, Modal, Table, Text, formatCount, type Fact, type TableColumn } from '@nalet/design-system'
+import { Badge, Banner, Button, Facts, KeepCase, Modal, NumberCell, Table, Text, formatCount, type Fact, type TableColumn } from '@nalet/design-system'
 import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
 import { fitWord } from '../lib/format'
 import { words } from '../lib/words'
@@ -120,7 +120,7 @@ export function SubtitlePicker({
       header: S.facts.fit,
       render: (c) => <Badge tone={FIT_TONE[c.match] ?? 'amber'}>{fitWord(c.match)}</Badge>,
     },
-    { key: 'downloads', header: S.facts.downloads, align: 'right', render: (c) => formatCount(c.downloads) },
+    { key: 'downloads', header: S.facts.downloads, align: 'right', render: (c) => <NumberCell value={c.downloads} /> },
     { key: 'rating', header: S.facts.rating, align: 'right', render: (c) => (c.votes > 0 ? c.rating.toFixed(1) : W.noRating) },
     {
       key: 'fileId',

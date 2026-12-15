@@ -139,7 +139,18 @@ describe('the episodes table', () => {
     const rows = cellsOf(targetsTable(ROWS))
     expect(rows[2][7]).toBe('0')
     const html = targetsTable(ROWS)
-    for (const read of ['no download', 'not searched', 'not counted', 'no title']) expect(html).toContain(read)
+    for (const read of ['no download', 'not searched', 'no title']) expect(html).toContain(read)
+  })
+  test('draws the releases and the seasons’ counts with the system’s number cell: a zero in the look of any count, an unknown count as its dash', () => {
+    const html = targetsTable(ROWS)
+    expect(html).toContain('<span class="nc-cell-number">0</span>')
+    expect(html).toContain('<span class="nc-cell-number">7</span>')
+    // never searched: the cell's own dash and word, not a word of the console's
+    expect(html).toContain('<span class="nc-cell-number nc-cell-number--empty"><span aria-hidden="true">—</span><span class="nc-sr-only">no value</span></span>')
+    expect(html).not.toContain('not counted')
+    const seasons = seasonsTable()
+    expect(seasons).toContain('<span class="nc-cell-number">0</span>')
+    expect(seasons).not.toContain('nc-cell-number--empty')
   })
   test('puts free text only in a row’s details, never in a cell', () => {
     const html = targetsTable(ROWS)

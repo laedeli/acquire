@@ -689,7 +689,6 @@ export const words = {
       specials: 'specials',
       noName: 'no name',
       noAired: 'no date',
-      noCount: 'no value',
       noProgress: 'no progress',
       empty: 'no seasons yet',
       actions: 'actions',
@@ -717,7 +716,6 @@ export const words = {
       noProgress: 'no download',
       noSearch: 'not searched',
       noResult: 'not searched',
-      noReleases: 'not counted',
       actions: 'actions',
       /** A row's name for its menu and its details toggle: "S04E07", or the movie. */
       rowName: { movie: 'the movie' },

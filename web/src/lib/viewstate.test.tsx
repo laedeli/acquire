@@ -100,7 +100,7 @@ describe('the place of a list, kept in its history entry', () => {
     expect([...counts].filter((n) => n > 0)).toEqual([230])
     expect(presses).not.toHaveBeenCalled()
     expect(scrollBoxOf(view)!.scrollTop).toBe(1800)
-    // and it grows by a page again from there
+    // and it grows from there, by as many rows as it was restored with: the table starts over when its `growing` changes
     await act(async () => void view.querySelector<HTMLButtonElement>('.nc-dt__growing button')!.click())
     expect(rowsShown(view)).toBe(250)
     presses.mockRestore()

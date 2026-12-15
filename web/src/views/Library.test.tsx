@@ -49,9 +49,9 @@ const cellsOf = (html: string) =>
     .split('</tr>')
     .filter((r) => r.includes('<td') || r.includes('<th'))
     .map((r) => [...r.matchAll(/<(td|th)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => text(m[2])))
-/** The headers, as text; a header on two lines as one. */
+/** The headers, as text. */
 const headersOf = (html: string) =>
-  [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1].replace(/<br\/?>/g, ' ')))
+  [...html.split('<thead')[1].split('</thead>')[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]))
 
 describe('the library table', () => {
   test('has these columns, in this order', () => {
@@ -72,7 +72,7 @@ describe('the library table', () => {
     const html = renderToStaticMarkup(<LibraryTable rows={ROWS} sort={{ columnId: 'title', direction: 'ascending' }} onSortChange={() => {}} />)
     const heads = html.split('<thead')[1].split('</thead>')[0].split('</th>').filter((h) => h.includes('<th'))
     expect(heads.filter((h) => h.includes('<button')).length).toBe(4)
-    expect(heads.filter((h) => h.includes('<button')).map((h) => text(h.slice(h.indexOf('<th')).replace(/<br\/?>/g, ' ')))).toEqual(['title', 'year', 'missing', 'next air date'])
+    expect(heads.filter((h) => h.includes('<button')).map((h) => text(h.slice(h.indexOf('<th'))))).toEqual(['title', 'year', 'missing', 'next air date'])
   })
 
   test('keeps status beside the title on a narrow screen, and moves the rest under it', () => {
@@ -108,6 +108,23 @@ describe('the library table', () => {
     expect(east.slice(3, 8)).toEqual(['1', '1', '0', '0', '0'])
     const quay = cellsOf(table())[2]
     expect(quay.slice(3, 8)).toEqual(['0', '0', '0', '0', '0'])
+  })
+
+  test('draws the counts with the system’s number cell, a zero in the look of any other count', () => {
+    const html = table()
+    expect(html).toContain('<span class="nc-cell-number">24</span>')
+    expect(html).toContain('<span class="nc-cell-number">0</span>')
+    // a count is never its dash: every count of the library is known
+    expect(html).not.toContain('nc-cell-number--empty')
+  })
+
+  test('a header of more than one word wraps by the table’s option: its plain label, no line break', () => {
+    expect(table()).not.toContain('<br')
+    for (const c of LIBRARY_COLUMNS) expect(typeof c.header).toBe('string')
+    const wrapped = LIBRARY_COLUMNS.filter((c) => c.wrapHeader).map((c) => c.header)
+    expect(wrapped).toEqual(['on the way', 'seasons missing', 'next air date'])
+    // a header of one word is left as it is
+    expect(LIBRARY_COLUMNS.filter((c) => !c.wrapHeader).every((c) => !String(c.header).includes(' '))).toBe(true)
   })
 
   test('says "nothing here" one way: the empty mark, read as what it stands for, only where there is no value', () => {

@@ -242,6 +242,19 @@ describe('the seasons’ table of a title acquire tracks', () => {
     expect(r[1].slice(2, 9)).toEqual(['2024', '8', '5', '1', '2', '0', '1'])
     expect(r[2].slice(4, 9)).toEqual(['0', '0', '0', '8', '0'])
   })
+  test('counts are the system’s number cell: a zero looks like any count, a count not known is its dash and its word, none of the console’s own', () => {
+    const html = table(true)
+    const zero = '<span class="nc-cell-number">0</span>'
+    const none = '<span class="nc-cell-number nc-cell-number--empty"><span aria-hidden="true">—</span><span class="nc-sr-only">no value</span></span>'
+    const body = html.split('<tbody')[1].split('</tr>').filter((r) => r.includes('<td'))
+    // the third season: nothing held, on the way, missing or failed, beside the 8 upcoming
+    expect(body[2].split(zero).length - 1).toBe(4)
+    // a season with no targets and the specials: the five counts are known by nobody
+    expect(body[3].split(none).length - 1).toBe(5)
+    expect(body[4].split(none).length - 1).toBe(5)
+    // the episodes are the season's own number, in the same cell
+    expect(body[1]).toContain('<span class="nc-cell-number">8</span>')
+  })
   test('the status is of the list, the same function as the box: complete, failed, upcoming, not read, not tracked', () => {
     const r = rows(table(true))
     expect(r.map((x) => word(x[9]))).toEqual(['complete', 'failed', 'upcoming', 'not read', 'not tracked'])

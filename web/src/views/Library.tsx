@@ -16,6 +16,7 @@ import {
   EmptyState,
   FilterBar,
   IdentifierCell,
+  NumberCell,
   StatusCell,
   Worklist,
   defineStates,
@@ -70,45 +71,26 @@ export const TITLE_STATES = defineStates<LibraryStatus>({
   complete: { state: 'success', text: titleStatusWords.complete },
 })
 
-/** A count, as a number; a zero shows as 0. The empty mark is for no value only. */
-function Count({ n }: { n: number }) {
-  return <>{formatCount(n)}</>
-}
-
 /** The title, a link to its page. */
 function TitleName({ row }: { row: TitleRow }) {
   return <IdentifierCell title={<TitleLink id={row.titleId}>{row.title}</TitleLink>} />
 }
 
 /**
- * A header of more than one word on two lines, so eleven columns fit beside
- * the list of views: the table's headers do not wrap, and it pops columns in
- * under the title only at 720 pixels of its own width and below. A popped-in
- * value takes the header's words on one line (popinLabel).
+ * A header of more than one word may wrap between its words, so eleven columns fit beside the list of views: the
+ * table's headers otherwise stay on one line. A popped-in value takes the header's words on one line.
  */
-function stacked(text: string): { header: ReactNode; popinLabel: string } {
-  const words = text.split(' ')
-  if (words.length < 2) return { header: text, popinLabel: text }
-  const half = Math.ceil(words.length / 2)
-  return {
-    header: (
-      <>
-        {words.slice(0, half).join(' ')}
-        <br />
-        {words.slice(half).join(' ')}
-      </>
-    ),
-    popinLabel: text,
-  }
-}
+const wraps = (text: string) => (text.includes(' ') ? { wrapHeader: true } : {})
 
+/** A column of counts: the system's number cell, a zero shown as 0 and a count not known as its dash. */
 const count = (id: string, header: string, value: (r: TitleRow) => number, importance: 'high' | 'medium' | 'low'): DataTableColumn<TitleRow> => ({
   id,
-  ...stacked(header),
+  header,
+  ...wraps(header),
   align: 'right',
   importance,
   sortable: false,
-  cell: (r) => <Count n={value(r)} />,
+  cell: (r) => <NumberCell value={value(r)} />,
 })
 
 /**
@@ -134,14 +116,16 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
   count('upcoming', W.columns.upcoming, (r) => r.upcoming, 'medium'),
   {
     id: 'seasonsMissing',
-    ...stacked(W.columns.seasonsMissing),
+    header: W.columns.seasonsMissing,
+    ...wraps(W.columns.seasonsMissing),
     importance: 'low',
     sortable: false,
     cell: (r) => seasonsText(r) || <Empty read={W.noSeasons} />,
   },
   {
     id: 'nextAir',
-    ...stacked(W.columns.nextAirDate),
+    header: W.columns.nextAirDate,
+    ...wraps(W.columns.nextAirDate),
     importance: 'low',
     cell: (r) => <DateOrEmpty value={r.nextAirAt} read={W.noDate} />,
   },

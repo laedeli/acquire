@@ -21,6 +21,7 @@ import {
   Heading,
   IdentifierCell,
   KeepCase,
+  NumberCell,
   StatusCell,
   Text,
   defineStates,
@@ -721,10 +722,11 @@ export function pageSeasonColumns(acquire: TitleState | null, named: boolean): D
   const count = (id: string, header: string, importance: 'high' | 'medium' | 'low', value: (x: TitlePart) => number): DataTableColumn<PageSeason> => ({
     id,
     header,
+    ...(header.includes(' ') ? { wrapHeader: true } : {}),
     align: 'right',
     importance,
     sortable: false,
-    cell: (s) => (s.acquire ? formatCount(value(s.acquire)) : <Empty read={W.seasons.noCount} />),
+    cell: (s) => <NumberCell value={s.acquire ? value(s.acquire) : null} />,
   })
   return [
     { id: 'season', header: C.season, align: 'right', importance: 'high', sortable: false, cell: (s) => <IdentifierCell title={s.special ? W.seasons.specials : String(s.number)} /> },
@@ -738,7 +740,7 @@ export function pageSeasonColumns(acquire: TitleState | null, named: boolean): D
       align: 'right',
       importance: 'medium',
       sortable: false,
-      cell: (s) => formatCount(tracked && s.acquire ? s.acquire.episodes : s.episodeCount),
+      cell: (s) => <NumberCell value={tracked && s.acquire ? s.acquire.episodes : s.episodeCount} />,
     },
     ...(tracked
       ? [
