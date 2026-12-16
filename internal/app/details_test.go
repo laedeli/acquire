@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -65,6 +66,76 @@ func TestPageSeasons(t *testing.T) {
 	} {
 		if got := pageSeasons([]tmdb.SeasonInfo{specials}, nil, seasonStatuses{}, now); len(got) != 0 {
 			t.Errorf("specials %+v listed", specials)
+		}
+	}
+}
+
+// A title's page carries the typed fields the requests list's details read,
+// the values of the same RequestView; who asked, by name, and where it came
+// from stay an admin's to see (SeenBy).
+func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
+	from := time.Date(2027, 2, 18, 0, 0, 0, 0, time.UTC)
+	auto := true
+	v := RequestView{
+		Wanted: store.Wanted{
+			ID: "w1", Status: "awaiting", Detail: "the server's sentence", Approval: "awaiting", RequestedBy: "sub-1",
+			RequestedAt: from.Add(-time.Hour), RequestedByName: "Ada Examplar", RequestedVia: "another request app",
+			DecidedBy: "rule:r-1", RuleName: "Trusted friends", WaitReason: "over the weekly limit",
+		},
+		Progress:      &store.Progress{Kind: "series", Running: true, Seasons: 3, FromRequest: true},
+		AutoGrab:      &auto,
+		ExactAirTimes: true,
+		SearchedFrom:  &from,
+		SearchAhead:   true,
+	}
+	asJSON := func(by Requester) map[string]any {
+		t.Helper()
+		b, err := json.Marshal(pageRequestOf(v.SeenBy(by), by))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	admin := asJSON(Requester{Sub: "sub-2", Admin: true})
+	for k, want := range map[string]any{
+		"id": "w1", "status": "awaiting", "detail": "the server's sentence", "approval": "awaiting", "mine": false,
+		"decidedBy": "rule:r-1", "ruleName": "Trusted friends", "waitReason": "over the weekly limit",
+		"autoGrab": true, "exactAirTimes": true, "searchAhead": true, "searchedFrom": "2027-02-18T00:00:00Z",
+		"requestedByName": "Ada Examplar", "requestedVia": "another request app",
+	} {
+		if admin[k] != want {
+			t.Errorf("admin: %s = %v, want %v", k, admin[k], want)
+		}
+	}
+	p, _ := admin["progress"].(map[string]any)
+	if p["kind"] != "series" || p["seasons"] != float64(3) || p["fromRequest"] != true {
+		t.Errorf("admin: progress = %v", admin["progress"])
+	}
+
+	// someone who is not an admin reads the same typed fields, and not who asked nor where it came from
+	user := asJSON(Requester{Sub: "sub-1"})
+	if user["mine"] != true || user["ruleName"] != "Trusted friends" || user["waitReason"] != "over the weekly limit" || user["progress"] == nil {
+		t.Errorf("user: %v", user)
+	}
+	for _, k := range []string{"requestedByName", "requestedVia"} {
+		if _, ok := user[k]; ok {
+			t.Errorf("user sees %s", k)
+		}
+	}
+
+	// a request that follows no title carries none of them
+	bare := RequestView{Wanted: store.Wanted{ID: "w2", Status: "pending"}}
+	b, _ := json.Marshal(pageRequestOf(bare, Requester{Admin: true}))
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	for _, k := range []string{"progress", "autoGrab", "decidedBy", "ruleName", "waitReason", "exactAirTimes", "searchedFrom", "searchAhead"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("a bare request carries %s", k)
 		}
 	}
 }

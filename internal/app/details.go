@@ -84,6 +84,17 @@ type PageRequest struct {
 	// "" for none, and for anyone who is not an admin.
 	RequestedByName string `json:"requestedByName,omitempty"`
 	RequestedVia    string `json:"requestedVia,omitempty"`
+	// The typed fields the requests list's details read (RequestView), the
+	// same values: who approved it and why it waits, how far acquire is
+	// with the title, and what the policy says of the grab and the search.
+	DecidedBy     string          `json:"decidedBy,omitempty"`
+	RuleName      string          `json:"ruleName,omitempty"`
+	WaitReason    string          `json:"waitReason,omitempty"`
+	Progress      *store.Progress `json:"progress,omitempty"`
+	AutoGrab      *bool           `json:"autoGrab,omitempty"`
+	ExactAirTimes bool            `json:"exactAirTimes,omitempty"`
+	SearchedFrom  *time.Time      `json:"searchedFrom,omitempty"`
+	SearchAhead   bool            `json:"searchAhead,omitempty"`
 }
 
 // TitleState is what acquire tracks of a title. Tracked is false for one it
@@ -201,9 +212,16 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 	if err != nil {
 		log.Printf("acquire: the request %s as it reads now: %v", w.ID, err)
 	}
-	v = v.SeenBy(by)
+	return pageRequestOf(v.SeenBy(by), by)
+}
+
+// pageRequestOf is a request as seen by by (RequestView.SeenBy already
+// applied), as a title's page carries it.
+func pageRequestOf(v RequestView, by Requester) *PageRequest {
 	return &PageRequest{ID: v.ID, Status: v.Status, Detail: v.Detail, Approval: v.Approval, RequestedAt: v.RequestedAt,
-		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia}
+		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia,
+		DecidedBy: v.DecidedBy, RuleName: v.RuleName, WaitReason: v.WaitReason, Progress: v.Progress, AutoGrab: v.AutoGrab,
+		ExactAirTimes: v.ExactAirTimes, SearchedFrom: v.SearchedFrom, SearchAhead: v.SearchAhead}
 }
 
 // seasonStatuses are the statuses of a tracked series' seasons, each told by
