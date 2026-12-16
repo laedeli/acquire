@@ -99,7 +99,7 @@ type Wanted struct {
 	Title       string    `json:"title"`
 	Year        int       `json:"year"`
 	PosterURL   string    `json:"posterUrl"`
-	RequestedBy string    `json:"requestedBy"`
+	RequestedBy string    `json:"requestedBy,omitempty"`
 	RequestedAt time.Time `json:"requestedAt"`
 	Status      string    `json:"status"`
 	Detail      string    `json:"detail"`

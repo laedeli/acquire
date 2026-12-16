@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -221,10 +220,7 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 func pageRequestOf(v RequestView, by Requester) *PageRequest {
 	// who decided is an admin's account id, an admin's to see; a rule's
 	// approval (RuleDecider and its id) is everyone's
-	decidedBy := v.DecidedBy
-	if !by.Admin && !strings.HasPrefix(decidedBy, store.RuleDecider) {
-		decidedBy = ""
-	}
+	decidedBy := v.IdsSeenBy(by).DecidedBy
 	return &PageRequest{ID: v.ID, Status: v.Status, Detail: v.Detail, Approval: v.Approval, RequestedAt: v.RequestedAt,
 		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia,
 		DecidedBy: decidedBy, RuleName: v.RuleName, WaitReason: v.WaitReason, Progress: v.Progress, AutoGrab: v.AutoGrab,

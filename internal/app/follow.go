@@ -581,7 +581,36 @@ func (v RequestView) SeenBy(by Requester) RequestView {
 // too, "A title someone asked for" to anyone else —, with no year and no
 // poster. TMDB is read only for a request the caller would read neutral
 // words of.
+//
+// The account ids on a request (IdsSeenBy) are left out last, once the words
+// are read from the real ones.
 func (s *Service) ConsoleViews(ctx context.Context, views []RequestView, by Requester) []RequestView {
+	views = s.consoleViews(ctx, views, by)
+	for i := range views {
+		views[i] = views[i].IdsSeenBy(by)
+	}
+	return views
+}
+
+// IdsSeenBy is a request with the account ids by may see on it: an admin sees
+// both; anyone else sees RequestedBy on their own request alone (their own
+// subject), and DecidedBy only where a rule decided — an admin's account id
+// is an admin's to see. The server reads the real ids; this is the last step
+// before an answer is written.
+func (v RequestView) IdsSeenBy(by Requester) RequestView {
+	if by.Admin {
+		return v
+	}
+	if by.Sub == "" || v.RequestedBy != by.Sub {
+		v.RequestedBy = ""
+	}
+	if !strings.HasPrefix(v.DecidedBy, store.RuleDecider) {
+		v.DecidedBy = ""
+	}
+	return v
+}
+
+func (s *Service) consoleViews(ctx context.Context, views []RequestView, by Requester) []RequestView {
 	var hidden []RequestView
 	var ids []string
 	for i := range views {

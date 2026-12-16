@@ -17,7 +17,8 @@ export interface Wanted {
   title: string
   year: number
   posterUrl: string
-  requestedBy: string
+  /** The asker's account id: an admin gets it on every request, anyone else on their own alone. */
+  requestedBy?: string
   /**
    * Who asked for it, by name, and where a request an admin handed over came from: an admin's to see on every
    * request, anyone else's on their own alone; none for a request from before, or made without a token.
