@@ -141,17 +141,26 @@ describe('what a request’s details say', () => {
     const f = requestFacts(want({ progress: series({ next }) }), false)
     expect(f.find((x) => x.id === 'nextEpisode')).toEqual({ id: 'nextEpisode', name: 'next episode', value: 'S02E05' })
     expect(f.find((x) => x.id === 'nextAir')).toEqual({ id: 'nextAir', name: 'next air date', value: '2026-12-20T00:00:00Z', date: '2026-12-20T00:00:00Z', day: true })
+    // none sent: none drawn, the console works none out
     expect(f.map((x) => x.id)).not.toContain('searchedFrom')
     const none = requestFacts(want({ progress: series() }), false).map((x) => x.id)
     expect(none).not.toContain('nextEpisode')
     expect(none).not.toContain('nextAir')
     expect(requestFacts(want({ progress: movie() }), false).map((x) => x.id)).not.toContain('nextEpisode')
   })
-  test('a series with an exact air time says it as the next air date, and no series fact says a search start', () => {
+  test('a series with an exact air time says it as the next air date, and says no search start the server did not send', () => {
     const next = { season: 2, episode: 5, airDate: '2026-12-20T21:00:00Z' }
     const f = requestFacts(want({ progress: series({ next }) }), false)
     expect(f.find((x) => x.id === 'nextAir')?.date).toBe('2026-12-20T21:00:00Z')
     expect(f.map((x) => x.id)).not.toContain('searchedFrom')
+  })
+  test('a series says the next episode’s search start right after its next air date, with the time, as the server sent it', () => {
+    const next = { season: 2, episode: 5, airDate: '2026-12-20T00:00:00Z', searchedFrom: '2026-12-21T06:00:00Z' }
+    const f = requestFacts(want({ progress: series({ next }) }), false)
+    const ids = f.map((x) => x.id)
+    expect(ids.indexOf('searchedFrom')).toBe(ids.indexOf('nextAir') + 1)
+    expect(f.find((x) => x.id === 'searchedFrom')).toEqual({ id: 'searchedFrom', name: 'searched from', value: '2026-12-21T06:00:00Z', date: '2026-12-21T06:00:00Z', time: true })
+    expect(f.find((x) => x.id === 'nextAir')).toMatchObject({ day: true })
   })
   test('a series says its counts, each once, with zero as 0', () => {
     const f = requestFacts(want({ progress: series({ onTheWay: 0, missing: 0 }) }), false)

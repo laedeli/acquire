@@ -105,6 +105,21 @@ describe('a row’s details', () => {
     expect(value('home release')).not.toMatch(/\d{1,2}:\d{2}/)
     expect(value('home release')).toMatch(/2026/)
   })
+  test('draw a series’ "searched from" with its time of day and its "next air date" without, when the server sent it', () => {
+    const next = { season: 2, episode: 5, airDate: '2026-12-20T00:00:00Z', searchedFrom: '2026-12-21T06:00:00Z' }
+    const series = want({
+      status: 'following',
+      progress: { kind: 'series', running: true, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 5, held: 1, playable: 1, onTheWay: 0, missing: 0, failed: 0, unaired: 4, next },
+    })
+    const names = (w: Wanted) => [...dom(renderToStaticMarkup(<RequestFacts w={w} admin />)).querySelectorAll('.nc-facts__item')].map((i) => [i.querySelector('dt')?.textContent, i.querySelector('dd')?.textContent])
+    const f = names(series)
+    const at = f.findIndex((x) => x[0] === 'next air date')
+    expect(f[at][1]).not.toMatch(/\d{1,2}:\d{2}/)
+    expect(f[at + 1][0]).toBe('searched from')
+    expect(f[at + 1][1]).toMatch(/\d{1,2}:\d{2}/)
+    const plain = { ...series, progress: { ...series.progress!, next: { ...next, searchedFrom: undefined } } }
+    expect(names(plain).map((x) => x[0])).not.toContain('searched from')
+  })
 })
 
 describe('what an admin may do with a request', () => {

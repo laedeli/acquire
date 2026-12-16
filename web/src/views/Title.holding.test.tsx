@@ -64,8 +64,16 @@ describe('the facts of the "in acquire" box', () => {
       ['next episode', 'S04E03'],
       ['next air date', '20 Dec 2026'],
     ])
-    // when an episode is searched is not said for a series
+    // when it is searched is the server's word: not sent, not said
     expect(f.map((x) => x[0])).not.toContain('searched from')
+  })
+  test('the search start the server sent comes right after the next air date, with the time of day', () => {
+    const next = { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', searchedFrom: '2026-12-21T06:00:00Z' }
+    const f = asText(pageOf('series', { next }))
+    const names = f.map((x) => x[0])
+    expect(names.indexOf('searched from')).toBe(names.indexOf('next air date') + 1)
+    expect(f.find((x) => x[0] === 'next air date')?.[1]).toBe('20 Dec 2026')
+    expect(f.find((x) => x[0] === 'searched from')?.[1]).toMatch(/21 Dec 2026.*\d{1,2}:\d{2}/)
   })
   test('a movie with no home release date says "no date"', () => {
     expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, releasePending: true } }))).toEqual([['home release', 'no date']])
@@ -173,7 +181,15 @@ describe('what the page’s details say of the request', () => {
     expect(listed).toEqual(expect.arrayContaining(['approvedBy', 'via', 'runs', 'episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs', 'nextEpisode', 'nextAir']))
     expect(ids(p)).toEqual(['approvedBy'])
   })
-  test('a series says no search start: not in the request’s facts, the box or the details', () => {
+  test('a search start the server sent is said once on the page, in the box', () => {
+    const next = { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', searchedFrom: '2026-12-21T06:00:00Z' }
+    const r = request('following', SENTENCE, { approval: 'approved', progress: seriesProgress({ next }) })
+    const p = pageOf('series', { next }, { request: r, seasonCount: 4, episodeCount: 34 })
+    expect(requestFacts(r, false).map((f) => f.id)).toContain('searchedFrom')
+    expect(holdingFacts(p).map((f) => f.id)).toContain('searchedFrom')
+    expect(ids(p)).not.toContain('searchedFrom')
+  })
+  test('a series says no search start the server did not send: not in the request’s facts, the box or the details', () => {
     const next = { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' }
     const r = request('following', SENTENCE, { approval: 'approved', progress: seriesProgress({ next }) })
     const p = pageOf('series', { next }, { request: r, seasonCount: 4, episodeCount: 34 })
