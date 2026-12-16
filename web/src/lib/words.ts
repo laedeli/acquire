@@ -546,6 +546,15 @@ export const words = {
     noLeft: 'no estimate',
     noFinish: 'not finished',
     empty: 'no downloads',
+    /** What the search and the state filter leave of a tab: nothing. */
+    noMatch: 'no matches',
+    /** The tabs, each a term of the fixed list; "active" is every download that is none of failed, completed, imported. */
+    tabs: { all: 'all', failed: 'failed', active: 'active', completed: 'completed', imported: 'imported' },
+    tabsLabel: 'filter downloads by status',
+    /** What the search reaches: the name the title column shows. */
+    search: { label: 'search downloads', placeholder: 'title' },
+    /** The state filter, named as the column is: its name, and the choice that keeps every state. */
+    facets: { state: 'status', any: 'all' },
     /** A downloading download that moves at no speed: its status in the state column, in place of "downloading". */
     progress: { stalled: 'stalled' },
     actions: { pause: 'pause', resume: 'resume', start: 'start again', cancel: 'remove' },

@@ -32,6 +32,7 @@ import { realmRoles } from './lib/format'
 import { requestsNeedingAdmin } from './lib/requests'
 import { Requests } from './views/Requests'
 import { Downloads } from './views/Downloads'
+import { isUnderWay } from './lib/downloads'
 import { Discover } from './views/Discover'
 import { Title } from './views/Title'
 import { listAddress, originOf, recordOrigin, recordTop, titleAddress, topOf, type Origin, type TitleRef } from './lib/discover'
@@ -425,7 +426,7 @@ export function Console({
   const needSetup = useMemo(() => viewsNeedingSetup(checklist), [checklist])
   const setupDone = useCallback(() => setSetupChanged((n) => n + 1), [])
 
-  const active = downloads.filter((d) => d.state === 'downloading' || d.state === 'queued').length
+  const active = downloads.filter(isUnderWay).length
 
   // The navigation: the groups this person may open, each view with its icon,
   // its name and its address, and the two numbers someone acts on.
@@ -493,6 +494,7 @@ export function Console({
                   load={downloadsLoad}
                   clients={clients}
                   admin={admin}
+                  roleKnown={role !== undefined}
                   refresh={() => void loadLists()}
                 />
               )}

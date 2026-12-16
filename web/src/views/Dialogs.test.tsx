@@ -120,6 +120,8 @@ const CASES: Case[] = [
     show: async (o) => {
       const a = api(o)
       await mount(<Downloads api={a} rows={await a.downloads()} load={READ} clients={[]} admin refresh={() => undefined} />)
+      // the view opens on the failed downloads: the one cancelled is on "all"
+      await click([...document.querySelectorAll('[role="tab"]')].find((t) => /^all\b/.test(text(t))) ?? null)
       return choose('Lunar.Circuit.2019.1080p.WEB', words.downloads.actions.cancel)
     },
   },
@@ -539,6 +541,7 @@ describe('the facts of the remove-download dialog are the ones the row proves', 
     const rows = change(await a.downloads())
     const row = rows.find((d) => d.clientJobId === jobId)!
     await mount(<Downloads api={a} rows={rows} load={READ} clients={[]} admin refresh={() => undefined} />)
+    await click([...document.querySelectorAll('[role="tab"]')].find((t) => /^all\b/.test(text(t))) ?? null)
     await choose(row.title, words.downloads.actions.cancel)
     return { shown: text(dialog()), title: row.title }
   }

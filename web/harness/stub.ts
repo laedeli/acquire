@@ -120,6 +120,7 @@ function downloads(): Download[] {
     job(7, name(MOVIES[4], '2021'), 'completed', 100),
     job(8, name(SERIES[13].title, 'S04E01'), 'failed', 47, { error: 'par repair failed: 412 blocks missing' }),
     job(9, name(SERIES[14].title, 'S01E08'), 'completed', 100),
+    job(11, name(SERIES[3].title, 'S01E01'), 'imported', 100),
   ]
 }
 

@@ -98,7 +98,7 @@ function counting() {
 }
 const busyTable = () => host!.querySelector('.nc-dt--loading, [aria-busy="true"]')
 const rowCount = () => host!.querySelectorAll('tr[data-kind="row"]').length
-/** The requests view opens on the tab of what waits for an admin: press "all" to see every row. */
+/** The requests view opens on the tab of what waits for an admin, the downloads view on the failed ones: press "all" to see every row. */
 const showAll = () => click([...host!.querySelectorAll('[role="tab"]')].find((t) => /^all\b/.test(text(t))) ?? null)
 
 const S = words.states
@@ -193,17 +193,20 @@ describe('downloads', () => {
   })
   test('data: the rows, each with a bar named by its download', async () => {
     await view(api())
+    await showAll()
     expect(rowCount()).toBeGreaterThan(3)
     expect(host!.querySelectorAll('.nc-progress progress[aria-label]').length).toBeGreaterThan(3)
   })
   test('a refresh that failed after a good load keeps the rows and says so', async () => {
     await view(api(), afterRead(READ, failureOf(new ApiError(502, 'upstream connect error'))))
+    await showAll()
     expect(rowCount()).toBeGreaterThan(3)
     expect(text(banner())).toContain(SERVER)
   })
   test('a failed action: an error banner', async () => {
     const a = api({ writes: 'fail' })
     await view(a)
+    await showAll()
     const trigger = host!.querySelector<HTMLElement>('button[aria-label^="actions "]:not([disabled])')
     await click(trigger)
     await click([...document.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')].find((i) => text(i) === words.downloads.actions.pause) ?? null)
@@ -471,6 +474,7 @@ describe('the console reads the requests and the downloads for their views', () 
     await act(async () => root!.unmount())
     host!.remove()
     await at('downloads', {})
+    await showAll()
     expect(rowCount()).toBeGreaterThan(3)
   })
 })

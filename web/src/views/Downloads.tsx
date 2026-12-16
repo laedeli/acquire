@@ -1,9 +1,24 @@
 // Downloads: every client job, live, one fact per column: its title, the client, its state, how far it is, its speed
-// and the time left, and when it finished. Active ones first, then what recently finished, so a failure stays
-// visible instead of vanishing. A row's details hold what the columns have no room for: the failure's reason, the
+// and the time left, and when it finished. The tabs count the downloads by state (failed, active, completed,
+// imported), and the opening tab is the failed ones for an admin, so a failure stays visible instead of vanishing.
+// A row's details hold what the columns have no room for: the failure's reason, the
 // size and what is done of it, the people it comes from and the client's own state. The client's numbers stand over the list, one row each.
-import { useState, type ReactNode } from 'react'
-import { ActionMenu, DataTable, Facts, StatusCell, defineStates, type DataTableColumn } from '@nalet/design-system'
+// The value logic is in lib/downloads.ts.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  ActionMenu,
+  DataTable,
+  Facts,
+  FilterBar,
+  StatusCell,
+  Worklist,
+  defineStates,
+  formatCount,
+  type DataTableColumn,
+  type FilterTab,
+} from '@nalet/design-system'
+import { fill } from '../lib/fill'
+import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
@@ -12,10 +27,27 @@ import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components
 import { failureOf, listState, type Failure, type Load } from '../lib/states'
 import { eta, speed } from '../lib/format'
 import { telemetryFacts, type Fact } from '../lib/requests'
+import {
+  DOWNLOAD_FACETS,
+  DOWNLOAD_TABS,
+  attentionOf,
+  downloadStateOf,
+  downloadsViewFrom,
+  filterDownloads,
+  isUnderWay,
+  openingTab,
+  tabCounts,
+  type DownloadTab,
+} from '../lib/downloads'
 import { downloadStateWords, words } from '../lib/words'
+
+export { downloadStateOf }
 
 const W = words.downloads
 const D = words.dialog
+
+/** How many rows the table draws first, and adds at each press of "show more". */
+const PAGE = 100
 
 /** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 680 px to show every column, 471 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
 export const DOWNLOADS_POPIN = { low: 679, medium: 470 } as const
@@ -33,10 +65,6 @@ export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
 /** The state of a download that downloads at no speed. */
 const STALLED = { state: 'warning', text: words.downloads.progress.stalled } as const
 
-/** A download's state as the list has it: a state the list does not know is "unknown". */
-export const downloadStateOf = (state: string): keyof typeof downloadStateWords =>
-  state in downloadStateWords && state !== 'unknown' ? (state as keyof typeof downloadStateWords) : 'unknown'
-
 /**
  * Whether removing a download makes its targets wanted again and blocks its release, as far as the row proves it: the
  * server does both only for a target grab's download (its id starts with "tg_", and the list names the grab's title)
@@ -44,7 +72,7 @@ export const downloadStateOf = (state: string): keyof typeof downloadStateWords 
  * one whose grab is in flight. A download with no grab, or a request's own, gets neither.
  */
 export function removeFreesTargets(d: Download): boolean {
-  return d.wantedId.startsWith('tg_') && !!d.titleId && (d.state === 'queued' || d.state === 'downloading')
+  return d.wantedId.startsWith('tg_') && !!d.titleId && isUnderWay(d)
 }
 
 const keyOf =(d: Download) => d.adapter + ':' + d.clientJobId
@@ -107,7 +135,7 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
 /** What an admin may do with a download, as the items of its menu: each is there, and off where it does not apply. */
 export function downloadActions(d: Download, a: Pick<Actions, 'onControl'>) {
   const A = W.actions
-  const live = d.state === 'downloading' || d.state === 'queued'
+  const live = isUnderWay(d)
   return [
     { id: 'pause', label: A.pause, disabled: !live, onSelect: () => a.onControl(d, 'pause') },
     { id: 'resume', label: A.resume, disabled: !live, onSelect: () => a.onControl(d, 'resume') },
@@ -122,6 +150,7 @@ export function Downloads({
   load,
   clients,
   admin,
+  roleKnown = true,
   refresh,
 }: {
   api: Api
@@ -130,8 +159,17 @@ export function Downloads({
   load: Load
   clients: ClientStatus[]
   admin: boolean
+  /** Whether the role is known yet: the console learns it after its first paint, and the opening tab waits for it. */
+  roleKnown?: boolean
   refresh: () => void
 }) {
+  // the place a title's page was opened from: back from it brings this view as it was left (lib/viewstate.ts)
+  const root = useRef<HTMLDivElement>(null)
+  const kept = useRef(keptOf(window.history.state, 'downloads')).current
+  const start = useRef(downloadsViewFrom(kept?.state)).current
+  const [picked, setPicked] = useState<DownloadTab | null>(start.tab)
+  const [q, setQ] = useState(start.q)
+  const [stateFilter, setStateFilter] = useState(start.state)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState<Failure | null>(null)
 
@@ -160,32 +198,93 @@ export function Downloads({
   }
 
   const details = (d: Download): ReactNode => <Facts items={downloadFacts(d)} />
-  const state = listState(load, rows.length)
+
+  // the tab is the opening one (see openingTab) until the first read is in or the admin picks one
+  const counts = tabCounts(rows)
+  const tab = picked ?? openingTab(rows, admin)
+  useEffect(() => {
+    if (picked === null && load.loaded && roleKnown) setPicked(openingTab(rows, admin))
+  }, [picked, load.loaded, roleKnown, rows, admin])
+  useKeepView('downloads', root, () => ({ tab, q, state: stateFilter }))
+
+  const filtered = useMemo(() => filterDownloads(rows, tab, q, stateFilter), [rows, tab, q, stateFilter])
+  const filtersActive = !!(q.trim() || stateFilter)
+  const clearFilters = () => {
+    setQ('')
+    setStateFilter('')
+  }
+  // the rows the list was left with are drawn at once, not grown to by presses
+  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE)
+  const tabs: FilterTab[] = DOWNLOAD_TABS.map((id) => ({
+    id,
+    label: W.tabs[id],
+    count: load.loaded ? counts[id] : undefined,
+    state: attentionOf(id, counts, admin),
+  }))
+
+  const state = listState(load, filtered.length)
 
   return (
-    <>
-      <ClientTable clients={clients} />
-      {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
-      {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
-      {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
-      {state === 'failed' && load.failure ? (
-        <LoadFailed failure={load.failure} onRetry={refresh} />
-      ) : (
-        <DataTable<Download>
-          aria-label={W.title}
-          columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
-          rows={rows}
-          rowKey={keyOf}
-          manualSort
-          popinBelow={DOWNLOADS_POPIN}
-          rowDetails={details}
-          hasRowDetails={(d) => downloadFacts(d).length > 0}
-          rowHighlight={(d) => (d.state === 'failed' ? 'error' : undefined)}
-          dense
-          className="acq-list"
-          {...tableState(state, <NothingYet title={W.empty} />)}
-        />
-      )}
+    <div className="acq__view" ref={root}>
+      <Worklist
+        title={W.title}
+        headingLevel={2}
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={(id) => setPicked(id as DownloadTab)}
+        tabsLabel={W.tabsLabel}
+        messages={
+          error || (load.failure && state !== 'failed') ? (
+            <>
+              {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
+              {/* a refresh that failed over a list on screen: the list stays, the banner says why it may be old */}
+              {load.failure && state !== 'failed' && <FailureBanner failure={load.failure} onRetry={refresh} />}
+            </>
+          ) : undefined
+        }
+        filterBar={
+          rows.length > 0 ? (
+            <FilterBar
+              search={{ value: q, onChange: setQ, placeholder: W.search.placeholder, label: W.search.label }}
+              filters={[
+                {
+                  type: 'select',
+                  id: 'state',
+                  label: W.facets.state,
+                  value: stateFilter,
+                  onChange: setStateFilter,
+                  options: [{ value: '', label: W.facets.any }, ...DOWNLOAD_FACETS.map((id) => ({ value: id, label: downloadStateWords[id] }))],
+                },
+              ]}
+              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab]) }) : undefined}
+              onClearAll={clearFilters}
+            />
+          ) : undefined
+        }
+      >
+        <ClientTable clients={clients} />
+        {state === 'failed' && load.failure ? (
+          <LoadFailed failure={load.failure} onRetry={refresh} />
+        ) : (
+          <DataTable<Download>
+            aria-label={W.title}
+            columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
+            rows={filtered}
+            rowKey={keyOf}
+            manualSort
+            popinBelow={DOWNLOADS_POPIN}
+            rowDetails={details}
+            hasRowDetails={(d) => downloadFacts(d).length > 0}
+            rowHighlight={(d) => (d.state === 'failed' ? 'error' : undefined)}
+            dense
+            className="acq-list"
+            growing={growing}
+            growingStart={growingStart}
+            growingResetKey={`${tab}|${q}|${stateFilter}`}
+            {...tableState(state, <NothingYet title={filtersActive && rows.length > 0 ? W.noMatch : W.empty} />)}
+          />
+        )}
+      </Worklist>
       {cancelling && (
         <ActionDialog
           title={D.cancelDownload.title}
@@ -206,6 +305,6 @@ export function Downloads({
           onConfirm={() => send(cancelling, 'cancel')}
         />
       )}
-    </>
+    </div>
   )
 }
