@@ -140,7 +140,7 @@ function wanted(): Wanted[] {
       progress: series(0, 0, { inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 4 * DAY), missing: 0, unaired: 0, ...noNext }),
     }),
     base(50, MOVIES[6], 'movie', 'waiting', 'in cinemas since 2026-11-20, and TMDB dates no release to watch at home; searched from 2027-02-18 00:00 UTC on', {
-      titleId: 'movie-50', approval: 'approved', searchedFrom: iso(NOW + 65 * DAY),
+      titleId: 'movie-50', approval: 'approved', searchedFrom: iso(NOW + 65 * DAY), searchAhead: true,
       progress: movie('wanted', { airDate: iso(NOW - 25 * DAY), windowAt: iso(NOW + 65 * DAY), releaseKind: 'theatrical' }),
     }),
     base(51, MOVIES[7], 'movie', 'pending', 'out digitally since 2026-12-01; not searched yet', {
@@ -148,11 +148,11 @@ function wanted(): Wanted[] {
       progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital' }),
     }),
     base(52, MOVIES[8], 'movie', 'waiting', 'comes out on disc on 2027-01-15; searched from 2027-01-16 06:00 UTC on', {
-      titleId: 'movie-52', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 30 * DAY + 6 * HOUR),
+      titleId: 'movie-52', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 30 * DAY + 6 * HOUR), searchAhead: true,
       progress: movie('wanted', { airDate: iso(NOW + 30 * DAY), windowAt: iso(NOW + 30 * DAY), releaseKind: 'physical' }),
     }),
     base(53, MOVIES[9], 'movie', 'waiting', 'comes out on TV on 2026-12-28; searched from 2026-12-29 on', {
-      titleId: 'movie-53', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 12 * DAY + 30 * HOUR),
+      titleId: 'movie-53', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 12 * DAY + 30 * HOUR), searchAhead: true,
       progress: movie('wanted', { airDate: iso(NOW + 12 * DAY), windowAt: iso(NOW + 12 * DAY), releaseKind: 'tv' }),
     }),
     base(54, MOVIES[10], 'movie', 'waiting', 'TMDB dates no release of it yet: it is read again daily', {
@@ -187,6 +187,14 @@ function wanted(): Wanted[] {
     }),
     base(63, SERIES[18].title, 'series', 'fulfilled', 'approved by a rule · complete: all 20 episodes are in the library', {
       titleId: SERIES[18].titleId, approval: 'approved', ...rule, progress: series(20, 20, { running: false, onTheWay: 0, missing: 0, unaired: 0, ...noNext }),
+    }),
+    base(64, MOVIES[19], 'movie', 'pending', 'its release dates could not be read: the catalog answered 503', {
+      titleId: 'movie-64', approval: 'approved',
+      progress: { ...movie('wanted'), movie: undefined, inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 2 * DAY) },
+    }),
+    base(65, SERIES[19].title, 'series', 'following', '20 episodes: 9 in the library; nothing of it is grabbed on its own until air times are read', {
+      titleId: SERIES[19].titleId, approval: 'approved', autoGrab: true, exactAirTimes: true,
+      progress: series(9, 20, { airTimesRead: false, missing: 3 }),
     }),
   ]
   out.splice(7, 0, ...sample)

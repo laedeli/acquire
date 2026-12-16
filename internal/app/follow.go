@@ -537,19 +537,27 @@ type RequestView struct {
 	// details say of them from these, never from the detail text.
 	ExactAirTimes bool       `json:"exactAirTimes,omitempty"`
 	SearchedFrom  *time.Time `json:"searchedFrom,omitempty"`
+	// SearchAhead is set of a movie request when movieState takes its case
+	// of a search start still ahead (from.After(now)), by the clock of the read.
+	SearchAhead bool `json:"searchAhead,omitempty"`
 }
 
 // requestPolicy is what a request's details need of the policy that the
 // request's progress does not say: whether a series' exact air times are on,
-// and when a requested movie is searched from.
-func requestPolicy(p store.Progress, pol SearchSettings) (exactAirTimes bool, from *time.Time) {
+// when a requested movie is searched from, and whether that is still ahead at
+// now (the case movieState reaches only for a movie neither held, on its way,
+// failed nor without a release date).
+func requestPolicy(p store.Progress, now time.Time, pol SearchSettings) (exactAirTimes bool, from *time.Time, ahead bool) {
 	if p.Kind == "series" {
-		return pol.exactAirTimes(), nil
+		return pol.exactAirTimes(), nil, false
 	}
-	if p.Movie != nil {
-		return false, searchedFrom(p.Movie, pol)
+	t := p.Movie
+	if t == nil {
+		return false, nil, false
 	}
-	return false, nil
+	from = searchedFrom(t, pol)
+	searching := t.State != store.TargetHeld && !store.InFlight(t.State) && t.State != store.TargetFailed && !t.ReleasePending
+	return false, from, searching && from != nil && from.After(now)
 }
 
 // SeenBy is a request as someone may see it: who asked for it, by name, and
@@ -656,7 +664,7 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 		if p, ok := progress[w.TitleID]; ok && w.TitleID != "" {
 			p := p
 			v.Progress = &p
-			v.ExactAirTimes, v.SearchedFrom = requestPolicy(p, pol)
+			v.ExactAirTimes, v.SearchedFrom, v.SearchAhead = requestPolicy(p, now, pol)
 			status, detail := requestState(p, now, pol)
 			v.Status, v.Detail = approvalState(w, p, status, detail)
 			auto := grabs && w.Approval == store.ApprovalApproved && !p.HandsOff && (p.Movie == nil || !guessedWindow(*p.Movie))

@@ -1434,7 +1434,7 @@ dev (every caller is treated as admin).
 | `GET` | `/readyz` | public | DB ping (503 when down) |
 | `GET` | `/api/config` | public | what the console reads: the admin role and the `autoGrab` flag — whether **find & grab** has a source and a client to work with, not the sweep's `search.autoGrab` |
 | `GET` | `/api/events` | any signed-in¹ | live stream: change pings + download telemetry |
-| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too); `requestedByName` and `requestedVia` for an admin alone ([who asked](#who-asked-for-a-request)) |
+| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too), `decidedBy`, `ruleName` and `waitReason` (who decided it, the rule that approved it, why it waits for an admin), and, as typed values for the console's details, `exactAirTimes` (a series: whether exact air times are read and used), `searchedFrom` (a movie: the moment it is searched from) and `searchAhead` (a movie: whether that moment was still ahead when the list was read); `requestedByName` and `requestedVia` for an admin alone ([who asked](#who-asked-for-a-request)) |
 | `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval), who asked for it left as it was. It keeps the token's name; an admin handing it over on someone's behalf sends `requestedFor: {name, via}` (`400` without a name), which is ignored for anyone else ([who asked](#who-asked-for-a-request)); a body of more than 64 KiB answers `413` |
 | `PUT` | `/api/wanted/{id}/requester` | **admin** | set or correct who asked for a request `{name, via}`, the subject staying: `400` for no name, `404` for no such request; answers the request |
 | `POST` | `/api/wanted/{id}/approve` · `/decline` | **admin** | approve a request that follows its title (what it follows is grabbed on its own as the policy allows; one declined before is followed again), or decline it (its follow ends), as it was when the admin decided: `{"from": "awaiting"}` — the default —, `declined` or `approved`; `409` for one that follows nothing, and for one decided otherwise meanwhile, saying what it is now |
@@ -1607,18 +1607,21 @@ The views, in the navigation's groups.
   Where grabbing on its own is held back, the row's details say why: switched
   off in settings, a movie in cinemas only, or an anime or a daily show whose
   releases are not numbered. Of a request that follows a title the details say
-  what the server knows as facts, each from a typed field and none a
-  sentence: **approved by**, **wait reason** and **until approved** (*not
+  what the server knows as facts, each from a typed field or a stored text
+  as it is (**wait reason**, **read error**, **air times error** and a
+  movie's **note** or **reason** are that text, not a term): **approved by**, **wait reason** and **until approved** (*not
   searched*, *tracked as before*), **seasons**, **title data** (*reading*,
   *read failed*) with **read error** and **read again**, **runs**, **holdings
   asked**, **air times** (*not read*) with **air times error**, **held for air
   time**, **cinema release**, **home release**, **release kind** (*digital*,
   *disc*, *tv*), **searched from** and **last search** (*found*, *nothing
   found*, *failed*, *seen in list*, *not searched*); a movie on the way shows
-  its own stored text as **note**, a failed one as **reason**. How often a title
-  is read again where no day is known is not a fact: a title TMDB does not know
-  is read again weekly, a series that runs on every refresh, a movie without a
-  release date daily. The text of a request that follows no title stands as
+  its own stored text as **note**, a failed one as **reason** where the row
+  failed too, else as **note**. A series' counts are shown once it has
+  episodes. How often a title is read again where no day is known is not a
+  fact: a title TMDB does not know is read again weekly, a series that runs on
+  every refresh, a movie without a release date daily, and every 15 minutes
+  while its first read fails. The text of a request that follows no title stands as
   **note**, or as **reason** where it failed. The
   details also hold, for an admin, **via** where a request handed over on
   someone's behalf came from ([who asked](#who-asked-for-a-request)). Admin actions per row:

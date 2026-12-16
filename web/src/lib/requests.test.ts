@@ -168,7 +168,7 @@ describe('what a request’s details say', () => {
 describe('what the details of a request that follows a title say, from its typed fields', () => {
   const NOW = new Date('2026-12-16T12:00:00Z')
   const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString()
-  const facts = (w: Wanted, admin = true) => requestFacts(w, admin, undefined, NOW)
+  const facts = (w: Wanted, admin = true) => requestFacts(w, admin)
   const by = (w: Wanted, id: string) => facts(w).find((x) => x.id === id)
   const ids = (w: Wanted) => facts(w).map((x) => x.id)
   const SENTENCE = 'a sentence the server built: waiting, searched from then, a release was found'
@@ -299,7 +299,7 @@ describe('what the details of a request that follows a title say, from its typed
   })
 
   test('cinema release and home release: a movie dated in cinemas only has the first and no date for the second', () => {
-    const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-20), windowAt: day(70) }, { status: 'waiting', searchedFrom: day(70) })
+    const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-20), windowAt: day(70) }, { status: 'waiting', searchedFrom: day(70), searchAhead: true })
     expect(by(cinema, 'cinemaRelease')).toEqual({ id: 'cinemaRelease', name: 'cinema release', value: day(-20), date: day(-20) })
     expect(by(cinema, 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: 'no date' })
     expect(by(cinema, 'releaseKind')).toBeUndefined()
@@ -330,17 +330,59 @@ describe('what the details of a request that follows a title say, from its typed
   })
 
   test('searched from: a date with the time of day, for a movie with a search start; the last search only once it is open', () => {
-    const waiting = searched({ state: 'wanted', releaseKind: 'digital', airDate: day(3), windowAt: day(3) }, { status: 'waiting', searchedFrom: day(4) })
+    const noHoldings = { holdingsKnown: false }
+    const waiting = searched({ state: 'wanted', releaseKind: 'digital', airDate: day(3), windowAt: day(3) }, { status: 'waiting', searchedFrom: day(4), searchAhead: true })
     expect(by(waiting, 'searchedFrom')).toEqual({ id: 'searchedFrom', name: 'searched from', value: day(4), date: day(4), time: true })
     expect(ids(waiting)).not.toContain('lastSearch')
-    expect(ids(waiting)).not.toContain('holdingsAsked')
+    // holdings asked stays out while the start is ahead, also where the catalog has not said
+    expect(ids({ ...waiting, progress: { ...waiting.progress!, ...noHoldings } })).not.toContain('holdingsAsked')
+    // the server's word decides, not a date against a clock: a start in the past that the server says is ahead is ahead, and the other way round
+    expect(by({ ...waiting, searchedFrom: day(-4) }, 'searchedFrom')?.date).toBe(day(-4))
+    expect(ids({ ...waiting, searchAhead: false })).not.toContain('searchedFrom')
+    expect(ids({ ...waiting, searchAhead: undefined })).toContain('lastSearch')
     const open = searched({ state: 'wanted', releaseKind: 'digital', airDate: day(-3), windowAt: day(-3) }, { searchedFrom: day(-2) })
     expect(by(open, 'searchedFrom')).toBeUndefined()
     expect(by(open, 'lastSearch')).toBeDefined()
+    // the last movie case says holdings asked where the catalog has not said
+    expect(by({ ...open, progress: { ...open.progress!, ...noHoldings } }, 'holdingsAsked')?.value).toBe('unknown')
     // in cinemas only it is searched from a day that has passed too
     const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-100), windowAt: day(-10) }, { searchedFrom: day(-10) })
     expect(by(cinema, 'searchedFrom')?.date).toBe(day(-10))
+    expect(by(cinema, 'lastSearch')).toBeDefined()
     expect(by(searched({ state: 'wanted' }), 'searchedFrom')).toBeUndefined()
+    // the release pending case: no search start, no last search, no holdings asked
+    const pending = searched({ state: 'wanted', releasePending: true }, { status: 'waiting', searchedFrom: day(4), searchAhead: true, progress: { ...movie({ state: 'wanted', releasePending: true }), ...noHoldings } })
+    expect(ids(pending)).toContain('homeRelease')
+    for (const id of ['searchedFrom', 'lastSearch', 'holdingsAsked']) expect(ids(pending), id).not.toContain(id)
+    // a movie on the way or failed that carries a search start says neither it nor a last search
+    for (const state of ['grabbed', 'downloaded', 'waiting', 'failed', 'held']) {
+      const w = searched({ state, detail: 'x', airDate: day(3) }, { status: state === 'failed' ? 'failed' : 'downloading', searchedFrom: day(4), searchAhead: true })
+      expect(ids(w), state).not.toContain('searchedFrom')
+      expect(ids(w), state).not.toContain('lastSearch')
+      expect(ids(w), state).not.toContain('holdingsAsked')
+    }
+  })
+
+  test('the series gate: with no episodes, or fulfilled, no air times, no held for air time and no holdings asked', () => {
+    const open = (more: Partial<NonNullable<Wanted['progress']>>, w: Partial<Wanted> = {}) =>
+      want({ exactAirTimes: true, ...w, progress: series({ holdingsKnown: false, airTimesRead: false, airTimeHolds: 2, ...more }) })
+    expect(ids(open({}))).toEqual(expect.arrayContaining(['airTimes', 'holdingsAsked']))
+    const none = ids(open({ episodes: 0, held: 0, missing: 0, unaired: 0 }))
+    for (const id of ['airTimes', 'heldForAirTime', 'holdingsAsked']) expect(none, id).not.toContain(id)
+    const done = ids(open({ running: false, held: 20, missing: 1, unaired: 1 }, { status: 'fulfilled' }))
+    for (const id of ['airTimes', 'heldForAirTime', 'holdingsAsked']) expect(done, id).not.toContain(id)
+  })
+
+  test('a series’ counts are shown only where it has episodes, and then all six; none is a zero of a title not read', () => {
+    const counts = ['episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs']
+    expect(ids(want({ progress: series({ episodes: 1, held: 0, onTheWay: 0, missing: 0, unaired: 0 }) }))).toEqual(expect.arrayContaining(counts))
+    for (const progress of [series({ episodes: 0, held: 0 }), created(), created({ inventoryAt: null }), created({ inventoryError: 'e', inventoryRetryAt: day(1) }), series({ inventoryAt: null, episodes: 0 })]) {
+      for (const id of counts) expect(ids(awaiting({ progress })), id).not.toContain(id)
+    }
+    // runs, seasons and next episode keep their own conditions
+    expect(by(want({ progress: series({ episodes: 0, held: 0, seasons: 0, running: true }) }), 'runs')?.value).toBe('running')
+    expect(by(awaiting(), 'seasons')?.value).toBe('3')
+    expect(by(want({ progress: series({ episodes: 0, held: 0, next: { season: 1, episode: 1, airDate: day(2) } }) }), 'nextEpisode')?.value).toBe('S01E01')
   })
 
   test('last search: found, nothing found, failed, seen in list or not searched; only for a movie that is searched and not on the way', () => {
@@ -381,6 +423,29 @@ describe('what the details of a request that follows a title say, from its typed
     expect(ids(failed)).not.toContain('note')
     expect(ids(want({ status: 'downloading', progress: movie({ state: 'grabbed' }) }))).not.toContain('note')
     expect(ids(want({ status: 'fulfilled', detail: SENTENCE, progress: movie({ state: 'held', detail: 'x' }) }))).toEqual([])
+  })
+
+  test('the target’s text is a reason only on a row that failed; on any other row it is a note', () => {
+    const target = (state: string, w: Partial<Wanted>) => want({ progress: movie({ state, detail: 'the stored text' }), ...w })
+    expect(facts(target('failed', { status: 'failed' }))[0]).toEqual({ id: 'reason', name: 'reason', value: 'the stored text' })
+    expect(facts(target('failed', { status: 'awaiting', approval: 'awaiting' }))[0]).toEqual({ id: 'note', name: 'note', value: 'the stored text' })
+    expect(facts(target('failed', { status: 'pending' }))[0]).toEqual({ id: 'note', name: 'note', value: 'the stored text' })
+    expect(facts(target('grabbed', { status: 'failed' }))[0].id).toBe('note')
+  })
+
+  test('the note of a movie on the way leads, on a row awaiting a title tracked before and on a row a rule approved', () => {
+    const way = movie({ state: 'grabbed', detail: 'the stored text' })
+    const awaitingBefore = want({ status: 'awaiting', approval: 'awaiting', waitReason: 'over the limit', progress: way })
+    expect(ids(awaitingBefore).slice(0, 3)).toEqual(['note', 'waitReason', 'untilApproved'])
+    expect(by(awaitingBefore, 'untilApproved')?.value).toBe('tracked as before')
+    expect(by(awaitingBefore, 'waitReason')?.value).toBe('over the limit')
+    const rule = want({ status: 'downloading', decidedBy: 'rule:r', ruleName: 'Friends', progress: way })
+    expect(ids(rule).slice(0, 2)).toEqual(['note', 'approvedBy'])
+  })
+
+  test('runs: shown for a series with no episodes whose data is read', () => {
+    expect(by(want({ progress: series({ episodes: 0, held: 0, seasons: 0 }) }), 'runs')?.value).toBe('running')
+    expect(by(want({ progress: series({ episodes: 0, held: 0, seasons: 0, running: false }) }), 'runs')?.value).toBe('ended')
   })
 
   test('the facts stand in their order', () => {

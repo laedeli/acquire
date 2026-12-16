@@ -45,6 +45,8 @@ export interface Wanted {
   exactAirTimes?: boolean
   /** Of a movie: when it is searched from (the policy in force); none for one without a window. */
   searchedFrom?: string
+  /** Of a movie: whether its search start was still ahead when the list was read (the server's clock). */
+  searchAhead?: boolean
   /** Whether what the request waits for is grabbed on its own: the search and grab settings, and the request approved. */
   autoGrab?: boolean
   /** Of a series: whether the episodes that aired before it was asked for are grabbed on their own too, not only new ones. */

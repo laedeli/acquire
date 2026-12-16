@@ -185,7 +185,7 @@ function releaseFacts(t: Target): Fact[] {
   if (t.releaseKind === 'theatrical') {
     return [dateFact('cinemaRelease', F.cinemaRelease, t.airDate), { id: 'homeRelease', name: home, value: words.titlePage.noDate }]
   }
-  const kind = t.releaseKind && t.releaseKind in releaseKindWords ? releaseKindWords[t.releaseKind as keyof typeof releaseKindWords] : ''
+  const kind = t.releaseKind && Object.hasOwn(releaseKindWords, t.releaseKind) ? releaseKindWords[t.releaseKind as keyof typeof releaseKindWords] : ''
   return [dateFact('homeRelease', home, t.airDate), ...(kind ? [{ id: 'releaseKind', name: F.releaseKind, value: kind }] : [])]
 }
 
@@ -201,7 +201,7 @@ const lastSearchOf = (t: Target): keyof typeof lastSearchWords =>
  * not said, and the numbers of its download. The server's own sentence (`detail`) is not shown for it: the conditions
  * are those that build it (internal/app/follow.go). A request that follows no title shows `detail` as it is.
  */
-export function requestFacts(w: Wanted, admin: boolean, d?: Download, now: Date = new Date()): Fact[] {
+export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
   const F = W.facts
   const p = w.progress
   const items: Fact[] = []
@@ -271,13 +271,15 @@ export function requestFacts(w: Wanted, admin: boolean, d?: Download, now: Date 
     } else if (t.state === 'grabbed' || t.state === 'downloaded' || t.state === 'waiting') {
       if (t.detail) lead.push({ id: 'note', name: F.note, value: t.detail })
     } else if (t.state === 'failed') {
-      if (t.detail) lead.push({ id: 'reason', name: F.reason, value: t.detail })
+      // the target's own text is the row's reason only where the row failed; on any other row it is a note
+      if (t.detail) lead.push({ id: w.status === 'failed' ? 'reason' : 'note', name: w.status === 'failed' ? F.reason : F.note, value: t.detail })
     } else if (t.releasePending) {
       movieFacts.push(...releaseFacts({ ...t, airDate: undefined }))
     } else {
       const from = w.searchedFrom
       movieFacts.push(...releaseFacts(t))
-      if (from && new Date(from) > now) {
+      // whether the search start is still ahead is the server's word at the read (searchAhead), not the browser's clock
+      if (from && w.searchAhead) {
         movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
       } else {
         if (from && t.releaseKind === 'theatrical') movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
@@ -293,12 +295,15 @@ export function requestFacts(w: Wanted, admin: boolean, d?: Download, now: Date 
   if (held) items.push({ id: 'heldBack', name: F.heldBack, value: heldBackWords[held] })
   if (p.kind === 'series') {
     if (runs) items.push(runs)
-    items.push({ id: 'episodes', name: F.episodes, value: formatCount(p.episodes) })
-    items.push({ id: 'held', name: F.held, value: formatCount(p.held) })
-    items.push({ id: 'onTheWay', name: F.onTheWay, value: formatCount(p.onTheWay) })
-    items.push({ id: 'missing', name: F.missing, value: formatCount(p.missing) })
-    items.push({ id: 'upcoming', name: F.upcoming, value: formatCount(p.unaired) })
-    items.push({ id: 'failedGrabs', name: F.failedGrabs, value: formatCount(p.failed) })
+    // the counts are known only where the series has episodes (as the title's page has it): none is "0" of an unread title
+    if (p.episodes > 0) {
+      items.push({ id: 'episodes', name: F.episodes, value: formatCount(p.episodes) })
+      items.push({ id: 'held', name: F.held, value: formatCount(p.held) })
+      items.push({ id: 'onTheWay', name: F.onTheWay, value: formatCount(p.onTheWay) })
+      items.push({ id: 'missing', name: F.missing, value: formatCount(p.missing) })
+      items.push({ id: 'upcoming', name: F.upcoming, value: formatCount(p.unaired) })
+      items.push({ id: 'failedGrabs', name: F.failedGrabs, value: formatCount(p.failed) })
+    }
     if (p.next) {
       items.push({ id: 'nextEpisode', name: F.nextEpisode, value: `S${String(p.next.season).padStart(2, '0')}E${String(p.next.episode).padStart(2, '0')}` })
       items.push({ id: 'nextAir', name: F.nextAir, value: p.next.airDate, date: p.next.airDate })

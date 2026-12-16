@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { Download, Wanted } from '../lib/api'
 import { requestStatusWords } from '../lib/words'
-import { REQUESTS_POPIN, REQUEST_STATES, requestActions, requestColumns } from './Requests'
+import { REQUESTS_POPIN, REQUEST_STATES, RequestFacts, requestActions, requestColumns } from './Requests'
 
 let quiet: ReturnType<typeof vi.spyOn>
 beforeAll(() => {
@@ -86,6 +86,20 @@ describe('the requests table', () => {
   })
   test('pins the widths at which it moves columns under the row', () => {
     expect(REQUESTS_POPIN).toEqual({ low: 881, medium: 738 })
+  })
+})
+
+describe('a row’s details', () => {
+  test('draw "searched from" with its time of day, and the other dates without', () => {
+    const movie = want({
+      status: 'waiting', searchAhead: true, searchedFrom: '2026-12-20T14:05:00Z',
+      progress: { kind: 'movie', running: false, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state: 'wanted', airDate: '2026-12-19T00:00:00Z', releaseKind: 'digital' } },
+    })
+    const d = dom(renderToStaticMarkup(<RequestFacts w={movie} admin />))
+    const value = (name: string) => [...d.querySelectorAll('.nc-facts__item')].find((i) => i.querySelector('dt')?.textContent === name)?.querySelector('dd')?.textContent ?? ''
+    expect(value('searched from')).toMatch(/\d{1,2}:\d{2}/)
+    expect(value('home release')).not.toMatch(/\d{1,2}:\d{2}/)
+    expect(value('home release')).toMatch(/2026/)
   })
 })
 

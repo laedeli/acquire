@@ -192,6 +192,13 @@ export function endsFollowing(w: Wanted, rows: Wanted[]): boolean {
   return !rows.some((o) => o.id !== w.id && o.titleId === w.titleId && o.approval !== 'awaiting' && o.approval !== 'declined')
 }
 
+/** A row's details: its facts, a date in the console's date form, with the time of day where the fact says so. */
+export function RequestFacts({ w, admin, download }: { w: Wanted; admin: boolean; download?: Download }) {
+  return (
+    <Facts items={requestFacts(w, admin, download).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} time={f.time} /> : f.value }))} />
+  )
+}
+
 /** The dialog before a request is removed: its title and its status, and the end of the following where the list proves it. */
 export function RemoveRequestDialog({ w, rows, onClose, onConfirm }: { w: Wanted; rows: Wanted[]; onClose: () => void; onConfirm: () => Promise<unknown> }) {
   const D = words.dialog
@@ -325,7 +332,7 @@ export function Requests({
   })
 
   const details = (w: Wanted): ReactNode => (
-    <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} time={f.time} /> : f.value }))} />
+    <RequestFacts w={w} admin={admin} download={downloadOf(w)} />
   )
 
   // the tab is the opening one (see openingTab) until the first read is in or the admin picks one
