@@ -78,7 +78,7 @@ describe('a day without a time of day', () => {
   test('a moment follows the zone', () => {
     expect(inZone('America/New_York', <DateOrEmpty value="2026-12-20T00:00:00Z" read="no date" />).text).toBe('19 Dec 2026')
     expect(inZone('Asia/Tokyo', <DateOrEmpty value="2026-12-20T00:00:00Z" read="no date" />).text).toBe('20 Dec 2026')
-    expect(inZone('Asia/Tokyo', <DateOrEmpty value="2026-12-20T15:30:00Z" read="no date" time />).text).toContain('00:30')
+    expect(inZone('Asia/Tokyo', <DateOrEmpty value="2026-12-20T15:30:00Z" read="no date" time />).text).toMatch(/21 Dec 2026, (00|24):30/)
   })
   test('a day with no value shows the empty text', () => {
     const html = renderToStaticMarkup(<DateOrEmpty value={null} read="no date" day />)
