@@ -824,9 +824,18 @@ div.acq__no-picture {
   display: inline-block;
   min-width: 7rem;
 }
-/* On a narrow table the cell keeps the floor its list had (6rem, 4.5rem in the tight lists): the state and the menu need the room. */
+/* On a narrow table the name's floor is thirteen characters of its own face (the name is set in a fixed-width face, so
+   the unit follows the font size): a word of thirteen letters stays whole, and a longer string breaks where its cell
+   ends. The floor is smaller than the wide table's 7rem, so the state and the menu keep their room. */
 .acq-list.nc-dt--narrow .nc-dt__primary .acq__mono {
-  min-width: 0;
+  min-width: 13ch;
+}
+/* The room for that floor comes from the cells' side padding: on a narrow table they give up half of what the system
+   gives them (4px for 8px), as the episode tables do, so the name, the state and the menu stay inside the box. */
+.acq-list.nc-dt--narrow .nc-dt__th,
+.acq-list.nc-dt--narrow .nc-dt__cell {
+  padding-left: var(--s-1);
+  padding-right: var(--s-1);
 }
 /* A release or file name has no space in it: it breaks where the box ends, not past it. */
 .acq-list .acq__release {
