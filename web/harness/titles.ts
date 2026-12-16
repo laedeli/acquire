@@ -113,6 +113,17 @@ const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
 /** A movie's release day from a `date` column as the server sends it: midnight UTC. */
 const midnight = (n: number) => day(n).slice(0, 10) + 'T00:00:00Z'
 
+/**
+ * A series' next episode as the server sends it: airDate is when it airs (the air day at midnight UTC, or an exact air
+ * time), windowAt when its search window opens (the title's delay in hours later; the same moment with no delay).
+ */
+const nextOf = (days: number, delayHours: number, airTime?: string): NonNullable<RequestProgress['next']> => {
+  const airDate = airTime ? `${midnight(days).slice(0, 10)}T${airTime}:00Z` : midnight(days)
+  return { season: 4, episode: 3, airDate, windowAt: new Date(Date.parse(airDate) + delayHours * 3_600_000).toISOString() }
+}
+/** The next episode of the series pages that say it differently: a delay of 30 hours, and an exact air time with 6. The others have no delay. */
+const NEXT_OF: Record<number, NonNullable<RequestProgress['next']>> = { 7212: nextOf(5, 30), 7213: nextOf(5, 6, '21:00') }
+
 /** A request that follows a movie: its progress, with the target as it is. */
 const movieProgress = (state: string, more: NonNullable<RequestProgress['movie']> = { state }): RequestProgress => ({
   kind: 'movie', running: false, inventoryAt: day(-1), holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0,
@@ -124,6 +135,27 @@ const waiting = (more: Partial<NonNullable<TitleState['movie']>>): Partial<Title
   ...part(1, 0, { unaired: 1 }), movie: { state: 'wanted', playable: false, ...more }, status: 'upcoming',
 })
 const askedBy = { mine: false, requestedByName: 'Orla Stubbins', requestedVia: 'another request app' }
+
+/** The next episode of a series page: its own where NEXT_OF has one, else on a day, with no delay. */
+const nextOfPage = (id: number) => NEXT_OF[id] ?? nextOf(5, 0)
+
+/** A request that follows a series, its next episode as the page of its id says it. */
+const followingSeries = (id: number, title: string): { kind: 'tv'; title: string; request: PageRequest } => {
+  const next = nextOfPage(id)
+  return {
+    kind: 'tv',
+    title,
+    request: {
+      id: `request-${id}`, status: 'following', approval: 'approved', requestedAt: day(-12), ...askedBy, autoGrab: true,
+      decidedBy: 'rule:r-1', ruleName: 'Trusted friends',
+      detail: `approved by a rule: Trusted friends · 34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ${next.airDate.slice(0, 10)}`,
+      progress: {
+        kind: 'series', running: true, inventoryAt: day(-1), holdingsKnown: true, episodes: 34, held: 17, playable: 17, onTheWay: 1, missing: 10, failed: 1, unaired: 6,
+        next,
+      },
+    },
+  }
+}
 
 /**
  * The pages that show what a request's details and the box "in acquire" say, case by case: a movie dated in cinemas
@@ -197,18 +229,10 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
       },
     },
   },
-  7212: {
-    kind: 'tv', title: 'The Ninth Harbour',
-    request: {
-      id: 'request-7212', status: 'following', approval: 'approved', requestedAt: day(-12), ...askedBy, autoGrab: true,
-      decidedBy: 'rule:r-1', ruleName: 'Trusted friends',
-      detail: 'approved by a rule: Trusted friends · 34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ' + day(5).slice(0, 10),
-      progress: {
-        kind: 'series', running: true, inventoryAt: day(-1), holdingsKnown: true, episodes: 34, held: 17, playable: 17, onTheWay: 1, missing: 10, failed: 1, unaired: 6,
-        next: { season: 4, episode: 3, airDate: day(5) },
-      },
-    },
-  },
+  // three series that follow, each with its next episode as the server sends it: a delay of 30 hours, an exact air time, no delay
+  7212: followingSeries(7212, 'The Ninth Harbour'),
+  7213: followingSeries(7213, 'The Lantern Ferry'),
+  7215: followingSeries(7215, 'The Quiet Crossing'),
   7214: {
     kind: 'movie', title: 'The Paper Boat',
     request: {
@@ -371,7 +395,7 @@ function basePage(
           // handed over by an admin script for someone who asked in another request app
           requestedByName: 'Orla Stubbins', requestedVia: 'another request app',
           detail: '34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ' +
-            new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10),
+            nextOfPage(id).airDate.slice(0, 10),
           requestedAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),
         }
       : null)
@@ -399,7 +423,7 @@ function basePage(
         ? {
             ...total, tracked: true, titleId: `series:${id}`, monitored: made?.monitored ?? true, followed: following, holdingsKnown: made?.holdingsKnown ?? true,
             status: made ? made.status : following ? 'failed' : 'complete',
-            next: following ? { season: 4, episode: 3, airDate: new Date(Date.now() + 5 * 86_400_000).toISOString() } : undefined,
+            next: following ? nextOfPage(id) : undefined,
           }
         : base.request
           ? requestedTitle(`series:${id}`, base.request)

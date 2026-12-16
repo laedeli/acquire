@@ -115,6 +115,30 @@ describe('a request’s details', () => {
   })
 })
 
+describe('a series’ next episode, in a zone west of UTC', () => {
+  const next = { season: 2, episode: 5, airDate: MIDNIGHT, windowAt: '2026-12-21T06:00:00Z' }
+  test('the request’s details say the day it airs, not the evening before, and where the search starts after it', () => {
+    const w = {
+      id: 'w2', tmdbId: 2, mediaType: 'tv', title: 'The Hollow Compass', year: 2020, posterUrl: '', requestedBy: 'x', requestedByName: 'Ada Example', requestedAt: '2026-12-01T10:00:00Z',
+      status: 'following', detail: '', itemId: '', updatedAt: '', approval: 'approved',
+      progress: { kind: 'series', running: true, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 8, held: 3, playable: 3, onTheWay: 0, missing: 0, failed: 0, unaired: 5, next },
+    } as unknown as Wanted
+    const d = dom(renderToStaticMarkup(<RequestFacts w={w} admin />))
+    const value = (name: string) => [...d.querySelectorAll('.nc-facts__item')].find((i) => i.querySelector('dt')?.textContent === name)?.querySelector('dd')?.textContent ?? ''
+    expect(value('next air date')).toBe(SHOWN)
+    expect(value('searched from')).toContain('21 Dec 2026')
+  })
+  test('the box says the day it airs, not the evening before', () => {
+    const p = {
+      mediaType: 'series', tmdbId: 2, title: 'The Hollow Compass', request: null, seasons: [],
+      acquire: { tracked: true, monitored: true, followed: true, holdingsKnown: true, episodes: 8, held: 3, playable: 3, onTheWay: 0, missing: 0, failed: 0, unaired: 5, next },
+    } as unknown as TitlePage
+    const f = holdingFacts(p)
+    expect(text(f.find((x) => x.id === 'nextAir')!.value)).toBe(SHOWN)
+    expect(text(f.find((x) => x.id === 'nextAir')!.value)).not.toContain(DAY_BEFORE)
+  })
+})
+
 describe('a tracked title’s page', () => {
   const target = { id: 'e1', season: 1, episode: 1, title: 'Low Tide', airDate: MIDNIGHT, status: 'upcoming', monitored: true, progress: null, lastSearchAt: null, result: '', releases: null, bestRelease: '', detail: '', heldPlayable: false } as TrackedTarget
   const season = { season: 1, name: 'Season 1', read: true, airDate: DAY, episodes: 8, held: 0, missing: 0, onTheWay: 0, upcoming: 8, failed: 0, status: 'upcoming' } as TrackedSeason

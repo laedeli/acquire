@@ -840,6 +840,7 @@ func requestState(p store.Progress, now time.Time, pol SearchSettings) (status, 
 	}
 	if p.Next != nil {
 		detail += fmt.Sprintf("; next S%02dE%02d on %s", p.Next.Season, p.Next.Episode, p.Next.AirDate.UTC().Format("2006-01-02"))
+		// the day it airs: AirDate, not WindowAt (its search window opens later by the title's delay)
 	}
 	if !p.Running {
 		detail += "; TMDB says it has ended"

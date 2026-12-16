@@ -59,11 +59,20 @@ const asText = (p: TitlePage) =>
 
 describe('the facts of the "in acquire" box', () => {
   test('the next episode and the day it airs are two facts, in the console’s date form, named as the library names them', () => {
-    const f = asText(pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }))
+    const f = asText(pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-20T00:00:00Z' } }))
     expect(f.filter((x) => x[0] === words.requests.facts.nextEpisode || x[0] === words.requests.facts.nextAir)).toEqual([
       ['next episode', 'S04E03'],
       ['next air date', '20 Dec 2026'],
     ])
+    // no delay: no "searched from"
+    expect(f.map((x) => x[0])).not.toContain('searched from')
+  })
+  test('a title with a delay says where its search starts, with the time of day, right after the day it airs', () => {
+    const f = asText(pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-21T06:00:00Z' } }))
+    const at = f.findIndex((x) => x[0] === 'next air date')
+    expect(f[at][1]).toBe('20 Dec 2026')
+    expect(f[at + 1][0]).toBe('searched from')
+    expect(f[at + 1][1]).toMatch(/^21 Dec 2026, \d\d:\d\d$/)
   })
   test('a movie with no home release date says "no date"', () => {
     expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, releasePending: true } }))).toEqual([['home release', 'no date']])
@@ -164,12 +173,21 @@ describe('what the page’s details say of the request', () => {
   test('the facts are those of the list’s row, less what the page says elsewhere: a following series’ counts, next episode and runs are said in the box and the head', () => {
     const r = request('following', SENTENCE, {
       approval: 'approved', requestedVia: 'another request app', requestedByName: 'Ada Examplar', decidedBy: 'rule:r-1', ruleName: 'Trusted friends', autoGrab: true,
-      progress: seriesProgress({ next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }),
+      progress: seriesProgress({ next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-20T00:00:00Z' } }),
     })
-    const p = pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }, { request: r, seasonCount: 4, episodeCount: 34 })
+    const p = pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-20T00:00:00Z' } }, { request: r, seasonCount: 4, episodeCount: 34 })
     const listed = requestFacts(r, true).map((f) => f.id)
     expect(listed).toEqual(expect.arrayContaining(['approvedBy', 'via', 'runs', 'episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs', 'nextEpisode', 'nextAir']))
     expect(ids(p)).toEqual(['approvedBy'])
+  })
+  test('a title with a delay says "searched from" once: in the box, not again under details', () => {
+    const next = { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-21T06:00:00Z' }
+    const r = request('following', SENTENCE, { approval: 'approved', progress: seriesProgress({ next }) })
+    const p = pageOf('series', { next }, { request: r, seasonCount: 4, episodeCount: 34 })
+    expect(requestFacts(r, false).map((f) => f.id)).toContain('searchedFrom')
+    expect(holdingFacts(p).map((f) => f.id).filter((i) => i === 'searchedFrom')).toHaveLength(1)
+    expect(ids(p)).not.toContain('searchedFrom')
+    expect(ids(p)).not.toContain('nextAir')
   })
   test('a fact the page does not say stays: the status of a series that ended is the head’s only where TMDB’s status is not "released"', () => {
     const r = request('following', SENTENCE, { approval: 'approved', progress: seriesProgress({ running: false }) })

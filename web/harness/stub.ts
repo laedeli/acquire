@@ -54,7 +54,9 @@ function wanted(): Wanted[] {
   const series = (held: number, episodes: number, more: Partial<NonNullable<Wanted['progress']>> = {}): NonNullable<Wanted['progress']> => ({
     kind: 'series', running: true, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes, held, playable: held,
     onTheWay: 1, missing: Math.max(0, episodes - held - 3), failed: 0, unaired: 2,
-    next: { season: 3, episode: 7, airDate: iso(NOW + 3 * DAY) }, ...more,
+    // (request 2 of the list has a delay of 30 hours, request 47 an exact air time: see `delayed` and `exact` below)
+    // its next episode as the server sends it: the day it airs, and the same moment as its search window with no delay
+    next: { season: 3, episode: 7, airDate: midnight(NOW + 3 * DAY), windowAt: midnight(NOW + 3 * DAY) }, ...more,
   })
   const movie = (state: string, more: Partial<NonNullable<NonNullable<Wanted['progress']>['movie']>> = {}): NonNullable<Wanted['progress']> => ({
     kind: 'movie', running: false, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes: 0, held: 0, playable: 0,
@@ -63,12 +65,17 @@ function wanted(): Wanted[] {
   // who asked: someone signed in here, someone an admin script handed over from another request app, nobody (a request from before)
   const asked = (i: number): Partial<Wanted> =>
     i % 5 === 0 ? {} : i % 2 === 0 ? { requestedByName: ASKERS[i % ASKERS.length], requestedVia: 'another request app' } : { requestedByName: ASKERS[i % ASKERS.length] }
+  // a title with a delay of 30 hours: the day it airs, and its search window 30 hours on
+  const delayed = { season: 3, episode: 7, airDate: midnight(NOW + 3 * DAY), windowAt: iso(Date.parse(midnight(NOW + 3 * DAY)) + 30 * HOUR) }
+  // an exact air time, with a delay of 6 hours
+  const exactAt = Date.parse(midnight(NOW + 4 * DAY)) + 21 * HOUR
+  const exact = { season: 3, episode: 7, airDate: iso(exactAt), windowAt: iso(exactAt + 6 * HOUR) }
   const out: Wanted[] = [
     base(1, SERIES[3].title, 'series', 'awaiting', 'awaits an admin’s approval · nothing of it is searched or grabbed until then', {
       titleId: SERIES[3].titleId, approval: 'awaiting', progress: series(0, 16, { onTheWay: 0, missing: 14 }),
     }),
     base(2, SERIES[0].title, 'series', 'following', '18 of 24 episodes in the library · 1 on its way · 3 missing · 2 not aired yet · next S03E07 in 3 days', {
-      titleId: SERIES[0].titleId, approval: 'approved', autoGrab: true, autoGrabAired: true, progress: series(18, 24),
+      titleId: SERIES[0].titleId, approval: 'approved', autoGrab: true, autoGrabAired: true, progress: series(18, 24, { next: delayed }),
     }),
     base(3, MOVIES[0], 'movie', 'downloading', 'grabbed from source-a via client-1', {
       titleId: 'movie-3', approval: 'approved', autoGrab: true, progress: movie('grabbed', { grabId: 'grab-3', detail: 'grabbed from source-a via client-1' }),
@@ -132,7 +139,7 @@ function wanted(): Wanted[] {
     }),
     base(47, SERIES[15].title, 'series', 'following', 'approved by a rule · 20 episodes: 9 in the library, 3 missing; the catalog has not said yet what the library holds of it; 2 episodes held', {
       titleId: SERIES[15].titleId, approval: 'approved', autoGrab: true, decidedBy: 'rule:r-2', exactAirTimes: true,
-      progress: series(9, 20, { holdingsKnown: false, airTimesRead: true, airTimeHolds: 2, missing: 3 }),
+      progress: series(9, 20, { holdingsKnown: false, airTimesRead: true, airTimeHolds: 2, missing: 3, next: exact }),
     }),
     base(48, SERIES[16].title, 'series', 'following', 'reading its episodes', {
       titleId: SERIES[16].titleId, approval: 'approved', progress: series(0, 0, { inventoryAt: null, missing: 0, unaired: 0, ...noNext }),

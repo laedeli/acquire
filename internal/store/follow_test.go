@@ -821,6 +821,74 @@ func TestTitleProgress(t *testing.T) {
 	}
 }
 
+// A series' next episode says when it airs (AirDate) and when its search
+// window opens (WindowAt): the title's delay apart, an exact air time where
+// the schedule gave one, and the episode is picked by its window.
+func TestTitleProgressNextAirAndWindow(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	delayed := approvedFollow(t, s, Title{TMDBID: 990201, Kind: "series", Title: "Delayed"})
+	plain := approvedFollow(t, s, Title{TMDBID: 990202, Kind: "series", Title: "Plain"})
+	if _, err := s.pool.Exec(ctx, `UPDATE titles SET air_grace_hours = 30 WHERE id = $1`, delayed.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, ti := range []Title{delayed, plain} {
+		// the first aired today (its window, 30 hours on, has not opened), the second in three days
+		if _, err := s.ApplySeriesInventory(ctx, ti.ID, SeriesRead{Status: "Returning Series", Running: true,
+			Seasons: map[int]int{1: 3}, Read: []int{1}, Episodes: episodesOf(1, day(-5), day(0), day(3)), MonitorAll: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := func(id string) *NextEpisode {
+		t.Helper()
+		got, err := s.TitleProgress(ctx, []string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got[id].Next
+	}
+	n := next(delayed.ID)
+	if n == nil || n.Episode != 2 || !n.AirDate.Equal(*day(0)) || !n.WindowAt.Equal(day(0).Add(30*time.Hour)) {
+		t.Errorf("a delay of 30 hours: %+v", n)
+	}
+	n = next(plain.ID)
+	if n == nil || n.Episode != 3 || !n.AirDate.Equal(*day(3)) || !n.WindowAt.Equal(n.AirDate) {
+		t.Errorf("no delay: %+v", n)
+	}
+	// an exact air time is the moment it airs; the window stays where it is
+	stamp := day(3).Add(21 * time.Hour)
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET air_stamp = $2 WHERE id = $1`, plain.ID+":s01e003", stamp); err != nil {
+		t.Fatal(err)
+	}
+	n = next(plain.ID)
+	if n == nil || n.Episode != 3 || !n.AirDate.Equal(stamp) || !n.WindowAt.Equal(*day(3)) {
+		t.Errorf("an exact air time: %+v", n)
+	}
+}
+
+// The mapping of the lateral query's row to the next episode, without a database.
+func TestNextEpisodeOf(t *testing.T) {
+	season, episode, name := 2, 7, "Chapter G"
+	airs := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	window := airs.Add(30 * time.Hour)
+	n := nextEpisodeOf(&season, &episode, &name, &airs, &window)
+	if n == nil || n.Season != 2 || n.Episode != 7 || n.Title != "Chapter G" || !n.AirDate.Equal(airs) || !n.WindowAt.Equal(window) {
+		t.Errorf("the air moment is AirDate, the window WindowAt: %+v", n)
+	}
+	if n := nextEpisodeOf(&season, &episode, nil, &airs, &airs); n == nil || n.Title != "" || !n.WindowAt.Equal(n.AirDate) {
+		t.Errorf("no title, no delay: %+v", n)
+	}
+	for name, got := range map[string]*NextEpisode{
+		"no episode":  nextEpisodeOf(nil, nil, nil, nil, nil),
+		"no air date": nextEpisodeOf(&season, &episode, nil, nil, &window),
+		"no window":   nextEpisodeOf(&season, &episode, nil, &airs, nil),
+	} {
+		if got != nil {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 // The new things come first in the sweep when search.autoGrabNew is on:
 // what aired in the last days, what a follow added, a requested movie.
 func TestNewThingsFirst(t *testing.T) {

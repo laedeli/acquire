@@ -178,6 +178,9 @@ const RULE_DECIDER = 'rule:'
  */
 const dateFact = (id: string, name: string, at: string, kind?: 'time' | 'day'): Fact => ({ id, name, value: at, date: at, ...(kind === 'time' ? { time: true } : kind === 'day' ? { day: true } : {}) })
 
+/** Whether two moments the server sent are the same one (a title with no delay opens its window as the episode airs). */
+export const sameMoment = (a: string, b: string): boolean => Date.parse(a) === Date.parse(b)
+
 /** The facts of a title's data that is not read: being read, or the last read failed with its stored text and the day of the next read, if dated (notRead). */
 function titleDataFacts(p: Progress, failed: boolean): Fact[] {
   const F = W.facts
@@ -322,7 +325,9 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
     }
     if (p.next) {
       items.push({ id: 'nextEpisode', name: F.nextEpisode, value: `S${String(p.next.season).padStart(2, '0')}E${String(p.next.episode).padStart(2, '0')}` })
-      items.push({ id: 'nextAir', name: F.nextAir, value: p.next.airDate, date: p.next.airDate })
+      items.push(dateFact('nextAir', F.nextAir, p.next.airDate, 'day'))
+      // the search window opens later only where the title has a delay
+      if (p.next.windowAt && !sameMoment(p.next.windowAt, p.next.airDate)) items.push(dateFact('searchedFrom', F.searchedFrom, p.next.windowAt, 'time'))
     }
   }
   items.push(...series, ...movieFacts, ...holdings)

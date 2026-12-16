@@ -137,14 +137,27 @@ describe('what a request’s details say', () => {
     expect(requestFacts(want({ progress: movie() }), false).map((x) => x.id)).not.toContain('failedGrabs')
   })
   test('a series with an episode to come says which and the day, the day as a date for the view to draw; one without leaves both out', () => {
-    const next = { season: 2, episode: 5, title: 'The Bell', airDate: '2026-12-20T00:00:00Z' }
+    const next = { season: 2, episode: 5, title: 'The Bell', airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-20T00:00:00Z' }
     const f = requestFacts(want({ progress: series({ next }) }), false)
     expect(f.find((x) => x.id === 'nextEpisode')).toEqual({ id: 'nextEpisode', name: 'next episode', value: 'S02E05' })
-    expect(f.find((x) => x.id === 'nextAir')).toEqual({ id: 'nextAir', name: 'next air date', value: '2026-12-20T00:00:00Z', date: '2026-12-20T00:00:00Z' })
+    expect(f.find((x) => x.id === 'nextAir')).toEqual({ id: 'nextAir', name: 'next air date', value: '2026-12-20T00:00:00Z', date: '2026-12-20T00:00:00Z', day: true })
+    // no delay: the window opens as it airs, and there is no "searched from"
+    expect(f.map((x) => x.id)).not.toContain('searchedFrom')
     const none = requestFacts(want({ progress: series() }), false).map((x) => x.id)
     expect(none).not.toContain('nextEpisode')
     expect(none).not.toContain('nextAir')
     expect(requestFacts(want({ progress: movie() }), false).map((x) => x.id)).not.toContain('nextEpisode')
+  })
+  test('a series with a delay says when its search starts, right after the day it airs, with the time of day', () => {
+    const next = { season: 2, episode: 5, airDate: '2026-12-20T00:00:00Z', windowAt: '2026-12-21T06:00:00Z' }
+    const f = requestFacts(want({ progress: series({ next }) }), false)
+    const at = f.findIndex((x) => x.id === 'nextAir')
+    expect(f[at]).toEqual({ id: 'nextAir', name: 'next air date', value: '2026-12-20T00:00:00Z', date: '2026-12-20T00:00:00Z', day: true })
+    expect(f[at + 1]).toEqual({ id: 'searchedFrom', name: 'searched from', value: '2026-12-21T06:00:00Z', date: '2026-12-21T06:00:00Z', time: true })
+    // an exact air time with a delay: the same two facts, the air time as the day it falls on
+    const exact = requestFacts(want({ progress: series({ next: { ...next, airDate: '2026-12-20T21:00:00Z', windowAt: '2026-12-22T03:00:00Z' } }) }), false)
+    expect(exact.find((x) => x.id === 'nextAir')?.date).toBe('2026-12-20T21:00:00Z')
+    expect(exact.find((x) => x.id === 'searchedFrom')?.date).toBe('2026-12-22T03:00:00Z')
   })
   test('a series says its counts, each once, with zero as 0', () => {
     const f = requestFacts(want({ progress: series({ onTheWay: 0, missing: 0 }) }), false)
@@ -382,7 +395,7 @@ describe('what the details of a request that follows a title say, from its typed
     // runs, seasons and next episode keep their own conditions
     expect(by(want({ progress: series({ episodes: 0, held: 0, seasons: 0, running: true }) }), 'runs')?.value).toBe('running')
     expect(by(awaiting(), 'seasons')?.value).toBe('3')
-    expect(by(want({ progress: series({ episodes: 0, held: 0, next: { season: 1, episode: 1, airDate: day(2) } }) }), 'nextEpisode')?.value).toBe('S01E01')
+    expect(by(want({ progress: series({ episodes: 0, held: 0, next: { season: 1, episode: 1, airDate: day(2), windowAt: day(2) } }) }), 'nextEpisode')?.value).toBe('S01E01')
   })
 
   test('last search: found, nothing found, failed, seen in list or not searched; only for a movie that is searched and not on the way', () => {
@@ -451,7 +464,7 @@ describe('what the details of a request that follows a title say, from its typed
   test('the facts stand in their order', () => {
     const w = want({
       status: 'following', detail: SENTENCE, decidedBy: 'rule:r', ruleName: 'Friends', exactAirTimes: true, requestedVia: 'another request app', autoGrab: false,
-      progress: series({ holdingsKnown: false, airTimesRead: false, scheduleError: 'e', next: { season: 1, episode: 2, airDate: day(2) } }),
+      progress: series({ holdingsKnown: false, airTimesRead: false, scheduleError: 'e', next: { season: 1, episode: 2, airDate: day(2), windowAt: day(2) } }),
     })
     expect(ids(w)).toEqual([
       'approvedBy', 'via', 'heldBack', 'runs', 'episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs', 'nextEpisode', 'nextAir',
