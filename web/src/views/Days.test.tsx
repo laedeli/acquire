@@ -50,12 +50,12 @@ const SHOWN = '20 Dec 2026'
 const DAY_BEFORE = '19 Dec 2026'
 
 const noop = () => undefined
-const text = (node: ReactNode) => renderToStaticMarkup(<div>{node}</div>).replace(/<[^>]*>/g, '')
 const dom = (html: string) => {
   const d = document.createElement('div')
   d.innerHTML = html
   return d
 }
+const text = (node: ReactNode) => dom(renderToStaticMarkup(<div>{node}</div>)).textContent ?? ''
 const cellOf = (html: string, column: number) => [...dom(html).querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td, th')[column]?.textContent ?? '')
 
 describe('a title’s page', () => {
