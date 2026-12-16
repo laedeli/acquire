@@ -282,6 +282,15 @@ export interface PageRequest {
   /** Who asked for it, by name, and where it came from, as the requests view has them (Wanted). */
   requestedByName?: string
   requestedVia?: string
+  /** The typed fields of a request that follows a title, as the requests view has them (Wanted): what its details read. */
+  decidedBy?: string
+  ruleName?: string
+  waitReason?: string
+  progress?: RequestProgress
+  autoGrab?: boolean
+  exactAirTimes?: boolean
+  searchedFrom?: string
+  searchAhead?: boolean
 }
 
 /** What acquire tracks of a title; nothing but tracked: false for one it has no record of. */

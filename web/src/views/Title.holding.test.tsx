@@ -7,7 +7,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { PageRequest, PageSeason, TitlePage, TitleState } from '../lib/api'
-import { HOLDING_STATES, Title, holdingFacts, pageSeasonColumns, requestDetailFacts, seasonOwnName } from './Title'
+import { HOLDING_STATES, Title, askedFacts, holdingFacts, pageFacts, pageSeasonColumns, requestDetailFacts, seasonOwnName } from './Title'
+import { requestFacts } from '../lib/requests'
+import { titlePage } from '../../harness/titles'
 import { ApiError, type Api } from '../lib/api'
 import { stripTags } from '../lib/stripTags'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
@@ -69,8 +71,34 @@ describe('the facts of the "in acquire" box', () => {
   test('a movie with a home release says the day', () => {
     expect(asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, airDate: '2027-01-05T00:00:00Z' } }))).toEqual([['home release', '5 Jan 2027']])
   })
-  test('a movie not out with no date at all says nothing but its status', () => {
-    expect(asText(movie({ unaired: 1 }))).toEqual([])
+  test('a movie not out with no dated release says "home release: no date"', () => {
+    expect(asText(movie({ unaired: 1 }))).toEqual([['home release', 'no date']])
+  })
+  describe('a movie that is not held says its release as the requests list does', () => {
+    const dated = (releaseKind: string | undefined, more: Partial<NonNullable<TitleState['movie']>> = {}) =>
+      asText(movie({ unaired: 1, movie: { state: 'wanted', playable: false, airDate: '2026-11-21T00:00:00Z', releaseKind, ...more } }))
+    test('dated in cinemas only: the cinema day, and no date for the home release', () => {
+      expect(dated('theatrical')).toEqual([['cinema release', '21 Nov 2026'], ['home release', 'no date']])
+    })
+    test.each([
+      ['digital', 'digital'],
+      ['physical', 'disc'],
+      ['tv', 'tv'],
+    ])('a home release of kind %s: the day, and its kind %s', (kind, term) => {
+      expect(dated(kind)).toEqual([['home release', '21 Nov 2026'], ['release kind', term]])
+    })
+    test('a home release of a kind this console has no word for: the day alone', () => {
+      expect(dated('newKind')).toEqual([['home release', '21 Nov 2026']])
+      expect(dated(undefined)).toEqual([['home release', '21 Nov 2026']])
+    })
+    test('a release the catalog dates not yet: no date, whatever the target says', () => {
+      expect(dated('theatrical', { releasePending: true })).toEqual([['home release', 'no date']])
+      expect(dated('digital', { releasePending: true })).toEqual([['home release', 'no date']])
+    })
+    test('a movie held, or one with nothing unaired: no release fact', () => {
+      expect(asText(movie({ unaired: 1, movie: { state: 'held', playable: true, airDate: '2026-11-21T00:00:00Z', releaseKind: 'theatrical' } }))).toEqual([])
+      expect(asText(movie({ unaired: 0, movie: { state: 'wanted', playable: false, airDate: '2026-11-21T00:00:00Z', releaseKind: 'theatrical' } }))).toEqual([])
+    })
   })
   test('a title held for approval says "approval: awaiting", the requests list’s word, by reference', () => {
     expect(asText(movie({ heldForApproval: true, status: 'unknown' }))).toEqual([['approval', requestStatusWords.awaiting]])
@@ -108,17 +136,125 @@ describe('the facts of the "in acquire" box', () => {
   })
 })
 
-describe('the request’s text', () => {
-  const request = (status: string, detail: string) => ({ id: 'w1', status, detail, requestedAt: '2026-12-01T10:00:00Z', mine: false }) as PageRequest
-  test('is the server’s: a note, or the reason where the request failed, and for under details', () => {
-    expect(requestDetailFacts(pageOf('movie', {}, { request: request('pending', 'out to watch at home') }))).toEqual([{ id: 'note', name: 'note', value: 'out to watch at home' }])
-    expect(requestDetailFacts(pageOf('movie', {}, { request: request('failed', 'no release found') }))).toEqual([{ id: 'reason', name: 'reason', value: 'no release found' }])
+describe('what the page’s details say of the request', () => {
+  const SENTENCE = 'a sentence the server built: waiting, searched from then'
+  const request = (status: string, detail: string, more: Partial<PageRequest> = {}) =>
+    ({ id: 'w1', status, detail, requestedAt: '2026-12-01T10:00:00Z', mine: false, ...more }) as PageRequest
+  const seriesProgress = (more: Partial<NonNullable<PageRequest['progress']>> = {}): NonNullable<PageRequest['progress']> => ({
+    kind: 'series', running: true, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 8, held: 3, playable: 3, onTheWay: 1, missing: 4, failed: 1, unaired: 0, ...more,
   })
-  test('a following series’ text says the counts the box has: it is not given again', () => {
-    expect(requestDetailFacts(pageOf('series', {}, { request: request('following', '34 episodes: 17 held') }))).toEqual([])
+  const ids = (p: TitlePage, admin = true) => requestDetailFacts(p, admin).map((f) => f.id)
+
+  test('a request with no typed fields says the server’s text as it did: a note, or the reason where it failed', () => {
+    expect(requestDetailFacts(pageOf('movie', {}, { request: request('pending', 'out to watch at home') }), true)).toEqual([{ id: 'note', name: 'note', value: 'out to watch at home' }])
+    expect(requestDetailFacts(pageOf('movie', {}, { request: request('failed', 'no release found') }), true)).toEqual([{ id: 'reason', name: 'reason', value: 'no release found' }])
   })
-  test('no request, no text', () => {
-    expect(requestDetailFacts(pageOf('movie', {}))).toEqual([])
+  test('no request, no fact', () => {
+    expect(requestDetailFacts(pageOf('movie', {}), true)).toEqual([])
+  })
+  test('a request with progress shows no built sentence, whatever its status', () => {
+    for (const status of ['awaiting', 'following', 'waiting', 'pending', 'downloading', 'fulfilled', 'declined', 'failed']) {
+      for (const progress of [seriesProgress(), seriesProgress({ fromRequest: true, episodes: 0 }), { ...seriesProgress(), kind: 'movie' as const, movie: { state: 'failed' } }]) {
+        const approval = status === 'declined' ? 'declined' : status === 'awaiting' ? 'awaiting' : 'approved'
+        const f = requestDetailFacts(pageOf('series', {}, { request: request(status, SENTENCE, { approval, progress }) }), true)
+        expect(f.map((x) => x.value), status).not.toContain(SENTENCE)
+      }
+    }
+  })
+  test('the facts are those of the list’s row, less what the page says elsewhere: a following series’ counts, next episode and runs are said in the box and the head', () => {
+    const r = request('following', SENTENCE, {
+      approval: 'approved', requestedVia: 'another request app', requestedByName: 'Ada Examplar', decidedBy: 'rule:r-1', ruleName: 'Trusted friends', autoGrab: true,
+      progress: seriesProgress({ next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }),
+    })
+    const p = pageOf('series', { next: { season: 4, episode: 3, airDate: '2026-12-20T00:00:00Z' } }, { request: r, seasonCount: 4, episodeCount: 34 })
+    const listed = requestFacts(r, true).map((f) => f.id)
+    expect(listed).toEqual(expect.arrayContaining(['approvedBy', 'via', 'runs', 'episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs', 'nextEpisode', 'nextAir']))
+    expect(ids(p)).toEqual(['approvedBy'])
+  })
+  test('a fact the page does not say stays: the status of a series that ended is the head’s only where TMDB’s status is not "released"', () => {
+    const r = request('following', SENTENCE, { approval: 'approved', progress: seriesProgress({ running: false }) })
+    expect(ids(pageOf('series', {}, { request: r, status: 'Ended' }))).not.toContain('runs')
+    expect(ids(pageOf('series', {}, { request: r, status: '' }))).toContain('runs')
+  })
+  test('a release the box does not say stays in the details; one the box says does not', () => {
+    const progress = { ...seriesProgress(), kind: 'movie' as const, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, movie: { state: 'wanted', airDate: '2026-11-21T00:00:00Z', releaseKind: 'digital' } }
+    const r = request('pending', SENTENCE, { approval: 'approved', autoGrab: true, progress })
+    // nothing unaired: the box has no release fact
+    expect(ids(movie({ unaired: 0 }, { request: r }))).toEqual(expect.arrayContaining(['homeRelease', 'releaseKind', 'lastSearch']))
+    // unaired: the box says the release, and the details do not again
+    const said = ids(movie({ unaired: 1, movie: { state: 'wanted', playable: false, airDate: '2026-11-21T00:00:00Z', releaseKind: 'digital' } }, { request: r }))
+    expect(said).not.toContain('homeRelease')
+    expect(said).not.toContain('releaseKind')
+    expect(said).toContain('lastSearch')
+  })
+  test('who asked, and via what, are the request’s own facts: not in the details', () => {
+    const r = request('pending', SENTENCE, { approval: 'approved', requestedVia: 'another request app', requestedByName: 'Ada Examplar', progress: { ...seriesProgress(), kind: 'movie' as const } })
+    expect(ids(movie({}, { request: r }))).not.toContain('via')
+  })
+  test('the series a request created that awaits approval: why it waits, and what holds until then; its seasons are the head’s', () => {
+    const r = request('awaiting', SENTENCE, {
+      approval: 'awaiting', waitReason: 'more than 2 requests in 7 days',
+      progress: seriesProgress({ fromRequest: true, seasons: 3, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0 }),
+    })
+    const p = pageOf('series', { episodes: 0, held: 0, onTheWay: 0, missing: 0, failed: 0, heldForApproval: true, status: 'unknown' }, { request: r, seasonCount: 3 })
+    expect(requestDetailFacts(p, true)).toEqual([
+      { id: 'waitReason', name: 'wait reason', value: 'more than 2 requests in 7 days' },
+      { id: 'untilApproved', name: 'until approved', value: 'not searched' },
+    ])
+    // where the head does not say the seasons, the details do
+    expect(ids(pageOf('series', {}, { request: r }))).toContain('seasons')
+  })
+})
+
+describe('the facts of a page, said once', () => {
+  const NAMED = [7201, 7202, 7203, 7204, 7205, 7206, 7211, 7212, 7214] as const
+  const pages = (): [string, TitlePage][] => [
+    ...NAMED.map((id): [string, TitlePage] => [`sample ${id}`, titlePage(id >= 7211 && id !== 7214 ? 'tv' : 'movie', id, [], new Map()) as unknown as TitlePage]),
+    ...([[ 'tv', 1022 ], [ 'tv', 7101 ], [ 'tv', 7105 ], [ 'movie', 4242 ], [ 'movie', 7107 ]] as const).map(([k, id]): [string, TitlePage] => [`${k} ${id}`, titlePage(k, id, [], new Map()) as unknown as TitlePage]),
+  ]
+  const lists = (p: TitlePage, admin: boolean) => {
+    const out: { list: string; id: string; name: string }[] = []
+    const add = (list: string, facts: { id: string; name: string }[]) => facts.forEach((f) => out.push({ list, id: f.id, name: f.name }))
+    add('head', pageFacts(p))
+    add('box', holdingFacts(p))
+    if (p.request) add('request', askedFacts(p.request, admin))
+    add('details', requestDetailFacts(p, admin))
+    return out
+  }
+  test('no fact is named twice among the head, the box, the request and the details of a page, as admin and as anyone', () => {
+    for (const admin of [true, false]) {
+      for (const [name, p] of pages()) {
+        const all = lists(p, admin)
+        const names = all.map((x) => x.name)
+        expect(names.filter((n, i) => names.indexOf(n) !== i), `${name} names`).toEqual([])
+        const ids = all.map((x) => x.id)
+        expect(ids.filter((n, i) => ids.indexOf(n) !== i), `${name} ids`).toEqual([])
+      }
+    }
+  })
+  test('a sample that awaits approval, and one a rule approved, show the facts the list shows of them', () => {
+    const by = (id: number) => Object.fromEntries(requestDetailFacts(titlePage('tv', id, [], new Map()) as unknown as TitlePage, true).map((f) => [f.id, f.value]))
+    expect(by(7211)).toEqual({ waitReason: 'more than 2 requests in 7 days', untilApproved: 'not searched' })
+    expect(by(7212)).toEqual({ approvedBy: 'Trusted friends' })
+  })
+  test('the sample of a cinema-only movie: the cinema day and no home date in the box, and the search start in the details', () => {
+    const p = titlePage('movie', 7201, [], new Map()) as unknown as TitlePage
+    expect(asText(p).map((x) => x[0])).toEqual(['cinema release', 'home release'])
+    expect(requestDetailFacts(p, true).map((f) => f.id)).toEqual(['heldBack', 'searchedFrom'])
+  })
+})
+
+describe('the details under the box', () => {
+  test('no fact left, no disclosure; facts left, the disclosure with them', async () => {
+    const following = titlePage('tv', 7212, [], new Map()) as unknown as TitlePage
+    await show({ ...following, request: { ...following.request!, decidedBy: undefined, ruleName: undefined } })
+    expect(box().querySelector('details')).toBeNull()
+  })
+  test('the awaiting series’ page opens its details on the two facts', async () => {
+    await show(titlePage('tv', 7211, [], new Map()) as unknown as TitlePage)
+    const d = box().querySelector('details.acq__details')!
+    expect([...d.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(['wait reason', 'until approved'])
+    expect(d.textContent).not.toContain('·')
   })
 })
 

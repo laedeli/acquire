@@ -2,7 +2,7 @@
 // what a title's page says, with pictures drawn here — posters, backdrops,
 // faces — so nothing is fetched and nothing shown is anyone's. Every title,
 // person, network and line is invented.
-import type { DiscoverHit, LibraryStatus, PageRequest, PageSeason, RelatedTitle, TitlePage, TitlePart, TitleState } from '../src/lib/api'
+import type { DiscoverHit, LibraryStatus, PageRequest, PageSeason, RelatedTitle, RequestProgress, TitlePage, TitlePart, TitleState } from '../src/lib/api'
 
 const svg = (w: number, h: number, body: string) =>
   'data:image/svg+xml;charset=utf-8,' +
@@ -109,6 +109,136 @@ const SERIES_CASES: Record<number, { parts: (TitlePart | null)[]; statuses: Libr
 const relatedOf = (hits: DiscoverHit[]): RelatedTitle[] =>
   hits.map((h) => ({ tmdbId: h.tmdbId, mediaType: h.mediaType === 'movie' ? 'movie' : 'series', title: h.title, year: h.year, posterUrl: h.posterUrl }))
 
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+
+/** A request that follows a movie: its progress, with the target as it is. */
+const movieProgress = (state: string, more: NonNullable<RequestProgress['movie']> = { state }): RequestProgress => ({
+  kind: 'movie', running: false, inventoryAt: day(-1), holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0,
+  movie: { ...more, state },
+})
+
+/** The target of a movie that is not out to watch at home: it waits for its search window. */
+const waiting = (more: Partial<NonNullable<TitleState['movie']>>): Partial<TitleState> => ({
+  ...part(1, 0, { unaired: 1 }), movie: { state: 'wanted', playable: false, ...more }, status: 'upcoming',
+})
+const askedBy = { mine: false, requestedByName: 'Orla Stubbins', requestedVia: 'another request app' }
+
+/**
+ * The pages that show what a request's details and the box "in acquire" say, case by case: a movie dated in cinemas
+ * only, one with a home release of each kind (digital, disc, tv), one with no dated release, one held; a series
+ * that awaits approval with a reason, a series a rule approved, and a movie whose target failed. Each carries the
+ * request's typed fields, with the sentence the server builds beside them (`detail`). Invented titles.
+ */
+const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: PageRequest; acquire?: Partial<TitleState> }> = {
+  7201: {
+    kind: 'movie', title: 'The Lighthouse Letters',
+    request: {
+      id: 'request-7201', status: 'waiting', approval: 'approved', requestedAt: day(-6), ...askedBy,
+      detail: 'in cinemas since ' + day(-25).slice(0, 10) + ', and TMDB dates no release to watch at home; searched from ' + day(65).slice(0, 10) + ' on',
+      searchedFrom: day(65), searchAhead: true,
+      progress: movieProgress('wanted', { state: 'wanted', airDate: day(-25), windowAt: day(65), releaseKind: 'theatrical' }),
+    },
+    acquire: waiting({ airDate: day(-25), releaseKind: 'theatrical' }),
+  },
+  7202: {
+    kind: 'movie', title: 'The Quiet Orchard',
+    request: {
+      id: 'request-7202', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
+      detail: 'comes out digitally on ' + day(24).slice(0, 10) + '; searched from the day after', searchedFrom: day(25), searchAhead: true,
+      progress: movieProgress('wanted', { state: 'wanted', airDate: day(24), windowAt: day(24), releaseKind: 'digital' }),
+    },
+    acquire: waiting({ airDate: day(24), releaseKind: 'digital' }),
+  },
+  7203: {
+    kind: 'movie', title: 'The Copper Bell',
+    request: {
+      id: 'request-7203', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
+      detail: 'comes out on disc on ' + day(30).slice(0, 10), searchedFrom: day(31), searchAhead: true,
+      progress: movieProgress('wanted', { state: 'wanted', airDate: day(30), windowAt: day(30), releaseKind: 'physical' }),
+    },
+    acquire: waiting({ airDate: day(30), releaseKind: 'physical' }),
+  },
+  7204: {
+    kind: 'movie', title: 'The Last Postcard',
+    request: {
+      id: 'request-7204', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
+      detail: 'comes out on TV on ' + day(12).slice(0, 10), searchedFrom: day(13), searchAhead: true,
+      progress: movieProgress('wanted', { state: 'wanted', airDate: day(12), windowAt: day(12), releaseKind: 'tv' }),
+    },
+    acquire: waiting({ airDate: day(12), releaseKind: 'tv' }),
+  },
+  7205: {
+    kind: 'movie', title: 'The Undated Map',
+    request: {
+      id: 'request-7205', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
+      detail: 'TMDB dates no release of it yet: it is read again daily',
+      progress: movieProgress('wanted', { state: 'wanted', releasePending: true }),
+    },
+    acquire: waiting({ releasePending: true }),
+  },
+  7206: {
+    kind: 'movie', title: 'The Held Reel',
+    request: {
+      id: 'request-7206', status: 'fulfilled', approval: 'approved', requestedAt: day(-40), ...askedBy, detail: 'in the library',
+      progress: movieProgress('held', { state: 'held', airDate: day(-60), releaseKind: 'digital' }),
+    },
+    acquire: { ...part(1, 1), movie: { state: 'held', playable: true, airDate: day(-60), releaseKind: 'digital' }, status: 'complete' },
+  },
+  7211: {
+    kind: 'tv', title: 'The Salt Road',
+    request: {
+      id: 'request-7211', status: 'awaiting', approval: 'awaiting', requestedAt: day(-1), ...askedBy, waitReason: 'more than 2 requests in 7 days',
+      detail: 'waiting for an admin’s approval (more than 2 requests in 7 days): until then nothing of it is searched or grabbed · TMDB lists 3 seasons of it',
+      progress: {
+        kind: 'series', running: true, fromRequest: true, seasons: 3, episodesRead: false, inventoryAt: day(-1), holdingsKnown: false,
+        episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0,
+      },
+    },
+  },
+  7212: {
+    kind: 'tv', title: 'The Ninth Harbour',
+    request: {
+      id: 'request-7212', status: 'following', approval: 'approved', requestedAt: day(-12), ...askedBy, autoGrab: true,
+      decidedBy: 'rule:r-1', ruleName: 'Trusted friends',
+      detail: 'approved by a rule: Trusted friends · 34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ' + day(5).slice(0, 10),
+      progress: {
+        kind: 'series', running: true, inventoryAt: day(-1), holdingsKnown: true, episodes: 34, held: 17, playable: 17, onTheWay: 1, missing: 10, failed: 1, unaired: 6,
+        next: { season: 4, episode: 3, airDate: day(5) },
+      },
+    },
+  },
+  7214: {
+    kind: 'movie', title: 'The Paper Boat',
+    request: {
+      id: 'request-7214', status: 'failed', approval: 'approved', requestedAt: day(-9), ...askedBy, autoGrab: true,
+      detail: 'the release failed to import',
+      progress: movieProgress('failed', { state: 'failed', detail: 'the release failed to import', airDate: day(-20), windowAt: day(-20), releaseKind: 'digital' }),
+    },
+    acquire: { ...part(1, 0, { failed: 1 }), movie: { state: 'failed', playable: false, airDate: day(-20), releaseKind: 'digital' }, status: 'failed' },
+  },
+}
+
+/** A title's page, and for the ids of SAMPLES the page with its request and what acquire tracks of it as the case says. */
+export function titlePage(kind: 'movie' | 'tv', id: number, hits: DiscoverHit[], requests: Map<string, PageRequest>, tracked?: { title: string; year: number }): TitlePage {
+  const page = basePage(kind, id, hits, requests, tracked)
+  const s = SAMPLES[id]
+  if (!s || s.kind !== kind || requests.has(`${kind}-${id}`)) return page
+  const request = s.request
+  const base: TitlePage = { ...page, title: s.title, request, inLibrary: false, libraryState: 'not-in-library', canRequest: false }
+  if (kind === 'tv') {
+    // a request awaiting approval created the title: acquire has no episodes of it yet
+    const created = request.approval === 'awaiting'
+    return {
+      ...base,
+      ...(created ? { seasons: (page.seasons ?? []).map((x) => ({ ...x, acquire: null, status: undefined })), acquire: requestedTitle(`series:${id}`, request) } : {}),
+    }
+  }
+  return {
+    ...base,
+    acquire: { ...untracked, ...part(1, 0), tracked: true, titleId: `movie:${id}`, monitored: true, followed: true, holdingsKnown: true, ...s.acquire },
+  }
+}
+
 /**
  * A title's page for a search's hit (its place in the results says what
  * acquire holds of it), or for an id no search found: a title of its own.
@@ -116,7 +246,7 @@ const relatedOf = (hits: DiscoverHit[]): RelatedTitle[] =>
  * one alike, the last first — one of them without a poster; the hit without
  * a backdrop finds none alike, so that row is not drawn.
  */
-export function titlePage(
+function basePage(
   kind: 'movie' | 'tv',
   id: number,
   hits: DiscoverHit[],

@@ -97,6 +97,15 @@ export const requestsNeedingAdmin = (rows: Wanted[], admin: boolean): number | u
   return n > 0 ? n : undefined
 }
 
+/**
+ * What of a request the facts of its details read: the list's row (Wanted) has all of it, and so has the request of a
+ * title's page (PageRequest).
+ */
+export type RequestLike = Pick<
+  Wanted,
+  'status' | 'detail' | 'approval' | 'decidedBy' | 'ruleName' | 'waitReason' | 'progress' | 'exactAirTimes' | 'searchedFrom' | 'searchAhead' | 'autoGrab' | 'requestedVia'
+>
+
 /** A request that follows a series: grabbed episode by episode, never as a whole. */
 export const followsSeries = (w: Wanted) => w.progress?.kind === 'series'
 
@@ -104,19 +113,19 @@ export const followsSeries = (w: Wanted) => w.progress?.kind === 'series'
  * Whether what the request waits for is still to be grabbed: it follows its title, is not fulfilled, and is neither
  * declined nor awaiting an admin's approval (nothing of that is searched or grabbed until it is decided).
  */
-const open = (w: Wanted) => !!w.progress && w.status !== 'fulfilled' && w.approval !== 'declined' && w.approval !== 'awaiting'
+const open = (w: RequestLike) => !!w.progress && w.status !== 'fulfilled' && w.approval !== 'declined' && w.approval !== 'awaiting'
 
 /** A movie TMDB dates in cinemas only is never grabbed on its own. */
-const cinemaOnly = (w: Wanted) => w.progress?.movie?.releaseKind === 'theatrical'
+const cinemaOnly = (w: RequestLike) => w.progress?.movie?.releaseKind === 'theatrical'
 
 /** Whether the movie's grab is waiting for its date, searched, or failed: the states in which it is grabbed at all. */
-const movieGrabbable = (w: Wanted) => w.status === 'waiting' || w.status === 'pending' || w.status === 'failed'
+const movieGrabbable = (w: RequestLike) => w.status === 'waiting' || w.status === 'pending' || w.status === 'failed'
 
 /**
  * Who grabs what the request waits for: on its own as the server says (autoGrab), else an admin. Nothing for a request
  * that is fulfilled, declined or awaiting approval, and nothing for a movie that is on the way already.
  */
-export function grabbedOf(w: Wanted): keyof typeof grabbedWords | null {
+export function grabbedOf(w: RequestLike): keyof typeof grabbedWords | null {
   if (!open(w)) return null
   if (w.progress!.kind === 'series') return w.autoGrab ? 'own' : 'admin'
   if (!movieGrabbable(w)) return null
@@ -130,7 +139,7 @@ export function fromOf(w: Wanted): keyof typeof grabbedFromWords | null {
 }
 
 /** Why nothing of it is grabbed on its own, one term of the list; nothing where something is, or nothing is asked of it. */
-export function heldBackOf(w: Wanted): keyof typeof heldBackWords | null {
+export function heldBackOf(w: RequestLike): keyof typeof heldBackWords | null {
   if (!open(w) || grabbedOf(w) !== 'admin') return null
   if (w.progress!.kind === 'movie') return cinemaOnly(w) ? 'cinema' : w.autoGrab ? null : 'off'
   return w.progress!.handsOff ? 'unnumbered' : 'off'
@@ -177,8 +186,12 @@ function titleDataFacts(p: Progress, failed: boolean): Fact[] {
   ]
 }
 
-/** When and how a requested movie comes out (releaseWords): in cinemas only, or to watch at home with its kind where it is known. */
-function releaseFacts(t: Target): Fact[] {
+/**
+ * When and how a requested movie comes out (releaseWords): in cinemas only (`cinema release` with the day, `home release`
+ * with no date), or to watch at home (`home release` with the day, and `release kind` where it is known); with no dated
+ * release `home release` has no date. The one function of a request's details and of a title's page.
+ */
+export function releaseFacts(t: Pick<Target, 'airDate' | 'releaseKind'>): Fact[] {
   const F = W.facts
   const home = words.titlePage.box.homeRelease
   if (!t.airDate) return [{ id: 'homeRelease', name: home, value: words.titlePage.noDate }]
@@ -201,7 +214,7 @@ const lastSearchOf = (t: Target): keyof typeof lastSearchWords =>
  * not said, and the numbers of its download. The server's own sentence (`detail`) is not shown for it: the conditions
  * are those that build it (internal/app/follow.go). A request that follows no title shows `detail` as it is.
  */
-export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
+export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact[] {
   const F = W.facts
   const p = w.progress
   const items: Fact[] = []
@@ -315,4 +328,4 @@ export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
 }
 
 /** Whether a row has anything to open. */
-export const hasRequestDetails = (w: Wanted, admin: boolean, d?: Download) => requestFacts(w, admin, d).length > 0
+export const hasRequestDetails = (w: RequestLike, admin: boolean, d?: Download) => requestFacts(w, admin, d).length > 0

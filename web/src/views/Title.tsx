@@ -31,7 +31,7 @@ import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TitleState, type TrackedTitle } from '../lib/api'
 import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
 import { holdingOf, seasonHolding, type ShownStatus } from '../lib/holding'
-import { requestStatusOf } from '../lib/requests'
+import { releaseFacts, requestFacts, requestStatusOf, type Fact } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
 import { CardFacts, DateOrEmpty, Empty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
@@ -171,6 +171,14 @@ export function Title({
         mine: true,
         requestedByName: w.requestedByName,
         requestedVia: w.requestedVia,
+        decidedBy: w.decidedBy,
+        ruleName: w.ruleName,
+        waitReason: w.waitReason,
+        progress: w.progress,
+        autoGrab: w.autoGrab,
+        exactAirTimes: w.exactAirTimes,
+        searchedFrom: w.searchedFrom,
+        searchAhead: w.searchAhead,
       }
       if (tracked) setTracked({ ...tracked, request: asked, page: tracked.page ? { ...tracked.page, request: asked } : null })
       else setPage({ ...p, request: asked })
@@ -336,7 +344,7 @@ export function Title({
             <h3 className="acq-title__h" id="acq-title-acquire">
               {W.sections.inAcquire}
             </h3>
-            <InAcquire p={p} onNavigate={onNavigate} />
+            <InAcquire p={p} admin={admin} onNavigate={onNavigate} />
           </section>
 
           {p.mediaType === 'series' && (p.seasons?.length ?? 0) > 0 && (
@@ -596,10 +604,14 @@ export function partFacts(x: TitlePart): { id: string; name: string; value: stri
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** A request's facts as the page draws them: a date in the console's date form, the day alone. */
+const shown = (facts: Fact[]): { id: string; name: string; value: ReactNode }[] =>
+  facts.map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} relative={false} time={f.time} /> : f.value }))
+
 /**
  * What the "in acquire" box says beside its status, a name and a value each, in this order: a series' episodes held,
- * on the way, missing, upcoming and failed; the next episode and its next air date; a movie's home release (a day, or
- * no date where the catalog gives none); and, where the status is unknown, its causes: holdings asked (the catalog has
+ * on the way, missing, upcoming and failed; the next episode and its next air date; a movie's release facts, the
+ * list's own (a cinema release and no home release date; a home release, its day and its kind; or no date); and, where the status is unknown, its causes: holdings asked (the catalog has
  * not said what the library holds) and approval (awaiting). A fact the status says is not said again, and a fact the
  * data cannot prove is left out.
  */
@@ -619,9 +631,9 @@ export function holdingFacts(p: TitlePage): { id: string; name: string; value: R
     out.push({ id: 'nextEpisode', name: R.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
     out.push({ id: 'nextAir', name: R.nextAir, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} /> })
   }
-  if (p.mediaType === 'movie' && a.movie?.state !== 'held' && a.unaired > 0) {
-    if (a.movie?.releasePending) out.push({ id: 'homeRelease', name: B.homeRelease, value: W.noDate })
-    else if (a.movie?.airDate) out.push({ id: 'homeRelease', name: B.homeRelease, value: <DateOrEmpty value={a.movie.airDate} read={W.noDate} relative={false} /> })
+  if (p.mediaType === 'movie' && a.movie && a.movie.state !== 'held' && a.unaired > 0) {
+    // the list's function (releaseFacts): cinemas only, or at home with its kind, or no date; a release not dated yet has no day
+    out.push(...shown(releaseFacts(a.movie.releasePending ? { ...a.movie, airDate: undefined } : a.movie)))
   }
   // the status "unknown" has two causes; each is a fact. No other status has one: they say themselves.
   if (holdingOf(p) === 'unknown') {
@@ -632,21 +644,29 @@ export function holdingFacts(p: TitlePage): { id: string; name: string; value: R
 }
 
 /**
- * The server's own text about the request, for under details: its reason where the request failed, else its note. A
- * following series' text says the counts the box has again, so it is not given.
+ * The facts of a request under the title's details whose name the page's other fact lists give in another name:
+ * `failed grabs` is the box's `failed`, `runs` the head's `status`.
  */
-export function requestDetailFacts(p: TitlePage): { id: string; name: string; value: string }[] {
+const SAID_AS: Record<string, string> = { failedGrabs: W.facts.failed, runs: W.page.status }
+
+/**
+ * What the request says under details: the facts of the requests list's row (requestFacts, from the typed fields of the
+ * page's request), less those the page says elsewhere already: the head's facts (the seasons, the episodes, the status),
+ * the box (the counts, the next episode and its air date, the release, the holdings asked) and the request's own facts
+ * (who asked, and via what). No fact is said twice on a page. A request with no typed fields says its text, as the list does.
+ */
+export function requestDetailFacts(p: TitlePage, admin: boolean): Fact[] {
   const r = p.request
-  if (!r || !r.detail || (r.status === 'following' && p.acquire.episodes > 0)) return []
-  const F = words.requests.facts
-  return [r.status === 'failed' ? { id: 'reason', name: F.reason, value: r.detail } : { id: 'note', name: F.note, value: r.detail }]
+  if (!r) return []
+  const said = new Set<string>([...pageFacts(p), ...holdingFacts(p), ...askedFacts(r, admin)].map((f) => f.name))
+  return requestFacts(r, admin).filter((f) => !said.has(f.name) && !said.has(SAID_AS[f.id] ?? ''))
 }
 
 /** The "in acquire" section: the request there is, and what the library holds of the title. */
-function InAcquire({ p, onNavigate }: { p: TitlePage; onNavigate: (view: string) => void }) {
+function InAcquire({ p, admin, onNavigate }: { p: TitlePage; admin: boolean; onNavigate: (view: string) => void }) {
   const a = p.acquire
   const facts = holdingFacts(p)
-  const detail = requestDetailFacts(p)
+  const detail = shown(requestDetailFacts(p, admin))
   const status = holdingOf(p)
   return (
     <div className="acq-title__state">
