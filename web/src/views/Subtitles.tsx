@@ -252,13 +252,24 @@ function findLabel(rows: SubtitleItem[], n: number): ReactNode {
 /** Where the view opens: a tab, a language, a search, and the picker on the first row (for review). */
 export type SubtitlesStart = { tab?: SubtitleStatus; language?: string; q?: string; pick?: boolean }
 
-/** What the view keeps for the way back from a title's page: its tab, language and search. */
-export type SubtitlesView = { tab: SubtitleStatus; language: string; q: string }
+/** What the view keeps for the way back from a title's page: its tab, language, search and sort. */
+export type SubtitlesView = { tab: SubtitleStatus; language: string; q: string; sort: DataTableSort | null }
+
+/** The column ids the table has. */
+const SORT_COLUMNS = ['item', 'language', 'version', 'state', 'nextTry', 'aired']
 
 /** The view's state from what a history entry kept of it; what is not known is the default. */
 export function viewFrom(saved: Record<string, unknown> | undefined): SubtitlesView {
   const o = saved ?? {}
+  const sort = o.sort as { columnId?: unknown; direction?: unknown } | null | undefined
   return {
+    sort:
+      sort &&
+      typeof sort.columnId === 'string' &&
+      SORT_COLUMNS.includes(sort.columnId) &&
+      (sort.direction === 'ascending' || sort.direction === 'descending')
+        ? { columnId: sort.columnId, direction: sort.direction }
+        : null,
     tab: TAB_ORDER.includes(o.tab as SubtitleStatus) ? (o.tab as SubtitleStatus) : 'attention',
     language: typeof o.language === 'string' ? o.language : '',
     q: typeof o.q === 'string' ? o.q : '',
@@ -284,15 +295,15 @@ export function Subtitles({
   // the place a history entry kept (the way back from a title's page) wins over where another view asked it to open
   const kept = useRef(keptOf(window.history.state, 'subtitles')).current
   const opening = useRef<SubtitlesView>(
-    kept ? viewFrom(kept.state) : { tab: start?.tab ?? 'attention', language: start?.language ?? '', q: start?.q ?? '' },
+    kept ? viewFrom(kept.state) : { tab: start?.tab ?? 'attention', language: start?.language ?? '', q: start?.q ?? '', sort: null },
   ).current
   const [tab, setTab] = useState<SubtitleStatus>(opening.tab)
   const [language, setLanguage] = useState(opening.language)
   const [q, setQ] = useState(opening.q)
-  useKeepView('subtitles', root, () => ({ tab, language, q }))
+  const [sort, setSort] = useState<DataTableSort | null>(opening.sort)
+  useKeepView('subtitles', root, () => ({ tab, language, q, sort }))
   const [pickFirst, setPickFirst] = useState(!kept && !!start?.pick)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [sort, setSort] = useState<DataTableSort | null>(null)
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')

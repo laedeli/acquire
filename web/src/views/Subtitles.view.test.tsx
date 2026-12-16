@@ -97,9 +97,56 @@ describe('the title’s name in the subtitles view', () => {
 
 describe('the view’s state from a history entry', () => {
   test('is the default where nothing was kept or what was kept is wrong', () => {
-    expect(viewFrom(undefined)).toEqual({ tab: 'attention', language: '', q: '' })
-    expect(viewFrom({ tab: 'nonsense', language: 5, q: {} })).toEqual({ tab: 'attention', language: '', q: '' })
-    expect(viewFrom({ tab: 'has', language: 'de', q: 'ha' })).toEqual({ tab: 'has', language: 'de', q: 'ha' })
+    expect(viewFrom(undefined)).toEqual({ tab: 'attention', language: '', q: '', sort: null })
+    expect(viewFrom({ tab: 'nonsense', language: 5, q: {} })).toEqual({ tab: 'attention', language: '', q: '', sort: null })
+    expect(viewFrom({ tab: 'has', language: 'de', q: 'ha' })).toEqual({ tab: 'has', language: 'de', q: 'ha', sort: null })
+  })
+
+  test('keeps a sort of a column the table has and a direction of the two, and drops any other', () => {
+    expect(viewFrom({ sort: { columnId: 'aired', direction: 'ascending' } }).sort).toEqual({ columnId: 'aired', direction: 'ascending' })
+    expect(viewFrom({ sort: { columnId: 'state', direction: 'descending' } }).sort).toEqual({ columnId: 'state', direction: 'descending' })
+    expect(viewFrom({ sort: { columnId: 'nonsense', direction: 'ascending' } }).sort).toBeNull()
+    expect(viewFrom({ sort: { columnId: 'aired', direction: 'sideways' } }).sort).toBeNull()
+    expect(viewFrom({ sort: { columnId: 5, direction: 'ascending' } }).sort).toBeNull()
+    expect(viewFrom({ sort: 'aired' }).sort).toBeNull()
+    expect(viewFrom({ sort: null }).sort).toBeNull()
+  })
+})
+
+describe('the sort on the way back', () => {
+  const AIRED: SubtitleItem[] = [
+    item({ itemId: 'a1', episode: 1, airedAt: '2020-01-01T00:00:00Z' }),
+    item({ itemId: 'a2', episode: 2, airedAt: '2021-01-01T00:00:00Z' }),
+    item({ itemId: 'a3', episode: 3, airedAt: '2019-01-01T00:00:00Z' }),
+  ]
+  const order = () => [...host!.querySelectorAll('tbody tr[data-kind="row"]')].map((r) => /S01E0\d/.exec(r.textContent!)![0])
+  const sorted = () => host!.querySelector('thead th[aria-sort="ascending"], thead th[aria-sort="descending"]')
+
+  test('a kept sort is the table’s sort: the header carries it and the rows are in its order', async () => {
+    keep({ tab: 'attention', language: '', q: '', sort: { columnId: 'aired', direction: 'ascending' } })
+    await draw(stub(AIRED).api)
+    expect(sorted()!.getAttribute('aria-sort')).toBe('ascending')
+    expect(sorted()!.textContent).toContain('aired')
+    expect(order()).toEqual(['S01E03', 'S01E01', 'S01E02'])
+  })
+
+  test('a kept sort with an unknown column or direction is dropped', async () => {
+    keep({ tab: 'attention', language: '', q: '', sort: { columnId: 'nonsense', direction: 'ascending' } })
+    await draw(stub(AIRED).api)
+    expect(sorted()).toBeNull()
+    expect(order()).toEqual(['S01E01', 'S01E02', 'S01E03'])
+    act(() => root!.unmount())
+    host!.remove()
+    keep({ tab: 'attention', language: '', q: '', sort: { columnId: 'aired', direction: 'sideways' } })
+    await draw(stub(AIRED).api)
+    expect(sorted()).toBeNull()
+    expect(order()).toEqual(['S01E01', 'S01E02', 'S01E03'])
+  })
+
+  test('a fresh opening has today’s order, no sort', async () => {
+    await draw(stub(AIRED).api)
+    expect(sorted()).toBeNull()
+    expect(order()).toEqual(['S01E01', 'S01E02', 'S01E03'])
   })
 })
 
@@ -131,7 +178,7 @@ describe('coming back from a title’s page', () => {
     window.history.replaceState({}, '')
     act(() => keepView('#/library/t-series'))
     expect(window.history.state.acquireView.view).toBe('subtitles')
-    expect(window.history.state.acquireView.state).toEqual({ tab: 'has', language: 'en', q: 'harbour' })
+    expect(window.history.state.acquireView.state).toEqual({ tab: 'has', language: 'en', q: 'harbour', sort: null })
     act(() => root!.unmount())
     host!.remove()
     const back = stub()
