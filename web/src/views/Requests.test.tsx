@@ -83,6 +83,10 @@ describe('the requests table', () => {
       )[0][4]
     expect(say([{ state: 'queued', speedBps: 0 }])).toBe('queued')
     expect(say([{ state: 'downloading', speedBps: 0 }, { state: 'queued', speedBps: 0 }])).toContain('stalled')
+    // paused: the word of the download's state, never queued or stalled
+    expect(say([{ state: 'paused', speedBps: 0 }])).toBe('paused')
+    expect(say([{ state: 'paused', speedBps: 0 }, { state: 'queued', speedBps: 0 }])).toBe('queued')
+    expect(say([{ state: 'paused', speedBps: 0 }, { state: 'downloading', speedBps: 9e6 }])).toBe('downloading')
   })
   test('pins the widths at which it moves columns under the row', () => {
     expect(REQUESTS_POPIN).toEqual({ low: 881, medium: 738 })

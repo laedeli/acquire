@@ -3,6 +3,7 @@
 // quiet (its only text is the per cent) and its colour follows the state. Nothing here is a sentence.
 import type { ProgressState } from '@nalet/design-system'
 import type { Download } from './api'
+import { isPaused, isUnderWay } from './downloads'
 
 export interface Bar {
   /** The design system's bar state: running; paused (the work waits: queued or stalled); or failed. */
@@ -11,36 +12,36 @@ export interface Bar {
 
 type Job = Pick<Download, 'state' | 'speedBps'>
 
-/** A download that is under way for the server: queued or downloading. */
-const underWay = (d: Pick<Download, 'state'>) => d.state === 'queued' || d.state === 'downloading'
+/** A download that is not over for the server: queued, downloading or paused. */
+const underWay = isUnderWay
 
 /**
- * How far a request is by all of its downloads, as the server says it (internal/app/howfar.go): none under way, none;
- * queued where none of them is downloading; stalled where those downloading move at no speed in all; else running.
- * A failed or finished download is not under way and counts for nothing.
+ * How far a request is by all of its downloads (the server's rule, internal/app/howfar.go): none under way, none;
+ * paused where all of them are paused; queued where none of them is downloading; stalled where those downloading
+ * move at no speed in all; else running. A failed or finished download is not under way and counts for nothing.
  */
-export function howFarOf(downloads: Job[]): 'running' | 'queued' | 'stalled' | null {
+export function howFarOf(downloads: Job[]): 'running' | 'queued' | 'paused' | 'stalled' | null {
   const going = downloads.filter(underWay)
   if (going.length === 0) return null
   const moving = going.filter((d) => d.state === 'downloading')
-  if (moving.length === 0) return 'queued'
+  if (moving.length === 0) return going.every(isPaused) ? 'paused' : 'queued'
   return moving.reduce((sum, d) => sum + Math.max(d.speedBps || 0, 0), 0) <= 0 ? 'stalled' : 'running'
 }
 
 /** The one status a downloading download is stalled by, for its row: downloading at no speed. */
 export const isStalled = (d: Job) => d.state === 'downloading' && !(d.speedBps > 0)
 
-/** A download's bar from its row: failed where it failed; paused (waiting) where it is queued or stalled; else running (a finished one full). */
+/** A download's bar from its row: failed where it failed; paused (waiting) where it is queued, paused or stalled; else running (a finished one full). */
 export function downloadBar(d: Job): Bar {
   if (d.state === 'failed') return { state: 'failed' }
-  return d.state === 'queued' || isStalled(d) ? { state: 'paused' } : { state: 'running' }
+  return d.state === 'queued' || isPaused(d) || isStalled(d) ? { state: 'paused' } : { state: 'running' }
 }
 
-/** A request's bar: failed where the request failed; paused where it is downloading and all of its downloads are queued or stalled (the status column's rule); else running. */
+/** A request's bar: failed where the request failed; paused where it is downloading and all of its downloads are queued, paused or stalled (the status column's rule); else running. */
 export function requestBar(status: string, downloads: Job[] = []): Bar {
   if (status === 'failed') return { state: 'failed' }
   const how = status === 'downloading' ? howFarOf(downloads) : null
-  return how === 'queued' || how === 'stalled' ? { state: 'paused' } : { state: 'running' }
+  return how === 'queued' || how === 'paused' || how === 'stalled' ? { state: 'paused' } : { state: 'running' }
 }
 
 /**

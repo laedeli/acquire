@@ -34,6 +34,7 @@ import {
   downloadStateOf,
   downloadsViewFrom,
   filterDownloads,
+  isPaused,
   isUnderWay,
   openingTab,
   tabCounts,
@@ -56,6 +57,7 @@ export const DOWNLOADS_POPIN = { low: 679, medium: 470 } as const
 export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
   queued: { state: 'neutral', text: downloadStateWords.queued },
   downloading: { state: 'information', text: downloadStateWords.downloading },
+  paused: { state: 'neutral', text: downloadStateWords.paused },
   completed: { state: 'success', text: downloadStateWords.completed },
   imported: { state: 'success', text: downloadStateWords.imported },
   failed: { state: 'error', text: downloadStateWords.failed },
@@ -137,7 +139,7 @@ export function downloadActions(d: Download, a: Pick<Actions, 'onControl'>) {
   const A = W.actions
   const live = isUnderWay(d)
   return [
-    { id: 'pause', label: A.pause, disabled: !live, onSelect: () => a.onControl(d, 'pause') },
+    { id: 'pause', label: A.pause, disabled: !live || isPaused(d), onSelect: () => a.onControl(d, 'pause') },
     { id: 'resume', label: A.resume, disabled: !live, onSelect: () => a.onControl(d, 'resume') },
     { id: 'start', label: A.start, disabled: !d.importStopped, onSelect: () => a.onControl(d, 'import') },
     { id: 'cancel', label: A.cancel, danger: true, onSelect: () => a.onControl(d, 'cancel') },

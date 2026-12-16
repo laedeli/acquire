@@ -23,6 +23,8 @@ describe('the downloads table', () => {
 describe('a download’s state', () => {
   test('is one of the list, and one the list does not know is unknown', () => {
     for (const s of Object.keys(downloadStateWords)) expect(downloadStateOf(s)).toBe(s)
+    expect(downloadStateOf('paused')).toBe('paused')
+    expect(downloadStateWords.paused).toBe('paused')
     expect(downloadStateOf('paused-by-hand')).toBe('unknown')
     expect(downloadStateOf('')).toBe('unknown')
     expect(Object.keys(DOWNLOAD_STATES).sort()).toEqual(Object.keys(downloadStateWords).sort())
@@ -47,6 +49,8 @@ describe('what an admin may do with a download', () => {
     expect(downloadActions(job(), { onControl: noop }).map((i) => i.id)).toEqual(['pause', 'resume', 'start', 'cancel'])
     expect(off(job())).toEqual(['start'])
     expect(off(job({ state: 'queued' }))).toEqual(['start'])
+    // paused: resume is offered, pause is not
+    expect(off(job({ state: 'paused' }))).toEqual(['pause', 'start'])
     expect(off(job({ state: 'completed' }))).toEqual(['pause', 'resume', 'start'])
     expect(off(job({ state: 'failed', importStopped: true }))).toEqual(['pause', 'resume'])
   })

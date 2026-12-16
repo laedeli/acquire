@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { keepView } from '../lib/viewstate'
-import { isUnderWay } from '../lib/downloads'
+import { isUnderWay, underWayCount } from '../lib/downloads'
 import { READ } from '../lib/states'
 import { Downloads } from './Downloads'
 
@@ -164,8 +164,22 @@ describe('the tabs of the downloads view', () => {
     expect(host!.textContent).toContain('no downloads')
   })
 
-  test('the navigation’s number stays the downloads that download or wait, not the active tab', () => {
-    expect(MIXED.filter(isUnderWay).length).toBe(3)
+  test('the navigation’s number is the downloads that download, wait or are paused, not the active tab', () => {
+    // queued, downloading (two) and paused; the state with no word is not counted
+    expect(underWayCount(MIXED)).toBe(4)
+    expect(MIXED.filter(isUnderWay).map((d) => d.state)).toContain('paused')
+  })
+
+  test('a paused download is in the tab active, reads paused, and is never unknown', async () => {
+    await draw(MIXED)
+    await pick('active')
+    const row = [...host!.querySelectorAll('tbody tr[data-kind="row"]')].find((r) => r.textContent!.includes('Paused.Pier'))!
+    expect(row.querySelector('.nc-cell-status')!.textContent).toContain('paused')
+    expect(row.querySelector('.nc-cell-status')!.textContent).not.toContain('unknown')
+    expect(row.querySelector('.nc-progress')!.getAttribute('data-state')).toBe('paused')
+    await pick('all')
+    await choose('paused')
+    expect(names()).toEqual(['Paused.Pier.S01E01.1080p'])
   })
 })
 
@@ -243,7 +257,7 @@ describe('the search and the state filter', () => {
   })
   test('the state filter offers every state of the list, and all', async () => {
     await draw(MIXED)
-    expect([...stateSelect().options].map((o) => o.textContent)).toEqual(['all', 'queued', 'downloading', 'completed', 'imported', 'failed', 'unknown'])
+    expect([...stateSelect().options].map((o) => o.textContent)).toEqual(['all', 'queued', 'downloading', 'paused', 'completed', 'imported', 'failed', 'unknown'])
   })
   test('clear all puts the search and the filter back', async () => {
     await draw(MIXED)

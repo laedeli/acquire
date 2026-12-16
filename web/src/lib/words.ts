@@ -98,6 +98,7 @@ export const heldBackWords = {
 export const downloadStateWords = {
   queued: 'queued',
   downloading: 'downloading',
+  paused: 'paused',
   completed: 'completed',
   imported: 'imported',
   failed: 'failed',

@@ -7,8 +7,14 @@ import { downloadStateWords } from './words'
 export const downloadStateOf = (state: string): keyof typeof downloadStateWords =>
   state in downloadStateWords && state !== 'unknown' ? (state as keyof typeof downloadStateWords) : 'unknown'
 
-/** Whether the download is moving or waiting to: its state is downloading or queued. The navigation's number and the row's pause and resume read it. */
-export const isUnderWay = (d: Download): boolean => d.state === 'downloading' || d.state === 'queued'
+/** Whether the download is not over: its state is downloading, queued or paused. The navigation's number and the row's pause and resume read it. */
+export const isUnderWay = (d: Pick<Download, 'state'>): boolean => d.state === 'downloading' || d.state === 'queued' || d.state === 'paused'
+
+/** The number beside downloads in the navigation: the downloads under way, whichever tab is open. */
+export const underWayCount = (rows: Pick<Download, 'state'>[]): number => rows.filter(isUnderWay).length
+
+/** Whether the download is held by its owner: its state is paused. */
+export const isPaused = (d: Pick<Download, 'state'>): boolean => d.state === 'paused'
 
 /** The tabs of the downloads view, in their order. */
 export const DOWNLOAD_TABS = ['all', 'failed', 'active', 'completed', 'imported'] as const

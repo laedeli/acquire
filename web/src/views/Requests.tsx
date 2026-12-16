@@ -27,6 +27,7 @@ import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
+import { isUnderWay } from '../lib/downloads'
 import { downloadsPercent, howFarOf, requestBar } from '../lib/progress'
 import { magnetProblem } from '../lib/dialog'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
@@ -73,9 +74,10 @@ export const REQUEST_STATES = defineStates<keyof typeof requestStatusWords>({
   unknown: { state: 'warning', text: requestStatusWords.unknown },
 })
 
-/** What a downloading request says instead when all of its downloads wait or none moves. */
-const WAITING_STATES = defineStates<'queued' | 'stalled'>({
+/** What a downloading request says instead when all of its downloads wait, are paused, or none moves. */
+const WAITING_STATES = defineStates<'queued' | 'paused' | 'stalled'>({
   queued: { state: 'neutral', text: downloadStateWords.queued },
+  paused: { state: 'neutral', text: downloadStateWords.paused },
   stalled: { state: 'warning', text: words.downloads.progress.stalled },
 })
 
@@ -117,7 +119,7 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
       cell: (w) => {
         // a request downloading says what its downloads say together (the server's rule): queued or stalled, else downloading
         const how = w.status === 'downloading' ? howFarOf(a.downloadsOf(w)) : null
-        if (how === 'queued' || how === 'stalled') return <StatusCell {...WAITING_STATES[how]} />
+        if (how === 'queued' || how === 'paused' || how === 'stalled') return <StatusCell {...WAITING_STATES[how]} />
         return <StatusCell {...REQUEST_STATES[requestStatusOf(w.status)]} />
       },
     },
@@ -292,7 +294,7 @@ export function Requests({
     downloads.filter(
       (d) =>
         (d.wantedId === w.id || (!!w.progress?.movie?.grabId && d.wantedId === w.progress.movie.grabId)) &&
-        (d.state === 'downloading' || d.state === 'queued'),
+        isUnderWay(d),
     )
 
   // run an action on a request; it throws where it failed

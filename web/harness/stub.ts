@@ -224,6 +224,8 @@ function downloads(): Download[] {
     job(8, name(SERIES[13].title, 'S04E01'), 'failed', 47, { error: 'par repair failed: 412 blocks missing' }),
     job(9, name(SERIES[14].title, 'S01E08'), 'completed', 100),
     job(11, name(SERIES[3].title, 'S01E01'), 'imported', 100),
+    // held by its owner at 38 %: no speed, no time left
+    job(12, name(SERIES[6].title, 'S01E04'), 'paused', 38, { nativeState: 'Paused' }),
   ]
 }
 

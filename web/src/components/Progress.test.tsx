@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { Download } from '../lib/api'
-import { downloadBar, downloadsPercent, howFarOf, percent, requestBar } from '../lib/progress'
+import { downloadBar, downloadsPercent, howFarOf, isStalled, percent, requestBar } from '../lib/progress'
 import { downloadStateWords } from '../lib/words'
 import { Progress } from './Bits'
 import { downloadColumns } from '../views/Downloads'
@@ -27,6 +27,11 @@ describe('what a download’s bar says from its row', () => {
     expect(downloadBar(job({ speedBps: 0 }))).toEqual({ state: 'paused' })
     expect(downloadBar(job({ state: 'queued', speedBps: 0 }))).toEqual({ state: 'paused' })
     expect(downloadBar(job({ state: 'queued' }))).toEqual({ state: 'paused' })
+  })
+  test('a paused download is drawn as the design system’s paused bar, and is never stalled at no speed', () => {
+    expect(downloadBar(job({ state: 'paused', speedBps: 0 }))).toEqual({ state: 'paused' })
+    expect(isStalled(job({ state: 'paused', speedBps: 0 }))).toBe(false)
+    expect(isStalled(job({ state: 'paused', speedBps: 5 }))).toBe(false)
   })
   test('a failed download is failed, whatever its speed', () => {
     expect(downloadBar(job({ state: 'failed', speedBps: 0 }))).toEqual({ state: 'failed' })
@@ -66,6 +71,13 @@ describe('how far a request is by all of its downloads', () => {
   test('all queued: queued', () => {
     expect(howFarOf([queued, job({ state: 'queued' })])).toBe('queued')
   })
+  test('all paused: paused, never stalled; paused among queued: queued; paused among a moving one: running', () => {
+    const paused = job({ state: 'paused', speedBps: 0 })
+    expect(howFarOf([paused, job({ state: 'paused', speedBps: 0 })])).toBe('paused')
+    expect(howFarOf([paused, queued])).toBe('queued')
+    expect(howFarOf([paused, running])).toBe('running')
+    expect(requestBar('downloading', [paused])).toEqual({ state: 'paused' })
+  })
   test('downloading with a summed speed of 0: stalled; one moving among them: running', () => {
     expect(howFarOf([job({ speedBps: 0 })])).toBe('stalled')
     expect(howFarOf([job({ speedBps: 0 }), queued])).toBe('stalled')
@@ -83,6 +95,8 @@ describe('how far a request is by all of its downloads', () => {
     expect(downloadsPercent([job({ state: 'queued', bytesDone: 0, bytesTotal: 1000 }), job({ bytesDone: 1000, bytesTotal: 1000 })])).toBe(50)
     expect(downloadsPercent([job({ state: 'failed', bytesDone: 0, bytesTotal: 9000 }), job({ bytesDone: 500, bytesTotal: 1000 })])).toBe(50)
     expect(downloadsPercent([job({ bytesTotal: 0, progressPct: 33 }), job({ bytesDone: 500, bytesTotal: 1000 })])).toBe(33)
+    // a paused download's bytes count as a download that is not done
+    expect(downloadsPercent([job({ state: 'paused', bytesDone: 250, bytesTotal: 1000 }), job({ bytesDone: 750, bytesTotal: 1000 })])).toBe(50)
     expect(downloadsPercent([])).toBeNull()
   })
 })
