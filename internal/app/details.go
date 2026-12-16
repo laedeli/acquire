@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -218,9 +219,15 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 // pageRequestOf is a request as seen by by (RequestView.SeenBy already
 // applied), as a title's page carries it.
 func pageRequestOf(v RequestView, by Requester) *PageRequest {
+	// who decided is an admin's account id, an admin's to see; a rule's
+	// approval (RuleDecider and its id) is everyone's
+	decidedBy := v.DecidedBy
+	if !by.Admin && !strings.HasPrefix(decidedBy, store.RuleDecider) {
+		decidedBy = ""
+	}
 	return &PageRequest{ID: v.ID, Status: v.Status, Detail: v.Detail, Approval: v.Approval, RequestedAt: v.RequestedAt,
 		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia,
-		DecidedBy: v.DecidedBy, RuleName: v.RuleName, WaitReason: v.WaitReason, Progress: v.Progress, AutoGrab: v.AutoGrab,
+		DecidedBy: decidedBy, RuleName: v.RuleName, WaitReason: v.WaitReason, Progress: v.Progress, AutoGrab: v.AutoGrab,
 		ExactAirTimes: v.ExactAirTimes, SearchedFrom: v.SearchedFrom, SearchAhead: v.SearchAhead}
 }
 

@@ -128,6 +128,36 @@ func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
 		}
 	}
 
+	// who decided: a rule's approval is everyone's, an admin's decision (an account id) an admin's alone
+	decided := func(by Requester, who string) any {
+		v := v
+		v.DecidedBy = who
+		b, err := json.Marshal(pageRequestOf(v.SeenBy(by), by))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m["decidedBy"]
+	}
+	for _, c := range []struct {
+		name  string
+		by    Requester
+		who   string
+		wants any
+	}{
+		{"user, a rule", Requester{Sub: "sub-1"}, "rule:r-1", "rule:r-1"},
+		{"user, an admin's decision", Requester{Sub: "sub-1"}, "account-77", nil},
+		{"admin, a rule", Requester{Sub: "sub-2", Admin: true}, "rule:r-1", "rule:r-1"},
+		{"admin, an admin's decision", Requester{Sub: "sub-2", Admin: true}, "account-77", "account-77"},
+	} {
+		if got := decided(c.by, c.who); got != c.wants {
+			t.Errorf("%s: decidedBy = %v, want %v", c.name, got, c.wants)
+		}
+	}
+
 	// a request that follows no title carries none of them
 	bare := RequestView{Wanted: store.Wanted{ID: "w2", Status: "pending"}}
 	b, _ := json.Marshal(pageRequestOf(bare, Requester{Admin: true}))
