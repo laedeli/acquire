@@ -441,7 +441,7 @@ export function Subtitles({
       {
         id: 'aired',
         header: words.titlePage.episodes.columns.aired,
-        cell: (r) => <DateOrEmpty value={r.airedAt} read={W.noAired} />,
+        cell: (r) => <DateOrEmpty value={r.airedAt} read={W.noAired} day />,
         sortValue: (r) => r.airedAt,
         firstSortDirection: 'descending',
         importance: 'low',

@@ -91,7 +91,7 @@ describe('the head’s facts', () => {
     expect(f.monitored).toEqual({ type: 'text', text: 'yes' })
     expect(f.holdingsChecked).toEqual({ type: 'date', at: '2026-12-01T10:00:00Z' })
     expect([f.episodes, f.held, f.missing, f.onTheWay, f.upcoming, f.failed]).toEqual([20, 12, 3, 2, 2, 1].map((n) => ({ type: 'count', n })))
-    expect(f.nextAirDate).toEqual({ type: 'date', at: '2027-01-05T20:00:00Z' })
+    expect(f.nextAirDate).toEqual({ type: 'date', at: '2027-01-05T20:00:00Z', day: true })
   })
   test('show a count of zero as a count, not as nothing', () => {
     const f = Object.fromEntries(factRows(page(row({ held: 0, missing: 0, onTheWay: 0, upcoming: 0, failed: 0 })), true).map((r) => [r.id, r.value]))
@@ -107,7 +107,7 @@ describe('the head’s facts', () => {
     expect(f.year).toEqual({ type: 'empty', read: 'no year' })
     expect(f.runs).toEqual({ type: 'empty', read: 'no value' })
     expect(f.requestedBy).toEqual({ type: 'empty', read: 'no name' })
-    expect(f.nextAirDate).toEqual({ type: 'date', at: null })
+    expect(f.nextAirDate).toEqual({ type: 'date', at: null, day: true })
   })
   test('name the requester an admin may see', () => {
     const t = page(row(), { request: { id: 'r', status: 'following', approval: 'approved', mine: false, requestedByName: 'Ada Examplar', detail: '', requestedAt: '2026-12-01T10:00:00Z' } })

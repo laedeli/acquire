@@ -20,7 +20,7 @@ import {
 const W = words.requests
 
 /** One fact of a row's details: its name, and its value as text; a date also names the moment, which the view draws in the console's date form. */
-export type Fact = { id: string; name: string; value: string; date?: string; time?: boolean }
+export type Fact = { id: string; name: string; value: string; date?: string; time?: boolean; day?: boolean }
 
 /** A request's status as the list has it: a status the list does not know is "unknown". */
 export function requestStatusOf(status: string): keyof typeof requestStatusWords {
@@ -172,8 +172,11 @@ type Target = NonNullable<Progress['movie']>
 /** The prefix of `decidedBy` on a request a rule approved (store.RuleDecider). */
 const RULE_DECIDER = 'rule:'
 
-/** A fact that is a date: its value is the moment, which the view draws in the console's date form (with the time of day where `time` is set). */
-const dateFact = (id: string, name: string, at: string, time = false): Fact => ({ id, name, value: at, date: at, ...(time ? { time: true } : {}) })
+/**
+ * A fact that is a date: its value is the moment, which the view draws in the console's date form (with the time of
+ * day where it is 'time'). A 'day' is a day with no time of day (a release day), drawn as that day in every zone.
+ */
+const dateFact = (id: string, name: string, at: string, kind?: 'time' | 'day'): Fact => ({ id, name, value: at, date: at, ...(kind === 'time' ? { time: true } : kind === 'day' ? { day: true } : {}) })
 
 /** The facts of a title's data that is not read: being read, or the last read failed with its stored text and the day of the next read, if dated (notRead). */
 function titleDataFacts(p: Progress, failed: boolean): Fact[] {
@@ -196,10 +199,10 @@ export function releaseFacts(t: Pick<Target, 'airDate' | 'releaseKind'>): Fact[]
   const home = words.titlePage.box.homeRelease
   if (!t.airDate) return [{ id: 'homeRelease', name: home, value: words.titlePage.noDate }]
   if (t.releaseKind === 'theatrical') {
-    return [dateFact('cinemaRelease', F.cinemaRelease, t.airDate), { id: 'homeRelease', name: home, value: words.titlePage.noDate }]
+    return [dateFact('cinemaRelease', F.cinemaRelease, t.airDate, 'day'), { id: 'homeRelease', name: home, value: words.titlePage.noDate }]
   }
   const kind = t.releaseKind && Object.hasOwn(releaseKindWords, t.releaseKind) ? releaseKindWords[t.releaseKind as keyof typeof releaseKindWords] : ''
-  return [dateFact('homeRelease', home, t.airDate), ...(kind ? [{ id: 'releaseKind', name: F.releaseKind, value: kind }] : [])]
+  return [dateFact('homeRelease', home, t.airDate, 'day'), ...(kind ? [{ id: 'releaseKind', name: F.releaseKind, value: kind }] : [])]
 }
 
 /** What the last search of a movie came to, one term of the list (movieState: found, none, error, seen; else not searched yet). */
@@ -293,9 +296,9 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
       movieFacts.push(...releaseFacts(t))
       // whether the search start is still ahead is the server's word at the read (searchAhead), not the browser's clock
       if (from && w.searchAhead) {
-        movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
+        movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, 'time'))
       } else {
-        if (from && t.releaseKind === 'theatrical') movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
+        if (from && t.releaseKind === 'theatrical') movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, 'time'))
         movieFacts.push({ id: 'lastSearch', name: words.titlePage.episodes.columns.lastSearch, value: lastSearchWords[lastSearchOf(t)] })
         if (!p.holdingsKnown) holdings.push(unknownHoldings)
       }

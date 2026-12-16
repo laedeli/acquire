@@ -114,7 +114,7 @@ function factValue(v: FactRow['value']): ReactNode {
     case 'count':
       return <Count n={v.n} />
     case 'date':
-      return <DateOrEmpty value={v.at} read={W.noDate} />
+      return <DateOrEmpty value={v.at} read={W.noDate} day={v.day} />
     case 'empty':
       return <Empty read={v.read} />
   }
@@ -200,7 +200,7 @@ export function targetColumns(a: RowActions): DataTableColumn<TrackedTarget>[] {
   ]
   return [
     ...(a.movie ? [] : own),
-    { id: 'aired', header: E.columns.aired, width: EPISODE_WIDTHS.aired, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.airDate} read={E.noAired} /> },
+    { id: 'aired', header: E.columns.aired, width: EPISODE_WIDTHS.aired, importance: 'low', sortable: false, cell: (t) => <DateOrEmpty value={t.airDate} read={E.noAired} day /> },
     { id: 'status', header: E.columns.status, width: EPISODE_WIDTHS.status, importance: 'high', sortable: false, cell: (t) => <StatusCell {...TARGET_STATES[t.status]} /> },
     {
       id: 'progress',
@@ -291,7 +291,7 @@ export function seasonColumns(admin: boolean, busy: string, onGrabSeason: (s: Tr
   return [
     { id: 'season', header: S.columns.season, align: 'right', importance: 'high', sortable: false, cell: (s) => <IdentifierCell title={String(s.season)} /> },
     { id: 'name', header: S.columns.name, importance: 'medium', sortable: false, cell: (s) => (seasonName(s) ? <span className="acq-tracked__wrap">{seasonName(s)}</span> : <Empty read={S.noName} />) },
-    { id: 'aired', header: S.columns.aired, importance: 'low', sortable: false, cell: (s) => <DateOrEmpty value={s.airDate} read={S.noAired} /> },
+    { id: 'aired', header: S.columns.aired, importance: 'low', sortable: false, cell: (s) => <DateOrEmpty value={s.airDate} read={S.noAired} day /> },
     counts<TrackedSeason>('episodes', S.columns.episodes, (s) => s.episodes, 'low'),
     counts<TrackedSeason>('held', S.columns.held, (s) => s.held, 'low'),
     counts<TrackedSeason>('missing', S.columns.missing, (s) => s.missing, 'medium'),

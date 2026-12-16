@@ -419,7 +419,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       {
         id: 'aired',
         header: words.titlePage.episodes.columns.aired,
-        cell: (r) => <DateOrEmpty value={r.airDate} read={W.noDate} />,
+        cell: (r) => <DateOrEmpty value={r.airDate} read={W.noDate} day />,
         sortValue: (r) => r.airDate,
         firstSortDirection: 'descending',
         importance: 'low',

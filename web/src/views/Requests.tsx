@@ -197,7 +197,7 @@ export function endsFollowing(w: Wanted, rows: Wanted[]): boolean {
 /** A row's details: its facts, a date in the console's date form, with the time of day where the fact says so. */
 export function RequestFacts({ w, admin, download }: { w: Wanted; admin: boolean; download?: Download }) {
   return (
-    <Facts items={requestFacts(w, admin, download).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} time={f.time} /> : f.value }))} />
+    <Facts items={requestFacts(w, admin, download).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} time={f.time} day={f.day} /> : f.value }))} />
   )
 }
 

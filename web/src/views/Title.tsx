@@ -400,7 +400,7 @@ export function Title({
             <>
               <dt>{W.about.released}</dt>
               <dd className="acq__mono">
-                <DateOrEmpty value={p.releaseDate} read={W.noDate} relative={false} />
+                <DateOrEmpty value={p.releaseDate} read={W.noDate} relative={false} day />
               </dd>
             </>
           )}
@@ -409,7 +409,7 @@ export function Title({
             <>
               <dt>{W.page.firstAired}</dt>
               <dd className="acq__mono">
-                <DateOrEmpty value={p.firstAirDate} read={W.noDate} relative={false} />
+                <DateOrEmpty value={p.firstAirDate} read={W.noDate} relative={false} day />
               </dd>
             </>
           )}
@@ -417,7 +417,7 @@ export function Title({
             <>
               <dt>{W.page.lastAired}</dt>
               <dd className="acq__mono">
-                <DateOrEmpty value={p.lastAirDate} read={W.noDate} relative={false} />
+                <DateOrEmpty value={p.lastAirDate} read={W.noDate} relative={false} day />
               </dd>
             </>
           )}
@@ -545,7 +545,7 @@ export function pageFacts(p: TitlePage): { id: string; name: string; value: Reac
   const F = W.page
   const out: { id: string; name: string; value: ReactNode }[] = []
   const add = (id: keyof typeof F, value: ReactNode) => out.push({ id, name: F[id], value })
-  const day = (at: string) => <DateOrEmpty value={at} read={W.noDate} relative={false} />
+  const day = (at: string) => <DateOrEmpty value={at} read={W.noDate} relative={false} day />
   const status = (p.status || '').toLowerCase()
   if (p.mediaType === 'movie') {
     if (p.runtime) add('runtime', duration(p.runtime))
@@ -606,7 +606,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 /** A request's facts as the page draws them: a date in the console's date form, the day alone. */
 const shown = (facts: Fact[]): { id: string; name: string; value: ReactNode }[] =>
-  facts.map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} relative={false} time={f.time} /> : f.value }))
+  facts.map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} relative={false} time={f.time} day={f.day} /> : f.value }))
 
 /**
  * What the "in acquire" box says beside its status, a name and a value each, in this order: a series' episodes held,

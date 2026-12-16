@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import type { ReactElement } from 'react'
+import { Language } from '@nalet/design-system'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ClientStatus } from '../lib/api'
 import { words } from '../lib/words'
 import { ClientTable, DATE_WITH_TIME, DateOrEmpty, TitleLink, clientDetailValue, clientErrorFacts } from './Bits'
@@ -45,5 +47,43 @@ describe('a date with its time of day', () => {
   })
   test('none is the shared empty mark', () => {
     expect(renderToStaticMarkup(<DateOrEmpty value={null} read="not finished" time />)).toContain('not finished')
+  })
+})
+
+// The date cell keeps one formatter per language tag, so each zone has its own tag here.
+const ZONES = { 'America/New_York': 'en-IE', 'Asia/Tokyo': 'en-AU' } as const
+const inZone = (zone: keyof typeof ZONES, el: ReactElement) => {
+  vi.stubEnv('TZ', zone)
+  const html = renderToStaticMarkup(<Language lang={ZONES[zone]}>{el}</Language>)
+  return { text: /<time[^>]*>([^<]*)<\/time>/.exec(html)?.[1] ?? '', title: /<time[^>]*title="([^"]*)"/.exec(html)?.[1] ?? '', html }
+}
+
+describe('a day without a time of day', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  const DAYS = ['2026-12-20', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000000Z']
+  test.each(Object.keys(ZONES) as (keyof typeof ZONES)[])('is that day in %s, in both forms, and its tooltip has no time', (zone) => {
+    for (const value of DAYS) {
+      const { text, title } = inZone(zone, <DateOrEmpty value={value} read="no date" day />)
+      expect(text, value).toBe('20 Dec 2026')
+      expect(title, value).not.toMatch(/\d:\d\d/)
+    }
+  })
+  test('with another time of day it is a moment: it follows the zone, and is not cut', () => {
+    const value = '2026-12-20T15:30:00Z'
+    expect(inZone('America/New_York', <DateOrEmpty value={value} read="no date" day />).text).toBe('20 Dec 2026')
+    expect(inZone('Asia/Tokyo', <DateOrEmpty value={value} read="no date" day />).text).toBe('21 Dec 2026')
+    const late = '2026-12-20T23:00:00Z'
+    expect(inZone('Asia/Tokyo', <DateOrEmpty value={late} read="no date" day />).text).toBe('21 Dec 2026')
+  })
+  test('a moment follows the zone', () => {
+    expect(inZone('America/New_York', <DateOrEmpty value="2026-12-20T00:00:00Z" read="no date" />).text).toBe('19 Dec 2026')
+    expect(inZone('Asia/Tokyo', <DateOrEmpty value="2026-12-20T00:00:00Z" read="no date" />).text).toBe('20 Dec 2026')
+    expect(inZone('Asia/Tokyo', <DateOrEmpty value="2026-12-20T15:30:00Z" read="no date" time />).text).toContain('00:30')
+  })
+  test('a day with no value shows the empty text', () => {
+    const html = renderToStaticMarkup(<DateOrEmpty value={null} read="no date" day />)
+    expect(html).toContain('no date')
+    expect(html).not.toContain('<time')
+    expect(renderToStaticMarkup(<DateOrEmpty value="" read="no date" day />)).toContain('no date')
   })
 })

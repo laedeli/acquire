@@ -42,7 +42,7 @@ export type FactValue =
   | { type: 'status'; status: LibraryStatus }
   | { type: 'text'; text: string }
   | { type: 'count'; n: number }
-  | { type: 'date'; at: string | null }
+  | { type: 'date'; at: string | null; day?: boolean }
   | { type: 'empty'; read: string }
 
 export type FactRow = { id: string; name: string; value: FactValue }
@@ -76,7 +76,7 @@ export function factRows(t: TrackedTitle, admin: boolean): FactRow[] {
     { id: 'onTheWay', name: F.onTheWay, value: count(r.onTheWay) },
     { id: 'upcoming', name: F.upcoming, value: count(r.upcoming) },
     { id: 'failed', name: F.failed, value: count(r.failed) },
-    { id: 'nextAirDate', name: F.nextAirDate, value: { type: 'date', at: r.nextAirAt } },
+    { id: 'nextAirDate', name: F.nextAirDate, value: { type: 'date', at: r.nextAirAt, day: true } },
   ]
   return r.kind === 'movie' ? all.filter((f) => MOVIE_FACTS.includes(f.id)) : all
 }

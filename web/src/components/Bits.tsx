@@ -35,9 +35,18 @@ export function Empty({ read }: { read: string }) {
 /**
  * A date, or no date: DateCell draws a date, and where there is none this is
  * the one mark, Empty's — DateCell's own mark for none is a different dash.
+ *
+ * `day` marks a value that is a day, not a moment (a release day, an air date). The server sends a day as `YYYY-MM-DD`
+ * or as that day's midnight in UTC; the date cell reads a string of exactly `YYYY-MM-DD` as that day in every zone.
+ * A `day` value with another time of day is a moment and is drawn as one. `day` and `time` are not used together.
  */
-export function DateOrEmpty({ value, read, relative = false, time = false }: { value: string | null | undefined; read: string; relative?: boolean; time?: boolean }) {
-  return value ? <DateCell value={value} relative={relative} format={time ? DATE_WITH_TIME : undefined} /> : <Empty read={read} />
+export function DateOrEmpty({ value, read, relative = false, time = false, day = false }: { value: string | null | undefined; read: string; relative?: boolean; time?: boolean; day?: boolean }) {
+  return value ? <DateCell value={day ? asDay(value) : value} relative={relative} format={time ? DATE_WITH_TIME : undefined} /> : <Empty read={read} />
+}
+
+/** A day as the date cell reads it: `YYYY-MM-DD` as it is, midnight UTC (fraction zeros allowed) as its first ten characters; any other value as it is. */
+export function asDay(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(value) ? value.slice(0, 10) : value
 }
 
 /**

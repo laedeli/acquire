@@ -128,7 +128,7 @@ export const LIBRARY_COLUMNS: DataTableColumn<TitleRow>[] = [
     header: W.columns.nextAirDate,
     ...wraps(W.columns.nextAirDate),
     importance: 'low',
-    cell: (r) => <DateOrEmpty value={r.nextAirAt} read={W.noDate} />,
+    cell: (r) => <DateOrEmpty value={r.nextAirAt} read={W.noDate} day />,
   },
   { id: 'status', header: W.columns.status, importance: 'high', sortable: false, cell: (r) => <StatusCell {...TITLE_STATES[r.status]} /> },
 ]

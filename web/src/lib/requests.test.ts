@@ -300,14 +300,14 @@ describe('what the details of a request that follows a title say, from its typed
 
   test('cinema release and home release: a movie dated in cinemas only has the first and no date for the second', () => {
     const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-20), windowAt: day(70) }, { status: 'waiting', searchedFrom: day(70), searchAhead: true })
-    expect(by(cinema, 'cinemaRelease')).toEqual({ id: 'cinemaRelease', name: 'cinema release', value: day(-20), date: day(-20) })
+    expect(by(cinema, 'cinemaRelease')).toEqual({ id: 'cinemaRelease', name: 'cinema release', value: day(-20), date: day(-20), day: true })
     expect(by(cinema, 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: 'no date' })
     expect(by(cinema, 'releaseKind')).toBeUndefined()
     expect(by(searched({ state: 'wanted', releaseKind: 'digital', airDate: day(5) }), 'cinemaRelease')).toBeUndefined()
   })
 
   test('home release: a date, or no date for a movie with none, and for one TMDB dates nothing for yet', () => {
-    expect(by(searched({ state: 'wanted', releaseKind: 'digital', airDate: day(-5) }), 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: day(-5), date: day(-5) })
+    expect(by(searched({ state: 'wanted', releaseKind: 'digital', airDate: day(-5) }), 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: day(-5), date: day(-5), day: true })
     expect(by(searched({ state: 'wanted' }), 'homeRelease')?.value).toBe('no date')
     expect(by(searched({ state: 'wanted', releasePending: true }, { status: 'waiting' }), 'homeRelease')?.value).toBe('no date')
     expect(ids(searched({ state: 'wanted', releasePending: true }, { status: 'waiting' }))).not.toContain('lastSearch')
