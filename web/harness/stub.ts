@@ -49,12 +49,12 @@ function wanted(): Wanted[] {
     id: `request-${i}`, tmdbId: 9000 + i, mediaType, title, year: 2015 + (i % 11), posterUrl: '', requestedBy: 'someone',
     requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...asked(i), ...more,
   })
-  const series = (held: number, episodes: number, more: Partial<NonNullable<Wanted['progress']>> = {}): Wanted['progress'] => ({
+  const series = (held: number, episodes: number, more: Partial<NonNullable<Wanted['progress']>> = {}): NonNullable<Wanted['progress']> => ({
     kind: 'series', running: true, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes, held, playable: held,
     onTheWay: 1, missing: Math.max(0, episodes - held - 3), failed: 0, unaired: 2,
     next: { season: 3, episode: 7, airDate: iso(NOW + 3 * DAY) }, ...more,
   })
-  const movie = (state: string, more: Partial<NonNullable<NonNullable<Wanted['progress']>['movie']>> = {}): Wanted['progress'] => ({
+  const movie = (state: string, more: Partial<NonNullable<NonNullable<Wanted['progress']>['movie']>> = {}): NonNullable<Wanted['progress']> => ({
     kind: 'movie', running: false, inventoryAt: iso(NOW - 5 * HOUR), holdingsKnown: true, episodes: 0, held: 0, playable: 0,
     onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: { state, ...more },
   })
@@ -69,7 +69,7 @@ function wanted(): Wanted[] {
       titleId: SERIES[0].titleId, approval: 'approved', autoGrab: true, autoGrabAired: true, progress: series(18, 24),
     }),
     base(3, MOVIES[0], 'movie', 'downloading', 'grabbed from source-a via client-1', {
-      titleId: 'movie-3', approval: 'approved', autoGrab: true, progress: movie('grabbed', { grabId: 'grab-3' }),
+      titleId: 'movie-3', approval: 'approved', autoGrab: true, progress: movie('grabbed', { grabId: 'grab-3', detail: 'grabbed from source-a via client-1' }),
     }),
     base(4, MOVIES[1], 'movie', 'pending', 'out to watch at home · not searched yet', {
       titleId: 'movie-4', approval: 'approved', progress: movie('wanted'),
@@ -79,7 +79,7 @@ function wanted(): Wanted[] {
       progress: movie('wanted', { releasePending: true, releaseKind: 'digital', airDate: iso(NOW + 12 * DAY) }),
     }),
     base(6, MOVIES[3], 'movie', 'failed', 'the download finished but the file did not match the movie', {
-      titleId: 'movie-6', approval: 'approved', progress: movie('failed'),
+      titleId: 'movie-6', approval: 'approved', progress: movie('failed', { detail: 'the download finished but the file did not match the movie' }),
     }),
     base(7, SERIES[5].title, 'series', 'declined', 'declined by an admin', {
       titleId: SERIES[5].titleId, approval: 'declined', progress: series(0, 10, { onTheWay: 0 }),
@@ -95,6 +95,101 @@ function wanted(): Wanted[] {
           }),
     )
   }
+  // what a request that follows a title says in its details, case by case (the facts of requestFacts); each ends in its own sentence as the server sends it
+  const noNext = { next: undefined }
+  const created = { fromRequest: true, episodesRead: false, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, unaired: 0, ...noNext }
+  const rule = { decidedBy: 'rule:r-1', ruleName: 'Trusted friends' }
+  const movieNew = (state: string, more: Partial<NonNullable<NonNullable<Wanted['progress']>['movie']>> = {}, extra: Partial<NonNullable<Wanted['progress']>> = {}) => {
+    const p = movie(state, more)!
+    return { ...p, ...extra }
+  }
+  const sample: Wanted[] = [
+    base(40, SERIES[10].title, 'series', 'awaiting', 'waiting for an admin’s approval (over the weekly limit): until then nothing of it is searched or grabbed · TMDB lists 3 seasons of it', {
+      titleId: SERIES[10].titleId, approval: 'awaiting', waitReason: 'more than 2 requests in 7 days', progress: series(0, 0, { ...created, seasons: 3 }),
+    }),
+    base(41, SERIES[11].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · reading what TMDB says of it', {
+      titleId: SERIES[11].titleId, approval: 'awaiting', progress: series(0, 0, { ...created, inventoryAt: null }),
+    }),
+    base(42, SERIES[12].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · what TMDB says of it could not be read from TMDB: the catalog answered 503; read again on 2026-12-20', {
+      titleId: SERIES[12].titleId, approval: 'awaiting',
+      progress: series(0, 0, { ...created, inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 4 * DAY) }),
+    }),
+    base(43, SERIES[13].title, 'series', 'awaiting', 'waiting for an admin’s approval (a season over the limit); until then acquire goes on with it as before the request · 12 of 20 episodes in the library', {
+      titleId: SERIES[13].titleId, approval: 'awaiting', waitReason: 'a season over the limit', progress: series(12, 20),
+    }),
+    base(44, MOVIES[4], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · comes out digitally on 2027-01-08', {
+      titleId: 'movie-44', approval: 'awaiting',
+      progress: movieNew('wanted', { airDate: iso(NOW + 24 * DAY), releaseKind: 'digital' }, { fromRequest: true }),
+    }),
+    base(45, MOVIES[5], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · reading what TMDB says of it', {
+      titleId: 'movie-45', approval: 'awaiting', progress: { ...movieNew('wanted'), fromRequest: true, inventoryAt: null, movie: undefined },
+    }),
+    base(46, SERIES[14].title, 'series', 'following', 'approved by a rule: Trusted friends · 20 episodes: 9 in the library, 3 missing; nothing of it is grabbed on its own until air times of it are read (the schedule did not answer)', {
+      titleId: SERIES[14].titleId, approval: 'approved', autoGrab: true, ...rule, exactAirTimes: true,
+      progress: series(9, 20, { running: false, airTimesRead: false, scheduleError: 'the schedule did not answer: HTTP 503', missing: 3, unaired: 0, ...noNext }),
+    }),
+    base(47, SERIES[15].title, 'series', 'following', 'approved by a rule · 20 episodes: 9 in the library, 3 missing; the catalog has not said yet what the library holds of it; 2 episodes held', {
+      titleId: SERIES[15].titleId, approval: 'approved', autoGrab: true, decidedBy: 'rule:r-2', exactAirTimes: true,
+      progress: series(9, 20, { holdingsKnown: false, airTimesRead: true, airTimeHolds: 2, missing: 3 }),
+    }),
+    base(48, SERIES[16].title, 'series', 'following', 'reading its episodes', {
+      titleId: SERIES[16].titleId, approval: 'approved', progress: series(0, 0, { inventoryAt: null, missing: 0, unaired: 0, ...noNext }),
+    }),
+    base(49, SERIES[17].title, 'series', 'following', 'its episodes could not be read from TMDB: the catalog answered 503; read again on 2026-12-20', {
+      titleId: SERIES[17].titleId, approval: 'approved',
+      progress: series(0, 0, { inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 4 * DAY), missing: 0, unaired: 0, ...noNext }),
+    }),
+    base(50, MOVIES[6], 'movie', 'waiting', 'in cinemas since 2026-11-20, and TMDB dates no release to watch at home; searched from 2027-02-18 00:00 UTC on', {
+      titleId: 'movie-50', approval: 'approved', searchedFrom: iso(NOW + 65 * DAY),
+      progress: movie('wanted', { airDate: iso(NOW - 25 * DAY), windowAt: iso(NOW + 65 * DAY), releaseKind: 'theatrical' }),
+    }),
+    base(51, MOVIES[7], 'movie', 'pending', 'out digitally since 2026-12-01; not searched yet', {
+      titleId: 'movie-51', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
+      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital' }),
+    }),
+    base(52, MOVIES[8], 'movie', 'waiting', 'comes out on disc on 2027-01-15; searched from 2027-01-16 06:00 UTC on', {
+      titleId: 'movie-52', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 30 * DAY + 6 * HOUR),
+      progress: movie('wanted', { airDate: iso(NOW + 30 * DAY), windowAt: iso(NOW + 30 * DAY), releaseKind: 'physical' }),
+    }),
+    base(53, MOVIES[9], 'movie', 'waiting', 'comes out on TV on 2026-12-28; searched from 2026-12-29 on', {
+      titleId: 'movie-53', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 12 * DAY + 30 * HOUR),
+      progress: movie('wanted', { airDate: iso(NOW + 12 * DAY), windowAt: iso(NOW + 12 * DAY), releaseKind: 'tv' }),
+    }),
+    base(54, MOVIES[10], 'movie', 'waiting', 'TMDB dates no release of it yet: it is read again daily', {
+      titleId: 'movie-54', approval: 'approved', progress: movie('wanted', { releasePending: true }),
+    }),
+    base(55, MOVIES[11], 'movie', 'pending', 'out; not searched yet', {
+      titleId: 'movie-55', approval: 'approved', autoGrab: true, progress: movie('wanted'),
+    }),
+    base(56, MOVIES[12], 'movie', 'pending', 'out digitally since 2026-12-01; a release was found', {
+      titleId: 'movie-56', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
+      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'found' }),
+    }),
+    base(57, MOVIES[13], 'movie', 'pending', 'out digitally since 2026-12-01; searched, nothing found yet', {
+      titleId: 'movie-57', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
+      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'none' }),
+    }),
+    base(58, MOVIES[14], 'movie', 'pending', 'out on disc since 2026-11-02; the last search failed', {
+      titleId: 'movie-58', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 43 * DAY), progress: movie('wanted', { airDate: iso(NOW - 44 * DAY), windowAt: iso(NOW - 44 * DAY), releaseKind: 'physical', searchOutcome: 'error' }),
+    }),
+    base(59, MOVIES[15], 'movie', 'pending', 'out on TV since 2026-12-05; a release turned up in a source’s newest releases: searched first', {
+      titleId: 'movie-59', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 10 * DAY), progress: movie('wanted', { airDate: iso(NOW - 11 * DAY), windowAt: iso(NOW - 11 * DAY), releaseKind: 'tv', searchOutcome: 'seen' }),
+    }),
+    base(60, MOVIES[16], 'movie', 'pending', 'in cinemas since 2026-08-01, and TMDB dates no release to watch at home; searched since 2026-11-01; the catalog has not said yet whether the library holds it', {
+      titleId: 'movie-60', approval: 'approved', searchedFrom: iso(NOW - 45 * DAY),
+      progress: { ...movie('wanted', { airDate: iso(NOW - 137 * DAY), windowAt: iso(NOW - 45 * DAY), releaseKind: 'theatrical', searchOutcome: 'none' }), holdingsKnown: false },
+    }),
+    base(61, MOVIES[17], 'movie', 'downloading', 'waiting for a free slot', {
+      titleId: 'movie-61', approval: 'approved', autoGrab: true, progress: movie('waiting', { detail: 'waiting for a free download slot' }),
+    }),
+    base(62, MOVIES[18], 'movie', 'failed', 'approved by a rule · the release failed to import', {
+      titleId: 'movie-62', approval: 'approved', ...rule, progress: movie('failed', { detail: 'the release failed to import' }),
+    }),
+    base(63, SERIES[18].title, 'series', 'fulfilled', 'approved by a rule · complete: all 20 episodes are in the library', {
+      titleId: SERIES[18].titleId, approval: 'approved', ...rule, progress: series(20, 20, { running: false, onTheWay: 0, missing: 0, unaired: 0, ...noNext }),
+    }),
+  ]
+  out.splice(7, 0, ...sample)
   return out
 }
 

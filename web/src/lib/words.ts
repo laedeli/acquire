@@ -524,8 +524,20 @@ export const words = {
     facts: {
       reason: 'reason',
       note: 'note',
+      approvedBy: 'approved by',
+      waitingWhy: 'wait reason',
+      untilApproved: 'until approved',
+      titleData: 'title data',
+      readError: 'read error',
+      readAgain: 'read again',
       via: 'via',
       heldBack: 'held back',
+      airTimes: 'air times',
+      airTimesError: 'air times error',
+      heldForAirTime: 'held for air time',
+      cinemaRelease: 'cinema release',
+      releaseKind: 'release kind',
+      searchedFrom: 'searched from',
       episodes: 'episodes',
       held: 'held',
       onTheWay: 'on the way',
@@ -1022,4 +1034,33 @@ export const words = {
     /** The days a match waits for the daily limit: "1 day", "3 days". */
     waitDays: { one: '{n} day', other: '{n} days' },
   },
+} as const
+
+/*
+ * The terms of a request's details (lib/requests.ts), each a fixed list. A word the console has already is that word,
+ * not written twice.
+ */
+
+/** What stands for the rule that approved a request when it has no name. */
+export const approvedByWords = { rule: 'a rule' } as const
+
+/** What a request awaiting approval means for the title: nothing of it is searched, or acquire goes on with it as before. */
+export const untilApprovedWords = { notSearched: words.missing.noSearch, trackedBefore: 'tracked as before' } as const
+
+/** Where the data of a followed title stands, while it is not read: being read, or the last read failed. */
+export const titleDataWords = { reading: 'reading', failed: 'read failed' } as const
+
+/** Where the air times of a series stand while they are not read. */
+export const airTimesWords = { notRead: 'not read' } as const
+
+/** How a movie comes out to watch at home, by the kind the server gives. */
+export const releaseKindWords = { digital: 'digital', physical: 'disc', tv: 'tv' } as const
+
+/** What the last search of a movie came to, by the outcome the server gives; a movie never searched has the missing view's word. */
+export const lastSearchWords = {
+  found: words.missing.search.found,
+  none: words.missing.search.none,
+  error: words.missing.search.error,
+  seen: words.missing.search.seen,
+  notSearched: words.missing.noSearch,
 } as const

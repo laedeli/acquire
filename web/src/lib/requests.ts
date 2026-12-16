@@ -3,12 +3,24 @@
 import type { Download, Wanted } from './api'
 import { bytes, eta, health, speed } from './format'
 import { formatCount } from '@nalet/design-system'
-import { grabbedWords, grabbedFromWords, heldBackWords, requestStatusWords, words } from './words'
+import {
+  airTimesWords,
+  approvedByWords,
+  grabbedWords,
+  grabbedFromWords,
+  heldBackWords,
+  lastSearchWords,
+  releaseKindWords,
+  requestStatusWords,
+  titleDataWords,
+  untilApprovedWords,
+  words,
+} from './words'
 
 const W = words.requests
 
 /** One fact of a row's details: its name, and its value as text; a date also names the moment, which the view draws in the console's date form. */
-export type Fact = { id: string; name: string; value: string; date?: string }
+export type Fact = { id: string; name: string; value: string; date?: string; time?: boolean }
 
 /** A request's status as the list has it: a status the list does not know is "unknown". */
 export function requestStatusOf(status: string): keyof typeof requestStatusWords {
@@ -145,22 +157,142 @@ export function telemetryFacts(d: Download): Fact[] {
   return items
 }
 
-/**
- * What a request row says beyond its columns, each as a fact: the server's note (the reason of a failure), where an
- * admin's request came from, why it is not grabbed on its own, how much of a series is held, its failed grabs, its next
- * episode and the day it airs, and the numbers of its download.
- */
-export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
+type Progress = NonNullable<Wanted['progress']>
+type Target = NonNullable<Progress['movie']>
+
+/** The prefix of `decidedBy` on a request a rule approved (store.RuleDecider). */
+const RULE_DECIDER = 'rule:'
+
+/** A fact that is a date: its value is the moment, which the view draws in the console's date form (with the time of day where `time` is set). */
+const dateFact = (id: string, name: string, at: string, time = false): Fact => ({ id, name, value: at, date: at, ...(time ? { time: true } : {}) })
+
+/** The facts of a title's data that is not read: being read, or the last read failed with its stored text and the day of the next read, if dated (notRead). */
+function titleDataFacts(p: Progress, failed: boolean): Fact[] {
   const F = W.facts
+  if (!failed) return [{ id: 'titleData', name: F.titleData, value: titleDataWords.reading }]
+  return [
+    { id: 'titleData', name: F.titleData, value: titleDataWords.failed },
+    { id: 'readError', name: F.readError, value: p.inventoryError ?? '' },
+    ...(p.inventoryRetryAt ? [dateFact('readAgain', F.readAgain, p.inventoryRetryAt)] : []),
+  ]
+}
+
+/** When and how a requested movie comes out (releaseWords): in cinemas only, or to watch at home with its kind where it is known. */
+function releaseFacts(t: Target): Fact[] {
+  const F = W.facts
+  const home = words.titlePage.box.homeRelease
+  if (!t.airDate) return [{ id: 'homeRelease', name: home, value: words.titlePage.noDate }]
+  if (t.releaseKind === 'theatrical') {
+    return [dateFact('cinemaRelease', F.cinemaRelease, t.airDate), { id: 'homeRelease', name: home, value: words.titlePage.noDate }]
+  }
+  const kind = t.releaseKind && t.releaseKind in releaseKindWords ? releaseKindWords[t.releaseKind as keyof typeof releaseKindWords] : ''
+  return [dateFact('homeRelease', home, t.airDate), ...(kind ? [{ id: 'releaseKind', name: F.releaseKind, value: kind }] : [])]
+}
+
+/** What the last search of a movie came to, one term of the list (movieState: found, none, error, seen; else not searched yet). */
+const lastSearchOf = (t: Target): keyof typeof lastSearchWords =>
+  t.searchOutcome === 'found' || t.searchOutcome === 'none' || t.searchOutcome === 'error' || t.searchOutcome === 'seen' ? t.searchOutcome : 'notSearched'
+
+/**
+ * What a request row says beyond its columns, each as a fact. A request that follows a title says what the server
+ * knows of it as typed fields, in the order: why or by whom (the reason of a failure, the note of a movie on the way,
+ * the rule that approved it), why it waits, what is known of the title's data, where an admin's request came from and
+ * why it is not grabbed on its own, a series' counts and air times, a movie's dates and search, what the catalog has
+ * not said, and the numbers of its download. The server's own sentence (`detail`) is not shown for it: the conditions
+ * are those that build it (internal/app/follow.go). A request that follows no title shows `detail` as it is.
+ */
+export function requestFacts(w: Wanted, admin: boolean, d?: Download, now: Date = new Date()): Fact[] {
+  const F = W.facts
+  const p = w.progress
   const items: Fact[] = []
-  // the server's own explanation, free text, in the details alone: the reason of a failure, else a note (why it waits,
-  // the rule that approved it, the declined text, when a movie is searched from, what could not be read)
-  if (w.detail) items.push(w.status === 'failed' ? { id: 'reason', name: F.reason, value: w.detail } : { id: 'note', name: F.note, value: w.detail })
+  if (!p) {
+    // a request that follows no title: the server's own explanation, free text, in the details alone
+    if (w.detail) items.push(w.status === 'failed' ? { id: 'reason', name: F.reason, value: w.detail } : { id: 'note', name: F.note, value: w.detail })
+    if (admin && w.requestedVia) items.push({ id: 'via', name: F.via, value: w.requestedVia })
+    if (d) items.push(...telemetryFacts(d))
+    return items
+  }
+  const t = p.movie
+  const lead: Fact[] = [] // (1)
+  const approval: Fact[] = [] // (2) and (3)
+  const data: Fact[] = [] // (4)
+  const series: Fact[] = [] // (6), after the counts
+  const movieFacts: Fact[] = [] // (7)
+  const holdings: Fact[] = [] // (8)
+  let runs: Fact | undefined
+  const unknownHoldings: Fact = { id: 'holdingsAsked', name: words.titlePage.facts.holdingsChecked, value: words.titlePage.unknown }
+
+  // approvalState: a declined request says nothing more; one a rule approved says which rule, unless it is fulfilled;
+  // one awaiting approval says why it waits and what happens until then, unless it is fulfilled
+  const declined = w.approval === 'declined'
+  const byRule = w.approval === 'approved' && !!w.decidedBy?.startsWith(RULE_DECIDER)
+  const waiting = w.approval === 'awaiting' && w.status !== 'fulfilled'
+  // whether requestState / movieState speak: not for a declined request, nor for one awaiting approval of a title the request created (it says what is known of it instead)
+  const stateSpeaks = !declined && !(waiting && p.fromRequest)
+  if (byRule && !declined && w.status !== 'fulfilled') {
+    approval.push({ id: 'approvedBy', name: F.approvedBy, value: w.ruleName || approvedByWords.rule })
+  }
+  if (waiting) {
+    if (w.waitReason) approval.push({ id: 'waitReason', name: F.waitingWhy, value: w.waitReason })
+    approval.push({ id: 'untilApproved', name: F.untilApproved, value: p.fromRequest ? untilApprovedWords.notSearched : untilApprovedWords.trackedBefore })
+    if (p.fromRequest) {
+      // approvalState, what is known of the title: its data not read, being read, a series' seasons, a movie's release
+      if (p.inventoryError && (!p.inventoryAt || p.inventoryRetryAt)) data.push(...titleDataFacts(p, true))
+      else if (!p.inventoryAt) data.push(...titleDataFacts(p, false))
+      else if (p.kind === 'series') approval.push({ id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(p.seasons ?? 0) })
+      else if (t?.airDate) movieFacts.push(...releaseFacts(t))
+    }
+  }
+
+  if (stateSpeaks && p.kind === 'series') {
+    // requestState, a series
+    if (p.inventoryError && (p.episodes === 0 || p.inventoryRetryAt)) data.push(...titleDataFacts(p, true))
+    else if (!p.inventoryAt || (p.episodes === 0 && (p.seasons ?? 0) > 0 && !p.episodesRead)) data.push(...titleDataFacts(p, false))
+    else {
+      runs = { id: 'runs', name: words.titlePage.facts.runs, value: p.running ? words.titlePage.runs.running : words.titlePage.runs.ended }
+      const fulfilled = !p.running && p.held === p.episodes && p.episodes > 0
+      if (p.episodes > 0 && !fulfilled) {
+        if (!p.holdingsKnown) holdings.push(unknownHoldings)
+        if (!p.handsOff && w.exactAirTimes && !p.airTimesRead && p.missing + p.unaired > 0) {
+          series.push({ id: 'airTimes', name: F.airTimes, value: airTimesWords.notRead })
+          if (p.scheduleError) series.push({ id: 'airTimesError', name: F.airTimesError, value: p.scheduleError })
+        } else if (!p.handsOff && w.exactAirTimes && (p.airTimeHolds ?? 0) > 0) {
+          series.push({ id: 'heldForAirTime', name: F.heldForAirTime, value: formatCount(p.airTimeHolds ?? 0) })
+        }
+      }
+    }
+  }
+
+  if (stateSpeaks && p.kind === 'movie') {
+    // movieState
+    if (!t) data.push(...titleDataFacts(p, !!p.inventoryError))
+    else if (t.state === 'held') {
+      // in the library: the status says it
+    } else if (t.state === 'grabbed' || t.state === 'downloaded' || t.state === 'waiting') {
+      if (t.detail) lead.push({ id: 'note', name: F.note, value: t.detail })
+    } else if (t.state === 'failed') {
+      if (t.detail) lead.push({ id: 'reason', name: F.reason, value: t.detail })
+    } else if (t.releasePending) {
+      movieFacts.push(...releaseFacts({ ...t, airDate: undefined }))
+    } else {
+      const from = w.searchedFrom
+      movieFacts.push(...releaseFacts(t))
+      if (from && new Date(from) > now) {
+        movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
+      } else {
+        if (from && t.releaseKind === 'theatrical') movieFacts.push(dateFact('searchedFrom', F.searchedFrom, from, true))
+        movieFacts.push({ id: 'lastSearch', name: words.titlePage.episodes.columns.lastSearch, value: lastSearchWords[lastSearchOf(t)] })
+        if (!p.holdingsKnown) holdings.push(unknownHoldings)
+      }
+    }
+  }
+
+  items.push(...lead, ...approval, ...data)
   if (admin && w.requestedVia) items.push({ id: 'via', name: F.via, value: w.requestedVia })
   const held = heldBackOf(w)
   if (held) items.push({ id: 'heldBack', name: F.heldBack, value: heldBackWords[held] })
-  const p = w.progress
-  if (p?.kind === 'series') {
+  if (p.kind === 'series') {
+    if (runs) items.push(runs)
     items.push({ id: 'episodes', name: F.episodes, value: formatCount(p.episodes) })
     items.push({ id: 'held', name: F.held, value: formatCount(p.held) })
     items.push({ id: 'onTheWay', name: F.onTheWay, value: formatCount(p.onTheWay) })
@@ -172,6 +304,7 @@ export function requestFacts(w: Wanted, admin: boolean, d?: Download): Fact[] {
       items.push({ id: 'nextAir', name: F.nextAir, value: p.next.airDate, date: p.next.airDate })
     }
   }
+  items.push(...series, ...movieFacts, ...holdings)
   if (d) items.push(...telemetryFacts(d))
   return items
 }

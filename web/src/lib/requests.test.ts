@@ -1,13 +1,23 @@
 import { describe, expect, test } from 'vitest'
 import type { Download, Wanted } from './api'
 import { followsSeries, fromOf, grabbedOf, hasRequestDetails, heldBackOf, progressOf, requestFacts, requestStatusOf, telemetryFacts } from './requests'
-import { grabbedFromWords, grabbedWords, heldBackWords, requestStatusWords } from './words'
+import {
+  airTimesWords,
+  grabbedFromWords,
+  grabbedWords,
+  heldBackWords,
+  lastSearchWords,
+  releaseKindWords,
+  requestStatusWords,
+  titleDataWords,
+  untilApprovedWords,
+} from './words'
 
-const series = (more: Partial<NonNullable<Wanted['progress']>> = {}): Wanted['progress'] => ({
-  kind: 'series', running: true, inventoryAt: null, holdingsKnown: true, episodes: 20, held: 15, playable: 15, onTheWay: 1, missing: 2, failed: 0, unaired: 2, ...more,
+const series = (more: Partial<NonNullable<Wanted['progress']>> = {}): NonNullable<Wanted['progress']> => ({
+  kind: 'series', running: true, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 20, held: 15, playable: 15, onTheWay: 1, missing: 2, failed: 0, unaired: 2, ...more,
 })
-const movie = (more: NonNullable<Wanted['progress']>['movie'] = { state: 'wanted' }): Wanted['progress'] => ({
-  kind: 'movie', running: false, inventoryAt: null, holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: more,
+const movie = (more: NonNullable<Wanted['progress']>['movie'] = { state: 'wanted' }): NonNullable<Wanted['progress']> => ({
+  kind: 'movie', running: false, inventoryAt: '2026-12-01T10:00:00Z', holdingsKnown: true, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0, unaired: 0, movie: more,
 })
 const want = (more: Partial<Wanted> = {}): Wanted => ({
   id: 'w1', tmdbId: 1, mediaType: 'tv', title: 'The Quiet Harbour', year: 2020, posterUrl: '', requestedBy: 'x', requestedAt: '2026-12-01T10:00:00Z', status: 'following',
@@ -104,13 +114,13 @@ describe('the facts of a download’s numbers', () => {
 })
 
 describe('what a request’s details say', () => {
-  test('the reason of a failure is the "reason" fact, once', () => {
-    const f = requestFacts(want({ status: 'failed', detail: 'the release was removed by its source' }), true)
+  test('a request that follows no title: the reason of a failure is the "reason" fact, once', () => {
+    const f = requestFacts(want({ status: 'failed', detail: 'the release was removed by its source', progress: undefined }), true)
     expect(f[0]).toEqual({ id: 'reason', name: 'reason', value: 'the release was removed by its source' })
     expect(f.map((x) => x.id)).not.toContain('note')
   })
-  test('the server’s own explanation is a "note" for every other status that has one, and none where it has none', () => {
-    const note = (status: string, detail: string, more: Partial<Wanted> = {}) => requestFacts(want({ status, detail, ...more }), true).find((x) => x.id === 'note')
+  test('a request that follows no title: the server’s own explanation is a "note" for every other status that has one, and none where it has none', () => {
+    const note = (status: string, detail: string, more: Partial<Wanted> = {}) => requestFacts(want({ status, detail, progress: undefined, ...more }), true).find((x) => x.id === 'note')
     const text = 'waiting for an admin’s approval (over the weekly limit): until then nothing of it is searched or grabbed'
     for (const status of ['awaiting', 'declined', 'waiting', 'following', 'pending', 'downloading', 'packaging', 'fulfilled', 'unknown-new']) {
       expect(note(status, text)).toEqual({ id: 'note', name: 'note', value: text })
@@ -152,5 +162,245 @@ describe('what a request’s details say', () => {
   test('no fact holds a middle dot', () => {
     const all = [...requestFacts(want({ status: 'failed', detail: 'x' }), true, job({ seeders: 3, nativeState: 'Queued' }))]
     for (const f of all) expect(f.value).not.toContain('·')
+  })
+})
+
+describe('what the details of a request that follows a title say, from its typed fields', () => {
+  const NOW = new Date('2026-12-16T12:00:00Z')
+  const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString()
+  const facts = (w: Wanted, admin = true) => requestFacts(w, admin, undefined, NOW)
+  const by = (w: Wanted, id: string) => facts(w).find((x) => x.id === id)
+  const ids = (w: Wanted) => facts(w).map((x) => x.id)
+  const SENTENCE = 'a sentence the server built: waiting, searched from then, a release was found'
+  /** A series the request created, awaiting approval, its data read. */
+  const created = (more: Partial<NonNullable<Wanted['progress']>> = {}) =>
+    series({ fromRequest: true, seasons: 3, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, unaired: 0, inventoryAt: day(-1), ...more })
+  const awaiting = (more: Partial<Wanted> = {}) => want({ status: 'awaiting', approval: 'awaiting', detail: SENTENCE, progress: created(), ...more })
+  /** A movie that is searched and not on the way. */
+  const searched = (more: NonNullable<NonNullable<Wanted['progress']>['movie']> = { state: 'wanted' }, w: Partial<Wanted> = {}) =>
+    want({ status: 'pending', detail: SENTENCE, progress: movie(more), ...w })
+
+  test('no built sentence is shown, whatever the status; a request without progress shows its text as before', () => {
+    for (const status of ['awaiting', 'following', 'waiting', 'pending', 'downloading', 'fulfilled', 'declined', 'failed']) {
+      for (const progress of [series(), created(), movie(), movie({ state: 'failed' })]) {
+        const w = want({ status, detail: SENTENCE, progress, approval: status === 'declined' ? 'declined' : status === 'awaiting' ? 'awaiting' : 'approved' })
+        expect(facts(w).map((x) => x.value), status).not.toContain(SENTENCE)
+      }
+    }
+    expect(facts(want({ status: 'pending', detail: SENTENCE, progress: undefined }))).toEqual([{ id: 'note', name: 'note', value: SENTENCE }])
+    expect(facts(want({ status: 'failed', detail: SENTENCE, progress: undefined }))).toEqual([{ id: 'reason', name: 'reason', value: SENTENCE }])
+  })
+
+  test('declined: no further fact beside the ones the details have always had', () => {
+    const w = want({ status: 'declined', approval: 'declined', detail: SENTENCE, decidedBy: 'rule:r', ruleName: 'Friends', waitReason: 'x', progress: series() })
+    expect(ids(w)).toEqual(['episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs'])
+    expect(ids({ ...w, progress: movie() })).toEqual([])
+  })
+
+  test('approved by: the rule’s name as it is, else "a rule"; not for a fulfilled request, nor one an admin approved', () => {
+    const rule = (more: Partial<Wanted> = {}) => by(want({ decidedBy: 'rule:r-1', ruleName: 'Trusted FRIENDS', ...more }), 'approvedBy')
+    expect(rule()).toEqual({ id: 'approvedBy', name: 'approved by', value: 'Trusted FRIENDS' })
+    expect(rule({ ruleName: undefined })?.value).toBe('a rule')
+    expect(rule({ ruleName: '' })?.value).toBe('a rule')
+    expect(rule({ status: 'fulfilled' })).toBeUndefined()
+    expect(rule({ decidedBy: 'someone' })).toBeUndefined()
+    expect(rule({ approval: 'awaiting', status: 'awaiting' })).toBeUndefined()
+  })
+
+  test('wait reason: the stored text as it is, while it awaits approval and a reason is stored', () => {
+    expect(by(awaiting({ waitReason: 'Over the Weekly limit' }), 'waitReason')).toEqual({ id: 'waitReason', name: 'wait reason', value: 'Over the Weekly limit' })
+    expect(by(awaiting(), 'waitReason')).toBeUndefined()
+    expect(by(want({ waitReason: 'x' }), 'waitReason')).toBeUndefined()
+    expect(by(awaiting({ waitReason: 'x', status: 'fulfilled' }), 'waitReason')).toBeUndefined()
+  })
+
+  test('until approved: not searched for a title the request created, tracked as before for one tracked before; not once decided', () => {
+    expect(by(awaiting(), 'untilApproved')).toEqual({ id: 'untilApproved', name: 'until approved', value: 'not searched' })
+    expect(by(awaiting({ progress: series() }), 'untilApproved')).toEqual({ id: 'untilApproved', name: 'until approved', value: 'tracked as before' })
+    expect(by(want(), 'untilApproved')).toBeUndefined()
+    expect(by(awaiting({ status: 'fulfilled' }), 'untilApproved')).toBeUndefined()
+    expect(untilApprovedWords).toEqual({ notSearched: 'not searched', trackedBefore: 'tracked as before' })
+  })
+
+  test('seasons: a number, 0 included, for a series the request created that awaits approval', () => {
+    expect(by(awaiting(), 'seasons')).toEqual({ id: 'seasons', name: 'seasons', value: '3' })
+    expect(by(awaiting({ progress: created({ seasons: 0 }) }), 'seasons')?.value).toBe('0')
+    expect(by(awaiting({ progress: series({ seasons: 3 }) }), 'seasons')).toBeUndefined()
+    expect(by(want({ progress: created() }), 'seasons')).toBeUndefined()
+    expect(by(awaiting({ progress: movie({ state: 'wanted' }) }), 'seasons')).toBeUndefined()
+  })
+
+  test('title data: reading, or read failed with its error as it is and the day of the next read', () => {
+    const reading = awaiting({ progress: created({ inventoryAt: null }) })
+    expect(by(reading, 'titleData')).toEqual({ id: 'titleData', name: 'title data', value: 'reading' })
+    expect(ids(reading)).not.toContain('seasons')
+    const failed = awaiting({ progress: created({ inventoryError: 'the catalog answered 503', inventoryRetryAt: day(4) }) })
+    expect(by(failed, 'titleData')?.value).toBe('read failed')
+    expect(by(failed, 'readError')).toEqual({ id: 'readError', name: 'read error', value: 'the catalog answered 503' })
+    expect(by(failed, 'readAgain')).toEqual({ id: 'readAgain', name: 'read again', value: day(4), date: day(4) })
+    // no next read dated: no date; an error with the data read and no next read dated is no failure of the first read
+    const undated = awaiting({ progress: created({ inventoryAt: null, inventoryError: 'the catalog answered 503' }) })
+    expect(by(undated, 'titleData')?.value).toBe('read failed')
+    expect(by(undated, 'readAgain')).toBeUndefined()
+    expect(by(awaiting({ progress: created({ inventoryError: 'x' }) }), 'titleData')).toBeUndefined()
+    // a followed series: its episodes not read yet, or not readable; a movie whose release dates are not
+    expect(by(want({ progress: series({ inventoryAt: null }) }), 'titleData')?.value).toBe('reading')
+    expect(by(want({ progress: series({ episodes: 0, seasons: 2, episodesRead: false }) }), 'titleData')?.value).toBe('reading')
+    expect(by(want({ progress: series({ episodes: 0, inventoryError: 'e' }) }), 'titleData')?.value).toBe('read failed')
+    expect(by(want({ progress: series({ inventoryError: 'e', inventoryRetryAt: day(1) }) }), 'readAgain')?.date).toBe(day(1))
+    expect(by(want({ progress: series({ inventoryError: 'e' }) }), 'titleData')).toBeUndefined()
+    expect(by(want({ status: 'pending', progress: { ...movie(), movie: undefined } }), 'titleData')?.value).toBe('reading')
+    expect(by(want({ status: 'pending', progress: { ...movie(), movie: undefined, inventoryError: 'e' } }), 'readError')?.value).toBe('e')
+    expect(titleDataWords).toEqual({ reading: 'reading', failed: 'read failed' })
+  })
+
+  test('runs: running or ended for a series whose data is read; not while it is read, nor for a movie', () => {
+    expect(by(want({ progress: series({ running: true }) }), 'runs')).toEqual({ id: 'runs', name: 'runs', value: 'running' })
+    expect(by(want({ progress: series({ running: false }) }), 'runs')?.value).toBe('ended')
+    expect(by(want({ status: 'fulfilled', progress: series({ running: false, held: 20 }) }), 'runs')?.value).toBe('ended')
+    expect(by(want({ progress: series({ inventoryAt: null }) }), 'runs')).toBeUndefined()
+    expect(by(awaiting(), 'runs')).toBeUndefined()
+    expect(by(want({ progress: movie() }), 'runs')).toBeUndefined()
+  })
+
+  test('holdings asked: unknown while the catalog has not said what the library holds, of a series and of a searched movie', () => {
+    expect(by(want({ progress: series({ holdingsKnown: false }) }), 'holdingsAsked')).toEqual({ id: 'holdingsAsked', name: 'holdings asked', value: 'unknown' })
+    expect(by(want({ progress: series({ holdingsKnown: true }) }), 'holdingsAsked')).toBeUndefined()
+    expect(by(want({ status: 'fulfilled', progress: series({ holdingsKnown: false, running: false, held: 20 }) }), 'holdingsAsked')).toBeUndefined()
+    expect(by(searched({ state: 'wanted' }, { progress: { ...movie(), holdingsKnown: false } }), 'holdingsAsked')?.value).toBe('unknown')
+    expect(by(searched(), 'holdingsAsked')).toBeUndefined()
+    expect(by(searched({ state: 'failed' }, { progress: { ...movie({ state: 'failed' }), holdingsKnown: false } }), 'holdingsAsked')).toBeUndefined()
+  })
+
+  test('air times: not read, with the last error as it is, while they are on, not read and episodes wait for them', () => {
+    const on = (more: Partial<NonNullable<Wanted['progress']>> = {}, w: Partial<Wanted> = {}) =>
+      want({ exactAirTimes: true, progress: series({ airTimesRead: false, ...more }), ...w })
+    expect(by(on(), 'airTimes')).toEqual({ id: 'airTimes', name: 'air times', value: 'not read' })
+    expect(by(on(), 'airTimesError')).toBeUndefined()
+    expect(by(on({ scheduleError: 'did not answer: HTTP 503' }), 'airTimesError')).toEqual({ id: 'airTimesError', name: 'air times error', value: 'did not answer: HTTP 503' })
+    expect(by(on({}, { exactAirTimes: false }), 'airTimes')).toBeUndefined()
+    expect(by(on({ airTimesRead: true }), 'airTimes')).toBeUndefined()
+    expect(by(on({ missing: 0, unaired: 0 }), 'airTimes')).toBeUndefined()
+    expect(by(on({ handsOff: true }), 'airTimes')).toBeUndefined()
+    expect(by(on({ scheduleError: 'e', airTimesRead: true }), 'airTimesError')).toBeUndefined()
+    expect(airTimesWords).toEqual({ notRead: 'not read' })
+  })
+
+  test('held for air time: a number of episodes while air times are on and read; not where they are not read, off or an anime', () => {
+    const held = (more: Partial<NonNullable<Wanted['progress']>> = {}, w: Partial<Wanted> = {}) =>
+      want({ exactAirTimes: true, progress: series({ airTimesRead: true, airTimeHolds: 2, ...more }), ...w })
+    expect(by(held(), 'heldForAirTime')).toEqual({ id: 'heldForAirTime', name: 'held for air time', value: '2' })
+    expect(by(held({ airTimeHolds: 0 }), 'heldForAirTime')).toBeUndefined()
+    expect(by(held({}, { exactAirTimes: false }), 'heldForAirTime')).toBeUndefined()
+    expect(by(held({ handsOff: true }), 'heldForAirTime')).toBeUndefined()
+    // not read and held: the air times are the one thing said
+    expect(by(held({ airTimesRead: false }), 'heldForAirTime')).toBeUndefined()
+    expect(by(held({ airTimesRead: false }), 'airTimes')?.value).toBe('not read')
+  })
+
+  test('cinema release and home release: a movie dated in cinemas only has the first and no date for the second', () => {
+    const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-20), windowAt: day(70) }, { status: 'waiting', searchedFrom: day(70) })
+    expect(by(cinema, 'cinemaRelease')).toEqual({ id: 'cinemaRelease', name: 'cinema release', value: day(-20), date: day(-20) })
+    expect(by(cinema, 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: 'no date' })
+    expect(by(cinema, 'releaseKind')).toBeUndefined()
+    expect(by(searched({ state: 'wanted', releaseKind: 'digital', airDate: day(5) }), 'cinemaRelease')).toBeUndefined()
+  })
+
+  test('home release: a date, or no date for a movie with none, and for one TMDB dates nothing for yet', () => {
+    expect(by(searched({ state: 'wanted', releaseKind: 'digital', airDate: day(-5) }), 'homeRelease')).toEqual({ id: 'homeRelease', name: 'home release', value: day(-5), date: day(-5) })
+    expect(by(searched({ state: 'wanted' }), 'homeRelease')?.value).toBe('no date')
+    expect(by(searched({ state: 'wanted', releasePending: true }, { status: 'waiting' }), 'homeRelease')?.value).toBe('no date')
+    expect(ids(searched({ state: 'wanted', releasePending: true }, { status: 'waiting' }))).not.toContain('lastSearch')
+    // a movie on the way or failed says its own text alone
+    const onTheWay = ids(searched({ state: 'grabbed', airDate: day(-5), releaseKind: 'digital', detail: 'x' }))
+    expect(onTheWay).toContain('note')
+    expect(onTheWay).not.toContain('homeRelease')
+    expect(ids(searched({ state: 'failed', airDate: day(-5), releaseKind: 'digital' }))).not.toContain('homeRelease')
+  })
+
+  test('release kind: digital, disc or tv, one term of the list, for a dated home release of a known kind', () => {
+    const kind = (releaseKind?: string, airDate = day(3)) => by(searched({ state: 'wanted', releaseKind, airDate: airDate || undefined }), 'releaseKind')
+    expect(kind('digital')).toEqual({ id: 'releaseKind', name: 'release kind', value: 'digital' })
+    expect(kind('physical')?.value).toBe('disc')
+    expect(kind('tv')?.value).toBe('tv')
+    expect(kind('something new')).toBeUndefined()
+    expect(kind(undefined)).toBeUndefined()
+    expect(kind('digital', '')).toBeUndefined()
+    expect(releaseKindWords).toEqual({ digital: 'digital', physical: 'disc', tv: 'tv' })
+  })
+
+  test('searched from: a date with the time of day, for a movie with a search start; the last search only once it is open', () => {
+    const waiting = searched({ state: 'wanted', releaseKind: 'digital', airDate: day(3), windowAt: day(3) }, { status: 'waiting', searchedFrom: day(4) })
+    expect(by(waiting, 'searchedFrom')).toEqual({ id: 'searchedFrom', name: 'searched from', value: day(4), date: day(4), time: true })
+    expect(ids(waiting)).not.toContain('lastSearch')
+    expect(ids(waiting)).not.toContain('holdingsAsked')
+    const open = searched({ state: 'wanted', releaseKind: 'digital', airDate: day(-3), windowAt: day(-3) }, { searchedFrom: day(-2) })
+    expect(by(open, 'searchedFrom')).toBeUndefined()
+    expect(by(open, 'lastSearch')).toBeDefined()
+    // in cinemas only it is searched from a day that has passed too
+    const cinema = searched({ state: 'wanted', releaseKind: 'theatrical', airDate: day(-100), windowAt: day(-10) }, { searchedFrom: day(-10) })
+    expect(by(cinema, 'searchedFrom')?.date).toBe(day(-10))
+    expect(by(searched({ state: 'wanted' }), 'searchedFrom')).toBeUndefined()
+  })
+
+  test('last search: found, nothing found, failed, seen in list or not searched; only for a movie that is searched and not on the way', () => {
+    const last = (searchOutcome?: string, more: Partial<Wanted> = {}) => by(searched({ state: 'wanted', airDate: day(-3), releaseKind: 'digital', searchOutcome }, more), 'lastSearch')
+    expect(last('found')).toEqual({ id: 'lastSearch', name: 'last search', value: 'found' })
+    expect(last('none')?.value).toBe('nothing found')
+    expect(last('error')?.value).toBe('failed')
+    expect(last('seen')?.value).toBe('seen in list')
+    expect(last(undefined)?.value).toBe('not searched')
+    expect(last('')?.value).toBe('not searched')
+    expect(last('something new')?.value).toBe('not searched')
+    expect(lastSearchWords).toEqual({ found: 'found', none: 'nothing found', error: 'failed', seen: 'seen in list', notSearched: 'not searched' })
+    expect(by(searched({ state: 'grabbed', searchOutcome: 'found', detail: 'x' }), 'lastSearch')).toBeUndefined()
+    expect(by(searched({ state: 'held', searchOutcome: 'found' }), 'lastSearch')).toBeUndefined()
+    expect(by(want({ progress: series() }), 'lastSearch')).toBeUndefined()
+  })
+
+  test('a movie awaiting approval of a title the request created says what is known: its release, and not what it searched', () => {
+    const w = want({
+      status: 'awaiting', approval: 'awaiting', detail: SENTENCE,
+      progress: { ...movie({ state: 'wanted', airDate: day(20), releaseKind: 'physical' }), fromRequest: true },
+    })
+    expect(ids(w)).toEqual(['untilApproved', 'homeRelease', 'releaseKind'])
+    expect(by(w, 'untilApproved')?.value).toBe('not searched')
+    // tracked before: it goes on as it was
+    const before = { ...w, progress: { ...w.progress!, fromRequest: false } }
+    expect(ids(before)).toContain('lastSearch')
+    expect(by(before, 'untilApproved')?.value).toBe('tracked as before')
+  })
+
+  test('note and reason: the target’s own stored text, for a movie on the way and for a failed one; as it is', () => {
+    for (const state of ['grabbed', 'downloaded', 'waiting']) {
+      const w = want({ status: 'downloading', detail: SENTENCE, progress: movie({ state, detail: 'Grabbed from A via B' }) })
+      expect(facts(w)[0]).toEqual({ id: 'note', name: 'note', value: 'Grabbed from A via B' })
+    }
+    const failed = want({ status: 'failed', detail: SENTENCE, progress: movie({ state: 'failed', detail: 'the release FAILED to import' }) })
+    expect(facts(failed)[0]).toEqual({ id: 'reason', name: 'reason', value: 'the release FAILED to import' })
+    expect(ids(failed)).not.toContain('note')
+    expect(ids(want({ status: 'downloading', progress: movie({ state: 'grabbed' }) }))).not.toContain('note')
+    expect(ids(want({ status: 'fulfilled', detail: SENTENCE, progress: movie({ state: 'held', detail: 'x' }) }))).toEqual([])
+  })
+
+  test('the facts stand in their order', () => {
+    const w = want({
+      status: 'following', detail: SENTENCE, decidedBy: 'rule:r', ruleName: 'Friends', exactAirTimes: true, requestedVia: 'another request app', autoGrab: false,
+      progress: series({ holdingsKnown: false, airTimesRead: false, scheduleError: 'e', next: { season: 1, episode: 2, airDate: day(2) } }),
+    })
+    expect(ids(w)).toEqual([
+      'approvedBy', 'via', 'heldBack', 'runs', 'episodes', 'held', 'onTheWay', 'missing', 'upcoming', 'failedGrabs', 'nextEpisode', 'nextAir',
+      'airTimes', 'airTimesError', 'holdingsAsked',
+    ])
+    const a = awaiting({ waitReason: 'w', progress: created({ inventoryAt: null }), requestedVia: 'v' })
+    expect(ids(a).slice(0, 4)).toEqual(['waitReason', 'untilApproved', 'titleData', 'via'])
+    const m = want({ status: 'pending', decidedBy: 'rule:r', progress: movie({ state: 'wanted', airDate: day(-3), releaseKind: 'digital', searchOutcome: 'none' }), searchedFrom: day(-2) })
+    expect(ids({ ...m, progress: { ...m.progress!, holdingsKnown: false } })).toEqual(['approvedBy', 'heldBack', 'homeRelease', 'releaseKind', 'lastSearch', 'holdingsAsked'])
+  })
+
+  test('no fact holds a sentence’s joint, a middle dot or a semicolon, and a count of zero reads "0"', () => {
+    const w = awaiting({ waitReason: 'over the limit', progress: created({ seasons: 0 }) })
+    for (const f of facts(w)) expect(f.value).not.toMatch(/[·;]/)
+    expect(by(w, 'seasons')?.value).toBe('0')
   })
 })

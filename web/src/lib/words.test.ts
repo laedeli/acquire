@@ -348,8 +348,9 @@ describe('the fixed lists', () => {
   })
   test('are named, and each value is one word or a short term', () => {
     expect(lists.map(([n]) => n).sort()).toEqual([
-      'clientStateWords', 'downloadStateWords', 'fitWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords', 'grabbedFromWords', 'grabbedWords',
-      'heldBackWords', 'holdingStatusWords', 'requestStatusWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetStatusWords', 'titleStatusWords',
+      'airTimesWords', 'approvedByWords', 'clientStateWords', 'downloadStateWords', 'fitWords', 'gatewayStatusWords', 'grabStateWords', 'grabViaWords',
+      'grabbedFromWords', 'grabbedWords', 'heldBackWords', 'holdingStatusWords', 'lastSearchWords', 'releaseKindWords', 'requestStatusWords',
+      'sourceHealthWords', 'subtitleSourceWords', 'targetStatusWords', 'titleDataWords', 'titleStatusWords', 'untilApprovedWords',
     ])
     for (const [name, list] of lists) {
       for (const [key, value] of Object.entries(list as Record<string, string>)) {

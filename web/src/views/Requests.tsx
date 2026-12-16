@@ -325,7 +325,7 @@ export function Requests({
   })
 
   const details = (w: Wanted): ReactNode => (
-    <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} /> : f.value }))} />
+    <Facts items={requestFacts(w, admin, downloadOf(w)).map((f) => ({ id: f.id, name: f.name, value: f.date ? <DateOrEmpty value={f.date} read={W.noDate} time={f.time} /> : f.value }))} />
   )
 
   // the tab is the opening one (see openingTab) until the first read is in or the admin picks one

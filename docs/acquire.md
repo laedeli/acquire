@@ -172,7 +172,7 @@ an admin's, never a rule's, and counts against no one's week.
 
 A request a rule approved says so: `decidedBy` is `rule:` and the rule's id,
 `ruleName` its name as it was then, its detail begins "approved by a rule:"
-and the name (the console shows it as the request's **note**), the history has an entry "approved by a rule", and in the apps
+and the name (the console shows the name as the request's fact **approved by**, *a rule* where it has none), the history has an entry "approved by a rule", and in the apps
 its fact *approved by* names the rule, the request reading *searching*.
 It holds what the rule approved: a series that grows past the rule's seasons,
 and a request whose automatic grab finds only releases over the rule's size
@@ -1606,10 +1606,20 @@ The views, in the navigation's groups.
   view), and **from** says whether that is *new episodes* or *every episode*.
   Where grabbing on its own is held back, the row's details say why: switched
   off in settings, a movie in cinemas only, or an anime or a daily show whose
-  releases are not numbered. The server's own explanation of a request is in
-  the details too, as the fact **note** (why it waits, the rule that approved
-  it, the text of a decline, the day a movie is searched from, what could not
-  be read), and as **reason** where the request failed. The
+  releases are not numbered. Of a request that follows a title the details say
+  what the server knows as facts, each from a typed field and none a
+  sentence: **approved by**, **wait reason** and **until approved** (*not
+  searched*, *tracked as before*), **seasons**, **title data** (*reading*,
+  *read failed*) with **read error** and **read again**, **runs**, **holdings
+  asked**, **air times** (*not read*) with **air times error**, **held for air
+  time**, **cinema release**, **home release**, **release kind** (*digital*,
+  *disc*, *tv*), **searched from** and **last search** (*found*, *nothing
+  found*, *failed*, *seen in list*, *not searched*); a movie on the way shows
+  its own stored text as **note**, a failed one as **reason**. How often a title
+  is read again where no day is known is not a fact: a title TMDB does not know
+  is read again weekly, a series that runs on every refresh, a movie without a
+  release date daily. The text of a request that follows no title stands as
+  **note**, or as **reason** where it failed. The
   details also hold, for an admin, **via** where a request handed over on
   someone's behalf came from ([who asked](#who-asked-for-a-request)). Admin actions per row:
   **approve** and **decline** (a request awaiting approval; **approve** a

@@ -531,6 +531,25 @@ type RequestView struct {
 	Progress      *store.Progress `json:"progress,omitempty"`
 	AutoGrab      *bool           `json:"autoGrab,omitempty"`
 	AutoGrabAired *bool           `json:"autoGrabAired,omitempty"`
+	// ExactAirTimes is set of a series request when the policy reads and
+	// uses exact air times (exactAirTimes); SearchedFrom is when a requested
+	// movie is searched from (searchedFrom). The console reads what its
+	// details say of them from these, never from the detail text.
+	ExactAirTimes bool       `json:"exactAirTimes,omitempty"`
+	SearchedFrom  *time.Time `json:"searchedFrom,omitempty"`
+}
+
+// requestPolicy is what a request's details need of the policy that the
+// request's progress does not say: whether a series' exact air times are on,
+// and when a requested movie is searched from.
+func requestPolicy(p store.Progress, pol SearchSettings) (exactAirTimes bool, from *time.Time) {
+	if p.Kind == "series" {
+		return pol.exactAirTimes(), nil
+	}
+	if p.Movie != nil {
+		return false, searchedFrom(p.Movie, pol)
+	}
+	return false, nil
 }
 
 // SeenBy is a request as someone may see it: who asked for it, by name, and
@@ -637,6 +656,7 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 		if p, ok := progress[w.TitleID]; ok && w.TitleID != "" {
 			p := p
 			v.Progress = &p
+			v.ExactAirTimes, v.SearchedFrom = requestPolicy(p, pol)
 			status, detail := requestState(p, now, pol)
 			v.Status, v.Detail = approvalState(w, p, status, detail)
 			auto := grabs && w.Approval == store.ApprovalApproved && !p.HandsOff && (p.Movie == nil || !guessedWindow(*p.Movie))

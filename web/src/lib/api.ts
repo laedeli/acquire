@@ -35,7 +35,16 @@ export interface Wanted {
   /** An admin's word on a request that follows its title; none for one that follows nothing. */
   approval?: 'awaiting' | 'approved' | 'declined'
   decidedAt?: string
+  /** Who decided it: "rule:" and the rule's id where a rule approved it. */
+  decidedBy?: string
+  /** The name of the rule that approved it, as it was named then; why a request awaiting approval waits for an admin where a rule could not approve it. */
+  ruleName?: string
+  waitReason?: string
   progress?: RequestProgress
+  /** Of a series: whether exact air times are read and used (the policy in force). */
+  exactAirTimes?: boolean
+  /** Of a movie: when it is searched from (the policy in force); none for one without a window. */
+  searchedFrom?: string
   /** Whether what the request waits for is grabbed on its own: the search and grab settings, and the request approved. */
   autoGrab?: boolean
   /** Of a series: whether the episodes that aired before it was asked for are grabbed on their own too, not only new ones. */
@@ -74,7 +83,18 @@ export interface RequestProgress {
   unaired: number
   next?: { season: number; episode: number; title?: string; airDate: string }
   /** A movie's one target: its state, and the grab under way for it (grabId). */
-  movie?: { state: string; grabId?: string; windowAt?: string; airDate?: string; releaseKind?: string; releasePending?: boolean }
+  movie?: {
+    state: string
+    /** Why the target is in its state: the grab, the reason it failed. */
+    detail?: string
+    grabId?: string
+    windowAt?: string
+    airDate?: string
+    releaseKind?: string
+    releasePending?: boolean
+    /** The last search: found, none, error, seen; none where it was never searched. */
+    searchOutcome?: string
+  }
 }
 
 export interface Download {
