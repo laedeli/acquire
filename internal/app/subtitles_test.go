@@ -415,7 +415,7 @@ func TestTheBudgetAndWhatIsNotFound(t *testing.T) {
 		t.Errorf("refused by the catalog: %+v", w)
 	}
 	if it, _ := r.svc.SubtitleList(ctx, SubStatusAttention, "de", "", 10); len(it) != 1 ||
-		!strings.HasPrefix(it[0].Detail, "the catalog refused it · no other version yet · again in ") ||
+		!strings.HasPrefix(it[0].Detail, TroubleCatalogRefused+" · no other version yet · again in ") ||
 		!strings.Contains(it[0].Why, "HTTP 422") {
 		t.Errorf("its line: %+v", it)
 	}
@@ -517,7 +517,7 @@ func TestAFileTheCatalogRefusesIsNotTakenAgain(t *testing.T) {
 		t.Fatalf("refused: %+v", w)
 	}
 	if it, _ := r.svc.SubtitleList(ctx, SubStatusAttention, "de", "", 10); len(it) != 1 ||
-		!strings.HasPrefix(it[0].Detail, "the catalog refused it · tries another version in ") {
+		!strings.HasPrefix(it[0].Detail, TroubleCatalogRefused+" · tries another version in ") {
 		t.Errorf("its line: %+v", it)
 	}
 	if _, err := r.svc.FindSubtitles(ctx, []store.SubtitleKey{{ItemID: "item-r", Language: "de"}}); err != nil {
@@ -567,11 +567,11 @@ func TestAFailureNotOfTheFile(t *testing.T) {
 	r.cat.unlisted = true
 	r.svc.SubtitlePass(ctx)
 	w := r.want(t, "item-u", "de")
-	if w.State != store.SubtitleFailed || w.Retry != store.SubtitleRetrySame || len(w.Blocked) != 0 || w.Trouble != "the catalog doesn't list it" {
+	if w.State != store.SubtitleFailed || w.Retry != store.SubtitleRetrySame || len(w.Blocked) != 0 || w.Trouble != TroubleNotListed {
 		t.Fatalf("not listed: %+v", w)
 	}
 	if it, _ := r.svc.SubtitleList(ctx, SubStatusAttention, "de", "", 10); len(it) != 1 ||
-		!strings.HasPrefix(it[0].Detail, "the catalog doesn't list it · again in ") {
+		!strings.HasPrefix(it[0].Detail, TroubleNotListed+" · again in ") {
 		t.Errorf("its line: %+v", it)
 	}
 }
