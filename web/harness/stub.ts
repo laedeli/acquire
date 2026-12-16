@@ -66,9 +66,13 @@ function wanted(): Wanted[] {
   const asked = (i: number): Partial<Wanted> =>
     i % 5 === 0 ? {} : i % 2 === 0 ? { requestedByName: ASKERS[i % ASKERS.length], requestedVia: 'another request app' } : { requestedByName: ASKERS[i % ASKERS.length] }
   // a title with a grace: the day it airs, as for any (the console does not see the grace)
-  const delayed = { season: 3, episode: 7, airDate: midnight(NOW + 3 * DAY) }
-  // an exact air time
-  const exact = { season: 3, episode: 7, airDate: iso(Date.parse(midnight(NOW + 4 * DAY)) + 21 * HOUR) }
+  // (searchedFrom as the server sends it: the air day at 00:00 UTC and the air delay, 30 h)
+  const delayed = { season: 3, episode: 7, airDate: midnight(NOW + 3 * DAY), searchedFrom: iso(Date.parse(midnight(NOW + 3 * DAY)) + 30 * HOUR) }
+  // an exact air time: searched from it, a broadcast length (60 min where none is known) and the delay after it (60 min)
+  const exact = {
+    season: 3, episode: 7, airDate: iso(Date.parse(midnight(NOW + 4 * DAY)) + 21 * HOUR),
+    searchedFrom: iso(Date.parse(midnight(NOW + 4 * DAY)) + 21 * HOUR + 2 * HOUR),
+  }
   const out: Wanted[] = [
     base(1, SERIES[3].title, 'series', 'awaiting', 'awaits an admin’s approval · nothing of it is searched or grabbed until then', {
       titleId: SERIES[3].titleId, approval: 'awaiting', progress: series(0, 16, { onTheWay: 0, missing: 14 }),

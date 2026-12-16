@@ -117,11 +117,18 @@ const midnight = (n: number) => day(n).slice(0, 10) + 'T00:00:00Z'
  * A series' next episode as the server sends it: airDate is when it airs (the air day at midnight UTC, or an exact air
  * time).
  */
-const nextOf = (days: number, airTime?: string): NonNullable<RequestProgress['next']> => ({
-  season: 4, episode: 3, airDate: airTime ? `${midnight(days).slice(0, 10)}T${airTime}:00Z` : midnight(days),
-})
-/** The next episode of the series pages that say it differently: an exact air time. The others air on a day (7212: a title with a grace, which the console does not see). */
-const NEXT_OF: Record<number, NonNullable<RequestProgress['next']>> = { 7212: nextOf(5), 7213: nextOf(5, '21:00') }
+const nextOf = (days: number, airTime?: string, searched = false): NonNullable<RequestProgress['next']> => {
+  const airDate = airTime ? `${midnight(days).slice(0, 10)}T${airTime}:00Z` : midnight(days)
+  // searchedFrom as the server sends it where automatic grabs are on: the air day and the air delay (30 h), or the air time,
+  // a broadcast length (60 min where none is known) and the delay after it (60 min)
+  const from = Date.parse(airDate) + (airTime ? 120 * 60_000 : 30 * 3_600_000)
+  return { season: 4, episode: 3, airDate, ...(searched ? { searchedFrom: new Date(from).toISOString() } : {}) }
+}
+/**
+ * The next episode of the series pages that say it differently: a day with the delay (7212), an exact air time (7213),
+ * and a day where automatic grabs are off, which sends no search start (7215). The others air on a day too, and say none.
+ */
+const NEXT_OF: Record<number, NonNullable<RequestProgress['next']>> = { 7212: nextOf(5, undefined, true), 7213: nextOf(5, '21:00', true), 7215: nextOf(5) }
 
 /** A request that follows a movie: its progress, with the target as it is. */
 const movieProgress = (state: string, more: NonNullable<RequestProgress['movie']> = { state }): RequestProgress => ({
@@ -145,7 +152,7 @@ const followingSeries = (id: number, title: string): { kind: 'tv'; title: string
     kind: 'tv',
     title,
     request: {
-      id: `request-${id}`, status: 'following', approval: 'approved', requestedAt: day(-12), ...askedBy, autoGrab: true,
+      id: `request-${id}`, status: 'following', approval: 'approved', requestedAt: day(-12), ...askedBy, autoGrab: id !== 7215,
       decidedBy: 'rule:r-1', ruleName: 'Trusted friends',
       detail: `approved by a rule: Trusted friends · 34 episodes: 17 in the library, 1 on the way, 10 missing (the last grab of 1 failed), 6 not aired yet; next S04E03 on ${next.airDate.slice(0, 10)}`,
       progress: {
