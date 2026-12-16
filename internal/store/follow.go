@@ -1089,6 +1089,14 @@ type NextEpisode struct {
 	Episode int       `json:"episode"`
 	Title   string    `json:"title,omitempty"`
 	AirDate time.Time `json:"airDate"`
+	// SearchedFrom is when an automatic grab may take it (the app sets it,
+	// by the rule it grabs by: openAt); nil where none would.
+	SearchedFrom *time.Time `json:"searchedFrom,omitempty"`
+	// Target and Series are the episode's own target and its title, what that
+	// rule reads; TitleProgress fills them, they are never sent.
+	Target *Target `json:"-"`
+	Series *Title  `json:"-"`
+	id     string
 }
 
 // nextEpisodeOf maps the row of TitleProgress's lateral query to the next
@@ -1102,6 +1110,60 @@ func nextEpisodeOf(season, episode *int, title *string, airs *time.Time) *NextEp
 		n.Title = *title
 	}
 	return n
+}
+
+// readNextEpisodes gives the next episodes of the progress read their own
+// target and their title, in two queries however many there are.
+func (s *Store) readNextEpisodes(ctx context.Context, out map[string]Progress) error {
+	var targetIDs, titleIDs []string
+	for id, p := range out {
+		if p.Next != nil && p.Next.id != "" {
+			targetIDs, titleIDs = append(targetIDs, p.Next.id), append(titleIDs, id)
+		}
+	}
+	if len(targetIDs) == 0 {
+		return nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM acquisition_targets a WHERE a.id = ANY($1)`, targetIDs)
+	if err != nil {
+		return err
+	}
+	targets, err := scanTargets(rows)
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	byID := map[string]Target{}
+	for _, t := range targets {
+		byID[t.ID] = t
+	}
+	rows, err = s.pool.Query(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ANY($1)`, titleIDs)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	titles := map[string]Title{}
+	for rows.Next() {
+		t, err := scanTitle(rows)
+		if err != nil {
+			return err
+		}
+		titles[t.ID] = t
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, p := range out {
+		if p.Next == nil {
+			continue
+		}
+		t, okT := byID[p.Next.id]
+		ti, okI := titles[id]
+		if okT && okI {
+			p.Next.Target, p.Next.Series = &t, &ti
+		}
+	}
+	return nil
 }
 
 // TitleProgress reads the progress of the titles named, by id, in one query:
@@ -1123,18 +1185,18 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('wanted','failed')),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE a.monitored AND a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`),
-		       n.season_number, n.episode_number, n.episode_title, n.air_at
+		       n.id, n.season_number, n.episode_number, n.episode_title, n.air_at
 		  FROM titles t
 		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
 		  LEFT JOIN LATERAL (
-		    SELECT x.season_number, x.episode_number, x.episode_title, x.air_window_opens_at,
+		    SELECT x.id, x.season_number, x.episode_number, x.episode_title, x.air_window_opens_at,
 		           COALESCE(x.air_stamp, x.air_date::timestamp AT TIME ZONE 'UTC') AS air_at FROM acquisition_targets x
 		     WHERE x.title_id = t.id AND x.kind = 'episode' AND x.monitored AND x.tmdb_gone_at IS NULL AND x.air_window_opens_at > now()
 		     ORDER BY x.air_window_opens_at, x.season_number, x.episode_number LIMIT 1) n ON true
 		 WHERE t.id = ANY($1)
 		 GROUP BY t.id, t.kind, t.tmdb_status, t.status, t.inventory_at, t.inventory_error, t.inventory_retry_at, t.schedule_at, t.schedule_error,
 		          t.schedule_version, t.holdings_at,
-		          n.season_number, n.episode_number, n.episode_title, n.air_at`, nonNil(ids))
+		          n.id, n.season_number, n.episode_number, n.episode_title, n.air_at`, nonNil(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -1142,16 +1204,18 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 	for rows.Next() {
 		var p Progress
 		var season, episode *int
-		var title *string
+		var title, nextID *string
 		var airs *time.Time
 		if err := rows.Scan(&p.TitleID, &p.Kind, &p.TMDBStatus, &p.Running, &p.HandsOff, &p.FromRequest, &p.Seasons, &p.EpisodesRead,
 			&p.InventoryAt, &p.InventoryErr, &p.InventoryRetryAt, &p.ScheduleAt, &p.ScheduleErr, &p.AirTimesRead, &p.AirTimeHolds, &p.HoldingsKnown,
 			&p.Episodes, &p.Held, &p.Playable, &p.OnTheWay, &p.Missing, &p.Failed, &p.Unaired,
-			&season, &episode, &title, &airs); err != nil {
+			&nextID, &season, &episode, &title, &airs); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		p.Next = nextEpisodeOf(season, episode, title, airs)
+		if p.Next = nextEpisodeOf(season, episode, title, airs); p.Next != nil && nextID != nil {
+			p.Next.id = *nextID
+		}
 		if p.Kind == "movie" {
 			movies = append(movies, p.TitleID)
 		}
@@ -1159,6 +1223,9 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.readNextEpisodes(ctx, out); err != nil {
 		return nil, err
 	}
 	if len(movies) > 0 {

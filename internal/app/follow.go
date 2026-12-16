@@ -696,8 +696,9 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 			v.ExactAirTimes, v.SearchedFrom, v.SearchAhead = requestPolicy(p, now, pol)
 			status, detail := requestState(p, now, pol)
 			v.Status, v.Detail = approvalState(w, p, status, detail)
-			auto := grabs && w.Approval == store.ApprovalApproved && !p.HandsOff && (p.Movie == nil || !guessedWindow(*p.Movie))
+			auto := requestAuto(grabs, w, p)
 			v.AutoGrab = &auto
+			v.Progress.Next = withSearchedFrom(p.Next, auto, pol)
 			if p.Kind == "series" {
 				aired := auto && (pol.AutoGrab || p.FromRequest)
 				v.AutoGrabAired = &aired
@@ -706,6 +707,34 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// requestAuto reports whether automatic grabs are on for a request: the
+// policy grabs anything (grabs), an admin approved it, and nothing of its
+// title is left to the missing view or, of a movie, a guessed window.
+func requestAuto(grabs bool, w store.Wanted, p store.Progress) bool {
+	return grabs && w.Approval == store.ApprovalApproved && !p.HandsOff && (p.Movie == nil || !guessedWindow(*p.Movie))
+}
+
+// withSearchedFrom is a series' next episode with the moment an automatic
+// grab may take it (openAt), where one would: automatic grabs are on for it
+// (auto) and the episode is neither held for the schedule source nor waiting
+// for its series' air times to be read. Else it is the episode as it is, with
+// no such moment. It is the one place both a request and a title's page tell
+// it by.
+func withSearchedFrom(n *store.NextEpisode, auto bool, pol SearchSettings) *store.NextEpisode {
+	if n == nil {
+		return nil
+	}
+	out := *n
+	out.SearchedFrom = nil
+	t, title := n.Target, n.Series
+	if !auto || t == nil || title == nil || t.WindowAt == nil || scheduleHeld(*t, pol) || schedulePending(*title, *t, pol) {
+		return &out
+	}
+	at := openAt(*title, *t, pol)
+	out.SearchedFrom = &at
+	return &out
 }
 
 // approvalState is a request's status and detail as an admin's word on it
