@@ -75,6 +75,18 @@ func TestTheAppsWordsAreFixedLists(t *testing.T) {
 		strings.ContainsAny(WithdrawQuestion, "·.!?;,") || namesASource(WithdrawQuestion) {
 		t.Errorf("the withdraw question %q is not an attribute and the title", WithdrawQuestion)
 	}
+	// The troubles of a subtitles item: terms, no sentence, no pronoun, no
+	// article at the start, no apostrophe, no data source.
+	if len(TroubleWords) != 12 {
+		t.Fatalf("the troubles: %d", len(TroubleWords))
+	}
+	for _, w := range TroubleWords {
+		if !isTerm(w, 3, 30) || namesASource(w) || strings.Contains(w, "opensubtitles") || strings.ContainsAny(w, "'’") ||
+			strings.HasPrefix(w, "the ") || strings.HasPrefix(w, "it ") || strings.HasPrefix(w, "a ") || strings.HasPrefix(w, "an ") ||
+			slices.Contains(strings.Fields(w), "it") || !troubles[w] {
+			t.Errorf("the trouble %q is no term of a fixed list", w)
+		}
+	}
 	// A count and a time are fields of their own, not part of a word.
 	b, _ := json.Marshal(AppsProgress{Step: ProgressWaiting, Failed: refTo(2), LastReport: "2026-01-01T00:00:00Z", Words: WordSomeFailed})
 	if !strings.Contains(string(b), `"failed":2`) || !strings.Contains(string(b), `"lastReport":"2026-01-01T00:00:00Z"`) {

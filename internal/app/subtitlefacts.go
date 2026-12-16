@@ -45,23 +45,55 @@ const (
 	SubScriptHant = "hant"
 )
 
-// What keeps a language from a title, in acquire's own words
+// What keeps a language from a title, as a short term of a fixed list
 // (SubtitleItem.Trouble). Only these go to the client: the source's and the
 // catalog's words are the want's detail, and go no further than `why`.
 const (
 	TroubleNothingFound   = "nothing found"
-	TroubleOnlyMachine    = "only machine translations"
-	TroubleNothingUsable  = "nothing usable found"
-	TroubleSearchFailed   = "the search failed"
-	TroubleResultUnread   = "the last result couldn't be read"
-	TroubleSourceRefused  = "the source refused the file"
-	TroubleFileUnusable   = "the file can't be used"
-	TroubleLinkFailed     = "the file's link didn't work"
-	TroubleFileUnreadable = "can't read the file"
-	TroubleCatalogRefused = "the catalog refused it"
-	TroubleNotListed      = "the catalog doesn't list it"
-	TroubleFailed         = "it failed"
+	TroubleOnlyMachine    = "machine translations only"
+	TroubleNothingUsable  = "nothing usable"
+	TroubleSearchFailed   = "search failed"
+	TroubleResultUnread   = "result unreadable"
+	TroubleSourceRefused  = "refused by source"
+	TroubleFileUnusable   = "file unusable"
+	TroubleLinkFailed     = "link failed"
+	TroubleFileUnreadable = "file unreadable"
+	TroubleCatalogRefused = "refused by catalog"
+	TroubleNotListed      = "not in catalog"
+	TroubleFailed         = "failed"
 )
+
+// TroubleWords is the whole list a trouble is one of.
+var TroubleWords = []string{TroubleNothingFound, TroubleOnlyMachine, TroubleNothingUsable, TroubleSearchFailed,
+	TroubleResultUnread, TroubleSourceRefused, TroubleFileUnusable, TroubleLinkFailed, TroubleFileUnreadable,
+	TroubleCatalogRefused, TroubleNotListed, TroubleFailed}
+
+// oldTroubles are the sentences a trouble was stored as before it became a
+// term. A row written then still holds one; it is read as its term. No row is
+// rewritten.
+var oldTroubles = map[string]string{
+	"nothing found":                    TroubleNothingFound,
+	"only machine translations":        TroubleOnlyMachine,
+	"nothing usable found":             TroubleNothingUsable,
+	"the search failed":                TroubleSearchFailed,
+	"the last result couldn't be read": TroubleResultUnread,
+	"the source refused the file":      TroubleSourceRefused,
+	"the file can't be used":           TroubleFileUnusable,
+	"the file's link didn't work":      TroubleLinkFailed,
+	"can't read the file":              TroubleFileUnreadable,
+	"the catalog refused it":           TroubleCatalogRefused,
+	"the catalog doesn't list it":      TroubleNotListed,
+	"it failed":                        TroubleFailed,
+}
+
+// troubleTerm is a stored trouble as a term: an old sentence is mapped to its
+// term, a term and any other text stay as they are.
+func troubleTerm(t string) string {
+	if term, ok := oldTroubles[t]; ok {
+		return term
+	}
+	return t
+}
 
 // maxTrouble is the most characters a trouble has.
 const maxTrouble = 120

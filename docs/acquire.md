@@ -1342,7 +1342,7 @@ request at a time, a second apart, and a `429` is waited out as its
 - **Nothing found** — or only what is never downloaded automatically — is
   searched again after a week, two, then four.
 - **A failed download or add** needs attention, its line saying what went
-  wrong in plain words and what comes next ("can't read the file · tries
+  wrong in plain words and what comes next ("file unreadable · tries
   another version in 5h"), the source's or the catalog's own words in its
   details. A file the source refuses, one that can't be read or used, and one
   whose text the catalog refuses are never downloaded again for that title:
@@ -1372,7 +1372,7 @@ per title and language, in words — *has subtitles* ("came with the file",
 characters"), *on its way* (in today's downloads, or asked for), *waiting*
 (not searched yet, or a match waiting for a later day: "found · waits for
 the daily download limit (about 22 days)"), *not found* ("nothing found ·
-again in 22 days"), *needs attention* ("the catalog refused it · tries
+again in 22 days"), *needs attention* ("refused by catalog · tries
 another version in 5h") — with tabs that count each, a language facet and a
 search. Under each status a line says why, in plain words, and what happens
 next. The source, the release, how it fits, the file's name and the source's
@@ -1414,7 +1414,7 @@ in **settings**.
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | `GET` | `/api/subtitles/overview?language=` | any signed-in | whether it runs and why not, the languages with their coverage, the day's downloads, the settings, the tabs' counts |
-| `GET` | `/api/subtitles?tab=&language=&q=&limit=` | any signed-in | a tab's titles and languages (`attention`, `notfound`, `waiting`, `way`, `has`), each with its status and its facts apart: `trouble`, `retry` (`same`, `another`, `none`), `failures`, `source` (`acquire`, `file`, `separately`, `ai`), `otherScript` (`hans`, `hant`), `queue` (`today`, `daily limit`, `downloads off`, `not attachable`) with `queueWaitDays`; `detail`, the same in one line, goes with the next minor version of the API |
+| `GET` | `/api/subtitles?tab=&language=&q=&limit=` | any signed-in | a tab's titles and languages (`attention`, `notfound`, `waiting`, `way`, `has`), each with its status and its facts apart: `trouble` (a term of a fixed list: `nothing found`, `machine translations only`, `nothing usable`, `search failed`, `result unreadable`, `refused by source`, `file unusable`, `link failed`, `file unreadable`, `refused by catalog`, `not in catalog`, `failed`; a row stored before the terms is sent as its term), `retry` (`same`, `another`, `none`), `failures`, `source` (`acquire`, `file`, `separately`, `ai`), `otherScript` (`hans`, `hant`), `queue` (`today`, `daily limit`, `downloads off`, `not attachable`) with `queueWaitDays`; `detail`, the same in one line, goes with the next minor version of the API |
 | `GET` | `/api/subtitles/{itemId}/{language}/search` | **admin** | a search for one title and language: every version found, ranked, saying how it fits and why one is never downloaded automatically |
 | `POST` | `/api/subtitles/{itemId}/{language}/pick` | **admin** | download one of them and add it, at once (sends back the version) |
 | `DELETE` | `/api/subtitles/{itemId}/{language}` | **admin** | remove the subtitle acquire added |

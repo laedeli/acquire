@@ -217,6 +217,7 @@ func (s *Service) SubtitleList(ctx context.Context, tab, lang, q string, limit i
 // subtitleItem says a row in the console's words.
 func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]int, left int, auto bool) SubtitleItem {
 	w := r.Want
+	w.Trouble = troubleTerm(w.Trouble) // a row stored before the terms holds a sentence
 	it := SubtitleItem{ItemID: r.ItemID, Kind: r.Kind, Title: r.Title, TitleID: r.TitleID, Year: r.Year, Season: r.Season,
 		Episode: r.Episode, AiredAt: r.AiredAt, Language: w.Language, LanguageName: subtitles.Name(w.Language),
 		NextAt: w.NextAt, HasKind: w.HasKind, Asked: w.AskedAt != nil, Release: w.Release, Match: w.Match,
@@ -279,7 +280,7 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 			}
 		}
 	// the other lines: what keeps the language from the title, in plain words,
-	// then what happens next and when ("can't read the file · tries another
+	// then what happens next and when ("file unreadable · tries another
 	// version in 5h"); the source's or the catalog's own words are its details
 	case store.SubtitleWanted:
 		it.Why = w.Detail

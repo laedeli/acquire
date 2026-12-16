@@ -351,10 +351,10 @@ const inWords = (ms: number) => (ms < 48 * 3600_000 ? `in ${Math.round(ms / 3600
 // source's or the catalog's own (its details), and what the next try does:
 // another version (the failing file is blocked), none left yet, or the same.
 const ATTENTION = [
-  { why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)', trouble: 'the catalog refused it', retry: 'another' },
-  { why: 'the download was refused: OpenSubtitles: file not found (HTTP 404)', trouble: 'the source refused the file', retry: 'none' },
-  { why: 'the subtitle file is no text acquire can read', trouble: 'can\'t read the file', retry: 'another' },
-  { why: 'the catalog took it, and does not list it', trouble: 'the catalog doesn\'t list it', retry: 'same' },
+  { why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)', trouble: 'refused by catalog', retry: 'another' },
+  { why: 'the download was refused: OpenSubtitles: file not found (HTTP 404)', trouble: 'refused by source', retry: 'none' },
+  { why: 'the subtitle file is no text acquire can read', trouble: 'file unreadable', retry: 'another' },
+  { why: 'the catalog took it, and does not list it', trouble: 'not in catalog', retry: 'same' },
 ] as const
 
 // a failed want's line, as the server writes it
@@ -420,9 +420,9 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
         } else if (y < 0.45) {
           const machine = r() < 0.2
           row = { ...base, language: l.tag, languageName: l.name, status: 'notfound', nextAt: iso(NOW + (1 + Math.floor(r() * 27)) * DAY),
-            asked: false, removable: false, preview: false, detail: '', failures: 0, trouble: machine ? 'only machine translations' : 'nothing found',
+            asked: false, removable: false, preview: false, detail: '', failures: 0, trouble: machine ? 'machine translations only' : 'nothing found',
             why: machine ? 'only 2 machine-translated — never taken on their own' : 'nothing in this language' }
-          row.detail = `${machine ? 'only machine translations' : 'nothing found'} · again ${inWords(new Date(row.nextAt!).getTime() - NOW)}`
+          row.detail = `${machine ? 'machine translations only' : 'nothing found'} · again ${inWords(new Date(row.nextAt!).getTime() - NOW)}`
         } else if (y < 0.47) {
           row = { ...base, language: l.tag, languageName: l.name, status: 'way', nextAt: null, asked: r() < 0.3, removable: false, preview: false,
             detail: "found · in today's downloads", queue: 'today', failures: 0, found: candidate(base.title, at, l.tag, 'file', true, r), why: '3 found; the best made for this file' }
@@ -480,17 +480,17 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
     spec(4, { status: 'waiting', found: foundOne(4), queue: 'not attachable', detail: 'found · can\'t be added to this title yet',
       why: 'the catalog takes no subtitle for this title now' }),
     spec(5, { status: 'waiting', found: foundOne(5), queue: 'downloads off', detail: 'found · automatic downloads are off: pick it to download' }),
-    spec(6, { status: 'waiting', trouble: 'the search failed', nextAt: soon, detail: 'the search failed · again in 5h', why: 'the search failed: the source did not answer (HTTP 503)' }),
+    spec(6, { status: 'waiting', trouble: 'search failed', nextAt: soon, detail: 'search failed · again in 5h', why: 'the search failed: the source did not answer (HTTP 503)' }),
     spec(7, { status: 'way', asked: true, search: 'asked', detail: 'asked for · searched next' }),
-    spec(8, { status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 2, nextAt: soon, found: foundOne(8),
-      detail: 'the catalog refused it · tries another version in 5h', why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)' }),
-    spec(9, { status: 'attention', trouble: 'the source refused the file', retry: 'none', failures: 1, nextAt: later, found: foundOne(9),
-      detail: 'the source refused the file · no other version yet · again in 6 days', why: 'the download was refused: file not found (HTTP 404)' }),
-    spec(10, { status: 'attention', trouble: 'the catalog doesn\'t list it', retry: 'same', failures: 0, nextAt: soon, found: foundOne(10),
-      detail: 'the catalog doesn\'t list it · again in 5h', why: 'the catalog took it, and does not list it' }),
-    spec(11, { status: 'attention', trouble: 'can\'t read the file', failures: 5, found: foundOne(11),
-      detail: 'can\'t read the file · failed 5 times in a row', why: 'the subtitle file is no text acquire can read' }),
-    spec(12, { status: 'notfound', trouble: 'only machine translations', nextAt: later, detail: 'only machine translations · again in 6 days',
+    spec(8, { status: 'attention', trouble: 'refused by catalog', retry: 'another', failures: 2, nextAt: soon, found: foundOne(8),
+      detail: 'refused by catalog · tries another version in 5h', why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)' }),
+    spec(9, { status: 'attention', trouble: 'refused by source', retry: 'none', failures: 1, nextAt: later, found: foundOne(9),
+      detail: 'refused by source · no other version yet · again in 6 days', why: 'the download was refused: file not found (HTTP 404)' }),
+    spec(10, { status: 'attention', trouble: 'not in catalog', retry: 'same', failures: 0, nextAt: soon, found: foundOne(10),
+      detail: 'not in catalog · again in 5h', why: 'the catalog took it, and does not list it' }),
+    spec(11, { status: 'attention', trouble: 'file unreadable', failures: 5, found: foundOne(11),
+      detail: 'file unreadable · failed 5 times in a row', why: 'the subtitle file is no text acquire can read' }),
+    spec(12, { status: 'notfound', trouble: 'machine translations only', nextAt: later, detail: 'machine translations only · again in 6 days',
       why: 'only 2 machine-translated — never taken on their own' }),
     spec(13, { status: 'waiting', found: foundOne(13), queue: 'daily limit', queueWaitDays: 3,
       detail: 'found · waits for the daily download limit (about 3 days)' }),

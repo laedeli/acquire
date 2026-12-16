@@ -94,18 +94,18 @@ const STATES: [string, Partial<SubtitleItem>, [string, string][]][] = [
   ['found: the daily limit', { status: 'waiting', queue: 'daily limit', queueWaitDays: 3 }, [['queue', 'daily limit'], ['wait', '3 days']]],
   ['found: the daily limit, one day', { status: 'waiting', queue: 'daily limit', queueWaitDays: 1 }, [['queue', 'daily limit'], ['wait', '1 day']]],
   ['wanted: asked', { status: 'way', asked: true, search: 'asked' }, [['search', 'asked']]],
-  ['wanted: with trouble', { status: 'waiting', trouble: 'the search failed' }, [['trouble', 'the search failed']]],
+  ['wanted: with trouble', { status: 'waiting', trouble: 'search failed' }, [['trouble', 'search failed']]],
   ['wanted: never searched', { status: 'waiting', search: 'not searched' }, [['search', 'not searched']]],
   ['wanted: plain', { status: 'waiting' }, []],
   ['not found', { status: 'notfound', trouble: 'nothing found' }, [['trouble', 'nothing found']]],
   ['not found, the other script', { status: 'notfound', trouble: 'nothing found', otherScript: 'hant' }, [['trouble', 'nothing found'], ['other script', 'traditional']]],
   ['wanted, the other script', { status: 'waiting', otherScript: 'hans' }, [['other script', 'simplified']]],
-  ['failed: another version', { status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 2 },
-    [['trouble', 'the catalog refused it'], ['retry', 'another version'], ['failures', '2']]],
-  ['failed: none yet', { status: 'attention', trouble: 'the source refused the file', retry: 'none', failures: 1 },
-    [['trouble', 'the source refused the file'], ['retry', 'none'], ['failures', '1']]],
-  ['failed: the same version', { status: 'attention', trouble: 'the catalog doesn\'t list it', retry: 'same', failures: 0 },
-    [['trouble', 'the catalog doesn\'t list it'], ['retry', 'same version'], ['failures', '0']]],
+  ['failed: another version', { status: 'attention', trouble: 'refused by catalog', retry: 'another', failures: 2 },
+    [['trouble', 'refused by catalog'], ['retry', 'another version'], ['failures', '2']]],
+  ['failed: none yet', { status: 'attention', trouble: 'refused by source', retry: 'none', failures: 1 },
+    [['trouble', 'refused by source'], ['retry', 'none'], ['failures', '1']]],
+  ['failed: the same version', { status: 'attention', trouble: 'not in catalog', retry: 'same', failures: 0 },
+    [['trouble', 'not in catalog'], ['retry', 'same version'], ['failures', '0']]],
   ['failed: nothing tried again', { status: 'attention', trouble: 'can\'t read the file', failures: 5 }, [['trouble', 'can\'t read the file'], ['failures', '5']]],
 ]
 
@@ -139,7 +139,7 @@ describe('a row\'s own facts', () => {
   })
 
   test('the details of a row that failed hold its own facts first, then the version\'s', () => {
-    const r = item({ status: 'attention', trouble: 'the catalog refused it', retry: 'another', failures: 1, found: found() })
+    const r = item({ status: 'attention', trouble: 'refused by catalog', retry: 'another', failures: 1, found: found() })
     expect(names(detailItems(r, SOURCE, true))).toEqual(['trouble', 'retry', 'failures', 'source', 'release', 'fit', 'downloads', 'rating', 'file'])
     expect(names(detailItems(r, SOURCE, false))).toEqual(['trouble', 'retry', 'failures'])
   })
@@ -153,7 +153,7 @@ describe('a row\'s own facts', () => {
 
 describe('whether a row has details', () => {
   test('a fact of its own is enough', () => {
-    expect(hasDetails(item({ trouble: 'the search failed' }), SOURCE)).toBe(true)
+    expect(hasDetails(item({ trouble: 'search failed' }), SOURCE)).toBe(true)
   })
   test('a row that failed has them when it has facts', () => {
     expect(hasDetails(item({ status: 'attention', failures: 0 }), SOURCE)).toBe(true)

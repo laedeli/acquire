@@ -382,7 +382,7 @@ func TestTheBudgetAndWhatIsNotFound(t *testing.T) {
 		it.Why != "nothing in this language" {
 		t.Errorf("not found: %+v", it)
 	}
-	if it := status["item-d"]; it.Detail == "" || !strings.HasPrefix(it.Detail, "only machine translations · again in ") {
+	if it := status["item-d"]; it.Detail == "" || !strings.HasPrefix(it.Detail, TroubleOnlyMachine+" · again in ") {
 		t.Errorf("only an AI translation: %+v", it)
 	}
 	o := r.svc.SubtitleOverview(ctx, "")
@@ -410,7 +410,7 @@ func TestTheBudgetAndWhatIsNotFound(t *testing.T) {
 	}
 	// the only version there is, refused: none is left, looked for again after days
 	w := r.want(t, "item-c", "de")
-	if w.State != store.SubtitleFailed || !strings.Contains(w.Detail, "the subtitle holds no cue") || w.Trouble != "the catalog refused it" ||
+	if w.State != store.SubtitleFailed || !strings.Contains(w.Detail, "the subtitle holds no cue") || w.Trouble != TroubleCatalogRefused ||
 		w.Retry != store.SubtitleRetryNone || w.NextAt == nil || time.Until(*w.NextAt) < 6*24*time.Hour {
 		t.Errorf("refused by the catalog: %+v", w)
 	}

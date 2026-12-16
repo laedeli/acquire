@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,61 @@ func TestATroubleIsOnlyAcquiresOwn(t *testing.T) {
 	}
 	if len(troubles) != 12 {
 		t.Errorf("the list of troubles changed: %d", len(troubles))
+	}
+}
+
+// Each sentence a trouble was stored as maps to its term, and each term to itself.
+func TestEveryOldTroubleMapsToItsTerm(t *testing.T) {
+	want := map[string]string{
+		"nothing found": "nothing found", "only machine translations": "machine translations only",
+		"nothing usable found": "nothing usable", "the search failed": "search failed",
+		"the last result couldn't be read": "result unreadable", "the source refused the file": "refused by source",
+		"the file can't be used": "file unusable", "the file's link didn't work": "link failed",
+		"can't read the file": "file unreadable", "the catalog refused it": "refused by catalog",
+		"the catalog doesn't list it": "not in catalog", "it failed": "failed",
+	}
+	if len(oldTroubles) != len(want) || len(TroubleWords) != len(want) {
+		t.Fatalf("%d old texts, %d terms, want %d", len(oldTroubles), len(TroubleWords), len(want))
+	}
+	for old, term := range want {
+		if got := troubleTerm(old); got != term {
+			t.Errorf("%q: %q, want %q", old, got, term)
+		}
+		if got := troubleTerm(term); got != term {
+			t.Errorf("the term %q: %q", term, got)
+		}
+		if !troubles[term] || !slices.Contains(TroubleWords, term) {
+			t.Errorf("%q is not in the list", term)
+		}
+	}
+	if got := troubleTerm("removed"); got != "removed" {
+		t.Errorf("an unknown text: %q", got)
+	}
+}
+
+// A row stored with an old text is sent as the term, in `trouble` and in the
+// line; a row with a term is the same; an unknown text is not sent as a
+// trouble, as before, and stays in the line.
+func TestAStoredOldTroubleIsSentAsItsTerm(t *testing.T) {
+	s := &Service{}
+	next := time.Now().Add(3 * time.Hour)
+	for _, c := range []struct{ state, stored, term string }{
+		{store.SubtitleWanted, "the search failed", TroubleSearchFailed},
+		{store.SubtitleNotFound, "only machine translations", TroubleOnlyMachine},
+		{store.SubtitleFailed, "the catalog refused it", TroubleCatalogRefused},
+		{store.SubtitleFailed, "the file's link didn't work", TroubleLinkFailed},
+		{store.SubtitleFailed, "it failed", TroubleFailed},
+		{store.SubtitleFailed, TroubleNotListed, TroubleNotListed},
+	} {
+		it := s.subtitleItem(store.SubtitleRow{Want: store.SubtitleWant{State: c.state, Trouble: c.stored, NextAt: &next,
+			Retry: store.SubtitleRetrySame}}, nil, 0, true)
+		if it.Trouble != c.term || !strings.HasPrefix(it.Detail, c.term+" · ") {
+			t.Errorf("%s %q: trouble %q, line %q", c.state, c.stored, it.Trouble, it.Detail)
+		}
+	}
+	it := s.subtitleItem(store.SubtitleRow{Want: store.SubtitleWant{State: store.SubtitleNotFound, Trouble: "removed", NextAt: &next}}, nil, 0, true)
+	if it.Trouble != "" || !strings.HasPrefix(it.Detail, "removed · ") {
+		t.Errorf("an unknown text: trouble %q, line %q", it.Trouble, it.Detail)
 	}
 }
 
