@@ -18,7 +18,7 @@
 // settings; with nothing set up and nothing done, the view says so once, in
 // its empty state.
 import { fill } from '../lib/fill'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
   Banner,
@@ -45,7 +45,8 @@ import {
 } from '@nalet/design-system'
 import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
-import { DateOrEmpty, Empty } from '../components/Bits'
+import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
+import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { fitWord } from '../lib/format'
 import { languageScope } from '../lib/settings'
@@ -251,6 +252,19 @@ function findLabel(rows: SubtitleItem[], n: number): ReactNode {
 /** Where the view opens: a tab, a language, a search, and the picker on the first row (for review). */
 export type SubtitlesStart = { tab?: SubtitleStatus; language?: string; q?: string; pick?: boolean }
 
+/** What the view keeps for the way back from a title's page: its tab, language and search. */
+export type SubtitlesView = { tab: SubtitleStatus; language: string; q: string }
+
+/** The view's state from what a history entry kept of it; what is not known is the default. */
+export function viewFrom(saved: Record<string, unknown> | undefined): SubtitlesView {
+  const o = saved ?? {}
+  return {
+    tab: TAB_ORDER.includes(o.tab as SubtitleStatus) ? (o.tab as SubtitleStatus) : 'attention',
+    language: typeof o.language === 'string' ? o.language : '',
+    q: typeof o.q === 'string' ? o.q : '',
+  }
+}
+
 export function Subtitles({
   api,
   admin,
@@ -266,10 +280,17 @@ export function Subtitles({
 }) {
   const [overview, setOverview] = useState<SubtitleOverview | null>(null)
   const [rows, setRows] = useState<SubtitleItem[]>([])
-  const [tab, setTab] = useState<SubtitleStatus>(start?.tab ?? 'attention')
-  const [language, setLanguage] = useState(start?.language ?? '')
-  const [q, setQ] = useState(start?.q ?? '')
-  const [pickFirst, setPickFirst] = useState(!!start?.pick)
+  const root = useRef<HTMLDivElement>(null)
+  // the place a history entry kept (the way back from a title's page) wins over where another view asked it to open
+  const kept = useRef(keptOf(window.history.state, 'subtitles')).current
+  const opening = useRef<SubtitlesView>(
+    kept ? viewFrom(kept.state) : { tab: start?.tab ?? 'attention', language: start?.language ?? '', q: start?.q ?? '' },
+  ).current
+  const [tab, setTab] = useState<SubtitleStatus>(opening.tab)
+  const [language, setLanguage] = useState(opening.language)
+  const [q, setQ] = useState(opening.q)
+  useKeepView('subtitles', root, () => ({ tab, language, q }))
+  const [pickFirst, setPickFirst] = useState(!kept && !!start?.pick)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [sort, setSort] = useState<DataTableSort | null>(null)
   const [busy, setBusy] = useState('')
@@ -369,7 +390,13 @@ export function Subtitles({
       {
         id: 'item',
         header: words.missing.columns.episode,
-        cell: (r) => <IdentifierCell title={coords(r)} text={r.kind === 'movie' && r.year > 0 ? String(r.year) : undefined} />,
+        // a movie's name opens its page where the row names the title; a series' is the group's heading above its episodes
+        cell: (r) => (
+          <IdentifierCell
+            title={r.kind === 'movie' && r.titleId ? <TitleLink id={r.titleId}>{coords(r)}</TitleLink> : coords(r)}
+            text={r.kind === 'movie' && r.year > 0 ? String(r.year) : undefined}
+          />
+        ),
         sortValue: (r) => `${r.title} ${coords(r)}`,
       },
       {
@@ -436,7 +463,9 @@ export function Subtitles({
 
   // what a row has to say beyond its columns: its own facts, and for a row that needs attention the version's
   const detailsOf = (r: SubtitleItem) => <Facts columns={2} items={detailItems(r, source, r.status === 'attention').map(drawn)} />
-  const groupHeader = (g: DataTableGroup<SubtitleItem>) => groupName(g.rows, g.key)
+  const groupHeader = (g: DataTableGroup<SubtitleItem>) =>
+    g.key === 'movies' || !g.rows[0].titleId ? groupName(g.rows, g.key) : <TitleLink id={g.rows[0].titleId}>{groupName(g.rows, g.key)}</TitleLink>
+
   const groupAction = (g: DataTableGroup<SubtitleItem>) => {
     if (!admin || tab === 'has' || tab === 'way') return null
     const can = g.rows.filter(findable)
@@ -541,6 +570,9 @@ export function Subtitles({
     has: { title: W.empty.hasTitle, description: W.empty.hasLine },
   }
 
+  // the rows the list was left with are drawn at once, not grown to by presses
+  const { growing, growingStart } = useRestorePlace(root, kept, rows.length > 0 && filtered.length > 0, PAGE)
+
   let body: ReactNode
   if (loading && !rows.length && !loadError) {
     body = (
@@ -551,6 +583,9 @@ export function Subtitles({
         rows={[]}
         rowKey={key}
         loading
+        growing={growing}
+        growingStart={growingStart}
+        growingResetKey={`${tab}|${language}|${q}`}
       />
     )
   } else if (!rows.length && loadError) {
@@ -614,7 +649,8 @@ export function Subtitles({
         hasRowDetails={(r) => hasDetails(r, source)}
         groupAction={admin ? groupAction : undefined}
         rowHighlight={(r) => (r.status === 'attention' ? 'error' : undefined)}
-        growing={PAGE}
+        growing={growing}
+        growingStart={growingStart}
         growingResetKey={`${tab}|${language}|${q}`}
       />
     )
@@ -626,7 +662,7 @@ export function Subtitles({
   const header = headerFacts(overview, rows.length, rows.length >= LIMIT ? (counts[tab] ?? 0) : 0)
 
   return (
-    <div className="acq__view">
+    <div className="acq__view" ref={root}>
       <Worklist
         title={words.settings.subtitles.title}
         headingLevel={2}

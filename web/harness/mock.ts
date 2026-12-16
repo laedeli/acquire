@@ -451,7 +451,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
   })
   for (let m = 0; m < 60; m++) {
     const title = `${m % 2 ? 'The ' : ''}${ADJ[(m * 7 + 3) % ADJ.length]} ${NOUN[(m * 11 + 2) % NOUN.length]}`
-    add({ itemId: uuid(r), kind: 'movie', title, titleId: '', year: 2008 + (m % 17), season: 0, episode: 0, airedAt: iso(NOW - m * 41 * DAY) })
+    add({ itemId: uuid(r), kind: 'movie', title, titleId: `movie-${m}`, year: 2008 + (m % 17), season: 0, episode: 0, airedAt: iso(NOW - m * 41 * DAY) })
   }
   // the matches waiting for a later day, in the order the work spends its
   // downloads (the newest first), 18 a day
