@@ -104,7 +104,8 @@ func TestAccountIdsOnTheRequestsAnswers(t *testing.T) {
 	if got := idsOf(again("sub-vic", user)); got != (ids{"sub-vic", ""}) {
 		t.Errorf("the user asking again gets %+v", got)
 	}
-	if got := idsOf(again("sub-admin", admin)); got != (ids{"sub-vic", ""}) {
+	// An admin's asking approves a request that awaits approval: they decided it.
+	if got := idsOf(again("sub-admin", admin)); got != (ids{"sub-vic", "sub-admin"}) {
 		t.Errorf("an admin asking again gets %+v", got)
 	}
 }
