@@ -10,6 +10,8 @@ const NOW = Math.floor(Date.now() / 3600_000) * 3600_000
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(ms).toISOString()
 const day = (ms: number) => iso(ms).slice(0, 10)
+/** A day from a `date` column as the server sends it: midnight UTC (a season's is a string, `day`). */
+const midnight = (ms: number) => day(ms) + 'T00:00:00Z'
 
 const EPISODE_TITLES = ['The Last Ferry', 'Salt and Rope', 'A Light Under the Pier', 'Paper Weather', 'The Keeper’s Ledger', 'Low Tide', 'What the Clerk Knew', 'Night Crossing', 'The Long Platform', 'Harbour Lights', 'Returns', 'Thin Ice']
 
@@ -29,7 +31,7 @@ function target(titleId: string, season: number | null, n: number, status: Targe
     season,
     episode: season == null ? null : n,
     title: season == null ? '' : seed % 7 === 0 ? '' : EPISODE_TITLES[(n + (season ?? 0)) % EPISODE_TITLES.length],
-    airDate: status === 'upcoming' ? day(NOW + (n - 1) * 7 * DAY + 5 * DAY) : day(air),
+    airDate: midnight(status === 'upcoming' ? NOW + (n - 1) * 7 * DAY + 5 * DAY : air),
     status,
     monitored: status !== 'notMonitored',
     progress: status === 'onTheWay' ? 62 : null,

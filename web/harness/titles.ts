@@ -110,6 +110,8 @@ const relatedOf = (hits: DiscoverHit[]): RelatedTitle[] =>
   hits.map((h) => ({ tmdbId: h.tmdbId, mediaType: h.mediaType === 'movie' ? 'movie' : 'series', title: h.title, year: h.year, posterUrl: h.posterUrl }))
 
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+/** A movie's release day from a `date` column as the server sends it: midnight UTC. */
+const midnight = (n: number) => day(n).slice(0, 10) + 'T00:00:00Z'
 
 /** A request that follows a movie: its progress, with the target as it is. */
 const movieProgress = (state: string, more: NonNullable<RequestProgress['movie']> = { state }): RequestProgress => ({
@@ -136,36 +138,36 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
       id: 'request-7201', status: 'waiting', approval: 'approved', requestedAt: day(-6), ...askedBy,
       detail: 'in cinemas since ' + day(-25).slice(0, 10) + ', and TMDB dates no release to watch at home; searched from ' + day(65).slice(0, 10) + ' on',
       searchedFrom: day(65), searchAhead: true,
-      progress: movieProgress('wanted', { state: 'wanted', airDate: day(-25), windowAt: day(65), releaseKind: 'theatrical' }),
+      progress: movieProgress('wanted', { state: 'wanted', airDate: midnight(-25), windowAt: day(65), releaseKind: 'theatrical' }),
     },
-    acquire: waiting({ airDate: day(-25), releaseKind: 'theatrical' }),
+    acquire: waiting({ airDate: midnight(-25), releaseKind: 'theatrical' }),
   },
   7202: {
     kind: 'movie', title: 'The Quiet Orchard',
     request: {
       id: 'request-7202', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
       detail: 'comes out digitally on ' + day(24).slice(0, 10) + '; searched from the day after', searchedFrom: day(25), searchAhead: true,
-      progress: movieProgress('wanted', { state: 'wanted', airDate: day(24), windowAt: day(24), releaseKind: 'digital' }),
+      progress: movieProgress('wanted', { state: 'wanted', airDate: midnight(24), windowAt: day(24), releaseKind: 'digital' }),
     },
-    acquire: waiting({ airDate: day(24), releaseKind: 'digital' }),
+    acquire: waiting({ airDate: midnight(24), releaseKind: 'digital' }),
   },
   7203: {
     kind: 'movie', title: 'The Copper Bell',
     request: {
       id: 'request-7203', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
       detail: 'comes out on disc on ' + day(30).slice(0, 10), searchedFrom: day(31), searchAhead: true,
-      progress: movieProgress('wanted', { state: 'wanted', airDate: day(30), windowAt: day(30), releaseKind: 'physical' }),
+      progress: movieProgress('wanted', { state: 'wanted', airDate: midnight(30), windowAt: day(30), releaseKind: 'physical' }),
     },
-    acquire: waiting({ airDate: day(30), releaseKind: 'physical' }),
+    acquire: waiting({ airDate: midnight(30), releaseKind: 'physical' }),
   },
   7204: {
     kind: 'movie', title: 'The Last Postcard',
     request: {
       id: 'request-7204', status: 'waiting', approval: 'approved', requestedAt: day(-5), ...askedBy, autoGrab: true,
       detail: 'comes out on TV on ' + day(12).slice(0, 10), searchedFrom: day(13), searchAhead: true,
-      progress: movieProgress('wanted', { state: 'wanted', airDate: day(12), windowAt: day(12), releaseKind: 'tv' }),
+      progress: movieProgress('wanted', { state: 'wanted', airDate: midnight(12), windowAt: day(12), releaseKind: 'tv' }),
     },
-    acquire: waiting({ airDate: day(12), releaseKind: 'tv' }),
+    acquire: waiting({ airDate: midnight(12), releaseKind: 'tv' }),
   },
   7205: {
     kind: 'movie', title: 'The Undated Map',
@@ -180,9 +182,9 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
     kind: 'movie', title: 'The Held Reel',
     request: {
       id: 'request-7206', status: 'fulfilled', approval: 'approved', requestedAt: day(-40), ...askedBy, detail: 'in the library',
-      progress: movieProgress('held', { state: 'held', airDate: day(-60), releaseKind: 'digital' }),
+      progress: movieProgress('held', { state: 'held', airDate: midnight(-60), releaseKind: 'digital' }),
     },
-    acquire: { ...part(1, 1), movie: { state: 'held', playable: true, airDate: day(-60), releaseKind: 'digital' }, status: 'complete' },
+    acquire: { ...part(1, 1), movie: { state: 'held', playable: true, airDate: midnight(-60), releaseKind: 'digital' }, status: 'complete' },
   },
   7211: {
     kind: 'tv', title: 'The Salt Road',
@@ -212,9 +214,9 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
     request: {
       id: 'request-7214', status: 'failed', approval: 'approved', requestedAt: day(-9), ...askedBy, autoGrab: true,
       detail: 'the release failed to import',
-      progress: movieProgress('failed', { state: 'failed', detail: 'the release failed to import', airDate: day(-20), windowAt: day(-20), releaseKind: 'digital' }),
+      progress: movieProgress('failed', { state: 'failed', detail: 'the release failed to import', airDate: midnight(-20), windowAt: day(-20), releaseKind: 'digital' }),
     },
-    acquire: { ...part(1, 0, { failed: 1 }), movie: { state: 'failed', playable: false, airDate: day(-20), releaseKind: 'digital' }, status: 'failed' },
+    acquire: { ...part(1, 0, { failed: 1 }), movie: { state: 'failed', playable: false, airDate: midnight(-20), releaseKind: 'digital' }, status: 'failed' },
   },
 }
 

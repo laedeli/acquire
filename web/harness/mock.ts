@@ -65,6 +65,8 @@ const uuid = (r: () => number) =>
   'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(r() * 16).toString(16))
 
 const iso = (t: number) => new Date(t).toISOString()
+/** A day as the server sends one from a `date` column: midnight UTC. */
+const midnight = (t: number) => iso(t).slice(0, 10) + 'T00:00:00Z'
 
 function row(r: () => number, title: string, titleId: string, kind: string, season: number | null, episode: number | null, aired: number): MissingRow {
   const x = r()
@@ -75,7 +77,7 @@ function row(r: () => number, title: string, titleId: string, kind: string, seas
     kind,
     season,
     episode,
-    airDate: iso(aired),
+    airDate: midnight(aired),
     state: 'wanted',
     detail: '',
     searchOutcome: '',
@@ -445,13 +447,13 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
       const eps = 6 + Math.floor(r() * 7)
       for (let e = 1; e <= eps; e++) {
         add({ itemId: uuid(r), kind: 'episode', title, titleId, year: 2012 + (i % 13), season: s, episode: e,
-          airedAt: iso(NOW - ((seasons - s) * 365 + (eps - e) * 7 + (i % 40) * 30) * DAY) })
+          airedAt: midnight(NOW - ((seasons - s) * 365 + (eps - e) * 7 + (i % 40) * 30) * DAY) })
       }
     }
   })
   for (let m = 0; m < 60; m++) {
     const title = `${m % 2 ? 'The ' : ''}${ADJ[(m * 7 + 3) % ADJ.length]} ${NOUN[(m * 11 + 2) % NOUN.length]}`
-    add({ itemId: uuid(r), kind: 'movie', title, titleId: `movie-${m}`, year: 2008 + (m % 17), season: 0, episode: 0, airedAt: iso(NOW - m * 41 * DAY) })
+    add({ itemId: uuid(r), kind: 'movie', title, titleId: `movie-${m}`, year: 2008 + (m % 17), season: 0, episode: 0, airedAt: midnight(NOW - m * 41 * DAY) })
   }
   // the matches waiting for a later day, in the order the work spends its
   // downloads (the newest first), 18 a day
@@ -466,7 +468,7 @@ function subtitleRows(scenario: SubtitleScenario, chinese: SubtitleChinese): Sub
     })
   // one row of each state the random library may not reach, in a series of its own (no draw from the generator above)
   const spec = (n: number, row: Partial<SubtitleItem>): SubtitleItem => ({
-    itemId: `specimen-${n}`, kind: 'episode', title: 'Specimen Row', titleId: 'series-specimen', year: 2020, season: 1, episode: n, airedAt: iso(NOW - n * DAY),
+    itemId: `specimen-${n}`, kind: 'episode', title: 'Specimen Row', titleId: 'series-specimen', year: 2020, season: 1, episode: n, airedAt: midnight(NOW - n * DAY),
     language: 'de', languageName: 'German', status: 'waiting', nextAt: null, removable: false, preview: false, asked: false, failures: 0, ...row,
   })
   const soon = iso(NOW + 5 * 3600_000)

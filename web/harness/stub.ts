@@ -39,6 +39,8 @@ const ASKERS = ['Pim Placeholm', 'Mira Samplewood', 'Jarno Fictorius', 'Ines Dra
 const HOUR = 3600_000
 const DAY = 24 * HOUR
 const iso = (t: number) => new Date(t).toISOString()
+/** A movie's release day from a `date` column as the server sends it: midnight UTC. */
+const midnight = (t: number) => iso(t).slice(0, 10) + 'T00:00:00Z'
 
 const backlog = makeBacklog()
 const SERIES = backlog.seriesRows.slice(0, 120)
@@ -76,7 +78,7 @@ function wanted(): Wanted[] {
     }),
     base(5, MOVIES[2], 'movie', 'waiting', 'comes out to watch at home in 12 days · searched from then', {
       titleId: 'movie-5', approval: 'approved', autoGrab: true,
-      progress: movie('wanted', { releasePending: true, releaseKind: 'digital', airDate: iso(NOW + 12 * DAY) }),
+      progress: movie('wanted', { releasePending: true, releaseKind: 'digital', airDate: midnight(NOW + 12 * DAY) }),
     }),
     base(6, MOVIES[3], 'movie', 'failed', 'the download finished but the file did not match the movie', {
       titleId: 'movie-6', approval: 'approved', progress: movie('failed', { detail: 'the download finished but the file did not match the movie' }),
@@ -119,7 +121,7 @@ function wanted(): Wanted[] {
     }),
     base(44, MOVIES[4], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · comes out digitally on 2027-01-08', {
       titleId: 'movie-44', approval: 'awaiting',
-      progress: movieNew('wanted', { airDate: iso(NOW + 24 * DAY), releaseKind: 'digital' }, { fromRequest: true }),
+      progress: movieNew('wanted', { airDate: midnight(NOW + 24 * DAY), releaseKind: 'digital' }, { fromRequest: true }),
     }),
     base(45, MOVIES[5], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · reading what TMDB says of it', {
       titleId: 'movie-45', approval: 'awaiting', progress: { ...movieNew('wanted'), fromRequest: true, inventoryAt: null, movie: undefined },
@@ -141,19 +143,19 @@ function wanted(): Wanted[] {
     }),
     base(50, MOVIES[6], 'movie', 'waiting', 'in cinemas since 2026-11-20, and TMDB dates no release to watch at home; searched from 2027-02-18 00:00 UTC on', {
       titleId: 'movie-50', approval: 'approved', searchedFrom: iso(NOW + 65 * DAY), searchAhead: true,
-      progress: movie('wanted', { airDate: iso(NOW - 25 * DAY), windowAt: iso(NOW + 65 * DAY), releaseKind: 'theatrical' }),
+      progress: movie('wanted', { airDate: midnight(NOW - 25 * DAY), windowAt: iso(NOW + 65 * DAY), releaseKind: 'theatrical' }),
     }),
     base(51, MOVIES[7], 'movie', 'pending', 'out digitally since 2026-12-01; not searched yet', {
       titleId: 'movie-51', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
-      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital' }),
+      progress: movie('wanted', { airDate: midnight(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital' }),
     }),
     base(52, MOVIES[8], 'movie', 'waiting', 'comes out on disc on 2027-01-15; searched from 2027-01-16 06:00 UTC on', {
       titleId: 'movie-52', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 30 * DAY + 6 * HOUR), searchAhead: true,
-      progress: movie('wanted', { airDate: iso(NOW + 30 * DAY), windowAt: iso(NOW + 30 * DAY), releaseKind: 'physical' }),
+      progress: movie('wanted', { airDate: midnight(NOW + 30 * DAY), windowAt: iso(NOW + 30 * DAY), releaseKind: 'physical' }),
     }),
     base(53, MOVIES[9], 'movie', 'waiting', 'comes out on TV on 2026-12-28; searched from 2026-12-29 on', {
       titleId: 'movie-53', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW + 12 * DAY + 30 * HOUR), searchAhead: true,
-      progress: movie('wanted', { airDate: iso(NOW + 12 * DAY), windowAt: iso(NOW + 12 * DAY), releaseKind: 'tv' }),
+      progress: movie('wanted', { airDate: midnight(NOW + 12 * DAY), windowAt: iso(NOW + 12 * DAY), releaseKind: 'tv' }),
     }),
     base(54, MOVIES[10], 'movie', 'waiting', 'TMDB dates no release of it yet: it is read again daily', {
       titleId: 'movie-54', approval: 'approved', progress: movie('wanted', { releasePending: true }),
@@ -163,21 +165,21 @@ function wanted(): Wanted[] {
     }),
     base(56, MOVIES[12], 'movie', 'pending', 'out digitally since 2026-12-01; a release was found', {
       titleId: 'movie-56', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
-      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'found' }),
+      progress: movie('wanted', { airDate: midnight(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'found' }),
     }),
     base(57, MOVIES[13], 'movie', 'pending', 'out digitally since 2026-12-01; searched, nothing found yet', {
       titleId: 'movie-57', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 14 * DAY),
-      progress: movie('wanted', { airDate: iso(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'none' }),
+      progress: movie('wanted', { airDate: midnight(NOW - 15 * DAY), windowAt: iso(NOW - 15 * DAY), releaseKind: 'digital', searchOutcome: 'none' }),
     }),
     base(58, MOVIES[14], 'movie', 'pending', 'out on disc since 2026-11-02; the last search failed', {
-      titleId: 'movie-58', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 43 * DAY), progress: movie('wanted', { airDate: iso(NOW - 44 * DAY), windowAt: iso(NOW - 44 * DAY), releaseKind: 'physical', searchOutcome: 'error' }),
+      titleId: 'movie-58', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 43 * DAY), progress: movie('wanted', { airDate: midnight(NOW - 44 * DAY), windowAt: iso(NOW - 44 * DAY), releaseKind: 'physical', searchOutcome: 'error' }),
     }),
     base(59, MOVIES[15], 'movie', 'pending', 'out on TV since 2026-12-05; a release turned up in a source’s newest releases: searched first', {
-      titleId: 'movie-59', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 10 * DAY), progress: movie('wanted', { airDate: iso(NOW - 11 * DAY), windowAt: iso(NOW - 11 * DAY), releaseKind: 'tv', searchOutcome: 'seen' }),
+      titleId: 'movie-59', approval: 'approved', autoGrab: true, searchedFrom: iso(NOW - 10 * DAY), progress: movie('wanted', { airDate: midnight(NOW - 11 * DAY), windowAt: iso(NOW - 11 * DAY), releaseKind: 'tv', searchOutcome: 'seen' }),
     }),
     base(60, MOVIES[16], 'movie', 'pending', 'in cinemas since 2026-08-01, and TMDB dates no release to watch at home; searched since 2026-11-01; the catalog has not said yet whether the library holds it', {
       titleId: 'movie-60', approval: 'approved', searchedFrom: iso(NOW - 45 * DAY),
-      progress: { ...movie('wanted', { airDate: iso(NOW - 137 * DAY), windowAt: iso(NOW - 45 * DAY), releaseKind: 'theatrical', searchOutcome: 'none' }), holdingsKnown: false },
+      progress: { ...movie('wanted', { airDate: midnight(NOW - 137 * DAY), windowAt: iso(NOW - 45 * DAY), releaseKind: 'theatrical', searchOutcome: 'none' }), holdingsKnown: false },
     }),
     base(61, MOVIES[17], 'movie', 'downloading', 'waiting for a free slot', {
       titleId: 'movie-61', approval: 'approved', autoGrab: true, progress: movie('waiting', { detail: 'waiting for a free download slot' }),
