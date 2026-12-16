@@ -323,6 +323,7 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
     if (p.next) {
       items.push({ id: 'nextEpisode', name: F.nextEpisode, value: `S${String(p.next.season).padStart(2, '0')}E${String(p.next.episode).padStart(2, '0')}` })
       items.push(dateFact('nextAir', F.nextAir, p.next.airDate, 'day'))
+      if (p.next.searchedFrom) items.push(dateFact('searchedFrom', F.searchedFrom, p.next.searchedFrom, 'time'))
     }
   }
   items.push(...series, ...movieFacts, ...holdings)

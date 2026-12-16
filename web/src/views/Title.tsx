@@ -630,6 +630,9 @@ export function holdingFacts(p: TitlePage): { id: string; name: string; value: R
   if (a.next) {
     out.push({ id: 'nextEpisode', name: R.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
     out.push({ id: 'nextAir', name: R.nextAir, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} day /> })
+    if (a.next.searchedFrom) {
+      out.push({ id: 'searchedFrom', name: R.searchedFrom, value: <DateOrEmpty value={a.next.searchedFrom} read={W.noDate} relative={false} time /> })
+    }
   }
   if (p.mediaType === 'movie' && a.movie && a.movie.state !== 'held' && a.unaired > 0) {
     // the list's function (releaseFacts): cinemas only, or at home with its kind, or no date; a release not dated yet has no day
