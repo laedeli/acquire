@@ -460,6 +460,27 @@ describe('the console reads the requests and the downloads for their views', () 
     expect(rowCount()).toBe(shownRows)
     expect(failure()).toBeDefined()
   })
+  describe('the settings read fails, so the role stays unknown', () => {
+    const chosen = () => [...host!.querySelectorAll('[role="tab"][aria-selected="true"]')].map((t) => text(t).replace(/\d+$/, '').trim())
+    /** The lists are read and the settings read fails: the view does not wait for the role any longer; the settings then arrive with the admin's role. */
+    const run = async (view: string) => {
+      stubFetch('/stub/', { config: 'fail' })
+      window.location.hash = '#/' + view
+      await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
+      await wait(300)
+      expect(busyTable()).toBeNull()
+      expect(chosen()).toEqual(['all'])
+      expect(rowCount()).toBeGreaterThan(3)
+      const shownRows = rowCount()
+      // the settings arrive on the next try (every 5 s): the tab stays
+      stubFetch('/stub/', {})
+      await wait(5300)
+      expect(chosen()).toEqual(['all'])
+      expect(rowCount()).toBe(shownRows)
+    }
+    test('requests: the tab all is chosen with its rows, and stays when the settings arrive', () => run('requests'), 15000)
+    test('downloads: the tab all is chosen with its rows, and stays when the settings arrive', () => run('downloads'), 15000)
+  })
   test('downloads: loading, failed load, empty, data', async () => {
     await at('downloads', { hold: ['downloads'] })
     expect(busyTable()).not.toBeNull()

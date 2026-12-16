@@ -482,7 +482,7 @@ export function Console({
                   load={wantedLoad}
                   downloads={downloads}
                   admin={admin}
-                  roleKnown={role !== undefined}
+                  roleKnown={role !== undefined || configFailed}
                   autoGrab={!!config?.autoGrab}
                   refresh={() => void loadLists()}
                 />
@@ -494,7 +494,7 @@ export function Console({
                   load={downloadsLoad}
                   clients={clients}
                   admin={admin}
-                  roleKnown={role !== undefined}
+                  roleKnown={role !== undefined || configFailed}
                   refresh={() => void loadLists()}
                 />
               )}
