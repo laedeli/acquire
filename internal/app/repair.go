@@ -212,10 +212,10 @@ func actsOn(job gateway.JobView) bool {
 	return job.State == "failed" || (job.State == "completed" && len(job.Files) > 0)
 }
 
-// runs reports whether a job's client works on it still: queued, or
-// downloading.
+// runs reports whether a job's client holds it still, not finished and not
+// failed: queued, downloading, or paused (not lost: its owner paused it).
 func runs(job gateway.JobView) bool {
-	return job.State == "queued" || job.State == "downloading"
+	return job.State == "queued" || job.State == "downloading" || job.State == "paused"
 }
 
 // runningEvent is the progress event a grab's download would have sent, from

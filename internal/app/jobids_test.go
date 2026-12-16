@@ -522,6 +522,8 @@ func TestTheRepairLeavesWhatItCannotTell(t *testing.T) {
 	appSQL(t, `UPDATE target_grabs SET state = 'downloaded' WHERE id = $1`, g.ID)
 	running := completedView("3", "Show.Name.S01E01.1080p.WEB.h264-GRP")
 	running.State, running.Files = "downloading", nil
+	paused := running
+	paused.State, paused.NativeState = "paused", "PAUSED"
 	failed := running
 	failed.State, failed.Message = "failed", "nzbget: FAILURE/HEALTH"
 	empty := completedView("3", "x")
@@ -535,6 +537,7 @@ func TestTheRepairLeavesWhatItCannotTell(t *testing.T) {
 		"a client out of reach": {502, nil, func(r RepairRun) bool { return r.Unasked == 1 }},
 		"an older gateway":      {405, nil, func(r RepairRun) bool { return r.Unasked == 1 }},
 		"not finished":          {0, &running, func(r RepairRun) bool { return r.Running == 1 }},
+		"paused: not lost":      {0, &paused, func(r RepairRun) bool { return r.Running == 1 }},
 		"failed":                {0, &failed, func(r RepairRun) bool { return r.Ended == 1 }},
 		"completed, no files":   {0, &empty, func(r RepairRun) bool { return r.Ended == 1 }},
 	} {

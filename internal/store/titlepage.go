@@ -181,14 +181,14 @@ func (s *Store) TitleGrabs(ctx context.Context, titleID string) ([]TargetGrab, e
 }
 
 // TitleDownloadProgress is how far the downloads under way for a title's
-// targets have come, in per cent, by target id: queued or downloading in a
+// targets have come, in per cent, by target id: queued, downloading or paused in a
 // client, of a target grab still grabbed. A pack's download counts for each
 // target it covers; of two for one target, the newer.
 func (s *Store) TitleDownloadProgress(ctx context.Context, titleID string) (map[string]float64, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT g.target_ids, d.progress_pct
 		  FROM downloads d JOIN target_grabs g ON g.id = d.wanted_id
-		 WHERE g.title_id = $1 AND g.state = 'grabbed' AND d.state IN ('queued','downloading')
+		 WHERE g.title_id = $1 AND g.state = 'grabbed' AND d.state IN ('queued','downloading','paused')
 		 ORDER BY d.started_at`, titleID)
 	if err != nil {
 		return nil, err

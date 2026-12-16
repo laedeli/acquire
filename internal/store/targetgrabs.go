@@ -820,7 +820,7 @@ func (g TargetGrab) String() string {
 }
 
 // RunningDownloadsOf are the downloads under way for the titles named, by
-// title id: queued or downloading in a client, of a target grab of the title
+// title id: queued, downloading or paused in a client, of a target grab of the title
 // still grabbed — as each client last reported it (UpsertDownload). A row
 // whose grab ended runs on only because no event ended it, and is left out.
 func (s *Store) RunningDownloadsOf(ctx context.Context, titleIDs []string) (map[string][]Download, error) {
@@ -832,7 +832,7 @@ func (s *Store) RunningDownloadsOf(ctx context.Context, titleIDs []string) (map[
 		SELECT g.title_id, d.adapter, d.client_job_id, d.state, d.progress_pct, d.bytes_done, d.bytes_total, d.speed_bps, d.eta_sec,
 		       d.updated_at
 		  FROM downloads d JOIN target_grabs g ON g.id = d.wanted_id
-		 WHERE g.title_id = ANY($1) AND g.state = 'grabbed' AND d.state IN ('queued','downloading')
+		 WHERE g.title_id = ANY($1) AND g.state = 'grabbed' AND d.state IN ('queued','downloading','paused')
 		 ORDER BY g.title_id, d.started_at`, titleIDs)
 	if err != nil {
 		return nil, err

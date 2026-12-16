@@ -650,7 +650,8 @@ func stuckWithoutMetadata(d store.Download, now time.Time) string {
 	default:
 		return ""
 	}
-	if d.State == "completed" || d.State == "failed" || d.StartedAt.IsZero() || now.Sub(d.StartedAt) < metadataStuckAfter {
+	// A paused download is left alone: its owner paused it, it is not stuck.
+	if d.State == "completed" || d.State == "failed" || d.State == "paused" || d.StartedAt.IsZero() || now.Sub(d.StartedAt) < metadataStuckAfter {
 		return ""
 	}
 	since := "an hour"

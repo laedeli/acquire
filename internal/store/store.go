@@ -709,7 +709,7 @@ func (s *Store) ListDownloads(ctx context.Context, limit int) ([]Download, error
 		                   AND i.wanted_id = d.wanted_id AND i.state = 'failed'),
 		        COALESCE((SELECT g.title_id FROM target_grabs g WHERE g.id = d.wanted_id), '')
 		   FROM downloads d
-		  ORDER BY (state IN ('queued','downloading')) DESC, updated_at DESC
+		  ORDER BY (state IN ('queued','downloading','paused')) DESC, updated_at DESC
 		  LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -737,7 +737,7 @@ func (s *Store) ActiveDownloadFor(ctx context.Context, wantedID string) (Downloa
 		        progress_pct, bytes_done, bytes_total, speed_bps, eta_sec,
 		        seeders, leechers, health, error, started_at, updated_at, finished_at
 		   FROM downloads WHERE wanted_id=$1
-		  ORDER BY (state IN ('queued','downloading')) DESC, updated_at DESC LIMIT 1`, wantedID).
+		  ORDER BY (state IN ('queued','downloading','paused')) DESC, updated_at DESC LIMIT 1`, wantedID).
 		Scan(&d.Adapter, &d.ClientJobID, &d.WantedID, &d.Title, &d.State, &d.NativeState,
 			&d.ProgressPct, &d.BytesDone, &d.BytesTotal, &d.SpeedBps, &d.EtaSec,
 			&d.Seeders, &d.Leechers, &d.Health, &d.Error, &d.StartedAt, &d.UpdatedAt, &d.FinishedAt)
