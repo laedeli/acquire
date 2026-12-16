@@ -84,8 +84,8 @@ export interface RequestProgress {
   missing: number
   failed: number
   unaired: number
-  /** The next episode: airDate is when it airs (an air time, or the air day at midnight UTC), windowAt when its search window opens (the title's delay later; the same moment with no delay). */
-  next?: { season: number; episode: number; title?: string; airDate: string; windowAt: string }
+  /** The next episode: airDate is when it airs (an exact air time, or the air day at midnight UTC). */
+  next?: { season: number; episode: number; title?: string; airDate: string }
   /** A movie's one target: its state, and the grab under way for it (grabId). */
   movie?: {
     state: string
@@ -305,8 +305,8 @@ export interface TitleState extends TitlePart {
   followed: boolean
   holdingsKnown: boolean
   heldForApproval?: boolean
-  /** As a request's progress has it: airDate is when it airs, windowAt when its search window opens. */
-  next?: { season: number; episode: number; title?: string; airDate: string; windowAt: string }
+  /** As a request's progress has it: airDate is when it airs. */
+  next?: { season: number; episode: number; title?: string; airDate: string }
   movie?: { state: string; playable: boolean; releasePending?: boolean; releaseKind?: string; airDate?: string }
   /** acquire's own records could not be read. */
   error?: string

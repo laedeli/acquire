@@ -1083,24 +1083,21 @@ type Progress struct {
 // NextEpisode is the next episode of a series to air: the earliest one whose
 // search window has not opened. AirDate is when it airs, the value the
 // library's nextAirAt has (the exact air time where the schedule gave one,
-// else the air day at midnight UTC); WindowAt is when its search window opens
-// (the air moment plus the title's delay in hours), the same moment as
-// AirDate where no delay is set.
+// else the air day at midnight UTC).
 type NextEpisode struct {
-	Season   int       `json:"season"`
-	Episode  int       `json:"episode"`
-	Title    string    `json:"title,omitempty"`
-	AirDate  time.Time `json:"airDate"`
-	WindowAt time.Time `json:"windowAt"`
+	Season  int       `json:"season"`
+	Episode int       `json:"episode"`
+	Title   string    `json:"title,omitempty"`
+	AirDate time.Time `json:"airDate"`
 }
 
 // nextEpisodeOf maps the row of TitleProgress's lateral query to the next
-// episode: none without a season, an episode, an air moment and a window.
-func nextEpisodeOf(season, episode *int, title *string, airs, window *time.Time) *NextEpisode {
-	if season == nil || episode == nil || airs == nil || window == nil {
+// episode: none without a season, an episode and an air moment.
+func nextEpisodeOf(season, episode *int, title *string, airs *time.Time) *NextEpisode {
+	if season == nil || episode == nil || airs == nil {
 		return nil
 	}
-	n := &NextEpisode{Season: *season, Episode: *episode, AirDate: *airs, WindowAt: *window}
+	n := &NextEpisode{Season: *season, Episode: *episode, AirDate: *airs}
 	if title != nil {
 		n.Title = *title
 	}
@@ -1126,7 +1123,7 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('wanted','failed')),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE a.monitored AND a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`),
-		       n.season_number, n.episode_number, n.episode_title, n.air_at, n.air_window_opens_at
+		       n.season_number, n.episode_number, n.episode_title, n.air_at
 		  FROM titles t
 		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
 		  LEFT JOIN LATERAL (
@@ -1137,7 +1134,7 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		 WHERE t.id = ANY($1)
 		 GROUP BY t.id, t.kind, t.tmdb_status, t.status, t.inventory_at, t.inventory_error, t.inventory_retry_at, t.schedule_at, t.schedule_error,
 		          t.schedule_version, t.holdings_at,
-		          n.season_number, n.episode_number, n.episode_title, n.air_at, n.air_window_opens_at`, nonNil(ids))
+		          n.season_number, n.episode_number, n.episode_title, n.air_at`, nonNil(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -1146,15 +1143,15 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		var p Progress
 		var season, episode *int
 		var title *string
-		var airs, window *time.Time
+		var airs *time.Time
 		if err := rows.Scan(&p.TitleID, &p.Kind, &p.TMDBStatus, &p.Running, &p.HandsOff, &p.FromRequest, &p.Seasons, &p.EpisodesRead,
 			&p.InventoryAt, &p.InventoryErr, &p.InventoryRetryAt, &p.ScheduleAt, &p.ScheduleErr, &p.AirTimesRead, &p.AirTimeHolds, &p.HoldingsKnown,
 			&p.Episodes, &p.Held, &p.Playable, &p.OnTheWay, &p.Missing, &p.Failed, &p.Unaired,
-			&season, &episode, &title, &airs, &window); err != nil {
+			&season, &episode, &title, &airs); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		p.Next = nextEpisodeOf(season, episode, title, airs, window)
+		p.Next = nextEpisodeOf(season, episode, title, airs)
 		if p.Kind == "movie" {
 			movies = append(movies, p.TitleID)
 		}

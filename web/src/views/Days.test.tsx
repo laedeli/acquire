@@ -116,8 +116,8 @@ describe('a request’s details', () => {
 })
 
 describe('a series’ next episode, in a zone west of UTC', () => {
-  const next = { season: 2, episode: 5, airDate: MIDNIGHT, windowAt: '2026-12-21T06:00:00Z' }
-  test('the request’s details say the day it airs, not the evening before, and where the search starts after it', () => {
+  const next = { season: 2, episode: 5, airDate: MIDNIGHT }
+  test('the request’s details say the day it airs, not the evening before', () => {
     const w = {
       id: 'w2', tmdbId: 2, mediaType: 'tv', title: 'The Hollow Compass', year: 2020, posterUrl: '', requestedBy: 'x', requestedByName: 'Ada Example', requestedAt: '2026-12-01T10:00:00Z',
       status: 'following', detail: '', itemId: '', updatedAt: '', approval: 'approved',
@@ -126,7 +126,7 @@ describe('a series’ next episode, in a zone west of UTC', () => {
     const d = dom(renderToStaticMarkup(<RequestFacts w={w} admin />))
     const value = (name: string) => [...d.querySelectorAll('.nc-facts__item')].find((i) => i.querySelector('dt')?.textContent === name)?.querySelector('dd')?.textContent ?? ''
     expect(value('next air date')).toBe(SHOWN)
-    expect(value('searched from')).toContain('21 Dec 2026')
+    expect(value('searched from')).toBe('')
   })
   test('the box says the day it airs, not the evening before', () => {
     const p = {

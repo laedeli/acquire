@@ -115,14 +115,13 @@ const midnight = (n: number) => day(n).slice(0, 10) + 'T00:00:00Z'
 
 /**
  * A series' next episode as the server sends it: airDate is when it airs (the air day at midnight UTC, or an exact air
- * time), windowAt when its search window opens (the title's delay in hours later; the same moment with no delay).
+ * time).
  */
-const nextOf = (days: number, delayHours: number, airTime?: string): NonNullable<RequestProgress['next']> => {
-  const airDate = airTime ? `${midnight(days).slice(0, 10)}T${airTime}:00Z` : midnight(days)
-  return { season: 4, episode: 3, airDate, windowAt: new Date(Date.parse(airDate) + delayHours * 3_600_000).toISOString() }
-}
-/** The next episode of the series pages that say it differently: a delay of 30 hours, and an exact air time with 6. The others have no delay. */
-const NEXT_OF: Record<number, NonNullable<RequestProgress['next']>> = { 7212: nextOf(5, 30), 7213: nextOf(5, 6, '21:00') }
+const nextOf = (days: number, airTime?: string): NonNullable<RequestProgress['next']> => ({
+  season: 4, episode: 3, airDate: airTime ? `${midnight(days).slice(0, 10)}T${airTime}:00Z` : midnight(days),
+})
+/** The next episode of the series pages that say it differently: an exact air time. The others air on a day (7212: a title with a grace, which the console does not see). */
+const NEXT_OF: Record<number, NonNullable<RequestProgress['next']>> = { 7212: nextOf(5), 7213: nextOf(5, '21:00') }
 
 /** A request that follows a movie: its progress, with the target as it is. */
 const movieProgress = (state: string, more: NonNullable<RequestProgress['movie']> = { state }): RequestProgress => ({
@@ -137,7 +136,7 @@ const waiting = (more: Partial<NonNullable<TitleState['movie']>>): Partial<Title
 const askedBy = { mine: false, requestedByName: 'Orla Stubbins', requestedVia: 'another request app' }
 
 /** The next episode of a series page: its own where NEXT_OF has one, else on a day, with no delay. */
-const nextOfPage = (id: number) => NEXT_OF[id] ?? nextOf(5, 0)
+const nextOfPage = (id: number) => NEXT_OF[id] ?? nextOf(5)
 
 /** A request that follows a series, its next episode as the page of its id says it. */
 const followingSeries = (id: number, title: string): { kind: 'tv'; title: string; request: PageRequest } => {
@@ -229,7 +228,7 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
       },
     },
   },
-  // three series that follow, each with its next episode as the server sends it: a delay of 30 hours, an exact air time, no delay
+  // three series that follow, each with its next episode as the server sends it: a title with a grace, an exact air time, a day
   7212: followingSeries(7212, 'The Ninth Harbour'),
   7213: followingSeries(7213, 'The Lantern Ferry'),
   7215: followingSeries(7215, 'The Quiet Crossing'),

@@ -31,7 +31,7 @@ import { ArrowLeft, ExternalLink, Play } from 'lucide-react'
 import { ApiError, type Api, type PageRequest, type PageSeason, type RelatedTitle, type TitlePage, type TitlePart, type TitleState, type TrackedTitle } from '../lib/api'
 import { discoverFacts, markRequested, refOf, titleAddress, type Origin, type TitleRef } from '../lib/discover'
 import { holdingOf, seasonHolding, type ShownStatus } from '../lib/holding'
-import { releaseFacts, requestFacts, requestStatusOf, sameMoment, type Fact } from '../lib/requests'
+import { releaseFacts, requestFacts, requestStatusOf, type Fact } from '../lib/requests'
 import { backLabel, offersRequest, trackedIdOf } from '../lib/tracked'
 import { holdingStatusWords, requestStatusWords, words } from '../lib/words'
 import { CardFacts, DateOrEmpty, Empty, NoPicture, Progress, TmdbNotice } from '../components/Bits'
@@ -630,10 +630,6 @@ export function holdingFacts(p: TitlePage): { id: string; name: string; value: R
   if (a.next) {
     out.push({ id: 'nextEpisode', name: R.nextEpisode, value: `S${pad(a.next.season)}E${pad(a.next.episode)}` })
     out.push({ id: 'nextAir', name: R.nextAir, value: <DateOrEmpty value={a.next.airDate} read={W.noDate} relative={false} day /> })
-    // the search window opens later only where the title has a delay
-    if (a.next.windowAt && !sameMoment(a.next.windowAt, a.next.airDate)) {
-      out.push({ id: 'searchedFrom', name: R.searchedFrom, value: <DateOrEmpty value={a.next.windowAt} read={W.noDate} relative={false} time /> })
-    }
   }
   if (p.mediaType === 'movie' && a.movie && a.movie.state !== 'held' && a.unaired > 0) {
     // the list's function (releaseFacts): cinemas only, or at home with its kind, or no date; a release not dated yet has no day

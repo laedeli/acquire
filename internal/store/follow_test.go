@@ -821,9 +821,9 @@ func TestTitleProgress(t *testing.T) {
 	}
 }
 
-// A series' next episode says when it airs (AirDate) and when its search
-// window opens (WindowAt): the title's delay apart, an exact air time where
-// the schedule gave one, and the episode is picked by its window.
+// A series' next episode says when it airs (AirDate), whatever grace its title
+// has (the window is later then), the exact air time where the schedule gave
+// one, and the episode is picked by its window.
 func TestTitleProgressNextAirAndWindow(t *testing.T) {
 	s := migrated(t)
 	ctx := context.Background()
@@ -848,12 +848,20 @@ func TestTitleProgressNextAirAndWindow(t *testing.T) {
 		return got[id].Next
 	}
 	n := next(delayed.ID)
-	if n == nil || n.Episode != 2 || !n.AirDate.Equal(*day(0)) || !n.WindowAt.Equal(day(0).Add(30*time.Hour)) {
-		t.Errorf("a delay of 30 hours: %+v", n)
+	var window time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT air_window_opens_at FROM acquisition_targets WHERE id = $1`, delayed.ID+":s01e002").Scan(&window); err != nil {
+		t.Fatal(err)
+	}
+	if !window.Equal(day(0).Add(30 * time.Hour)) {
+		t.Fatalf("the grace of 30 hours puts the window at %v", window)
+	}
+	// picked by its window (not yet open), said by the moment it airs, which is not the window
+	if n == nil || n.Episode != 2 || !n.AirDate.Equal(*day(0)) || n.AirDate.Equal(window) {
+		t.Errorf("a grace of 30 hours: %+v", n)
 	}
 	n = next(plain.ID)
-	if n == nil || n.Episode != 3 || !n.AirDate.Equal(*day(3)) || !n.WindowAt.Equal(n.AirDate) {
-		t.Errorf("no delay: %+v", n)
+	if n == nil || n.Episode != 3 || !n.AirDate.Equal(*day(3)) {
+		t.Errorf("no grace: %+v", n)
 	}
 	// an exact air time is the moment it airs; the window stays where it is
 	stamp := day(3).Add(21 * time.Hour)
@@ -861,7 +869,7 @@ func TestTitleProgressNextAirAndWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	n = next(plain.ID)
-	if n == nil || n.Episode != 3 || !n.AirDate.Equal(stamp) || !n.WindowAt.Equal(*day(3)) {
+	if n == nil || n.Episode != 3 || !n.AirDate.Equal(stamp) {
 		t.Errorf("an exact air time: %+v", n)
 	}
 }
@@ -870,18 +878,16 @@ func TestTitleProgressNextAirAndWindow(t *testing.T) {
 func TestNextEpisodeOf(t *testing.T) {
 	season, episode, name := 2, 7, "Chapter G"
 	airs := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
-	window := airs.Add(30 * time.Hour)
-	n := nextEpisodeOf(&season, &episode, &name, &airs, &window)
-	if n == nil || n.Season != 2 || n.Episode != 7 || n.Title != "Chapter G" || !n.AirDate.Equal(airs) || !n.WindowAt.Equal(window) {
-		t.Errorf("the air moment is AirDate, the window WindowAt: %+v", n)
+	n := nextEpisodeOf(&season, &episode, &name, &airs)
+	if n == nil || n.Season != 2 || n.Episode != 7 || n.Title != "Chapter G" || !n.AirDate.Equal(airs) {
+		t.Errorf("the air moment is AirDate: %+v", n)
 	}
-	if n := nextEpisodeOf(&season, &episode, nil, &airs, &airs); n == nil || n.Title != "" || !n.WindowAt.Equal(n.AirDate) {
-		t.Errorf("no title, no delay: %+v", n)
+	if n := nextEpisodeOf(&season, &episode, nil, &airs); n == nil || n.Title != "" {
+		t.Errorf("no title: %+v", n)
 	}
 	for name, got := range map[string]*NextEpisode{
-		"no episode":  nextEpisodeOf(nil, nil, nil, nil, nil),
-		"no air date": nextEpisodeOf(&season, &episode, nil, nil, &window),
-		"no window":   nextEpisodeOf(&season, &episode, nil, &airs, nil),
+		"no episode":  nextEpisodeOf(nil, nil, nil, nil),
+		"no air date": nextEpisodeOf(&season, &episode, nil, nil),
 	} {
 		if got != nil {
 			t.Errorf("%s: %+v", name, got)
