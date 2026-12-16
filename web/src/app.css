@@ -844,3 +844,12 @@ div.acq__no-picture {
   min-width: 7rem;
   overflow-wrap: anywhere;
 }
+/* The clients table sits in the worklist's info slot, a dim mono flex row that only lets a facts list take the width: give the table the row and the text face of the page. */
+.nc-worklist__info > .acq__clients {
+  flex: 100%;
+  min-width: 0;
+  font-family: var(--ff-ui);
+}
+.nc-worklist__titles:has(> .nc-worklist__info > .acq__clients) {
+  flex-grow: 1;
+}

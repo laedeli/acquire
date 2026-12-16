@@ -453,7 +453,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       return new Response('upstream connect error or disconnect/reset before headers', { status: 502 })
     }
     if (path in reads && options.empty?.includes(path)) {
-      const none: Record<string, unknown> = { wanted: [], downloads: [], discover: [], 'download-clients': { ...downloadClients(), clients: [] }, indexers: { ...sources(), sources: [] }, search: { candidates: [], incomplete: [] } }
+      const none: Record<string, unknown> = { wanted: [], downloads: [], clients: [], discover: [], 'download-clients': { ...downloadClients(), clients: [] }, indexers: { ...sources(), sources: [] }, search: { candidates: [], incomplete: [] } }
       if (path in none) return json(none[path])
     }
     return read ? json(await read(url.searchParams)) : new Response('not found', { status: 404 })

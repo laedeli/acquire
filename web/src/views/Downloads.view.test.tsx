@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import type { Api, Download } from '../lib/api'
+import type { Api, ClientStatus, Download } from '../lib/api'
 import { keepView } from '../lib/viewstate'
 import { isUnderWay } from '../lib/downloads'
 import { READ } from '../lib/states'
@@ -99,6 +99,34 @@ describe('the heading of the downloads view', () => {
     await draw(MIXED)
     expect(host!.querySelector('h2')!.textContent).toBe('downloads')
     expect(host!.querySelector('table')!.getAttribute('aria-label')).toBe('downloads')
+  })
+})
+
+describe('the clients of the downloads view', () => {
+  const CLIENTS = [{ id: 'c1', name: 'client-1', reachable: true, down_bps: 0, up_bps: 0, paused: false }]
+  const drawWith = async (clients: ClientStatus[]) => {
+    mount()
+    await act(async () =>
+      root!.render(<Downloads api={{} as Api} rows={MIXED} load={READ} clients={clients} admin roleKnown refresh={() => undefined} />),
+    )
+  }
+
+  test('stand over the tabs and outside the tab panel', async () => {
+    await drawWith(CLIENTS)
+    const table = host!.querySelector('table[aria-label="client"]')!
+    expect(table).not.toBeNull()
+    expect(table.closest('[role="tabpanel"]')).toBeNull()
+    expect(host!.querySelector('[role="tabpanel"]')).not.toBeNull()
+    const list = host!.querySelector('[role="tablist"]')!
+    expect(table.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(host!.querySelector('[role="tabpanel"] table[aria-label="client"]')).toBeNull()
+  })
+
+  test('leave the header without a table when there are none', async () => {
+    await drawWith([])
+    expect(host!.querySelector('table[aria-label="client"]')).toBeNull()
+    expect(host!.querySelector('.nc-worklist__info')).toBeNull()
+    expect(host!.querySelectorAll('table').length).toBe(1)
   })
 })
 

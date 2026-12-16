@@ -233,6 +233,14 @@ export function Downloads({
         activeTab={tab}
         onTabChange={(id) => setPicked(id as DownloadTab)}
         tabsLabel={W.tabsLabel}
+        // the clients are facts about the whole list: under the heading, over the tabs, outside the tab panel
+        headerInfo={
+          clients.length > 0 ? (
+            <div className="acq__clients">
+              <ClientTable clients={clients} />
+            </div>
+          ) : undefined
+        }
         messages={
           error || (load.failure && state !== 'failed') ? (
             <>
@@ -262,7 +270,6 @@ export function Downloads({
           ) : undefined
         }
       >
-        <ClientTable clients={clients} />
         {state === 'failed' && load.failure ? (
           <LoadFailed failure={load.failure} onRetry={refresh} />
         ) : (
