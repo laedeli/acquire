@@ -332,8 +332,8 @@ export function mockApi(scenario: Scenario): Api {
 // unset: the library's rows, and the source's API key missing since
 export type SubtitleScenario = 'library' | 'calm' | 'off' | 'unset' | 'error'
 
-// the source's name, as the server gives it (opensubtitles.Name)
-const SOURCE_NAME = 'OpenSubtitles.com'
+// the source's name, as the server gives it
+const SOURCE_NAME = 'Example Subs'
 
 const SUB_LANGS: SubtitleLanguage[] = [
   { tag: 'en', name: 'English', has: 0, total: 0 },
@@ -352,7 +352,7 @@ const inWords = (ms: number) => (ms < 48 * 3600_000 ? `in ${Math.round(ms / 3600
 // another version (the failing file is blocked), none left yet, or the same.
 const ATTENTION = [
   { why: 'the catalog did not take it: the subtitle holds no cue (HTTP 422)', trouble: 'refused by catalog', retry: 'another' },
-  { why: 'the download was refused: OpenSubtitles: file not found (HTTP 404)', trouble: 'refused by source', retry: 'none' },
+  { why: 'the download was refused: Example Subs: file not found (HTTP 404)', trouble: 'refused by source', retry: 'none' },
   { why: 'the subtitle file is no text acquire can read', trouble: 'file unreadable', retry: 'another' },
   { why: 'the catalog took it, and does not list it', trouble: 'not in catalog', retry: 'same' },
 ] as const
@@ -539,7 +539,7 @@ export function mockSubtitlesApi(scenario: SubtitleScenario, chinese: SubtitleCh
     return {
       source: SOURCE_NAME, enabled: true, configured: scenario !== 'off' && scenario !== 'unset',
       missing: scenario === 'off' ? ['username', 'password', 'apiKey'] : scenario === 'unset' ? ['apiKey'] : [],
-      problem: scenario === 'error' ? 'OpenSubtitles refused the sign-in (HTTP 401): check the username and password' : undefined,
+      problem: scenario === 'error' ? 'Example Subs refused the sign-in (HTTP 401): check the username and password' : undefined,
       languages: langs, from: { scope: 'platform', setting: 'packager.language_whitelist' },
       budget: budget(),
       settings: { auto: true, allowMachineTranslated: false, revision: 1 }, counts,
@@ -599,7 +599,7 @@ export function mockSubtitlesApi(scenario: SubtitleScenario, chinese: SubtitleCh
     searchSettings: async () =>
       pause<SearchSettings>({ preferProtocol: 'usenet', storageFloorGb: 50, maxConcurrentGrabs: 3, autoGrab: false,
         autoGrabNew: true, newWithinDays: 14, airDelayHours: 30, airTimes: 'tvmaze', airDelayAfterAirstampMinutes: 60, revision: 1,
-        airTimesStatus: { on: true, running: 96, read: 88, unknown: 5, pending: 3, earlier: 1, lastError: 'TVmaze did not answer: HTTP 503',
+        airTimesStatus: { on: true, running: 96, read: 88, unknown: 5, pending: 3, earlier: 1, lastError: 'the air-time source did not answer: HTTP 503',
           failingEnded: 1, held: 2, heldMoved: 1 } }),
     requestSettings: async () =>
       pause<RequestSettings>({ autoApprove: false, revision: 1, rules: [{ id: 'r_0123456789ab', name: 'films for the family', enabled: true,
