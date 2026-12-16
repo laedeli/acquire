@@ -7,7 +7,7 @@
 // the series as a whole. A request for a movie waits for the movie to come out. A request from someone who is not an
 // admin may await an admin's approval: its title is followed meanwhile, nothing of it searched or grabbed, and an admin
 // approves or declines it here. The value logic is in lib/requests.ts.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
   DataTable,
@@ -31,7 +31,8 @@ import { isUnderWay } from '../lib/downloads'
 import { downloadsPercent, howFarOf, requestBar } from '../lib/progress'
 import { magnetProblem } from '../lib/dialog'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
-import { failureOf, listState, type Failure, type Load } from '../lib/states'
+import { failureOf, type Failure, type Load } from '../lib/states'
+import { NONE, listStateOf, useOpeningTab } from '../lib/opening'
 import { ReleasePicker } from '../components/ReleasePicker'
 import {
   REQUEST_FACETS,
@@ -280,7 +281,6 @@ export function Requests({
   const root = useRef<HTMLDivElement>(null)
   const kept = useRef(keptOf(window.history.state, 'requests')).current
   const start = useRef(requestsViewFrom(kept?.state)).current
-  const [picked, setPicked] = useState<RequestTab | null>(start.tab)
   const [q, setQ] = useState(start.q)
   const [status, setStatus] = useState(start.status)
   const [busy, setBusy] = useState('')
@@ -337,15 +337,13 @@ export function Requests({
     <RequestFacts w={w} admin={admin} download={downloadOf(w)} />
   )
 
-  // the tab is the opening one (see openingTab) until the first read is in or the admin picks one
+  // the tab is a picked or kept one, else the opening one (see openingTab) once the rows are read and the role is known:
+  // until then no tab is chosen and the loading state is drawn
   const counts = tabCounts(rows)
-  const tab = picked ?? openingTab(rows, admin)
-  useEffect(() => {
-    if (picked === null && load.loaded && roleKnown) setPicked(openingTab(rows, admin))
-  }, [picked, load.loaded, roleKnown, rows, admin])
+  const { tab, pick } = useOpeningTab(start.tab, load.loaded && roleKnown, () => openingTab(rows, admin))
   useKeepView('requests', root, () => ({ tab, q, status }))
 
-  const filtered = useMemo(() => filterRequests(rows, tab, q, status, admin), [rows, tab, q, status, admin])
+  const filtered = useMemo(() => (tab === null ? [] : filterRequests(rows, tab, q, status, admin)), [rows, tab, q, status, admin])
   const filtersActive = !!(q.trim() || status)
   const clearFilters = () => {
     setQ('')
@@ -356,11 +354,11 @@ export function Requests({
   const tabs: FilterTab[] = REQUEST_TABS.map((id) => ({
     id,
     label: W.tabs[id],
-    count: load.loaded ? counts[id] : undefined,
+    count: load.loaded && tab !== null ? counts[id] : undefined,
     state: attentionOf(id, counts, admin),
   }))
 
-  const state = listState(load, filtered.length)
+  const state = listStateOf(tab, load, filtered.length)
 
   return (
     <div className="acq__view" ref={root}>
@@ -368,8 +366,8 @@ export function Requests({
         title={W.title}
         headingLevel={2}
         tabs={tabs}
-        activeTab={tab}
-        onTabChange={(id) => setPicked(id as RequestTab)}
+        activeTab={tab ?? NONE}
+        onTabChange={(id) => pick(id as RequestTab)}
         tabsLabel={W.tabsLabel}
         messages={
           error || (load.failure && state !== 'failed') ? (
@@ -394,7 +392,7 @@ export function Requests({
                   options: [{ value: '', label: W.facets.any }, ...REQUEST_FACETS.map((id) => ({ value: id, label: requestStatusWords[id] }))],
                 },
               ]}
-              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab]) }) : undefined}
+              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab ?? 'all']) }) : undefined}
               onClearAll={clearFilters}
             />
           ) : undefined

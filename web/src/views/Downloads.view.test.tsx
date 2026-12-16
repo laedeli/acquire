@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { keepView } from '../lib/viewstate'
 import { isUnderWay, underWayCount } from '../lib/downloads'
-import { READ } from '../lib/states'
+import { LOADING, READ } from '../lib/states'
 import { Downloads } from './Downloads'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -56,8 +56,8 @@ const mount = () => {
   document.body.append(host)
   root = createRoot(host.querySelector('.acq__main')!)
 }
-const view = (rows: Download[], admin: boolean, roleKnown = true) => (
-  <Downloads api={{} as Api} rows={rows} load={READ} clients={[]} admin={admin} roleKnown={roleKnown} refresh={() => undefined} />
+const view = (rows: Download[], admin: boolean, roleKnown = true, load = READ) => (
+  <Downloads api={{} as Api} rows={rows} load={load}clients={[]} admin={admin} roleKnown={roleKnown} refresh={() => undefined} />
 )
 async function draw(rows: Download[], admin = true) {
   mount()
@@ -69,6 +69,8 @@ const tabs = () => [...host!.querySelectorAll<HTMLElement>('[role="tab"]')]
 const tabInfo = () => tabs().map((t) => ({ text: t.textContent!.trim(), selected: t.getAttribute('aria-selected') === 'true' }))
 const counts = () => Object.fromEntries(tabs().map((t) => { const m = /^(\D+?)\s*(\d+)$/.exec(t.textContent!.trim()); return [m![1], Number(m![2])] }))
 const selected = () => tabs().find((t) => t.getAttribute('aria-selected') === 'true')!.textContent!.replace(/\d+$/, '').trim()
+/** The labels of the tabs drawn as chosen: none while the view waits. */
+const chosen = () => tabs().filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.textContent!.replace(/\d+$/, '').trim())
 const names = () => [...host!.querySelectorAll('tbody tr[data-kind="row"] .acq__mono')].map((e) => e.textContent!.trim())
 const rowsShown = () => host!.querySelectorAll('tbody tr[data-kind="row"]').length
 const search = () => host!.querySelector<HTMLInputElement>('input[type="search"], input[role="searchbox"], input[placeholder]')!
@@ -203,9 +205,53 @@ describe('the tab the view opens on', () => {
   test('waits for the role: a list read before the console knows who is an admin does not settle it', async () => {
     mount()
     await act(async () => root!.render(view(MIXED, false, false)))
-    expect(selected()).toBe('all')
+    // nothing is chosen and no row is drawn: the table's loading state is
+    expect(chosen()).toEqual([])
+    expect(rowsShown()).toBe(0)
+    expect(host!.querySelector('[aria-busy="true"]')).not.toBeNull()
     await act(async () => root!.render(view(MIXED, true, true)))
     expect(selected()).toBe('failed')
+  })
+
+  test('is never all first for an admin with a failed download: the role arrives after the rows', async () => {
+    mount()
+    const seen: string[][] = []
+    const watch = new MutationObserver(() => seen.push(chosen()))
+    watch.observe(host!, { subtree: true, childList: true, attributes: true })
+    await act(async () => root!.render(view(MIXED, false, false, LOADING)))
+    await act(async () => root!.render(view(MIXED, false, false)))
+    await act(async () => root!.render(view(MIXED, true, true)))
+    watch.disconnect()
+    expect(seen.flat()).not.toContain('all')
+    expect(chosen()).toEqual(['failed'])
+  })
+
+  test('draws the same loading state while the role is unknown as while the rows load', async () => {
+    mount()
+    await act(async () => root!.render(view([], false, true, LOADING)))
+    const loadingTable = host!.querySelector('table')?.outerHTML
+    await act(async () => root!.render(view(MIXED, false, false)))
+    expect(host!.querySelector('table')?.outerHTML).toBe(loadingTable)
+  })
+
+  test('a tab the reader picks while the role is unknown is used at once and stays', async () => {
+    mount()
+    await act(async () => root!.render(view(MIXED, false, false)))
+    await pick('completed')
+    expect(chosen()).toEqual(['completed'])
+    expect(rowsShown()).toBeGreaterThan(0)
+    await act(async () => root!.render(view(MIXED, true, true)))
+    expect(chosen()).toEqual(['completed'])
+  })
+
+  test('a tab kept from before is used at once, without the wait, and the opening tab does not override it', async () => {
+    window.history.replaceState({ acquireView: { view: 'downloads', state: { tab: 'active', q: '', state: '' }, shown: 0, top: 0, opened: '' } }, '')
+    mount()
+    await act(async () => root!.render(view(MIXED, false, false)))
+    expect(chosen()).toEqual(['active'])
+    expect(rowsShown()).toBeGreaterThan(0)
+    await act(async () => root!.render(view(MIXED, true, true)))
+    expect(chosen()).toEqual(['active'])
   })
 
   test('is settled by the first read: a later refresh does not move it', async () => {

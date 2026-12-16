@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { Api, Wanted } from '../lib/api'
 import { keepView } from '../lib/viewstate'
-import { READ } from '../lib/states'
+import { LOADING, READ } from '../lib/states'
 import { Requests } from './Requests'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -66,6 +66,8 @@ const tabs = () => [...host!.querySelectorAll<HTMLElement>('[role="tab"]')]
 const tabInfo = () => tabs().map((t) => ({ text: t.textContent!.trim(), selected: t.getAttribute('aria-selected') === 'true' }))
 const counts = () => Object.fromEntries(tabs().map((t) => { const m = /^(\D+?)\s*(\d+)$/.exec(t.textContent!.trim()); return [m![1], Number(m![2])] }))
 const selected = () => tabs().find((t) => t.getAttribute('aria-selected') === 'true')!.textContent!.replace(/\d+$/, '').trim()
+/** The labels of the tabs drawn as chosen: none while the view waits. */
+const chosen = () => tabs().filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.textContent!.replace(/\d+$/, '').trim())
 const titles = () => [...host!.querySelectorAll('tbody tr[data-kind="row"] a, tbody tr[data-kind="row"] .acq__mono')].map((e) => e.textContent!.trim())
 const rowsShown = () => host!.querySelectorAll('tbody tr[data-kind="row"]').length
 const search = () => host!.querySelector<HTMLInputElement>('input[type="search"], input[role="searchbox"], input[placeholder]')!
@@ -157,9 +159,69 @@ describe('the tab the view opens on', () => {
     const again = (admin: boolean, roleKnown: boolean) =>
       act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin={admin} roleKnown={roleKnown} autoGrab refresh={() => undefined} />))
     await again(false, false)
-    expect(selected()).toBe('all')
+    // nothing is chosen and no row is drawn: the table's loading state is
+    expect(chosen()).toEqual([])
+    expect(rowsShown()).toBe(0)
+    expect(host!.querySelector('tbody[aria-busy="true"], [aria-busy="true"]')).not.toBeNull()
     await again(true, true)
     expect(selected()).toBe('awaiting')
+  })
+
+  test('is never all first for an admin with waiting requests: the role arrives after the rows', async () => {
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    const seen: string[][] = []
+    const watch = new MutationObserver(() => seen.push(chosen()))
+    watch.observe(host, { subtree: true, childList: true, attributes: true })
+    const again = (admin: boolean, roleKnown: boolean, load = READ) =>
+      act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={load} downloads={[]} admin={admin} roleKnown={roleKnown} autoGrab refresh={() => undefined} />))
+    await again(false, false, LOADING)
+    await again(false, false)
+    await again(true, true)
+    watch.disconnect()
+    expect(seen.flat()).not.toContain('all')
+    expect(chosen()).toEqual(['awaiting'])
+  })
+
+  test('draws the same loading state while the role is unknown as while the rows load', async () => {
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    await act(async () => root!.render(<Requests api={{} as Api} rows={[]} load={LOADING} downloads={[]} admin={false} roleKnown autoGrab refresh={() => undefined} />))
+    const loadingRows = host.querySelector('table')?.outerHTML
+    await act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin={false} roleKnown={false} autoGrab refresh={() => undefined} />))
+    expect(host.querySelector('table')?.outerHTML).toBe(loadingRows)
+  })
+
+  test('a tab the reader picks while the role is unknown is used at once and stays', async () => {
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    const again = (admin: boolean, roleKnown: boolean) =>
+      act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin={admin} roleKnown={roleKnown} autoGrab refresh={() => undefined} />))
+    await again(false, false)
+    await pick('fulfilled')
+    expect(chosen()).toEqual(['fulfilled'])
+    expect(titles()).toEqual(['Done Delta'])
+    await again(true, true)
+    expect(chosen()).toEqual(['fulfilled'])
+  })
+
+  test('a tab kept from before is used at once, without the wait, and the opening tab does not override it', async () => {
+    window.history.replaceState({ acquireView: { view: 'requests', state: { tab: 'open', q: '', status: '' }, shown: 0, top: 0, opened: '' } }, '')
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    await act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin={false} roleKnown={false} autoGrab refresh={() => undefined} />))
+    expect(chosen()).toEqual(['open'])
+    expect(rowsShown()).toBe(6)
+    await act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin roleKnown autoGrab refresh={() => undefined} />))
+    expect(chosen()).toEqual(['open'])
   })
 
   test('is settled by the first read: a later refresh does not move it', async () => {

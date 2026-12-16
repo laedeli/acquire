@@ -4,7 +4,7 @@
 // A row's details hold what the columns have no room for: the failure's reason, the
 // size and what is done of it, the people it comes from and the client's own state. The client's numbers stand over the list, one row each.
 // The value logic is in lib/downloads.ts.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
   DataTable,
@@ -24,7 +24,8 @@ import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
 import { downloadBar, isStalled } from '../lib/progress'
 import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
-import { failureOf, listState, type Failure, type Load } from '../lib/states'
+import { failureOf, type Failure, type Load } from '../lib/states'
+import { NONE, listStateOf, useOpeningTab } from '../lib/opening'
 import { eta, speed } from '../lib/format'
 import { telemetryFacts, type Fact } from '../lib/requests'
 import {
@@ -169,7 +170,6 @@ export function Downloads({
   const root = useRef<HTMLDivElement>(null)
   const kept = useRef(keptOf(window.history.state, 'downloads')).current
   const start = useRef(downloadsViewFrom(kept?.state)).current
-  const [picked, setPicked] = useState<DownloadTab | null>(start.tab)
   const [q, setQ] = useState(start.q)
   const [stateFilter, setStateFilter] = useState(start.state)
   const [busy, setBusy] = useState('')
@@ -201,15 +201,13 @@ export function Downloads({
 
   const details = (d: Download): ReactNode => <Facts items={downloadFacts(d)} />
 
-  // the tab is the opening one (see openingTab) until the first read is in or the admin picks one
+  // the tab is a picked or kept one, else the opening one (see openingTab) once the rows are read and the role is known:
+  // until then no tab is chosen and the loading state is drawn
   const counts = tabCounts(rows)
-  const tab = picked ?? openingTab(rows, admin)
-  useEffect(() => {
-    if (picked === null && load.loaded && roleKnown) setPicked(openingTab(rows, admin))
-  }, [picked, load.loaded, roleKnown, rows, admin])
+  const { tab, pick } = useOpeningTab(start.tab, load.loaded && roleKnown, () => openingTab(rows, admin))
   useKeepView('downloads', root, () => ({ tab, q, state: stateFilter }))
 
-  const filtered = useMemo(() => filterDownloads(rows, tab, q, stateFilter), [rows, tab, q, stateFilter])
+  const filtered = useMemo(() => (tab === null ? [] : filterDownloads(rows, tab, q, stateFilter)), [rows, tab, q, stateFilter])
   const filtersActive = !!(q.trim() || stateFilter)
   const clearFilters = () => {
     setQ('')
@@ -220,11 +218,11 @@ export function Downloads({
   const tabs: FilterTab[] = DOWNLOAD_TABS.map((id) => ({
     id,
     label: W.tabs[id],
-    count: load.loaded ? counts[id] : undefined,
+    count: load.loaded && tab !== null ? counts[id] : undefined,
     state: attentionOf(id, counts, admin),
   }))
 
-  const state = listState(load, filtered.length)
+  const state = listStateOf(tab, load, filtered.length)
 
   return (
     <div className="acq__view" ref={root}>
@@ -232,8 +230,8 @@ export function Downloads({
         title={W.title}
         headingLevel={2}
         tabs={tabs}
-        activeTab={tab}
-        onTabChange={(id) => setPicked(id as DownloadTab)}
+        activeTab={tab ?? NONE}
+        onTabChange={(id) => pick(id as DownloadTab)}
         tabsLabel={W.tabsLabel}
         // the clients are facts about the whole list: under the heading, over the tabs, outside the tab panel
         headerInfo={
@@ -266,7 +264,7 @@ export function Downloads({
                   options: [{ value: '', label: W.facets.any }, ...DOWNLOAD_FACETS.map((id) => ({ value: id, label: downloadStateWords[id] }))],
                 },
               ]}
-              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab]) }) : undefined}
+              resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab ?? 'all']) }) : undefined}
               onClearAll={clearFilters}
             />
           ) : undefined
