@@ -77,12 +77,13 @@ type ScheduledTarget struct {
 // time. A hold is said on the target (its detail) while it lasts. stamped is
 // how many of the series' targets carry an air time now.
 func (s *Store) ApplySchedule(ctx context.Context, titleID string, show ScheduledShow) (stamped int, err error) {
-	ids, days, holds := []string{}, []*time.Time{}, []string{}
+	ids, days, holds, holdProofs := []string{}, []*time.Time{}, []string{}, []string{}
 	episodes, runtimes := []int64{}, []int32{}
 	stamps, sdays := []*time.Time{}, []*time.Time{}
 	estimated := []bool{}
 	for _, t := range show.Targets {
 		ids, days, holds = append(ids, t.TargetID), append(days, t.AirDate), append(holds, clipText(t.Hold))
+		holdProofs = append(holdProofs, targetProofIfNoCause(clipText(t.Hold)))
 		episodes, runtimes = append(episodes, t.EpisodeID), append(runtimes, int32(max(t.Runtime, 0)))
 		stamps, sdays, estimated = append(stamps, t.Stamp), append(sdays, t.Day), append(estimated, t.Estimated && t.Stamp != nil)
 	}
@@ -98,8 +99,8 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 		titleID, show.ID, show.Kind, show.Country, ScheduleVersion); err != nil {
 		return 0, err
 	}
-	const listed = `unnest($2::text[], $3::date[], $4::bigint[], $5::timestamptz[], $6::int[], $7::boolean[], $8::date[], $9::text[])
-		AS s(id, tmdb_day, episode, stamp, runtime, estimated, day, hold)`
+	const listed = `unnest($2::text[], $3::date[], $4::bigint[], $5::timestamptz[], $6::int[], $7::boolean[], $8::date[], $9::text[], $10::text[])
+		AS s(id, tmdb_day, episode, stamp, runtime, estimated, day, hold, proof)`
 	if _, err := tx.Exec(ctx, `
 		UPDATE acquisition_targets a
 		   SET schedule_episode_id = NULLIF(s.episode, 0), air_stamp = s.stamp, air_runtime = CASE WHEN s.stamp IS NULL THEN 0 ELSE s.runtime END,
@@ -113,13 +114,16 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 		       detail_data = CASE WHEN s.hold <> '' AND s.hold <> a.schedule_hold THEN '{}'::jsonb
 		                          WHEN s.hold = '' AND a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb
 		                          ELSE a.detail_data END,
+		       detail_proof = CASE WHEN s.hold <> '' AND s.hold <> a.schedule_hold THEN s.proof
+		                           WHEN s.hold = '' AND a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN `+emptyProof+`
+		                           ELSE a.detail_proof END,
 		       updated_at = now()
 		  FROM `+listed+`
 		 WHERE a.id = s.id AND a.title_id = $1 AND a.kind = 'episode' AND a.air_date IS NOT DISTINCT FROM s.tmdb_day
 		   AND (a.schedule_episode_id IS DISTINCT FROM NULLIF(s.episode, 0) OR a.air_stamp IS DISTINCT FROM s.stamp
 		        OR a.air_runtime <> CASE WHEN s.stamp IS NULL THEN 0 ELSE s.runtime END OR a.air_stamp_estimated <> s.estimated
 		        OR a.schedule_day IS DISTINCT FROM s.day OR a.schedule_hold <> s.hold)`,
-		titleID, ids, days, episodes, stamps, runtimes, estimated, sdays, holds); err != nil {
+		titleID, ids, days, episodes, stamps, runtimes, estimated, sdays, holds, holdProofs); err != nil {
 		return 0, err
 	}
 	// What the read named nothing of keeps nothing of the source's.
@@ -129,6 +133,7 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 		       schedule_hold = '', detail = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail END,
 		       detail_code = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail_code END,
 		       detail_data = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb ELSE a.detail_data END,
+		       detail_proof = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN `+emptyProof+` ELSE a.detail_proof END,
 		       updated_at = now()
 		 WHERE a.title_id = $1 AND a.kind = 'episode' AND NOT (a.id = ANY($2::text[]))
 		   AND (a.schedule_episode_id IS NOT NULL OR a.air_stamp IS NOT NULL OR a.schedule_day IS NOT NULL OR a.schedule_hold <> '')`,
@@ -200,6 +205,7 @@ func (s *Store) ScheduleFailed(ctx context.Context, titleID string, why AirTimes
 			       detail = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail END,
 			       detail_code = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail_code END,
 			       detail_data = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb ELSE a.detail_data END,
+			       detail_proof = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN `+emptyProof+` ELSE a.detail_proof END,
 			       updated_at = now()
 			 WHERE a.title_id = $1 AND (a.air_stamp_estimated OR a.schedule_day IS NOT NULL OR a.schedule_hold <> ''
 			       OR ($2 AND (a.air_stamp IS NOT NULL OR a.schedule_episode_id IS NOT NULL)))`, titleID, other); err != nil {

@@ -1,0 +1,11 @@
+-- 047_target_cause_proof.sql — which sentence a target's stored code was written for (idempotent, additive).
+--
+-- acquisition_targets.detail_proof is a hash of the rules' version and of the
+-- sentence (store.targetProof), written in the same statement as the sentence,
+-- its detail_code and its detail_data, by every statement that sets detail. The
+-- stored code and values are read back only while the proof is the hash of the
+-- sentence now stored under the rules now in force; a writer that sets the
+-- sentence alone (an older version of the service) leaves a proof that no
+-- longer fits it. A row stored before has proof '' and its sentence is read, as
+-- it was, until its next write. Nothing is backfilled.
+ALTER TABLE acquisition_targets ADD COLUMN IF NOT EXISTS detail_proof text NOT NULL DEFAULT '';

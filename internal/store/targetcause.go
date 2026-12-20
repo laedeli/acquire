@@ -1,9 +1,13 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Why a target is in its state, as a code of a fixed list with the values the
@@ -13,13 +17,16 @@ import (
 // and its values (the console draws the term, never the sentence).
 //
 // Whoever writes the sentence writes the code, in the same statement
-// (targetCauseColumns for a sentence given; the fixed ones by their constants):
+// (targetCauseStored for a sentence given; the fixed ones by their constants):
 // a code never outlives its text. The sentence is the truth where it and the
-// code disagree (targetCauseOf): an older version of the service, running
-// beside this one, writes the text and leaves the code as it was. The stored
-// code and data are written by every writer but not read back in this part:
-// the answers carry what the sentence says (they are for queries and for the
-// next part). A sentence
+// code disagree: an older version of the service, running beside this one,
+// writes the text and leaves the code as it was. So the stored code and data
+// are used for an answer exactly when they were written for the sentence now
+// stored, under the rules now in force: the same statement stores the proof
+// (detail_proof, targetProof: a hash of the rules' version and of the
+// sentence), and a row whose proof is not the hash of its sentence now has its
+// sentence read (targetCauseRead). A statement that sets the sentence and
+// cannot give the proof clears it. A sentence
 // no rule of the classifier knows has no code. The sentences of what is not
 // said as a code here — a replacement, the air times' holds, the library's own
 // words — read as no code too. The sentences of a grab not made are read by
@@ -253,20 +260,91 @@ func (c TargetCause) data() string {
 	return dataOf(c)
 }
 
-// targetCauseColumns are the code and the data to store beside a sentence: what
-// the classifier reads of it, "" and "{}" for a sentence it has no rule for.
-func targetCauseColumns(text string) (code, data string) {
-	if c := ClassifyTarget(text); c != nil {
-		return string(c.Code), c.data()
-	}
-	return "", "{}"
+// targetRulesVersion is the version of the reader's rules (ClassifyTarget, with
+// notGrabbedOf and what they read): it is part of every proof, so what other
+// rules stored is not used. Change it with any change of what the rules give
+// for a sentence (TestTheRulesVersionFollowsTheRules fails until it is).
+const targetRulesVersion = "1"
+
+// targetProof is the proof stored beside a sentence's code and data
+// (acquisition_targets.detail_proof): a hash of the rules' version and of the
+// sentence. It is made where the sentence is a parameter, so the same function
+// serves a writer that classifies it and one that clears the code.
+func targetProof(text string) string {
+	sum := sha256.Sum256([]byte(targetRulesVersion + ":" + text))
+	return hex.EncodeToString(sum[:])
 }
 
-// targetCauseOf is the cause of a row: what its stored sentence says, values
-// included, whatever code and data are stored beside it. Nil for a sentence no
-// rule knows.
+// targetClassifications counts the runs of the reader's rules (ClassifyTarget,
+// and each wrapper it reads through), for the tests that prove a read of a
+// current pair does not run them.
+var targetClassifications atomic.Int64
+
+// targetCauseStored are the code, the data and the proof to store beside a
+// sentence: what the classifier reads of it, "" and "{}" for a sentence it has
+// no rule for, and the sentence's proof — none where the data would not say
+// what the sentence says (the other system's text is clipped in it).
+func targetCauseStored(text string) (code, data, proof string) {
+	c := ClassifyTarget(text)
+	if c == nil {
+		return "", "{}", targetProof(text)
+	}
+	if c.Text != clipText(c.Text) {
+		return string(c.Code), c.data(), ""
+	}
+	return string(c.Code), c.data(), targetProof(text)
+}
+
+// targetCauseColumns are the code and the data to store beside a sentence.
+func targetCauseColumns(text string) (code, data string) {
+	code, data, _ = targetCauseStored(text)
+	return code, data
+}
+
+// targetProofIfNoCause is the proof of a sentence stored with no code: the
+// proof where the rules read it as no cause (the pair stored is then what they
+// give), none where they read a cause (the sentence is read, as it was).
+func targetProofIfNoCause(text string) string {
+	if ClassifyTarget(text) != nil {
+		return ""
+	}
+	return targetProof(text)
+}
+
+// sqlProof is a proof as a literal of a statement that stores a fixed
+// sentence in SQL (hex digits only).
+func sqlProof(proof string) string { return "'" + proof + "'" }
+
+// emptyProof is the proof of no sentence, as the literal of a statement that
+// clears a sentence (the pair it leaves, "" and "{}", is what the rules give).
+var emptyProof = sqlProof(targetProof(""))
+
+// targetCauseOf is the cause of a sentence: what it says, values included. Nil
+// for a sentence no rule knows.
 func targetCauseOf(text string) *TargetCause {
 	return ClassifyTarget(text)
+}
+
+// targetCauseRead is the cause of a row: the code and values stored beside its
+// sentence when they were written for the sentence now stored under the rules
+// now in force (the proof is the hash of this sentence), the sentence read
+// otherwise — a writer that set the sentence alone, a row stored before the
+// proof, other rules. No sentence is no cause. Deciding runs no rule.
+func targetCauseRead(text, code string, data []byte, proof string) *TargetCause {
+	if text == "" {
+		return nil
+	}
+	if proof != "" && proof == targetProof(text) {
+		if code == "" {
+			return nil
+		}
+		var c TargetCause
+		if json.Unmarshal(data, &c) == nil {
+			c.Code = TargetCode(code)
+			return &c
+		}
+	}
+	return targetCauseOf(text)
 }
 
 const (
@@ -324,6 +402,7 @@ func countOf(s string) *int {
 // "failed N time(s); wanted again, … — <cause>" read as the cause, with the
 // number of failures beside it.
 func ClassifyTarget(text string) *TargetCause {
+	targetClassifications.Add(1)
 	if m := leftForHumanText.FindStringSubmatch(text); m != nil {
 		return withFailures(ClassifyTarget(m[2]), m[1])
 	}

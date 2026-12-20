@@ -431,7 +431,7 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 		       a.grab_requested_at IS NOT NULL,
 		       CASE WHEN t.kind = 'series' THEN t.tvdb_id IS NOT NULL
 		            ELSE t.imdb_id <> '' OR t.tmdb_id > 0 END,
-		       a.air_window_opens_at
+		       a.air_window_opens_at, a.detail_code, a.detail_data, a.detail_proof
 		  FROM acquisition_targets a
 		  JOIN titles t ON t.id = a.title_id
 		 WHERE `+missingSQL+`
@@ -444,12 +444,14 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 	out := []MissingRow{}
 	for rows.Next() {
 		var r MissingRow
+		var code, proof string
+		var data []byte
 		if err := rows.Scan(&r.TargetID, &r.TitleID, &r.Title, &r.Kind, &r.Season, &r.Episode, &r.AirDate,
 			&r.State, &r.Detail, &r.SearchOutcome, &r.SearchDetail, &r.LastSearchAt,
-			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt); err != nil {
+			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt, &code, &data, &proof); err != nil {
 			return nil, err
 		}
-		r.Cause = targetCauseOf(r.Detail)
+		r.Cause = targetCauseRead(r.Detail, code, data, proof)
 		out = append(out, r)
 	}
 	return out, rows.Err()

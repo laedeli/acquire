@@ -389,12 +389,13 @@ func (s *Store) ApplySeriesInventory(ctx context.Context, titleID string, r Seri
 		       detail = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN $14 ELSE a.detail END,
 		       detail_code = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN '' ELSE a.detail_code END,
 		       detail_data = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN '{}'::jsonb ELSE a.detail_data END,
+		       detail_proof = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN $15::text ELSE a.detail_proof END,
 		       updated_at = now()
 		 WHERE a.air_date IS DISTINCT FROM EXCLUDED.air_date OR a.episode_title <> EXCLUDED.episode_title
 		    OR a.air_window_opens_at IS DISTINCT FROM EXCLUDED.air_window_opens_at
 		RETURNING (a.xmax = 0), COALESCE(a.air_window_opens_at <= now(), false)`,
 		titleID, nonNil(ids), es, en, nonNil(names), airs, grace, monitorAll, tids, followed, natTitle, natAll, scheduled && r.AirTimes,
-		ScheduleMovedHold)
+		ScheduleMovedHold, targetProofIfNoCause(ScheduleMovedHold))
 	if err != nil {
 		return ch, fmt.Errorf("targets of %s: %w", titleID, err)
 	}
@@ -598,17 +599,18 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 			continue
 		}
 		to[m.to] = true
+		said := clipText(fmt.Sprintf("in the library, as %s before TMDB numbered it anew", m.as))
 		tag, err := tx.Exec(ctx, `
 			UPDATE acquisition_targets
 			   SET state = 'held', ever_held = true, held_item_id = $4, held_via = $5, held_playable = $6, held_release = $7,
 			       held_quality = $8, held_score = $9, held_score_profile = $10, held_source = $11, held_scored_at = $12,
-			       held_at = $13, held_as = $14, detail = $15, detail_code = '', detail_data = '{}'::jsonb,
+			       held_at = $13, held_as = $14, detail = $15, detail_code = '', detail_data = '{}'::jsonb, detail_proof = $16,
 			       grab_requested_at = NULL, grab_claimed_until = NULL,
 			       grab_failures = 0, retry_at = NULL, updated_at = now()
 			 WHERE title_id = $1 AND season_number = $2 AND episode_number = $3 AND reserved_by = ''
 			   AND state IN ('wanted', 'failed', 'held')`,
 			titleID, m.to[0], m.to[1], m.item, m.via, m.playable, m.release, m.quality, m.score, m.profile, m.source,
-			m.scoredAt, m.at, m.as, clipText(fmt.Sprintf("in the library, as %s before TMDB numbered it anew", m.as)))
+			m.scoredAt, m.at, m.as, said, targetProofIfNoCause(said))
 		if err != nil {
 			return moved, err
 		}
@@ -623,11 +625,12 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 			if !at[m.to].reserved {
 				why = "the library holds another file"
 			}
+			said := clipText(fmt.Sprintf("in the library; TMDB numbers this episode %s now, where %s: it is held here "+
+				"until a read of TMDB can move it there", coords, why))
 			if _, err := tx.Exec(ctx, `
-				UPDATE acquisition_targets SET tmdb_episode_id = $2, detail = $3, detail_code = '', detail_data = '{}'::jsonb, updated_at = now()
+				UPDATE acquisition_targets SET tmdb_episode_id = $2, detail = $3, detail_code = '', detail_data = '{}'::jsonb, detail_proof = $4, updated_at = now()
 				 WHERE id = $1 AND state = 'held'`,
-				m.fromID, m.tid, clipText(fmt.Sprintf("in the library; TMDB numbers this episode %s now, where %s: it is held here "+
-					"until a read of TMDB can move it there", coords, why))); err != nil {
+				m.fromID, m.tid, said, targetProofIfNoCause(said)); err != nil {
 				return moved, err
 			}
 			continue
@@ -637,14 +640,14 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 		}
 		// Another episode now, of which the library holds nothing: not held
 		// once either.
+		said := clipText(fmt.Sprintf("TMDB numbers the episode the library held here %s now: this is another episode", coords))
 		if _, err := tx.Exec(ctx, `
 			UPDATE acquisition_targets
 			   SET held_item_id = '', held_via = '', held_playable = false, held_release = '', held_as = '',
 			       held_quality = '{}'::jsonb, held_score = 0, held_score_profile = '', held_source = '',
 			       held_scored_at = NULL, held_at = NULL, state = 'wanted', ever_held = false,
-			       detail = $3, detail_code = '', detail_data = '{}'::jsonb, updated_at = now()
-			 WHERE id = $1 AND state = 'held' AND held_item_id = $2`, m.fromID, m.item,
-			clipText(fmt.Sprintf("TMDB numbers the episode the library held here %s now: this is another episode", coords))); err != nil {
+			       detail = $3, detail_code = '', detail_data = '{}'::jsonb, detail_proof = $4, updated_at = now()
+			 WHERE id = $1 AND state = 'held' AND held_item_id = $2`, m.fromID, m.item, said, targetProofIfNoCause(said)); err != nil {
 			return moved, err
 		}
 	}
