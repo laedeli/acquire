@@ -424,12 +424,12 @@ function search(q: string): { candidates: Candidate[]; incomplete: string[]; inc
       c('720p', 'usenet', 1.1e9, 220, { reason: 'lower resolution' }),
       c('2160p', 'usenet', 1.4e10, 0, { rejected: true, reason: 'larger than the profile allows' }),
     ],
-    incomplete: ['source-b', 'source-d', 'source-e', 'source-f'],
+    incomplete: ['Source-B', 'NewsHub-D', 'source-e', 'SourceF'],
     incompleteBy: [
-      { name: 'source-b', code: 'backingOff' },
-      { name: 'source-d', code: 'timedOut' },
+      { name: 'Source-B', code: 'backingOff' },
+      { name: 'NewsHub-D', code: 'timedOut' },
       { name: 'source-e', code: 'signInRefused' },
-      { name: 'source-f', code: 'queryLimit' },
+      { name: 'SourceF', code: 'queryLimit' },
     ],
   }
 }
