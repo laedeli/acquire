@@ -16,8 +16,16 @@ import { words } from '../lib/words'
 
 const W = words.search
 
-/** The widths (px) at and below which the list of releases moves its low columns, and then its medium ones, under the row. To be measured. */
-export const SEARCH_POPIN = { low: 900, medium: 600 } as const
+/**
+ * The table widths (px) at and below which the list of releases moves its low columns (source, seeders), and then its medium
+ * ones (protocol, size, score), under the row. Measured in a production build of the harness's stand-in shell, in the main
+ * area, on the widest value each column can show (the stand-in's `?releases=wide`: a source of twenty letters, the largest
+ * size in MB, five digits of seeders, the widest score and the rejected badge, a name that wraps, the admin's button): the
+ * table needs 653.6 px to show every column, and 388.1 for the release, protocol, size, score and the button (a box of 480
+ * or less is narrow: the cells give up half their side padding). Each fold width is the widest box that still folds. A table
+ * is never wider than its box above them. The name keeps 7rem and breaks anywhere past that.
+ */
+export const SEARCH_POPIN = { low: 653, medium: 388 } as const
 
 /** What the sources a search asks are, as a fact: all that are enabled, or how many are ticked. */
 export const scopeOf = (selected: number): string => (selected ? fill(W.scope.selected, { n: String(selected) }) : W.scope.all)

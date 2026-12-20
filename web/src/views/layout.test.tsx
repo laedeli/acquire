@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { stubFetch, stubToken } from '../../harness/stub'
 import { until } from '../../harness/until'
 import { ClientTable } from '../components/Bits'
+import { ReleasePicker } from '../components/ReleasePicker'
 import { makeApi, type Api, type ClientStatus, type TrackedGrab, type TrackedTarget, type TrackedTitle } from '../lib/api'
 import { READ } from '../lib/states'
 import { Clients } from './Clients'
@@ -21,6 +22,7 @@ import { Indexers } from './Indexers'
 import { Library } from './Library'
 import { Missing } from './Missing'
 import { Requests } from './Requests'
+import { Search } from './Search'
 import { Subtitles } from './Subtitles'
 import { Tracked } from './Tracked'
 
@@ -211,6 +213,45 @@ describe('clients', () => {
   beforeAll(async () => mount(<Clients api={api()} admin />))
   afterAll(unmount)
   layout('the clients', { low: 572, medium: 479 }, { high: ['client', 'status'], medium: ['type', 'handles'], low: ['credentials'] }, () => tableBox())
+})
+
+describe('the search view’s list of releases', () => {
+  beforeAll(async () => {
+    const a = api()
+    await mount(<Search api={a} sources={[]} wanted={[]} admin refresh={() => undefined} />, () => host!.querySelector('input'))
+    const input = host!.querySelector<HTMLInputElement>('input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'quiet')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => void [...host!.querySelectorAll('button')].find((b) => text(b) === 'search')!.click())
+    await until(() => host!.querySelector('tbody tr[data-kind="row"]'), 'the releases')
+  })
+  afterAll(unmount)
+  layout(
+    'the releases of a search',
+    { low: 653, medium: 388 },
+    { high: ['release'], medium: ['protocol', 'size', 'score'], low: ['source', 'seeders'] },
+    () => tableBox(),
+  )
+})
+
+describe('the release dialog’s list of releases', () => {
+  const dialogBox = () => document.querySelector<HTMLElement>('[role="dialog"] .nc-dt')!
+  beforeAll(async () => {
+    const a = api()
+    await mount(
+      <ReleasePicker title="quiet" load={() => a.search('quiet', [])} pick={() => Promise.resolve()} onClose={() => undefined} onGrabbed={() => undefined} />,
+      () => document.querySelector('[role="dialog"] tbody tr[data-kind="row"]'),
+    )
+  })
+  afterAll(unmount)
+  layout(
+    'the releases in the dialog',
+    { low: 565, medium: 312 },
+    { high: ['release'], medium: ['protocol', 'size'], low: ['source', 'seeders'] },
+    dialogBox,
+  )
 })
 
 describe('a title’s seasons, episodes and grabs', () => {

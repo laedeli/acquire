@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { CLIENT_POPIN } from '../components/Bits'
+import { PICKER_POPIN } from '../components/ReleasePicker'
+import { SEARCH_POPIN } from './Search'
 import { CLIENTS_POPIN as CLIENTS } from './Clients'
 import { DOWNLOADS_POPIN } from './Downloads'
 import { SOURCES_POPIN as SOURCES } from './Indexers'
@@ -18,6 +20,8 @@ describe('the thresholds at which a table moves columns under the row', () => {
   test('the requests view’s', () => expect(REQUESTS).toEqual({ low: 881, medium: 738 }))
   test('the search sources’', () => expect(SOURCES).toEqual({ low: 683, medium: 590 }))
   test('the clients’', () => expect(CLIENTS).toEqual({ low: 572, medium: 479 }))
+  test('the search view’s list of releases', () => expect(SEARCH_POPIN).toEqual({ low: 653, medium: 388 }))
+  test('the release dialog’s list of releases', () => expect(PICKER_POPIN).toEqual({ low: 565, medium: 312 }))
   test('a title’s seasons, episodes and grabs', () => {
     expect(SEASONS_POPIN).toEqual({ low: 730, medium: 480 })
     expect(EPISODES_POPIN).toEqual({ low: 800, medium: 570 })
@@ -43,6 +47,9 @@ const BOX_AT_1280 = {
   seasons: 1006,
   episodes: 1002,
   grabs: 998,
+  searchReleases: 1006,
+  // inside the dialog, which is 900 px wide at most (the box is what its body leaves the table)
+  dialogReleases: 864,
 }
 describe('every table shows all its columns at the reference screen of 1280 px', () => {
   const tops: [string, number, number][] = [
@@ -57,6 +64,8 @@ describe('every table shows all its columns at the reference screen of 1280 px',
     ['a title’s seasons', SEASONS_POPIN.low, BOX_AT_1280.seasons],
     ['a title’s episodes', EPISODES_POPIN.low, BOX_AT_1280.episodes],
     ['a title’s grabs', GRABS_POPIN.low, BOX_AT_1280.grabs],
+    ['the search view’s releases', SEARCH_POPIN.low, BOX_AT_1280.searchReleases],
+    ['the release dialog’s releases', PICKER_POPIN.low, BOX_AT_1280.dialogReleases],
   ]
   test.each(tops)('%s keeps a few pixels to spare', (_name, top, box) => {
     expect(top).toBeLessThan(box - 4)
