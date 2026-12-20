@@ -13,6 +13,7 @@
 //   /shell.html?tracked=off       a tracked title's address finds no title (a discover page as it was before the tracked page)
 //   /shell.html#/library/series%3A1022  a tracked title's page (series:2001 complete, series:2002 specials and a season not read,
 //                                 movie:2003 a movie, series:local-7 no TMDB id, series:2005 a season of 100 episodes)
+//   /shell.html?causes=off        the rows of why a target is as it is (causes.ts) without their code, as before: the picture to compare
 //   /shell.html?grabfail=2        the second call of a grab fails (a title of 450 targets: series:2006)
 //   /shell.html?setup=needs       search sources and clients not set up (setup=mixed: sources not set up, clients degraded; setup=ready: nothing open; default: the search and grab part degraded)
 //   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
@@ -38,6 +39,7 @@ stubFetch(base, {
   library: (params.get('library') ?? undefined) as StubOptions['library'],
   tracked: params.get('tracked') === 'off' ? 'off' : undefined,
   pageState: (params.get('pagestate') ?? undefined) as StubOptions['pageState'],
+  causes: params.get('causes') === 'off' ? 'off' : undefined,
   noFailed: params.get('nofailed') === '1',
   grabFail: Number(params.get('grabfail')) || undefined,
   setup: (params.get('setup') ?? undefined) as StubOptions['setup'],

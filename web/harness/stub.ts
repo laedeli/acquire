@@ -22,6 +22,7 @@ import type {
   Wanted,
 } from '../src/lib/api'
 import { makeBacklog, makeLibrary, makeLibraryStatuses, mockSubtitlesApi, type LibraryScenario, type SubtitleScenario } from './mock'
+import { CAUSE_TITLE, causeRequests, causeRows, causeTargets } from './causes'
 import { discoverHits, titlePage } from './titles'
 import { trackedFor } from './tracked'
 
@@ -46,7 +47,7 @@ const backlog = makeBacklog()
 const SERIES = backlog.seriesRows.slice(0, 120)
 const MOVIES = backlog.rows.filter((r) => r.kind === 'movie').map((r) => r.title.replace(/ \(\d+\)$/, ''))
 
-function wanted(): Wanted[] {
+function wanted(causes = true): Wanted[] {
   const base = (i: number, title: string, mediaType: string, status: string, detail: string, more: Partial<Wanted> = {}): Wanted => ({
     id: `request-${i}`, tmdbId: 9000 + i, mediaType, title, year: 2015 + (i % 11), posterUrl: '', requestedBy: 'someone',
     requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...asked(i), ...more,
@@ -255,7 +256,13 @@ function wanted(): Wanted[] {
       }),
     ),
   ]
-  out.splice(7, 0, ...sample)
+  // one movie request for each sample of why a target is as it is (causes.ts)
+  const causeSamples = causeRequests(causes, (i, s, cause) =>
+    base(i, `Cause sample ${s.name}`, 'movie', s.state === 'failed' ? 'failed' : s.state === 'wanted' ? 'pending' : s.state === 'grabbed' ? 'downloading' : 'waiting', s.detail, {
+      titleId: `movie-${i}`, approval: 'approved', autoGrab: true, progress: movie(s.state, { detail: s.detail, ...(cause ? { cause } : {}) }),
+    }),
+  )
+  out.splice(7, 0, ...sample, ...causeSamples)
   return out
 }
 
@@ -434,6 +441,8 @@ export type StubOptions = {
   tracked?: 'off'
   /** What a tracked title's page says of discover's part of it (series:local-7 has none): off, unknown or unreachable. */
   pageState?: 'off' | 'unknown' | 'unreachable'
+  /** off: the rows of why a target is as it is (causes.ts) come without their `cause`, as the server sent them before (the picture to compare). */
+  causes?: 'off'
   /** The missing view's list without its failed rows (the failed tab empty). */
   noFailed?: boolean
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
@@ -486,7 +495,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   }
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
     config: () => pause(options.config === 'slow' ? 2000 : 0).then(() => ({ adminRole: ADMIN_ROLE, autoGrab: true })),
-    wanted: () => wanted().filter((w) => !removed.has(`wanted/${w.id}`)),
+    wanted: () => wanted(options.causes !== 'off').filter((w) => !removed.has(`wanted/${w.id}`)),
     downloads: () => downloads().filter((d) => !removed.has(`downloads/${d.clientJobId}`)),
     clients: () => CLIENTS,
     setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'mixed' ? SETUP_MIXED : options.setup === 'ready' ? SETUP_READY : SETUP),
@@ -500,7 +509,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     missing: async (q) => {
       const answer = await api.missing(Number(q.get('limit')) || 500)
       const rows = answer.missing.filter((r) => !(options.noFailed && r.state === 'failed') && !opened.has(r.titleId))
-      return { ...answer, missing: rows }
+      return { ...answer, missing: [...causeRows(options.causes !== 'off'), ...rows] }
     },
     counts: () => api.counts(),
     series: () => api.series().then((series) => ({ series })),
@@ -623,6 +632,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
       await pause(120)
       const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests, taken)
+      if (page && decodeURIComponent(tracked[1]) === CAUSE_TITLE) page.targets = causeTargets(page.targets, options.causes !== 'off')
       if (page && options.pageState) page.pageState = options.pageState
       return page ? json(page) : new Response('no such title\n', { status: 404 })
     }

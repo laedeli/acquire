@@ -164,6 +164,10 @@ const SPECS: TrackedSpec[] = [
   { id: 'series:2007', title: 'Fresh Signal', year: 2026, tmdbId: 1047, kind: 'series', runs: 'running', seasons: [] },
   // (d) a movie
   { id: 'movie:2003', title: 'The Paper Lantern', year: 2023, tmdbId: 1020, kind: 'movie', movie: 'held' },
+  // one episode for each sample of why a target is as it is (causes.ts), its sentences and codes put on by the stub
+  { id: 'series:cause', title: 'Cause Samples', year: 2020, tmdbId: 1099, kind: 'series', runs: 'running', seasons: [
+    { season: 1, statuses: ['missing', 'missing', 'onTheWay', 'failed', 'missing', 'failed', 'failed', 'onTheWay', 'failed', 'failed'] },
+  ] },
   // (e) no TMDB id
   { id: 'series:local-7', title: 'Brass Bureau', year: 2009, tmdbId: 0, kind: 'series', page: false, seasons: [{ season: 1, statuses: ['held', 'held', 'missing', 'missing'] }] },
   // 450 targets to grab, in three seasons: a grab of all is three calls of 200, 200 and 50
