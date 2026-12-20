@@ -1339,12 +1339,12 @@ func (s *Server) searchTarget(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such target", http.StatusNotFound)
 		return
 	}
-	out, err := s.svc.SearchTarget(r.Context(), id)
+	out, err := s.svc.TargetSearch(r.Context(), id)
 	if err != nil {
 		failed(w, http.StatusBadGateway, textSearch, "a target's search", err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"candidates": out})
+	writeJSON(w, 200, out)
 }
 
 // history is the activity view. It reads the append-only table, which has no

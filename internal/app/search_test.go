@@ -34,7 +34,8 @@ type fakeSource struct {
 	mu       sync.Mutex
 	key      string
 	protocol string
-	mode     string // "" | slow | 401 | 503 | 429 | 404
+	mode     string            // "" | slow | 401 | 503 | 429 | 404 | empty
+	modeFor  map[string]string // by the t parameter; wins over mode
 	delay    time.Duration
 	titles   []string
 	queries  []string
@@ -61,6 +62,17 @@ func (f *fakeSource) set(mode string) {
 	f.mu.Unlock()
 }
 
+// setFor switches how it answers one kind of query (the t parameter: movie,
+// search, caps…), whatever its mode is for the others.
+func (f *fakeSource) setFor(kind, mode string) {
+	f.mu.Lock()
+	if f.modeFor == nil {
+		f.modeFor = map[string]string{}
+	}
+	f.modeFor[kind] = mode
+	f.mu.Unlock()
+}
+
 func (f *fakeSource) slowBy(d time.Duration) {
 	f.mu.Lock()
 	f.mode, f.delay = "slow", d
@@ -78,8 +90,14 @@ func (f *fakeSource) serve(w http.ResponseWriter, r *http.Request) {
 	mode, delay, titles, gone, pubs, disposition := f.mode, f.delay, f.titles, f.gone, f.pubs, f.disposition
 	q := r.URL.Query()
 	f.queries = append(f.queries, q.Get("t"))
+	if m, ok := f.modeFor[q.Get("t")]; ok {
+		mode = m
+	}
 	f.mu.Unlock()
 	switch mode {
+	case "empty":
+		_, _ = w.Write([]byte(`<rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel></channel></rss>`))
+		return
 	case "slow":
 		select {
 		case <-time.After(delay):

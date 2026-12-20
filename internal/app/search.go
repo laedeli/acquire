@@ -273,6 +273,49 @@ func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
 	return f, nil
 }
 
+// cannotBeAsked names the sources in scope that cannot be asked now, each with
+// the code of why.
+func (f fleet) cannotBeAsked() []NoAnswer {
+	out := make([]NoAnswer, 0, len(f.unusable))
+	for _, name := range f.unusable {
+		out = append(out, NoAnswer{Name: name, Code: f.codes[name]})
+	}
+	return out
+}
+
+// lastAsks keeps, for each source of one typed search, how its LAST ask ended.
+// The engine asks a source once in each stage it is in, so a source that
+// failed in an early stage and answered in a later one is not kept.
+type lastAsks struct {
+	mu  sync.Mutex
+	err map[string]string // source name → code of its last ask; absent: answered
+}
+
+// note records how an ask of a source ended: nil, it answered.
+func (l *lastAsks) note(name, code string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err == nil {
+		l.err = map[string]string{}
+	}
+	if code == "" {
+		delete(l.err, name)
+		return
+	}
+	l.err[name] = code
+}
+
+// list is the sources whose last ask did not answer.
+func (l *lastAsks) list() []NoAnswer {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]NoAnswer, 0, len(l.err))
+	for name, code := range l.err {
+		out = append(out, NoAnswer{Name: name, Code: code})
+	}
+	return out
+}
+
 // byProtocol splits a fleet into the preferred protocol's sources and the rest.
 func (f fleet) byProtocol(prefer string) (first, second fleet) {
 	first = fleet{configured: f.configured, limits: f.limits, spent: f.spent, reasons: f.reasons, codes: f.codes}
@@ -458,10 +501,7 @@ func (s *Service) search(parent context.Context, query, media string, only []int
 	f.sources = append(first.sources, second.sources...)
 
 	releases, incomplete := s.searchAll(ctx, f, indexer.Query{Kind: "search", Term: query, Media: media}, s.timing.manualPerSource)
-	for _, name := range f.unusable {
-		incomplete = append(incomplete, NoAnswer{Name: name, Code: f.codes[name]})
-	}
-	names, by := noAnswers(incomplete)
+	names, by := noAnswers(append(incomplete, f.cannotBeAsked()...))
 	// Ranking reads the profile and the clients after the deadline may have
 	// passed; it is not part of the search's time budget.
 	profile := s.st.DefaultProfile(parent)
@@ -481,11 +521,7 @@ func (s *Service) Releases(ctx context.Context, wantedID string) (SearchResult, 
 		if err != nil {
 			return SearchResult{}, err
 		}
-		cands, err := s.SearchTarget(ctx, t.ID)
-		if err != nil {
-			return SearchResult{}, err
-		}
-		return SearchResult{Candidates: cands, Incomplete: []string{}, IncompleteBy: []NoAnswer{}}, nil
+		return s.TargetSearch(ctx, t.ID)
 	}
 	return s.search(ctx, wantedQuery(w), mediaOf(w), nil)
 }
@@ -617,20 +653,43 @@ func describeUnusable(f fleet) string {
 //
 // The console's manual Search stays free-text on purpose — a human typing a
 // query wants exactly what they typed.
+//
+// SearchTarget is the search for the sweep and a target's grab: its candidates,
+// and an error when no source can be asked.
 func (s *Service) SearchTarget(ctx context.Context, targetID string) ([]Candidate, error) {
-	t, title, err := s.st.TargetWithTitle(ctx, targetID)
+	res, err := s.targetSearch(ctx, targetID, false)
 	if err != nil {
 		return nil, err
+	}
+	return res.Candidates, nil
+}
+
+// TargetSearch is the same search for the console: its candidates and the
+// sources that did not answer, in the members of the manual search. When
+// sources are configured and in scope but none can be asked, that is an answer
+// (an empty list naming them), not an error.
+func (s *Service) TargetSearch(ctx context.Context, targetID string) (SearchResult, error) {
+	return s.targetSearch(ctx, targetID, true)
+}
+
+func (s *Service) targetSearch(ctx context.Context, targetID string, answerWhenNoneAskable bool) (SearchResult, error) {
+	t, title, err := s.st.TargetWithTitle(ctx, targetID)
+	if err != nil {
+		return SearchResult{}, err
 	}
 	f, err := s.loadFleet(ctx, nil)
 	if err != nil {
-		return nil, err
+		return SearchResult{}, err
 	}
 	if !f.configured {
-		return nil, errNoSources
+		return SearchResult{}, errNoSources
 	}
 	if len(f.sources) == 0 {
-		return nil, fmt.Errorf("no search source can be asked right now%s", describeUnusable(f))
+		if !answerWhenNoneAskable || len(f.unusable) == 0 {
+			return SearchResult{}, fmt.Errorf("no search source can be asked right now%s", describeUnusable(f))
+		}
+		names, by := noAnswers(f.cannotBeAsked())
+		return SearchResult{Candidates: []Candidate{}, Incomplete: names, IncompleteBy: by}, nil
 	}
 
 	aliases, _ := s.st.AliasesFor(ctx, title.ID)
@@ -638,13 +697,22 @@ func (s *Service) SearchTarget(ctx context.Context, targetID string) ([]Candidat
 	if t.Kind == "movie" {
 		kind = "movie"
 	}
+	var asked lastAsks
 	engine := &indexer.Engine{Ask: func(ctx context.Context, src indexer.Source, q indexer.Query) ([]release.Release, error) {
 		done, err := s.slot(ctx)
 		if err != nil {
+			// Out of time before it could be asked.
+			asked.note(src.Name, NoAnswerTimedOut)
 			return nil, err
 		}
 		defer done()
-		return s.ask(ctx, src, f.limits[src.ID], s.timing.typedPerSource, q)
+		items, err := s.ask(ctx, src, f.limits[src.ID], s.timing.typedPerSource, q)
+		if err != nil {
+			asked.note(src.Name, noAnswerCode(err))
+		} else {
+			asked.note(src.Name, "")
+		}
+		return items, err
 	}}
 	results, err := engine.Search(ctx, indexer.Target{
 		Title: title.Title, Aliases: aliases,
@@ -653,7 +721,7 @@ func (s *Service) SearchTarget(ctx context.Context, targetID string) ([]Candidat
 		Kind: kind, Year: title.Year,
 	}, f.sources)
 	if err != nil {
-		return nil, err
+		return SearchResult{}, err
 	}
 
 	profile, _ := s.ScoringProfile(ctx, title.ProfileID)
@@ -682,7 +750,8 @@ func (s *Service) SearchTarget(ctx context.Context, targetID string) ([]Candidat
 		out = append(out, c)
 	}
 	sortCandidates(out)
-	return out, nil
+	names, by := noAnswers(append(asked.list(), f.cannotBeAsked()...))
+	return SearchResult{Candidates: out, Incomplete: names, IncompleteBy: by}, nil
 }
 
 // markRejected rejects, with the reason, a release blocked for the target, an
