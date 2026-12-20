@@ -81,7 +81,7 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		return err
 	}
 	if full, why, cause := s.slotsHeld(ctx); full {
-		return because(atCapacity{msg: "refusing grab: " + why}, cause)
+		return slotsRefusal(why, cause)
 	}
 	return nil
 }
@@ -125,14 +125,32 @@ func (s *Service) slotsFull(ctx context.Context) (bool, string) {
 func (s *Service) slotsHeld(ctx context.Context) (bool, string, store.TargetCause) {
 	active, err := s.st.ActiveDownloads(ctx)
 	if err != nil {
-		return true, fmt.Sprintf("cannot count active downloads: %v", err),
-			store.TargetCause{Code: store.CauseSlotsUnknown, Text: fmt.Sprintf("%v", err)}
+		why, cause := slotsUncounted(err)
+		return true, why, cause
 	}
 	if max := s.grabPolicy(ctx).MaxConcurrentGrabs; active >= max {
-		return true, fmt.Sprintf("%d download(s) already in flight (cap %d)", active, max),
-			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: &active, DownloadLimit: &max}
+		why, cause := slotsInFlight(active, max)
+		return true, why, cause
 	}
 	return false, "", store.TargetCause{}
+}
+
+// slotsUncounted is the downloads that could not be counted: the words and the cause.
+func slotsUncounted(err error) (string, store.TargetCause) {
+	return fmt.Sprintf("cannot count active downloads: %v", err),
+		store.TargetCause{Code: store.CauseSlotsUnknown, Text: fmt.Sprintf("%v", err)}
+}
+
+// slotsInFlight is as many downloads as the cap allows under way: the words and the cause.
+func slotsInFlight(active, max int) (string, store.TargetCause) {
+	return fmt.Sprintf("%d download(s) already in flight (cap %d)", active, max),
+		store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: &active, DownloadLimit: &max}
+}
+
+// slotsRefusal is a grab refused for the slots, with the words and the cause of slotsUncounted
+// or slotsInFlight.
+func slotsRefusal(why string, cause store.TargetCause) error {
+	return because(atCapacity{msg: "refusing grab: " + why}, cause)
 }
 
 // onDownloadsVolume reports whether a client works on the deployment's

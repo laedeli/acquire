@@ -701,9 +701,14 @@ func chooseClient(clients []store.DownloadClient, protocol, prefer string) (stor
 func (s *Service) pickClient(ctx context.Context, protocol string) (store.DownloadClient, error) {
 	clients, err := s.st.ListDownloadClients(ctx)
 	if err != nil {
-		return store.DownloadClient{}, otherReason(fmt.Errorf("cannot read download clients: %w", err))
+		return store.DownloadClient{}, clientsUnreadableErr(err)
 	}
 	return chooseClient(clients, protocol, s.grabPolicy(ctx).PreferProtocol)
+}
+
+// clientsUnreadableErr is the download clients that could not be read: no code of its own.
+func clientsUnreadableErr(err error) error {
+	return otherReason(fmt.Errorf("cannot read download clients: %w", err))
 }
 
 // clientRoutes maps each protocol to the client a grab would use right now,

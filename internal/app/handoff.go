@@ -310,19 +310,34 @@ func (s *Service) resolveClient(ctx context.Context, id, protocol string) (store
 	}
 	c, err := s.st.GetDownloadClient(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.DownloadClient{}, because(fmt.Errorf("no download client %q — add it under download clients", id),
-			store.TargetCause{Code: store.CauseNoClient, Client: id})
+		return store.DownloadClient{}, noClientNamedErr(id)
 	}
 	if err != nil {
 		return store.DownloadClient{}, err
 	}
 	if !c.Enabled {
-		return store.DownloadClient{}, otherReason(fmt.Errorf("download client %s is disabled", id))
+		return store.DownloadClient{}, clientDisabledErr(id)
 	}
 	if protocol != "" && !contains(c.Protocols, protocol) {
-		return store.DownloadClient{}, otherReason(fmt.Errorf("download client %s does not handle %s", id, protocol))
+		return store.DownloadClient{}, clientNotHandlingErr(id, protocol)
 	}
 	return c, nil
+}
+
+// noClientNamedErr is a download client named for a grab that is not there, with its cause.
+func noClientNamedErr(id string) error {
+	return because(fmt.Errorf("no download client %q — add it under download clients", id),
+		store.TargetCause{Code: store.CauseNoClient, Client: id})
+}
+
+// clientDisabledErr is a download client named for a grab that is turned off: no code of its own.
+func clientDisabledErr(id string) error {
+	return otherReason(fmt.Errorf("download client %s is disabled", id))
+}
+
+// clientNotHandlingErr is a download client named for a grab that does not take the protocol: no code of its own.
+func clientNotHandlingErr(id, protocol string) error {
+	return otherReason(fmt.Errorf("download client %s does not handle %s", id, protocol))
 }
 
 // inferProtocol reads what a link is from its shape alone.
@@ -397,7 +412,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
-		return fetched{}, badRelease{because(errors.New("release link is not a valid URL"), store.TargetCause{Code: store.CauseLinkInvalid})}
+		return fetched{}, badRelease{linkInvalidErr()}
 	}
 	req.Header.Set("User-Agent", "acquire")
 	resp, err := s.fetch.Do(req)
@@ -506,6 +521,11 @@ func notReleaseFileErr(kind string) error {
 	}
 	return because(fmt.Errorf("the release link did not return %s", describeKind(kind)),
 		store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: protocol})
+}
+
+// linkInvalidErr is a release link that is no address, with its cause.
+func linkInvalidErr() error {
+	return because(errors.New("release link is not a valid URL"), store.TargetCause{Code: store.CauseLinkInvalid})
 }
 
 // linkRefusedErr is a release link acquire's own rule for addresses refused.

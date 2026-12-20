@@ -84,8 +84,7 @@ func (s *Service) covering(ctx context.Context, title store.Title, anchor store.
 		if anchor.ID == "" {
 			t, err := s.st.TargetAt(ctx, title.ID, nil, nil)
 			if err != nil {
-				return nil, release.Coverage{}, because(fmt.Errorf("%s has no target to grab for", title.Title),
-					store.TargetCause{Code: store.CauseNoTarget})
+				return nil, release.Coverage{}, noTargetErr(title.Title)
 			}
 			anchor = t
 		}
@@ -120,15 +119,35 @@ func (s *Service) covering(ctx context.Context, title store.Title, anchor store.
 			found = found || t.ID == anchor.ID
 		}
 		if !found {
-			return nil, cov, because(fmt.Errorf("%s does not hold %s", name, coords(anchor)),
-				store.TargetCause{Code: store.CauseWrongEpisode, Release: name})
+			return nil, cov, wrongEpisodeErr(name, anchor)
 		}
 	}
 	if len(out) == 0 {
-		return nil, cov, because(fmt.Errorf("%s holds no episode acquire tracks of %s", name, title.Title),
-			store.TargetCause{Code: store.CauseNoTrackedEpisode, Release: name})
+		return nil, cov, noTrackedEpisodeErr(name, title.Title)
 	}
 	return out, cov, nil
+}
+
+// noTargetErr is a title with no target to grab for, with its cause.
+func noTargetErr(title string) error {
+	return because(fmt.Errorf("%s has no target to grab for", title), store.TargetCause{Code: store.CauseNoTarget})
+}
+
+// wrongEpisodeErr is a release that does not hold the target's episode, with its cause. The
+// code is true for an anchor that is an episode (it has a season and an episode number): for
+// any other the reason carries no cause, and the sentence ("… does not hold movie") is read.
+func wrongEpisodeErr(name string, anchor store.Target) error {
+	err := fmt.Errorf("%s does not hold %s", name, coords(anchor))
+	if anchor.SeasonNumber == nil || anchor.EpisodeNumber == nil {
+		return err
+	}
+	return because(err, store.TargetCause{Code: store.CauseWrongEpisode, Release: name})
+}
+
+// noTrackedEpisodeErr is a release that holds no episode acquire tracks of the title, with its cause.
+func noTrackedEpisodeErr(name, title string) error {
+	return because(fmt.Errorf("%s holds no episode acquire tracks of %s", name, title),
+		store.TargetCause{Code: store.CauseNoTrackedEpisode, Release: name})
 }
 
 // answerLostDetail is what a target reserved by an add whose answer was lost

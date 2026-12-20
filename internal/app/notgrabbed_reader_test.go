@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,19 +46,30 @@ import (
 // noClient for a kind the reader does not know, and a release whose name holds the
 // sentence's own words.
 //
-// NOT tied, because the writer needs a database or a definition source to run (each still
-// gives its cause, made by the code that makes the reason): linkInvalid (the policy refuses
-// an address that is no URL first), noTarget, wrongEpisode, noTrackedEpisode (covering reads
-// the title's targets), waitingForSlot's count of downloads and slotsUnknown (slotsHeld
-// reads the downloads), noClient with a named client, the client that is disabled or does
-// not take the kind, and the clients that cannot be read (resolveClient and pickClient read
-// the clients), sourceLimitReached (spendGrab reads the source), and the definition source's
-// own fetch (definitionSite reads the source, fetchDefinitionRelease needs its site): there
-// the rows build the wrapped error by hand (fetchingErr around the real builders of the
-// backing off and the cannot run), so the call sites that wrap it, fetchFrom (handoff.go)
-// and fetchDefinitionRelease (sitedefs.go), are NOT tied. The reason of a context that is out
-// of time as it comes, and of any other error (the standard library's, the store's), carries
-// no cause: it is stored as its sentence (writtenAsSentence).
+// Tied through the one small function the place calls (the place needs a database or a
+// source to run, the function makes the error and its cause together): linkInvalid
+// (linkInvalidErr), noTarget, wrongEpisode, noTrackedEpisode (noTargetErr, wrongEpisodeErr,
+// noTrackedEpisodeErr), waitingForSlot's count of downloads and slotsUnknown (slotsInFlight,
+// slotsUncounted, slotsRefusal), noClient with a named client, the client that is disabled
+// or does not take the kind, and the clients that cannot be read (noClientNamedErr,
+// clientDisabledErr, clientNotHandlingErr, clientsUnreadableErr), sourceLimitReached
+// (sourceLimitErr).
+//
+// NOT tied: the definition source's own fetch (definitionSite reads the source,
+// fetchDefinitionRelease needs its site): there the rows build the wrapped error by hand
+// (fetchingErr around the real builders of the backing off and the cannot run), so the call
+// sites that wrap it, fetchFrom (handoff.go) and fetchDefinitionRelease (sitedefs.go), are NOT
+// tied. The reason of a context that is out of time as it comes, and of any other error (the
+// standard library's, the store's), carries no cause: it is stored as its sentence
+// (writtenAsSentence), and so does a wrongEpisode of an anchor that is no episode.
+//
+// The cases from "a text that ends in the cut mark" on are the exceptions (causeExceptions):
+// each holds both values and why. Two more differences cannot be reached in production and
+// have no case: D4, a fetchFailed text that starts with "cannot run here: " or "the source is
+// backing off until " (the definition source's own download makes the first itself, and its
+// fetch checks the cannot-run before), and D9, a volume error that does not start with
+// "statfs " or "storage guard: no path configured" (the only reader of the free space,
+// storage.FreeAt, says no other).
 func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +116,9 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	volume.cfg.ArrivalsRoot, volume.cfg.DownloadsReserveBytes = "/arrivals", 30*gb
 	unreadable := &Service{freeSpace: free(0, errors.New("input/output error"))}
 	unreadable.cfg.ArrivalsRoot = "/arrivals"
+	badVolume := &Service{freeSpace: free(0, errors.New("bad…"))}
+	badVolume.cfg.ArrivalsRoot = "/arrivals"
+	episode := store.Target{SeasonNumber: causeInt(1), EpisodeNumber: causeInt(2)}
 	// the storage guard: the floor is 500 GB unless the environment sets another
 	guard := func(freeBytes int64, path string) *Service {
 		s := &Service{freeSpace: free(freeBytes, nil)}
@@ -250,6 +265,51 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		{"the guard: no room, a replacement", admit(guard(600*gb, "/media"), 600*gb, true),
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "1.2 TB", Free: "600.0 GB"}, ""},
 		{"an error nothing says", io.ErrUnexpectedEOF, store.TargetCause{Code: store.CauseGrabFailed, Text: "unexpected EOF"}, ""},
+
+		// the reasons whose writer needs a database or a source to run: the error and its cause are
+		// made by one small function the place calls, and the test calls the same function
+		{"the slots: the downloads in flight", slotsRefusal(slotsInFlight(2, 3)),
+			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: causeInt(2), DownloadLimit: causeInt(3)}, ""},
+		{"the slots: the count of downloads that cannot be read", slotsRefusal(slotsUncounted(errors.New("connection refused"))),
+			store.TargetCause{Code: store.CauseSlotsUnknown, Text: "connection refused"}, ""},
+		{"the title has no target", noTargetErr("Example Show"), store.TargetCause{Code: store.CauseNoTarget}, ""},
+		{"a release that does not hold the episode", wrongEpisodeErr("Example.Show.S01E02-GRP", episode),
+			store.TargetCause{Code: store.CauseWrongEpisode, Release: "Example.Show.S01E02-GRP"}, ""},
+		{"a release that holds no episode acquire tracks", noTrackedEpisodeErr("Example.Show.S09E01-GRP", "Example Show"),
+			store.TargetCause{Code: store.CauseNoTrackedEpisode, Release: "Example.Show.S09E01-GRP"}, ""},
+		{"the source's downloads of the day", sourceLimitErr("Example Source", 3),
+			store.TargetCause{Code: store.CauseSourceLimitReached, Source: "Example Source", Limit: causeInt(3)}, ""},
+		{"a named client that is not there", noClientNamedErr("client-a"), store.TargetCause{Code: store.CauseNoClient, Client: "client-a"}, ""},
+		{"a named client that is turned off", clientDisabledErr("client-a"),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "download client client-a is disabled"}, ""},
+		{"a named client that does not take the protocol", clientNotHandlingErr("client-a", "torrent"),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "download client client-a does not handle torrent"}, ""},
+		{"the download clients cannot be read", clientsUnreadableErr(errors.New("connection refused")),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "cannot read download clients: connection refused"}, ""},
+		{"the release link is no address", badRelease{linkInvalidErr()}, store.TargetCause{Code: store.CauseLinkInvalid}, store.OutcomeReleaseBlocked},
+
+		// the exceptions (causeExceptions): another system's text or a name holds the sentence's own
+		// words or marks, so the reader's reading is not the writer's cause
+		{"a text that ends in the cut mark: the gateway's body", gwAdd(400, "bad…", ""),
+			store.TargetCause{Code: store.CauseGatewayRefused, HTTPStatus: causeInt(400), Text: "bad"}, ""},
+		{"a text that ends in the cut mark: the volume's error", volumeErr(badVolume, 1, "usenet"),
+			store.TargetCause{Code: store.CauseVolumeUnreadable, Volume: store.VolumeDownloads, Text: "bad"}, ""},
+		{"a text that ends in the cut mark: a reason with no code", otherReason(errors.New("x…")),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "x"}, ""},
+		{"a body that ends in the words of the wrapper", gwAdd(400, "x; that release is blocked for it", ""),
+			store.TargetCause{Code: store.CauseGatewayRefused, HTTPStatus: causeInt(400), Text: "x"}, store.OutcomeReleaseBlocked},
+		{"a read's text that holds another rule's words", unavailable{error: readingErr(errors.New("x names no episode or season of y"))},
+			store.TargetCause{Code: store.CauseNamesNoEpisode, Release: "reading the release: x"}, store.OutcomeSearchedLater},
+		{"a release's name with the words of a rule", noTrackedEpisodeErr("A holds no episode acquire tracks of B", "Example Show"),
+			store.TargetCause{Code: store.CauseNoTrackedEpisode, Release: "A"}, ""},
+		{"a title that is empty", noTargetErr(""), store.TargetCause{Code: store.CauseGrabFailed, Text: " has no target to grab for"}, ""},
+		{"a title with a line break", noTargetErr("A\nB"), store.TargetCause{Code: store.CauseGrabFailed, Text: "A\nB has no target to grab for"}, ""},
+		{"a source's name with a line break", sourceLimitErr("S\nrc", 3),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "S\nrc has used its 3 release downloads for today: daily release download limit reached"}, ""},
+
+		// an anchor that is no episode: the reason carries no cause, and is read as before
+		{"a release that does not hold an anchor that is no episode", wrongEpisodeErr("Example.Show.S01E02-GRP", store.Target{}),
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "Example.Show.S01E02-GRP does not hold movie"}, ""},
 	} {
 		if c.err == nil {
 			t.Errorf("%s: the writer gave no error", c.name)
@@ -294,11 +354,15 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 var writtenAsSentence = map[string]string{
 	"the time ran out":      "a deadline of the standard library, as it comes: no code makes it",
 	"an error nothing says": "an error of the standard library: no code makes it",
+
+	"a release that does not hold an anchor that is no episode": "the code is true for an anchor that is an episode only",
 }
 
 // causeException is a member where the cause a writer gives is not what the reader reads of
-// the sentence it stores: a name, or another system's text, that the sentence cut, clipped or
-// split at one of its own separators is whole in the writer's cause. The test holds both values.
+// the sentence it stores: another system's text or a name holds the sentence's own words or
+// marks (the cut mark, a rule's words, a line break), so the reader's reading is the wrong one
+// and the writer's cause is right. The test holds both values: a text member as the text, a
+// number as its digits or "nil".
 type causeException struct {
 	member string // the member of store.TargetCause
 	why    string
@@ -308,18 +372,49 @@ type causeException struct {
 
 func (e causeException) String() string { return e.member + ": " + e.why }
 
+// value is a member as text: a text member as it is, a number as its digits, "nil" where it has none.
+func (e causeException) value(f reflect.Value) (string, bool) {
+	switch {
+	case f.Kind() == reflect.String:
+		return f.String(), true
+	case f.Kind() == reflect.Pointer && f.Type().Elem().Kind() == reflect.Int:
+		if f.IsNil() {
+			return "nil", true
+		}
+		return fmt.Sprint(f.Elem().Int()), true
+	}
+	return "", false
+}
+
 // apply puts the writer's value where the reader's is, after it checked the reader's is the one the exception names.
 func (e causeException) apply(t *testing.T, name string, c *store.TargetCause) {
 	t.Helper()
 	f := reflect.ValueOf(c).Elem().FieldByName(e.member)
-	if !f.IsValid() || f.Kind() != reflect.String {
-		t.Errorf("%s: %s is no text member of the cause", name, e.member)
+	if !f.IsValid() {
+		t.Errorf("%s: %s is no member of the cause", name, e.member)
 		return
 	}
-	if f.String() != e.reader {
-		t.Errorf("%s: the reader reads %s %q, the exception says %q", name, e.member, f.String(), e.reader)
+	got, ok := e.value(f)
+	if !ok {
+		t.Errorf("%s: %s is neither a text nor a number", name, e.member)
+		return
 	}
-	f.SetString(e.writer)
+	if got != e.reader {
+		t.Errorf("%s: the reader reads %s %q, the exception says %q", name, e.member, got, e.reader)
+	}
+	switch {
+	case f.Kind() == reflect.String:
+		f.SetString(e.writer)
+	case e.writer == "nil":
+		f.SetZero()
+	default:
+		n, err := strconv.Atoi(e.writer)
+		if err != nil {
+			t.Errorf("%s: %q is no number", name, e.writer)
+			return
+		}
+		f.Set(reflect.ValueOf(&n))
+	}
 }
 
 // The exceptions, by case. Each reads: the member, why, what the reader reads of the sentence, what the writer gives.
@@ -328,6 +423,56 @@ var causeExceptions = map[string][]causeException{
 		member: "Release", reader: "Odd", writer: "Odd names no episode or season of Name",
 		why: "the reader splits the release's name at the first of the sentence's own words; the writer gives the name whole",
 	}},
+	"a text that ends in the cut mark: the gateway's body": {{
+		member: "Text", reader: "bad", writer: "bad…",
+		why: "a sentence the clip cut ends in the cut mark, which the reader takes off; the writer's text is whole",
+	}},
+	"a text that ends in the cut mark: the volume's error": {{
+		member: "Text", reader: "bad", writer: "bad…",
+		why: "the reader takes a final cut mark off; the writer's text is whole",
+	}},
+	"a text that ends in the cut mark: a reason with no code": {{
+		member: "Text", reader: "x", writer: "x…",
+		why: "the reader takes a final cut mark off; the writer's text is whole",
+	}},
+	"a body that ends in the words of the wrapper": {
+		{member: "Outcome", reader: store.OutcomeReleaseBlocked, writer: "",
+			why: "the body ends in the words the sentence says for a release that is blocked: the reader takes them for the wrapper's; the gateway refused for its configuration, which blocks no release"},
+		{member: "Text", reader: "x", writer: "x; that release is blocked for it",
+			why: "the reader cuts the body at the wrapper's words; the writer's text is whole"},
+	},
+	"a read's text that holds another rule's words": {
+		{member: "Code", reader: string(store.CauseNamesNoEpisode), writer: string(store.CauseReleaseUnreadable),
+			why: "the read's text holds the words of the rule for a release that names no episode, which the reader tries first"},
+		{member: "Release", reader: "reading the release: x", writer: "",
+			why: "the reader takes the words before the rule's as the release's name; the writer has none"},
+		{member: "Text", reader: "", writer: "x names no episode or season of y",
+			why: "the writer gives the read's text as the other system's text"},
+	},
+	"a release's name with the words of a rule": {{
+		member: "Release", reader: "A", writer: "A holds no episode acquire tracks of B",
+		why: "the reader splits the release's name at the first of the sentence's own words; the writer gives the name whole",
+	}},
+	"a title that is empty": {
+		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseNoTarget),
+			why: "the sentence of a title with no name does not start as the rule for no target reads it"},
+		{member: "Text", reader: " has no target to grab for", writer: "",
+			why: "the reader keeps the sentence as the other system's text; the cause for no target has none"},
+	},
+	"a title with a line break": {
+		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseNoTarget),
+			why: "the rule for no target reads one line: a title with a line break does not match it"},
+		{member: "Text", reader: "A\nB has no target to grab for", writer: "",
+			why: "the reader keeps the sentence as the other system's text; the cause for no target has none"},
+	},
+	"a source's name with a line break": {
+		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseSourceLimitReached),
+			why: "the rule for a source's limit reads one line: a name with a line break does not match it"},
+		{member: "Text", reader: "S\nrc has used its 3 release downloads for today: daily release download limit reached", writer: "",
+			why: "the reader keeps the sentence as the other system's text; the cause for a source's limit has none"},
+		{member: "Source", reader: "", writer: "S\nrc", why: "the name the writer knows"},
+		{member: "Limit", reader: "nil", writer: "3", why: "the limit the writer knows"},
+	},
 }
 
 // The protocols the code tries a link of unknown kind in are the protocols a

@@ -1402,11 +1402,16 @@ func (s *Service) spendGrab(ctx context.Context, indexerID int64) error {
 		return err
 	}
 	if !ok {
-		limit := *ix.GrabLimitDay
-		return refused{because(fmt.Errorf("%s has used its %d release downloads for today: %w", ix.Name, limit, errGrabLimit),
-			store.TargetCause{Code: store.CauseSourceLimitReached, Source: ix.Name, Limit: &limit})}
+		return sourceLimitErr(ix.Name, *ix.GrabLimitDay)
 	}
 	return nil
+}
+
+// sourceLimitErr is a source that has used its release downloads of the day, with its cause:
+// a grab refused, which errors.Is matches as errGrabLimit.
+func sourceLimitErr(name string, limit int) error {
+	return refused{because(fmt.Errorf("%s has used its %d release downloads for today: %w", name, limit, errGrabLimit),
+		store.TargetCause{Code: store.CauseSourceLimitReached, Source: name, Limit: &limit})}
 }
 
 // kindOf is the kind of source a release came from, as a release reference
