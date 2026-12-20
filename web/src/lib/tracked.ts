@@ -191,8 +191,13 @@ export async function sendGrab(call: GrabCall, ids: readonly string[], size = GR
     } catch (e) {
       out.notSent = parts.slice(i).flat()
       out.error = String((e as Error).message || e)
-      return out
+      break
     }
+  }
+  // where some answers said why and others did not, the rest is "other": the reasons sum to what was skipped
+  if (out.skippedBy) {
+    const said = SKIP_REASONS.reduce((n, r) => n + out.skippedBy![r], 0)
+    if (said < out.skipped) out.skippedBy.other += out.skipped - said
   }
   return out
 }
@@ -229,8 +234,15 @@ export function grabNotice(o: GrabOutcome): GrabNotice {
   }
 }
 
-/** The selection after a grab: only the targets not sent, so that a repeat sends only those. */
-export const selectionAfterGrab = (o: GrabOutcome): Set<string> => new Set(o.notSent)
+/**
+ * The selection after a grab: what it was before, less the targets that were sent (those asked for that are not in
+ * `notSent`). A grab takes targets out of the selection and puts none in: a repeat sends only what was not sent.
+ */
+export function selectionAfterGrab(before: ReadonlySet<string>, asked: readonly string[], o: GrabOutcome): Set<string> {
+  const notSent = new Set(o.notSent)
+  const sent = new Set(asked.filter((id) => !notSent.has(id)))
+  return new Set([...before].filter((id) => !sent.has(id)))
+}
 
 /** A grab's state as the list has it: a state the list does not know is "unknown". */
 export const grabStateOf = (state: string): keyof typeof grabStateWords => (state in grabStateWords && state !== 'unknown' ? (state as keyof typeof grabStateWords) : 'unknown')

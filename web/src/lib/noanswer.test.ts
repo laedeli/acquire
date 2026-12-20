@@ -1,7 +1,7 @@
 // The sources of a search that did not answer, as facts: a name and the term of why.
 import { describe, expect, test } from 'vitest'
 import { noAnswerFacts, noAnswerTerm } from './noanswer'
-import { noAnswerWords } from './words'
+import { noAnswerWords, sourceHealthWords } from './words'
 
 const CODES = ['backingOff', 'queryLimit', 'cannotRun', 'settingsUnreadable', 'timedOut', 'signInRefused', 'rateLimited', 'unreachable', 'failed']
 
@@ -12,14 +12,25 @@ describe('the facts of the sources without an answer', () => {
       incompleteBy: [{ name: 'Alpha-Source', code: 'timedOut' }, { name: 'b_source', code: 'signInRefused' }],
     })
     expect(r.why).toBe(true)
-    expect(r.items.map((i) => [i.name, i.value])).toEqual([['Alpha-Source', 'timed out'], ['b_source', 'sign-in refused']])
+    expect(r.items.map((i) => [i.name, i.value])).toEqual([['Alpha-Source', 'timed out'], ['b_source', 'login failed']])
   })
 
   test('have a term for each code of the server, each one short, none a sentence', () => {
     expect(Object.keys(noAnswerWords)).toEqual(CODES)
     expect(CODES.map(noAnswerTerm)).toEqual([
-      'backing off', 'query limit', 'cannot run here', 'settings unreadable', 'timed out', 'sign-in refused', 'rate limited', 'unreachable', 'failed',
+      'backing off', 'limit reached', 'cannot run', 'key unreadable', 'timed out', 'login failed', 'rate limited', 'unreachable', 'failed',
     ])
+  })
+
+  test('are the sources list own words for the same states', () => {
+    expect(noAnswerWords.backingOff).toBe(sourceHealthWords.backingOff)
+    expect(noAnswerWords.queryLimit).toBe(sourceHealthWords.limitReached)
+    expect(noAnswerWords.cannotRun).toBe(sourceHealthWords.cannotRun)
+    expect(noAnswerWords.settingsUnreadable).toBe(sourceHealthWords.keyUnreadable)
+    expect(noAnswerWords.signInRefused).toBe(sourceHealthWords.loginFailed)
+  })
+
+  test('have a word of each term at most three words long', () => {
     for (const term of CODES.map(noAnswerTerm)) expect(term.split(' ').length).toBeLessThanOrEqual(3)
   })
 

@@ -34,6 +34,38 @@ describe('the reasons of a grab', () => {
     expect(factsOf(out)).toEqual([['queued', 2], ['skipped', 1], ['not sent', 0]])
   })
 
+  test('sum to what was skipped: where one answer says why and another does not, the rest is other', async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `t${i}`)
+    const answers = [
+      { queued: [], skipped: 5, skippedBy: { inLibrary: 3, onTheWay: 0, awaiting: 0, notFound: 0 } },
+      { queued: [], skipped: 4 },
+      { queued: [], skipped: 1, skippedBy: { inLibrary: 0, onTheWay: 1, awaiting: 0, notFound: 0 } },
+    ]
+    let call = 0
+    const out = await sendGrab(async () => answers[call++], ids)
+    expect(out.skipped).toBe(10)
+    expect(out.skippedBy).toEqual(by({ inLibrary: 3, onTheWay: 1, other: 6 }))
+    expect(Object.values(out.skippedBy!).reduce((a, b) => a + b, 0)).toBe(out.skipped)
+    expect(factsOf(out).slice(3)).toEqual([['in library', 3], ['on the way', 1], ['other', 6]])
+  })
+
+  test('sum to what was skipped also where a later call failed', async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `t${i}`)
+    let call = 0
+    const out = await sendGrab(async () => {
+      if (call++ === 0) return { queued: [], skipped: 2, skippedBy: { inLibrary: 1, onTheWay: 0, awaiting: 0, notFound: 0 } }
+      throw new Error('down')
+    }, ids)
+    expect(out.notSent.length).toBe(250)
+    expect(out.skippedBy).toEqual(by({ inLibrary: 1, other: 1 }))
+  })
+
+  test('are none where no answer said why, however much was skipped', async () => {
+    const out = await sendGrab(async () => ({ queued: [], skipped: 3 }), ['a', 'b', 'c'])
+    expect(out.skippedBy).toBeUndefined()
+    expect(factsOf(out)).toEqual([['queued', 0], ['skipped', 3], ['not sent', 0]])
+  })
+
   test('a key the console does not know is summed under other', () => {
     expect(addSkipped(undefined, { inLibrary: 1, tooNew: 2, another: 3 })).toEqual(by({ inLibrary: 1, other: 5 }))
     expect(addSkipped(by({ other: 1 }), { other: 2 })).toEqual(by({ other: 3 }))

@@ -46,6 +46,11 @@ const click = (el: Element | undefined | null) => act(async () => void (el as HT
 const buttonOf = (text: RegExp) => [...document.querySelectorAll('button')].find((b) => text.test(b.textContent?.trim() ?? ''))
 const bannerOf = (where: ParentNode) => [...where.querySelectorAll('.nc-strip')].find((b) => b.textContent?.includes('grab '))
 const factsOf = (banner: Element) => [...banner.querySelectorAll('.nc-facts__item')].map((i) => i.textContent)
+/** A group's "grab all 3" and the yes a grab of more than one target waits for. */
+const grabAll = async () => {
+  await click(buttonOf(/^grab all 3$/))
+  await click(buttonOf(/^grab 3$/))
+}
 
 describe('the missing view', () => {
   const rows: MissingRow[] = [1, 2, 3].map((n) => ({
@@ -71,7 +76,7 @@ describe('the missing view', () => {
   test('a grab that skips some is one banner with its facts and no second toast', async () => {
     const a = api(SKIPS)
     await show(a)
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(a.grabTargets).toHaveBeenCalledTimes(1)
     const banner = bannerOf(host!)!
     expect(banner.textContent).toContain('grab partly queued')
@@ -83,35 +88,35 @@ describe('the missing view', () => {
   test('the banner goes away with its dismiss, and with the next grab', async () => {
     const a = api(SKIPS)
     await show(a)
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(bannerOf(host!)).toBeTruthy()
     await click(bannerOf(host!)!.querySelector('button[aria-label]'))
     expect(bannerOf(host!)).toBeUndefined()
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(bannerOf(host!)).toBeTruthy()
     a.grabTargets.mockImplementationOnce(async () => ({ queued: ['t1', 't2', 't3'], skipped: 0 }))
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(bannerOf(host!)).toBeUndefined()
     expect(toast).toHaveBeenCalledTimes(1)
   })
 
   test('an answer without reasons has the three counts and no reason fact', async () => {
     await show(api({ queued: ['t1', 't2'], skipped: 1 }))
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(factsOf(bannerOf(host!)!)).toEqual(['queued2', 'skipped1', 'not sent0'])
     expect(toast).not.toHaveBeenCalled()
   })
 
   test('a reason the console does not know is "other"', async () => {
     await show(api({ queued: [], skipped: 3, skippedBy: { inLibrary: 0, tooNew: 3 } }))
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(bannerOf(host!)!.textContent).toContain('grab not queued')
     expect(factsOf(bannerOf(host!)!)).toEqual(['queued0', 'skipped3', 'not sent0', 'other3'])
   })
 
   test('where all was queued the toast stays, as it was, and there is no banner', async () => {
     await show(api({ queued: ['t1', 't2', 't3'], skipped: 0, skippedBy: { inLibrary: 0, onTheWay: 0, awaiting: 0, notFound: 0 } }))
-    await click(buttonOf(/^grab all 3$/))
+    await grabAll()
     expect(bannerOf(host!)).toBeUndefined()
     expect(toast).toHaveBeenCalledTimes(1)
     expect(vi.mocked(toast).mock.calls[0][0]).toBe('3 episodes queued')

@@ -211,7 +211,10 @@ describe('a grab of 450 whose second call fails', () => {
     })
     const onChanged = vi.fn()
     await show(api, many(450), true, onChanged)
-    await click(button('grab all missing', host!))
+    // the grab is of the selection (a grab of all missing takes none out of it and puts none in: see the next test)
+    await click(boxOf('t1'))
+    await click(button('select all 450', host!))
+    await click(button('grab 450 selected', host!))
     await click(button('grab 450', dialog()!))
 
     const banner = host!.querySelector('.nc-strip')!
@@ -230,6 +233,19 @@ describe('a grab of 450 whose second call fails', () => {
     expect(host!.querySelector('.nc-strip')).toBeNull()
     expect(checked()).toBe(0)
   }, 30000) // 450 targets are the point (a second call fails, the repeat goes in two calls): two grabs of a page redrawn per step, about 5 s alone
+
+  test('a grab of all missing, which is not the selection, ticks no row where it fails and takes no ticked row out', async () => {
+    const api = fakeApi(async () => {
+      throw new Error('refused')
+    })
+    await show(api, small(), true, vi.fn())
+    await click(boxOf('miss-2'))
+    await click(button('grab all missing', host!))
+    await click(button('grab 2', dialog()!))
+    expect(host!.querySelector('.nc-strip')!.textContent).toContain('grab not queued')
+    // miss-2 was ticked and was not sent, so it stays; miss-3 was in the grab, was not sent and is not ticked by it
+    expect(checked()).toBe(1)
+  })
 
   test('a first call that fails changes nothing and says none was queued', async () => {
     const api = fakeApi(async () => {

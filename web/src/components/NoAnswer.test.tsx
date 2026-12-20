@@ -92,6 +92,27 @@ describe('the release picker', () => {
   })
 })
 
+describe('a source’s name', () => {
+  // The design system draws a fact's name in lowercase; data keeps its capitals through KeepCase. jsdom has no CSS, so
+  // the test reads the element KeepCase draws.
+  const keptNames = (where: ParentNode) => [...where.querySelectorAll('dt')].map((dt) => dt.querySelector('.nc-keep-case')?.textContent ?? null)
+
+  test('is kept as sent in the release picker', async () => {
+    const dialog = await picker(answer({ incomplete: BY.map((n) => n.name), incompleteBy: BY }))
+    expect(keptNames(dialog)).toEqual(['Source-One', 'source-two', 'source-three'])
+  })
+
+  test('is kept as sent in the search view', async () => {
+    const view = await searchView(answer({ incomplete: BY.map((n) => n.name), incompleteBy: BY }))
+    expect(keptNames(view.querySelector('[aria-label="no answer"]')!)).toEqual(['Source-One', 'source-two', 'source-three'])
+  })
+
+  test('is not wrapped where the fact’s name is our own word', async () => {
+    const dialog = await picker(answer({ incomplete: ['Source-One'] }))
+    expect(keptNames(dialog)).toEqual([null])
+  })
+})
+
 describe('the search view', () => {
   test('says the same facts as the picker: one for each source, in the group "no answer"', async () => {
     const view = await searchView(answer({ incomplete: BY.map((n) => n.name), incompleteBy: BY }))

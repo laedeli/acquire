@@ -378,8 +378,8 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
       const said = grabNotice(outcome)
       if (said.kind === 'toast') toast(said.text, { state: 'success' })
       else setNotice(said)
-      // only what was not sent stays selected, so that a repeat sends only that
-      setSelected(selectionAfterGrab(outcome))
+      // what was sent leaves the selection; nothing is ticked by a grab
+      setSelected((prev) => selectionAfterGrab(prev, ids, outcome))
       if (grabChanged(outcome, ids.length)) onChanged()
     } finally {
       grabbing.current = false

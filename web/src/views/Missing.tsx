@@ -36,6 +36,7 @@ import {
   Facts,
   FilterBar,
   IdentifierCell,
+  Modal,
   STATE_SEVERITY,
   SelectionToolbar,
   StatusCell,
@@ -55,7 +56,7 @@ import { DatedFacts, DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { HoldingList } from '../components/States'
 import { GrabBanner } from '../components/GrabBanner'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { grabNotice, selectionAfterGrab, sendGrab, type GrabNotice } from '../lib/tracked'
+import { grabChanged, grabNotice, needsConfirm, selectionAfterGrab, sendGrab, type GrabNotice } from '../lib/tracked'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { targetStatusWords, titleStatusWords, words } from '../lib/words'
 
@@ -357,21 +358,31 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     }
   }
 
-  const grab = (ids: string[], key: string) =>
-    act(key, W.errors.grab, async () => {
-      setNotice(null)
-      // the same sender and the same notice as a title's page: in the calls the server takes, a banner where not all was queued
+  async function grab(ids: string[], key: string) {
+    setBusy(key)
+    setActionError(null)
+    setNotice(null)
+    try {
+      // the same sender and the same notice as a title's page: in the calls the server takes; a call that fails is the
+      // banner, with what it said under its details
       const outcome = await sendGrab((part) => api.grabTargets(part), ids)
-      // only what was not sent stays selected, so that a repeat sends only that
-      setSelected(selectionAfterGrab(outcome))
+      // what was sent leaves the selection; nothing is ticked by a grab
+      setSelected((prev) => selectionAfterGrab(prev, ids, outcome))
       const said = grabNotice(outcome)
-      if (said.kind === 'banner') {
-        setNotice(said)
-        return
+      if (said.kind === 'banner') setNotice(said)
+      else {
+        const queued = new Set(outcome.queued)
+        toast(queuedLabel(rows.filter((x) => queued.has(x.targetId))), { state: outcome.queued.length ? 'success' : 'neutral' })
       }
-      const queued = new Set(outcome.queued)
-      toast(queuedLabel(rows.filter((x) => queued.has(x.targetId))), { state: outcome.queued.length ? 'success' : 'neutral' })
-    })
+      if (grabChanged(outcome, ids.length)) await load()
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // more than one target waits for the same yes as a title's page
+  const [confirm, setConfirm] = useState<{ ids: string[]; key: string } | null>(null)
+  const ask = (ids: string[], key: string) => (needsConfirm(ids.length) ? setConfirm({ ids, key }) : void grab(ids, key))
 
   const reconcile = () =>
     act('reconcile', W.errors.reconcile, async () => {
@@ -510,7 +521,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
         variant="ghost"
         loading={busy === `group:${g.key}`}
         leading={<Download size={14} aria-hidden />}
-        onClick={() => void grab(can.map((r) => r.targetId), `group:${g.key}`)}
+        onClick={() => ask(can.map((r) => r.targetId), `group:${g.key}`)}
       >
         {fill(W.grabAll, { n: formatCount(can.length) })}
       </Button>
@@ -851,7 +862,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
                       label: fill(words.titlePage.actions.grabSelected, { n: formatCount(n) }),
                       icon: <Download size={14} aria-hidden />,
                       loading: busy === 'bulk',
-                      onSelect: () => void grab([...selectedInView], 'bulk'),
+                      onSelect: () => ask([...selectedInView], 'bulk'),
                     }
                   : null
               }
@@ -875,6 +886,28 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       >
         {body}
       </Worklist>
+      <Modal
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        title={fill(words.titlePage.confirm.title, { n: formatCount(confirm?.ids.length ?? 0) })}
+        footer={
+          <>
+            <Button onClick={() => setConfirm(null)}>{words.titlePage.confirm.no}</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const c = confirm
+                setConfirm(null)
+                if (c) void grab(c.ids, c.key)
+              }}
+            >
+              {fill(words.titlePage.confirm.yes, { n: formatCount(confirm?.ids.length ?? 0) })}
+            </Button>
+          </>
+        }
+      >
+        <p>{words.titlePage.confirm.body}</p>
+      </Modal>
       {picking && (
         <ReleasePicker
           title={rowName(picking)}

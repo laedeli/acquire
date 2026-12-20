@@ -265,9 +265,21 @@ describe('the actions', () => {
       expect(text.split(' ').length).toBeLessThanOrEqual(3)
     }
   })
-  test('only the targets not sent stay selected, so that a repeat sends only those', () => {
-    expect([...selectionAfterGrab({ queued: ['a'], skipped: 0, notSent: ['b', 'c'], error: 'x' })]).toEqual(['b', 'c'])
-    expect(selectionAfterGrab({ queued: ['a', 'b'], skipped: 1, notSent: [], error: '' }).size).toBe(0)
+  test('a grab takes targets out of the selection: what it was, less the targets sent', () => {
+    // sent from the selection: the targets not sent stay selected, so that a repeat sends only those
+    const sel = new Set(['a', 'b', 'c'])
+    expect([...selectionAfterGrab(sel, ['a', 'b', 'c'], { queued: ['a'], skipped: 0, notSent: ['b', 'c'], error: 'x' })]).toEqual(['b', 'c'])
+    expect(selectionAfterGrab(sel, ['a', 'b', 'c'], { queued: ['a', 'b'], skipped: 1, notSent: [], error: '' }).size).toBe(0)
+  })
+  test('a row’s or a group’s grab never ticks a row and leaves the other ticked rows alone', () => {
+    const sel = new Set(['x', 'y'])
+    // sent and done: the others stay
+    expect([...selectionAfterGrab(sel, ['a', 'b'], { queued: ['a', 'b'], skipped: 0, notSent: [], error: '' })]).toEqual(['x', 'y'])
+    // failed: the targets not sent are not ticked
+    expect([...selectionAfterGrab(sel, ['a', 'b'], { queued: [], skipped: 0, notSent: ['a', 'b'], error: 'x' })]).toEqual(['x', 'y'])
+    // a grab of one that is ticked takes only it
+    expect([...selectionAfterGrab(sel, ['x'], { queued: ['x'], skipped: 0, notSent: [], error: '' })]).toEqual(['y'])
+    expect(sel.size).toBe(2)
   })
   test('a target is named by its episode, or as the movie', () => {
     expect(targetName({ season: 4, episode: 7 })).toBe('S04E07')

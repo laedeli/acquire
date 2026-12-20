@@ -152,16 +152,17 @@ export const sourceHealthWords = {
 
 /**
  * Why a search source did not answer, by the code the server sends (`incompleteBy[].code` of a search); a code this
- * list does not know reads "failed". Each term is the list's word for the same state where there is one: a source that
- * cannot be reached is a client that cannot be reached.
+ * list does not know reads "failed". A state the sources list names has its word, referenced from there (backing off,
+ * limit reached, cannot run, key unreadable, login failed); a source that cannot be reached is a client that cannot be
+ * reached. `timed out` and `rate limited` are the search's own.
  */
 export const noAnswerWords = {
   backingOff: sourceHealthWords.backingOff,
-  queryLimit: 'query limit',
-  cannotRun: 'cannot run here',
-  settingsUnreadable: 'settings unreadable',
+  queryLimit: sourceHealthWords.limitReached,
+  cannotRun: sourceHealthWords.cannotRun,
+  settingsUnreadable: sourceHealthWords.keyUnreadable,
   timedOut: 'timed out',
-  signInRefused: 'sign-in refused',
+  signInRefused: sourceHealthWords.loginFailed,
   rateLimited: 'rate limited',
   unreachable: clientStateWords.unreachable,
   failed: titleStatusWords.failed,
@@ -942,7 +943,7 @@ export const words = {
     subtitle: 'aired, monitored, and not in the library',
     /** A toast: the catalog is asked what the library holds, and the list follows. */
     asking: 'asking the catalog',
-    errors: { grab: "couldn't queue the grab", reconcile: "couldn't ask the catalog" },
+    errors: { reconcile: "couldn't ask the catalog" },
     /** The facts over the list. */
     header: {
       label: 'the list and what is grabbed',
