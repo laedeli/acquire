@@ -44,6 +44,7 @@ stubFetch(base, {
   causes: params.get('causes') === 'off' ? 'off' : undefined,
   noFailed: params.get('nofailed') === '1',
   grabFail: Number(params.get('grabfail')) || undefined,
+  older: params.get('older') === '1',
   setup: (params.get('setup') ?? undefined) as StubOptions['setup'],
   delay: Number(params.get('delay')) || undefined,
   writes: (params.get('writes') ?? undefined) as StubOptions['writes'],

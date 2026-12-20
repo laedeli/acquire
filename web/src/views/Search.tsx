@@ -15,8 +15,9 @@ import {
   type TableColumn,
 } from '@nalet/design-system'
 import { Search as SearchIcon } from 'lucide-react'
-import type { Api, Candidate, Source, Wanted } from '../lib/api'
+import type { Api, Candidate, SearchResult, Source, Wanted } from '../lib/api'
 import { Empty } from '../components/Bits'
+import { NoAnswerFacts } from '../components/NoAnswer'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
 import { bytes } from '../lib/format'
@@ -53,7 +54,7 @@ export function Search({
   const [q, setQ] = useState('')
   const [scope, setScope] = useState<Set<number>>(new Set())
   const [rows, setRows] = useState<Candidate[] | null>(null)
-  const [incomplete, setIncomplete] = useState<string[]>([])
+  const [noAnswer, setNoAnswer] = useState<Pick<SearchResult, 'incomplete' | 'incompleteBy'>>({ incomplete: [] })
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   // the failure of the last search (the results on screen stay), and of a grab
@@ -72,7 +73,7 @@ export function Search({
     try {
       const res = await api.search(q.trim(), [...scope])
       setRows(res.candidates)
-      setIncomplete(res.incomplete)
+      setNoAnswer({ incomplete: res.incomplete, incompleteBy: res.incompleteBy })
     } catch (e) {
       setSearchFailure(failureOf(e))
     } finally {
@@ -194,14 +195,8 @@ export function Search({
       {error && <FailureBanner failure={error} onDismiss={() => setError(null)} />}
       {/* a search that failed over results on screen: they stay, the banner says why they may be old */}
       {searchFailure && rows && <FailureBanner failure={searchFailure} onRetry={() => void run()} />}
-      {(note || (rows && incomplete.length > 0)) && (
-        <Facts
-          items={[
-            ...(note ? [{ id: 'grab', name: note.name, value: note.value }] : []),
-            ...(rows && incomplete.length > 0 ? [{ id: 'noAnswer', name: W.noAnswer, value: incomplete.join(', ') }] : []),
-          ]}
-        />
-      )}
+      {note && <Facts items={[{ id: 'grab', name: note.name, value: note.value }]} />}
+      {rows && <NoAnswerFacts result={noAnswer} />}
       {!rows && loading && <Loading />}
       {!rows && searchFailure && <LoadFailed failure={searchFailure} onRetry={() => void run()} />}
       {rows && <Table columns={columns} rows={rows} rowKey={candidateKey} dense empty={<NothingYet title={W.empty} />} />}

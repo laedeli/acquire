@@ -5,12 +5,13 @@
 // bound to every wanted episode the release covers.
 import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Facts, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
+import { Badge, Button, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
 import type { Candidate, SearchResult } from '../lib/api'
 import { bytes } from '../lib/format'
 import { candidateKey } from '../views/Search'
 import { protocolName } from '../lib/connections'
 import { words } from '../lib/words'
+import { NoAnswerFacts } from './NoAnswer'
 import { Loading } from './States'
 
 const W = words.releasePicker
@@ -32,7 +33,7 @@ export function ReleasePicker({
   onGrabbed: () => void
 }) {
   const [rows, setRows] = useState<Candidate[] | null>(null)
-  const [incomplete, setIncomplete] = useState<string[]>([])
+  const [noAnswer, setNoAnswer] = useState<Pick<SearchResult, 'incomplete' | 'incompleteBy'>>({ incomplete: [] })
   const [error, setError] = useState('')
   const [grabbing, setGrabbing] = useState('')
 
@@ -42,7 +43,7 @@ export function ReleasePicker({
       .then((r) => {
         if (!live) return
         setRows(r.candidates)
-        setIncomplete(r.incomplete)
+        setNoAnswer({ incomplete: r.incomplete, incompleteBy: r.incompleteBy })
       })
       .catch((e) => live && setError(String(e.message || e)))
     return () => {
@@ -118,9 +119,7 @@ export function ReleasePicker({
     <Modal open onClose={onClose} width={900} title={fill(W.title, { title: title })}>
       {error && <Text variant="muted">{error}</Text>}
       {!rows && !error && <Loading />}
-      {rows && incomplete.length > 0 && (
-        <Facts items={[{ id: 'noAnswer', name: S.noAnswer, value: incomplete.join(', ') }]} />
-      )}
+      {rows && <NoAnswerFacts result={noAnswer} />}
       {rows && (
         <Table
           columns={columns}

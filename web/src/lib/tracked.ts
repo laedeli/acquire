@@ -6,7 +6,7 @@
 import { fill } from '../lib/fill'
 import { causeFacts } from './causes'
 import { formatCount } from '@nalet/design-system'
-import type { LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
+import type { GrabAnswer, LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import type { TitleRef } from './discover'
 import { grabStateWords, grabViaWords, targetStatusWords, titleStatusWords, words } from './words'
 
@@ -144,18 +144,36 @@ export function chunks<T>(items: readonly T[], size = GRAB_LIMIT): T[][] {
   return out
 }
 
-/** What a grab came to: the targets queued, those skipped (held already or under way), and those not sent. */
+/** The reasons a target is left out of a grab, in the order the notice names them; a reason not known is "other". */
+export const SKIP_REASONS = ['inLibrary', 'onTheWay', 'awaiting', 'notFound', 'other'] as const
+export type SkipReason = (typeof SKIP_REASONS)[number]
+export type SkipCounts = Record<SkipReason, number>
+
+/** What a grab came to: the targets queued, those skipped (held already, under way and so on), and those not sent. */
 export type GrabOutcome = {
   queued: string[]
   skipped: number
+  /** How many were skipped for each reason, summed over the calls; absent when no call said why (an older server). */
+  skippedBy?: SkipCounts
   /** The ids of the calls that were not made or failed, in order. */
   notSent: string[]
   /** What the call that failed said; "" when none did. */
   error: string
 }
 
-/** One call of the server's grab: the ids it queued and how many it skipped. */
-export type GrabCall = (ids: string[]) => Promise<{ queued: string[]; skipped: number }>
+/** One call of the server's grab: the ids it queued, how many it skipped and why. */
+export type GrabCall = (ids: string[]) => Promise<GrabAnswer>
+
+/** The reasons of one call added to what the calls before it said; a key the console does not know is "other". */
+export function addSkipped(sum: SkipCounts | undefined, by: Record<string, number>): SkipCounts {
+  const out: SkipCounts = sum ?? { inLibrary: 0, onTheWay: 0, awaiting: 0, notFound: 0, other: 0 }
+  for (const [code, n] of Object.entries(by)) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) continue
+    const known = (SKIP_REASONS as readonly string[]).includes(code) && code !== 'other'
+    out[known ? (code as SkipReason) : 'other'] += n
+  }
+  return out
+}
 
 /**
  * Sends a grab in the calls the server takes. A call that fails ends it: what the calls before it queued stands, and
@@ -169,6 +187,7 @@ export async function sendGrab(call: GrabCall, ids: readonly string[], size = GR
       const r = await call(parts[i])
       out.queued.push(...r.queued)
       out.skipped += r.skipped
+      if (r.skippedBy) out.skippedBy = addSkipped(out.skippedBy, r.skippedBy)
     } catch (e) {
       out.notSent = parts.slice(i).flat()
       out.error = String((e as Error).message || e)
@@ -188,12 +207,14 @@ export type GrabNotice =
 
 /**
  * All sent and none skipped: the toast "8 queued". Otherwise a banner — "grab partly queued", or "grab not queued"
- * where nothing was — with the counts queued, skipped and not sent (a zero shown as 0) and, in its details, what the
- * failed call said.
+ * where nothing was — with the counts queued, skipped and not sent (a zero shown as 0), then one fact for each reason
+ * a target was left out whose count is above zero (in library, on the way, awaiting, not found, other), and, in its
+ * details, what the failed call said.
  */
 export function grabNotice(o: GrabOutcome): GrabNotice {
   const G = W.grabOutcome
   if (!o.notSent.length && !o.skipped) return { kind: 'toast', text: fill(W.toast.queued, { n: formatCount(o.queued.length) }) }
+  const reasons = SKIP_REASONS.filter((r) => (o.skippedBy?.[r] ?? 0) > 0).map((r) => ({ id: r, name: G.reasons[r], value: o.skippedBy![r] }))
   return {
     kind: 'banner',
     state: o.queued.length ? 'warning' : 'error',
@@ -202,6 +223,7 @@ export function grabNotice(o: GrabOutcome): GrabNotice {
       { id: 'queued', name: G.queued, value: o.queued.length },
       { id: 'skipped', name: G.skipped, value: o.skipped },
       { id: 'notSent', name: G.notSent, value: o.notSent.length },
+      ...reasons,
     ],
     details: o.error,
   }

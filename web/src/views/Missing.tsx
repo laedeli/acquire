@@ -53,7 +53,9 @@ import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
 import { DatedFacts, DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { HoldingList } from '../components/States'
+import { GrabBanner } from '../components/GrabBanner'
 import { ReleasePicker } from '../components/ReleasePicker'
+import { grabNotice, selectionAfterGrab, sendGrab, type GrabNotice } from '../lib/tracked'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { targetStatusWords, titleStatusWords, words } from '../lib/words'
 
@@ -296,6 +298,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
   const [picking, setPicking] = useState<MissingRow | null>(null)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState<{ what: string; detail: string } | null>(null)
+  const [notice, setNotice] = useState<Extract<GrabNotice, { kind: 'banner' }> | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
 
@@ -356,12 +359,18 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
 
   const grab = (ids: string[], key: string) =>
     act(key, W.errors.grab, async () => {
-      const r = await api.grabTargets(ids)
-      setSelected(new Set())
-      const queued = new Set(r.queued)
-      const label = queuedLabel(rows.filter((x) => queued.has(x.targetId)))
-      toast(label, { state: r.queued.length ? 'success' : 'neutral' })
-      if (r.skipped) toast(`${formatCount(r.skipped)} ${W.skipped}`, { state: 'neutral' })
+      setNotice(null)
+      // the same sender and the same notice as a title's page: in the calls the server takes, a banner where not all was queued
+      const outcome = await sendGrab((part) => api.grabTargets(part), ids)
+      // only what was not sent stays selected, so that a repeat sends only that
+      setSelected(selectionAfterGrab(outcome))
+      const said = grabNotice(outcome)
+      if (said.kind === 'banner') {
+        setNotice(said)
+        return
+      }
+      const queued = new Set(outcome.queued)
+      toast(queuedLabel(rows.filter((x) => queued.has(x.targetId))), { state: outcome.queued.length ? 'success' : 'neutral' })
     })
 
   const reconcile = () =>
@@ -555,6 +564,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
       </Banner>,
     )
   }
+  if (notice) banners.push(<GrabBanner key="grab" notice={notice} onDismiss={() => setNotice(null)} />)
   if (holdings && unknownCount > 0 && tab !== 'unknown' && dismissedUnknown !== unknownCount) {
     const left = counts?.unknownTargets ?? 0
     banners.push(

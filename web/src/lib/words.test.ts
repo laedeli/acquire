@@ -349,8 +349,8 @@ describe('the fixed lists', () => {
   test('are named, and each value is one word or a short term', () => {
     expect(lists.map(([n]) => n).sort()).toEqual([
       'airTimesErrorWords', 'airTimesWords', 'approvedByWords', 'clientStateWords', 'downloadStateWords', 'fitWords', 'gatewayStatusWords', 'grabStateWords',
-      'grabViaWords', 'grabbedFromWords', 'grabbedWords', 'heldBackWords', 'holdingStatusWords', 'lastSearchWords', 'readErrorWords', 'releaseKindWords',
-      'requestStatusWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetCauseFactWords', 'targetCauseWords', 'targetStatusWords', 'titleDataWords', 'titleStatusWords', 'untilApprovedWords',
+      'grabViaWords', 'grabbedFromWords', 'grabbedWords', 'heldBackWords', 'holdingStatusWords', 'lastSearchWords', 'noAnswerWords', 'readErrorWords', 'releaseKindWords',
+      'requestStatusWords', 'skipReasonWords', 'sourceHealthWords', 'subtitleSourceWords', 'targetCauseFactWords', 'targetCauseWords', 'targetStatusWords', 'titleDataWords', 'titleStatusWords', 'untilApprovedWords',
       'waitReasonWords',
     ])
     for (const [name, list] of lists) {

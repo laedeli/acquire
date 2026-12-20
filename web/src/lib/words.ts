@@ -125,6 +125,18 @@ export const clientStateWords = {
   unreachable: 'unreachable',
 } as const
 
+/**
+ * Why a target a grab asked for was not queued, by the key of the server's `skippedBy` (POST /api/targets/grab); a key
+ * this list does not know is summed under "other". Each term is the list's word for the same state where there is one.
+ */
+export const skipReasonWords = {
+  inLibrary: holdingStatusWords.inLibrary,
+  onTheWay: titleStatusWords.onTheWay,
+  awaiting: requestStatusWords.awaiting,
+  notFound: 'not found',
+  other: 'other',
+} as const
+
 /** A search source's one health term. */
 export const sourceHealthWords = {
   ok: 'ok',
@@ -136,6 +148,23 @@ export const sourceHealthWords = {
   cannotRun: 'cannot run',
   loginFailed: 'login failed',
   unknown: 'unknown',
+} as const
+
+/**
+ * Why a search source did not answer, by the code the server sends (`incompleteBy[].code` of a search); a code this
+ * list does not know reads "failed". Each term is the list's word for the same state where there is one: a source that
+ * cannot be reached is a client that cannot be reached.
+ */
+export const noAnswerWords = {
+  backingOff: sourceHealthWords.backingOff,
+  queryLimit: 'query limit',
+  cannotRun: 'cannot run here',
+  settingsUnreadable: 'settings unreadable',
+  timedOut: 'timed out',
+  signInRefused: 'sign-in refused',
+  rateLimited: 'rate limited',
+  unreachable: clientStateWords.unreachable,
+  failed: titleStatusWords.failed,
 } as const
 
 /** The subtitle source's one status. */
@@ -808,6 +837,8 @@ export const words = {
       queued: 'queued',
       skipped: 'skipped',
       notSent: 'not sent',
+      /** One fact for each reason a target was left out, where there is one: the names are `skipReasonWords`. */
+      reasons: skipReasonWords,
     },
     picked: 'picked a release for {name}',
     replaced: 'picked a release to replace the file of {name}',
@@ -827,7 +858,10 @@ export const words = {
     noSeeders: 'not a torrent',
     empty: 'no releases',
     scope: { name: 'sources', all: 'all enabled', selected: '{n} selected' },
+    /** The fact of a search whose server names no reason: the sources, joined. */
     noAnswer: 'no answer from',
+    /** The label of the group of facts that names each source without an answer, for assistive technology. */
+    noAnswerGroup: 'no answer',
     grab: { button: 'grab', request: 'request', created: 'created', forRequest: 'for request' },
   },
   missing: {
@@ -906,8 +940,6 @@ export const words = {
     search: { found: 'found', none: 'nothing found', error: 'failed', seen: 'seen in list' },
     title: 'missing',
     subtitle: 'aired, monitored, and not in the library',
-    /** A toast: how many of the targets asked for were skipped because the library holds them or a grab is under way. */
-    skipped: 'skipped',
     /** A toast: the catalog is asked what the library holds, and the list follows. */
     asking: 'asking the catalog',
     errors: { grab: "couldn't queue the grab", reconcile: "couldn't ask the catalog" },

@@ -14,7 +14,6 @@ import { fill } from '../lib/fill'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
-  Banner,
   Button,
   DataTable,
   EmptyState,
@@ -33,6 +32,7 @@ import {
 import { Download } from 'lucide-react'
 import type { Api, TargetStatus, TrackedGrab, TrackedSeason, TrackedTarget, TrackedTitle } from '../lib/api'
 import { DatedFacts, DateOrEmpty, Empty } from '../components/Bits'
+import { GrabBanner } from '../components/GrabBanner'
 import { ReleasePicker } from '../components/ReleasePicker'
 import {
   detailItems,
@@ -453,12 +453,7 @@ export function Tracked({ api, title, admin, onChanged }: { api: Api; title: Tra
         <TitleFacts title={title} admin={admin} />
       </section>
 
-      {notice && (
-        <Banner state={notice.state} details={notice.details || undefined} onDismiss={() => setNotice(null)}>
-          <span>{notice.title}</span>
-          <Facts aria-label={W.grabOutcome.label} items={notice.facts.map((f) => ({ id: f.id, name: f.name, value: <Count n={f.value} /> }))} columns={3} />
-        </Banner>
-      )}
+      {notice && <GrabBanner notice={notice} onDismiss={() => setNotice(null)} />}
 
       {series ? (
         <section className="acq-title__section acq-tracked" aria-labelledby="acq-tracked-seasons">

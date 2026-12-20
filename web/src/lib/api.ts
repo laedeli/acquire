@@ -236,10 +236,28 @@ export interface Candidate {
   pubDate?: string
 }
 
+/** A source that did not answer, with the code of why (a string: an older or newer server may send another). */
+export interface NoAnswer {
+  name: string
+  code: string
+}
+
 /** A search's answer: what arrived, and which sources did not answer. */
 export interface SearchResult {
   candidates: Candidate[]
   incomplete: string[]
+  /** Why, for each source of `incomplete`; absent from an older server. */
+  incompleteBy?: NoAnswer[]
+}
+
+/**
+ * A grab's answer: the targets queued, how many were left out, and why: a count for each reason the server names
+ * (inLibrary, onTheWay, awaiting, notFound), absent from an older server.
+ */
+export interface GrabAnswer {
+  queued: string[]
+  skipped: number
+  skippedBy?: Record<string, number>
 }
 
 export interface DiscoverHit {
@@ -938,7 +956,7 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
     // Grabs bound to targets (admin): queued per episode or for a selection,
     // and a pick among one target's typed search results.
     grabTargets: (targetIds: string[]) =>
-      call<{ queued: string[]; skipped: number }>('targets/grab', {
+      call<GrabAnswer>('targets/grab', {
         method: 'POST',
         body: JSON.stringify({ targetIds }),
       }),

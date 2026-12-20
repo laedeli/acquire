@@ -321,9 +321,22 @@ export function mockApi(scenario: Scenario): Api {
         200,
       ),
     grabTargets: async (ids: string[]) => {
-      const can = new Set(rows.filter((r) => ids.includes(r.targetId) && (r.state === 'wanted' || r.state === 'failed') && !r.grabQueued).map((r) => r.targetId))
+      // the made-up reasons a row is left out: every 11th row is held by the library by now, every 7th title waits for approval
+      const at = (id: string) => rows.findIndex((r) => r.targetId === id)
+      const by = { inLibrary: 0, onTheWay: 0, awaiting: 0, notFound: 0 }
+      const can = new Set<string>()
+      for (const id of new Set(ids)) {
+        const i = at(id)
+        const r = rows[i]
+        if (!r) by.notFound++
+        else if (i % 11 === 5) by.inLibrary++
+        else if (r.state !== 'wanted' && r.state !== 'failed') by.onTheWay++
+        else if (r.grabQueued) by.onTheWay++
+        else if (i % 7 === 3) by.awaiting++
+        else can.add(id)
+      }
       rows = rows.map((r) => (can.has(r.targetId) ? { ...r, grabQueued: true } : r))
-      return pause({ queued: [...can], skipped: ids.length - can.size })
+      return pause({ queued: [...can], skipped: by.inLibrary + by.onTheWay + by.awaiting + by.notFound, skippedBy: by })
     },
     reconcileHoldings: async () => pause(undefined, 300),
     targetReleases: async (id: string) => {

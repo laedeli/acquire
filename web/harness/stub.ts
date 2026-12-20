@@ -410,7 +410,7 @@ const SETUP_READY: SetupStatus = { state: 'ready', sections: SETUP_NEEDS.section
 
 const discover = (q: string) => discoverHits(SERIES.slice(20, 32), q)
 
-function search(q: string): { candidates: Candidate[]; incomplete: string[] } {
+function search(q: string): { candidates: Candidate[]; incomplete: string[]; incompleteBy: { name: string; code: string }[] } {
   const name = q.trim().replace(/\s+/g, '.') || 'Example'
   const c = (quality: string, protocol: string, size: number, score: number, more: Partial<Candidate> = {}): Candidate => ({
     title: `${name}.S01E01.${quality}.WEB`, indexer: protocol === 'usenet' ? 'source-a' : 'source-c', protocol, size, seeders: protocol === 'usenet' ? 0 : 31,
@@ -424,7 +424,13 @@ function search(q: string): { candidates: Candidate[]; incomplete: string[] } {
       c('720p', 'usenet', 1.1e9, 220, { reason: 'lower resolution' }),
       c('2160p', 'usenet', 1.4e10, 0, { rejected: true, reason: 'larger than the profile allows' }),
     ],
-    incomplete: ['source-b'],
+    incomplete: ['source-b', 'source-d', 'source-e', 'source-f'],
+    incompleteBy: [
+      { name: 'source-b', code: 'backingOff' },
+      { name: 'source-d', code: 'timedOut' },
+      { name: 'source-e', code: 'signInRefused' },
+      { name: 'source-f', code: 'queryLimit' },
+    ],
   }
 }
 
@@ -445,6 +451,8 @@ export type StubOptions = {
   causes?: 'off'
   /** The missing view's list without its failed rows (the failed tab empty). */
   noFailed?: boolean
+  /** true: the grab and the search answer without their reasons (`skippedBy`, `incompleteBy`), as an older server does. */
+  older?: boolean
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
@@ -517,7 +525,10 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     'subtitles/overview': (q) => api.subtitleOverview(q.get('language') ?? ''),
     subtitles: (q) => api.subtitles((q.get('tab') ?? '') as SubtitleStatus | '', q.get('language') ?? '').then((items) => ({ items })),
     discover: (q) => discover(q.get('q') ?? ''),
-    search: (q) => search(q.get('q') ?? ''),
+    search: (q) => {
+      const { incompleteBy, ...older } = search(q.get('q') ?? '')
+      return options.older ? older : { ...older, incompleteBy }
+    },
   }
   // the requests made from discover, by kind and TMDB id
   const requests = new Map<string, PageRequest>()
@@ -534,7 +545,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       const mine = sent.targetIds.filter((id) => /^(series|movie):/.test(id))
       mine.forEach((id) => taken.add(id))
       const rows = await api.grabTargets(sent.targetIds.filter((id) => !mine.includes(id)))
-      return { queued: [...mine, ...rows.queued], skipped: rows.skipped }
+      return { queued: [...mine, ...rows.queued], skipped: rows.skipped, ...(options.older ? {} : { skippedBy: rows.skippedBy }) }
     },
     // a request from a discovery card or a title's page: approved at once for an admin, else awaiting approval
     'POST wanted': (sent: { tmdbId: number; mediaType: string; title: string; year: number; posterUrl: string }) => {
