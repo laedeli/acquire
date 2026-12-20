@@ -132,6 +132,30 @@ const (
 	CauseSourceLimitReached TargetCode = "sourceLimitReached"
 	// CauseSourceRemoved: the release's search source was removed or changed.
 	CauseSourceRemoved TargetCode = "sourceRemoved"
+	// CauseTimedOut: the grab's context was done, cancelled or out of time (the search's word for it).
+	CauseTimedOut TargetCode = "timedOut"
+	// CauseFetchFailed: the release file could not be fetched from its source.
+	CauseFetchFailed TargetCode = "fetchFailed"
+	// CauseSourceBackingOff: the release's source backs off, so its file is not fetched.
+	CauseSourceBackingOff TargetCode = "sourceBackingOff"
+	// CauseSourceCannotRun: the release's source cannot run here, so its file is not fetched.
+	CauseSourceCannotRun TargetCode = "sourceCannotRun"
+	// CauseReleaseUnreadable: the release file was fetched and could not be read to its end.
+	CauseReleaseUnreadable TargetCode = "releaseUnreadable"
+	// CauseNotReleaseFile: the release's link returned no NZB or .torrent file.
+	CauseNotReleaseFile TargetCode = "notReleaseFile"
+	// CauseClientRefusedRelease: the download client refused the release itself.
+	CauseClientRefusedRelease TargetCode = "clientRefusedRelease"
+	// CauseGatewayFailing: the gateway, or the client behind it, answered the add with an error that passes.
+	CauseGatewayFailing TargetCode = "gatewayFailing"
+	// CauseGatewayRefused: the gateway answered the add and took nothing, for a reason of its configuration.
+	CauseGatewayRefused TargetCode = "gatewayRefused"
+	// CauseGatewayBusy: the gateway is busy with other large adds.
+	CauseGatewayBusy TargetCode = "gatewayBusy"
+	// CauseGatewayUnreachable: the add never reached the gateway.
+	CauseGatewayUnreachable TargetCode = "gatewayUnreachable"
+	// CauseGatewayNotConfigured: acquire has no gateway to add to.
+	CauseGatewayNotConfigured TargetCode = "gatewayNotConfigured"
 	// CauseGrabFailed: a grab that was not made for a reason no rule above knows.
 	CauseGrabFailed TargetCode = "grabFailed"
 )
@@ -185,8 +209,11 @@ type TargetCause struct {
 	// Outcome is what the sentence around a grab's reason says: OutcomeSearchedLater,
 	// OutcomeReleaseBlocked, absent for the plain "not grabbed: …".
 	Outcome string `json:"outcome,omitempty"`
-	// HTTPStatus is the status the source answered the release file with (CauseSourceRefusedFile).
+	// HTTPStatus is the status the source answered the release file with (CauseSourceRefusedFile),
+	// or the gateway answered an add with (CauseClientRefusedRelease, CauseGatewayFailing, CauseGatewayRefused).
 	HTTPStatus *int `json:"httpStatus,omitempty"`
+	// Until is the time of day a source backs off until, as the sentence says it (CauseSourceBackingOff).
+	Until string `json:"until,omitempty"`
 	// SizeLimit is the largest size a release file may have, as the sentence says it (CauseFileTooLarge).
 	SizeLimit string `json:"sizeLimit,omitempty"`
 	// Volume is VolumeDownloads, where the sentence names the downloads volume; Needed, Free
@@ -196,8 +223,9 @@ type TargetCause struct {
 	Needed  string `json:"needed,omitempty"`
 	Free    string `json:"free,omitempty"`
 	Reserve string `json:"reserve,omitempty"`
-	// Protocol is the kind of release no client handles (CauseNoClient); Client above
-	// names the client the grab asked for, where it named one.
+	// Protocol is the kind of release no client handles (CauseNoClient), or the kind of file
+	// the link did not return (CauseNotReleaseFile); Client above names the client the grab
+	// asked for, where it named one.
 	Protocol string `json:"protocol,omitempty"`
 	// Limit is how many release downloads the source allows a day (CauseSourceLimitReached).
 	Limit *int `json:"limit,omitempty"`

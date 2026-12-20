@@ -60,7 +60,55 @@ var (
 	noClientNamed  = regexp.MustCompile(`^no download client ("(?:[^"\\]|\\.)*") — add it under download clients$`)
 	noClientFor    = regexp.MustCompile(`^no download client handles (.+) — add one under download clients$`)
 	sourceLimit    = regexp.MustCompile(`^(.+) has used its (\d+) release downloads for today: daily release download limit reached$`)
+
+	// the release file: what a source says when its file is fetched, with the other system's words after the colon
+	fetchBackingOffText   = regexp.MustCompile(`^fetching the release: the source is backing off until (\d{2}:\d{2} UTC)$`)
+	fetchCannotRunText    = regexp.MustCompile(`(?s)^fetching the release: cannot run here: (.*)$`)
+	fetchFailedText       = regexp.MustCompile(`(?s)^fetching the release: (.*)$`)
+	releaseUnreadableText = regexp.MustCompile(`(?s)^reading the release: (.*)$`)
+	notReleaseFileText    = regexp.MustCompile(`^the release link did not return (an NZB|a \.torrent file)$`)
+	// the gateway: a status and its body, or one of the gateway client's own errors with the other system's text after the colon
+	gatewayAddText           = regexp.MustCompile(`(?s)^gateway add (\d{3}): (.*)$`)
+	gatewayUnreachableText   = regexp.MustCompile(`(?s)^the download gateway cannot be reached(?:: (.*))?$`)
+	gatewayBusyText          = regexp.MustCompile(`^the download gateway is busy with other large adds(?: \(retry after .*\))?$`)
+	gatewayUnknownClientText = regexp.MustCompile(`(?s)^the download gateway does not know this client(?:: (.*))?$`)
 )
+
+// fetchReason is the cause of a release file that could not be fetched: the two states
+// acquire says in its own words come first, any other text after "fetching the release: "
+// is the source's own.
+func fetchReason(s string) *TargetCause {
+	if m := fetchBackingOffText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseSourceBackingOff, Until: m[1]}
+	}
+	if m := fetchCannotRunText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseSourceCannotRun, Text: m[1]}
+	}
+	if m := fetchFailedText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseFetchFailed, Text: m[1]}
+	}
+	return nil
+}
+
+// gatewayAddCause sorts an add the gateway answered as the writer does (gateway.AddError): the
+// client refused the release itself (a 502 whose body says "rejected"), the same add may be
+// taken later (5xx, 429, 408), or the gateway took nothing for a reason of its configuration.
+// A 502 whose body the cut may have shortened before "rejected" is told by the sentence's own
+// beginning where it can, else it is no cause (nil).
+func gatewayAddCause(status *int, body string, cut bool, outcome string) *TargetCause {
+	c := &TargetCause{HTTPStatus: status, Text: body}
+	switch {
+	case *status == 502 && strings.Contains(strings.ToLower(body), "rejected"):
+		c.Code = CauseClientRefusedRelease
+	case *status == 502 && cut && outcome != OutcomeSearchedLater:
+		return nil
+	case *status >= 500 || *status == 429 || *status == 408:
+		c.Code = CauseGatewayFailing
+	default:
+		c.Code = CauseGatewayRefused
+	}
+	return c
+}
 
 // notGrabbedOf reads the three sentences of a grab not made: false for a text that
 // is none of them.
@@ -75,16 +123,17 @@ func notGrabbedOf(text string) (*TargetCause, bool) {
 	default:
 		return nil, false
 	}
+	cut := false
 	if rest, ok := strings.CutSuffix(inner, cutMark); ok {
 		// cut by the writer's clip: the tail is gone, and part of it may be left
-		inner = withoutPartOf(suffix, rest)
+		inner, cut = withoutPartOf(suffix, rest), true
 	} else if rest, ok := strings.CutSuffix(inner, suffix); ok {
 		inner = rest
 		if outcome == "" {
 			outcome = OutcomeReleaseBlocked
 		}
 	}
-	c := notGrabbedReason(inner)
+	c := notGrabbedReason(inner, cut, outcome)
 	c.Outcome = outcome
 	return c, true
 }
@@ -100,11 +149,16 @@ func withoutPartOf(suffix, s string) string {
 	return s
 }
 
-// notGrabbedReason is the cause of the reason inside the sentence. The order of
-// the rules is the order they are tried in: a rule whose text another rule's
-// values may hold comes after it.
-func notGrabbedReason(s string) *TargetCause {
+// notGrabbedReason is the cause of the reason inside the sentence (cut: the writer's clip
+// cut the sentence; outcome: what its beginning told). The order of the rules is the order
+// they are tried in: a rule whose text another rule's values may hold comes after it.
+func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
 	switch s {
+	case "context canceled", "context deadline exceeded":
+		// a context that is done, cancelled or out of time alike: the search's word for it
+		return &TargetCause{Code: CauseTimedOut}
+	case "download gateway not configured":
+		return &TargetCause{Code: CauseGatewayNotConfigured}
 	case "release link is not a valid URL":
 		return &TargetCause{Code: CauseLinkInvalid}
 	case "its request awaits an admin's approval: approve it in the requests view first":
@@ -147,6 +201,31 @@ func notGrabbedReason(s string) *TargetCause {
 	}
 	if noTargetText.MatchString(s) {
 		return &TargetCause{Code: CauseNoTarget}
+	}
+	// the release file and the gateway: acquire's fixed words, then another system's text
+	if c := fetchReason(s); c != nil {
+		return c
+	}
+	if m := notReleaseFileText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseNotReleaseFile, Protocol: map[string]string{"an NZB": "usenet", "a .torrent file": "torrent"}[m[1]]}
+	}
+	if m := releaseUnreadableText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseReleaseUnreadable, Text: m[1]}
+	}
+	if m := gatewayAddText.FindStringSubmatch(s); m != nil {
+		if c := gatewayAddCause(countOf(m[1]), m[2], cut, outcome); c != nil {
+			return c
+		}
+		return &TargetCause{Code: CauseGrabFailed, Text: s}
+	}
+	if m := gatewayUnreachableText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseGatewayUnreachable, Text: m[1]}
+	}
+	if gatewayBusyText.MatchString(s) {
+		return &TargetCause{Code: CauseGatewayBusy}
+	}
+	if m := gatewayUnknownClientText.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseGatewayRefused, Text: m[1]}
 	}
 	// the volumes
 	if m := downloadsUnreadable.FindStringSubmatch(s); m != nil {

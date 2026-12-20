@@ -341,7 +341,7 @@ type fetched struct {
 func (s *Service) fetchFrom(ctx context.Context, indexerID int64, definition bool, link, protocol, title string) (fetched, error) {
 	site, src, err := s.definitionSite(ctx, indexerID)
 	if err != nil {
-		return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", err)}
+		return fetched{}, unavailable{error: fetchingErr(err)}
 	}
 	if site == nil && definition {
 		return fetched{}, refused{errors.New("its search source was removed or changed — the release cannot be fetched; search again")}
@@ -382,7 +382,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 		return fetched{Kind: "torrent", Magnet: mr.Magnet}, nil
 	}
 	if err != nil {
-		return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: fetchingErr(endpoint.RedactError(err))}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -410,7 +410,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 	if kind != want {
 		// Typically an HTML or JSON error page served with 200 — an exhausted
 		// API limit looks exactly like this: the source's, not the release's.
-		return fetched{}, unavailable{error: fmt.Errorf("the release link did not return %s", describeKind(want))}
+		return fetched{}, unavailable{error: notReleaseFileErr(want)}
 	}
 	limit := int64(maxNZBBytes)
 	if want == "torrent" {
@@ -449,6 +449,15 @@ func describeKind(kind string) string {
 		return "a .torrent file"
 	}
 	return "an NZB"
+}
+
+// fetchingErr is a release file that could not be fetched, with what went wrong: the
+// sentence the reader of a grab not made (store.ClassifyTarget) reads by its fixed words.
+func fetchingErr(err error) error { return fmt.Errorf("fetching the release: %w", err) }
+
+// notReleaseFileErr is a link that returned another kind of file than the release's.
+func notReleaseFileErr(kind string) error {
+	return fmt.Errorf("the release link did not return %s", describeKind(kind))
 }
 
 // payloadName is the file name the client sees: the server's, else the link's,

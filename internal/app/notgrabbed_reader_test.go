@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/laedeli/acquire/internal/gateway"
 	"github.com/laedeli/acquire/internal/store"
 )
 
@@ -24,15 +27,25 @@ import (
 // reservation's form), noClient (no client enabled, none for a protocol),
 // volumeUnreadable, noRoom, belowReserve (the downloads volume's forms and the
 // storage guard's, with and without a replacement), grabFailed (an error of the
-// standard library).
+// standard library), and from the part for acquire's own texts: fetchFailed (the
+// real fetch, and the definition source's wrapper), reading (releaseUnreadable),
+// notReleaseFile (both kinds, and the definition source's .torrent form),
+// sourceBackingOff and sourceCannotRun (the sentence builders the definition
+// source's fetch uses, in the wrapper it uses), clientRefusedRelease,
+// gatewayFailing, gatewayRefused (an add the gateway refused, and a client it
+// does not know), gatewayBusy, gatewayUnreachable and gatewayNotConfigured (each
+// from the real gateway client through addFailed), timedOut (both kinds of a done
+// context).
 //
 // NOT tied, because the writer needs a database or a definition source to run:
 // linkInvalid (the policy refuses an address that is no URL first), noTarget,
 // wrongEpisode, noTrackedEpisode (covering reads the title's targets), waitingForSlot
 // (the count's form) and slotsUnknown (slotsFull reads the downloads), noClient with a
 // named client (resolveClient reads the client), sourceLimitReached (spendGrab reads the
-// source), sourceRemoved (fetchFrom reads the source's definition), and the fileTooLarge
-// form of an NZB.
+// source), sourceRemoved (fetchFrom reads the source's definition), the fileTooLarge
+// form of an NZB, and the definition source's own fetch (definitionSite reads the
+// source, fetchDefinitionRelease needs its site): there the sentence builders and the
+// wrapper are the writer's, the call that reads the source is not.
 func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +55,12 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			_, _ = w.Write(make([]byte, maxTorrentBytes))
 		case "/gone":
 			http.NotFound(w, r)
+		case "/short":
+			// the answer says it is longer than what comes: the read of it fails
+			w.Header().Set("Content-Length", "1000")
+			_, _ = w.Write([]byte("d8:announce"))
+		case "/page":
+			_, _ = w.Write([]byte("<html>not a release</html>"))
 		default:
 			http.Error(w, "nope", http.StatusServiceUnavailable)
 		}
@@ -86,12 +105,70 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	}
 	_, _, openedErr :=(&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Example.Show.2020-GRP")
 
+	// a server that is gone: nothing answers there
+	goneSrv := httptest.NewServer(http.NotFoundHandler())
+	goneURL := goneSrv.URL
+	goneSrv.Close()
+	fetchGone := fetch(goneURL+"/x", "usenet")
+	readShort := fetch(srv.URL+"/short", "usenet")
+	// the real gateway client against a gateway that answers, or that is not there
+	gwAdd := func(status int, body, retryAfter string) error {
+		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if retryAfter != "" {
+				w.Header().Set("Retry-After", retryAfter)
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer gw.Close()
+		_, err := gateway.New(gw.URL, nil).Add(ctx, gateway.AddRequest{Client: "client-a"})
+		return addFailed(err)
+	}
+	_, gwGoneErr := gateway.New(goneURL, nil).Add(ctx, gateway.AddRequest{Client: "client-a"})
+	_, gwOffErr := (&gateway.Client{}).Add(ctx, gateway.AddRequest{Client: "client-a"})
+	// what a definition source's fetch says: the writer's sentence builders in the writer's wrapper
+	backOff := time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC)
+	tail := func(err error, prefix string) string { return strings.TrimPrefix(err.Error(), prefix) }
+
 	for _, c := range []struct {
 		name string
 		err  error
 		want store.TargetCause // without the outcome
 		out  string
 	}{
+		{"the release could not be fetched", fetchGone,
+			store.TargetCause{Code: store.CauseFetchFailed, Text: tail(fetchGone, "fetching the release: ")}, store.OutcomeSearchedLater},
+		{"the definition source's fetch refused", badRelease{fetchingErr(errors.New("not found"))},
+			store.TargetCause{Code: store.CauseFetchFailed, Text: "not found"}, store.OutcomeReleaseBlocked},
+		{"the definition source backs off", unavailable{error: fetchingErr(errors.New(backingOffText(backOff)))},
+			store.TargetCause{Code: store.CauseSourceBackingOff, Until: "14:30 UTC"}, store.OutcomeSearchedLater},
+		{"the definition source cannot run here", unavailable{error: fetchingErr(errors.New(cannotRunHereText("needs a browser")))},
+			store.TargetCause{Code: store.CauseSourceCannotRun, Text: "needs a browser"}, store.OutcomeSearchedLater},
+		{"the release could not be read", readShort,
+			store.TargetCause{Code: store.CauseReleaseUnreadable, Text: tail(readShort, "reading the release: ")}, store.OutcomeSearchedLater},
+		{"the link returned no NZB", fetch(srv.URL+"/page", "usenet"),
+			store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: "usenet"}, store.OutcomeSearchedLater},
+		{"the link returned no .torrent file", fetch(srv.URL+"/page", "torrent"),
+			store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: "torrent"}, store.OutcomeSearchedLater},
+		{"the definition source's link returned no .torrent file", badRelease{notReleaseFileErr("torrent")},
+			store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: "torrent"}, store.OutcomeReleaseBlocked},
+		{"the client refused the release", gwAdd(502, "the client rejected the source", ""),
+			store.TargetCause{Code: store.CauseClientRefusedRelease, HTTPStatus: causeInt(502), Text: "the client rejected the source"}, store.OutcomeReleaseBlocked},
+		{"the gateway fails for now", gwAdd(503, "the client is down", ""),
+			store.TargetCause{Code: store.CauseGatewayFailing, HTTPStatus: causeInt(503), Text: "the client is down"}, store.OutcomeSearchedLater},
+		{"a 502 that is not the client's refusal", gwAdd(502, "bad gateway", ""),
+			store.TargetCause{Code: store.CauseGatewayFailing, HTTPStatus: causeInt(502), Text: "bad gateway"}, store.OutcomeSearchedLater},
+		{"the gateway refuses for its configuration", gwAdd(400, "malformed add", ""),
+			store.TargetCause{Code: store.CauseGatewayRefused, HTTPStatus: causeInt(400), Text: "malformed add"}, ""},
+		{"the gateway does not know the client", gwAdd(404, "no such client", ""),
+			store.TargetCause{Code: store.CauseGatewayRefused, Text: "no such client"}, ""},
+		{"the gateway is busy", gwAdd(429, "", "30"), store.TargetCause{Code: store.CauseGatewayBusy}, store.OutcomeSearchedLater},
+		{"the gateway cannot be reached", addFailed(gwGoneErr),
+			store.TargetCause{Code: store.CauseGatewayUnreachable, Text: tail(gwGoneErr, "the download gateway cannot be reached: ")}, store.OutcomeSearchedLater},
+		{"no gateway is configured", addFailed(gwOffErr), store.TargetCause{Code: store.CauseGatewayNotConfigured}, ""},
+		{"the caller went away before the add", unavailable{error: context.Canceled}, store.TargetCause{Code: store.CauseTimedOut}, store.OutcomeSearchedLater},
+		{"the time ran out", context.DeadlineExceeded, store.TargetCause{Code: store.CauseTimedOut}, ""},
+
 		{"the link refused", refusedErr,
 			store.TargetCause{Code: store.CauseLinkRefused, Text: strings.TrimPrefix(refusedErr.Error(), "release link refused: ")}, store.OutcomeReleaseBlocked},
 		{"the source's answer that is the release's", fetch(srv.URL+"/gone", "usenet"),
@@ -129,7 +206,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "650.0 GB", Free: "600.0 GB"}, ""},
 		{"the guard: no room, a replacement", admit(guard(600*gb, "/media"), 600*gb, true),
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "1.2 TB", Free: "600.0 GB"}, ""},
-		{"an error nothing says", context.Canceled, store.TargetCause{Code: store.CauseGrabFailed, Text: "context canceled"}, ""},
+		{"an error nothing says", io.ErrUnexpectedEOF, store.TargetCause{Code: store.CauseGrabFailed, Text: "unexpected EOF"}, ""},
 	} {
 		if c.err == nil {
 			t.Errorf("%s: the writer gave no error", c.name)

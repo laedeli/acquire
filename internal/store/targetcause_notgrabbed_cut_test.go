@@ -20,7 +20,17 @@ func TestASentenceCutInsideItsTail(t *testing.T) {
 		{"release link refused: the address is in a private range", TargetCause{Code: CauseLinkRefused, Text: "the address is in a private range"}},
 		{"no download client handles torrent — add one under download clients", TargetCause{Code: CauseNoClient, Protocol: "torrent"}},
 		{"its search source was removed or changed — the release cannot be fetched; search again", TargetCause{Code: CauseSourceRemoved}},
-		{"context canceled", TargetCause{Code: CauseGrabFailed, Text: "context canceled"}},
+		{"context canceled", TargetCause{Code: CauseTimedOut}},
+		{"a text no rule knows", TargetCause{Code: CauseGrabFailed, Text: "a text no rule knows"}},
+		{"fetching the release: the source did not answer", TargetCause{Code: CauseFetchFailed, Text: "the source did not answer"}},
+		{"fetching the release: the source is backing off until 14:30 UTC", TargetCause{Code: CauseSourceBackingOff, Until: "14:30 UTC"}},
+		{"reading the release: unexpected EOF", TargetCause{Code: CauseReleaseUnreadable, Text: "unexpected EOF"}},
+		{"the release link did not return an NZB", TargetCause{Code: CauseNotReleaseFile, Protocol: "usenet"}},
+		{"gateway add 502: the client rejected the source", TargetCause{Code: CauseClientRefusedRelease, HTTPStatus: n(502), Text: "the client rejected the source"}},
+		{"gateway add 503: the client is down", TargetCause{Code: CauseGatewayFailing, HTTPStatus: n(503), Text: "the client is down"}},
+		{"gateway add 400: malformed add", TargetCause{Code: CauseGatewayRefused, HTTPStatus: n(400), Text: "malformed add"}},
+		{"the download gateway is busy with other large adds (retry after 30s)", TargetCause{Code: CauseGatewayBusy}},
+		{"the download gateway cannot be reached: connection refused", TargetCause{Code: CauseGatewayUnreachable, Text: "connection refused"}},
 	} {
 		for _, s := range []struct {
 			prefix, tail, outcome string
@@ -73,8 +83,11 @@ func TestAGrabNotMadeInTheWrapperOfFailures(t *testing.T) {
 			wrapper + "not grabbed: the source answered HTTP 404 for the release file; that release is blocked for it",
 			TargetCause{Code: CauseSourceRefusedFile, HTTPStatus: n(404), Outcome: OutcomeReleaseBlocked, Failures: n(3)}},
 		{"an inner no rule knows",
-			wrapper + "not grabbed: context canceled",
-			TargetCause{Code: CauseGrabFailed, Text: "context canceled", Failures: n(3)}},
+			wrapper + "not grabbed: a text no rule knows",
+			TargetCause{Code: CauseGrabFailed, Text: "a text no rule knows", Failures: n(3)}},
+		{"an inner of the release file",
+			wrapper + "not grabbed for now: fetching the release: the source did not answer; searched again later",
+			TargetCause{Code: CauseFetchFailed, Text: "the source did not answer", Outcome: OutcomeSearchedLater, Failures: n(3)}},
 	} {
 		if got := ClassifyTarget(c.text); !reflect.DeepEqual(got, &c.want) {
 			t.Errorf("%s: %q reads as %s, want %s", c.name, c.text, show(got), show(&c.want))

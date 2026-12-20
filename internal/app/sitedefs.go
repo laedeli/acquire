@@ -882,16 +882,24 @@ func (s *Service) definitionSite(ctx context.Context, indexerID int64) (*sitedef
 	}
 	src := indexer.Source{ID: ix.ID, Name: ix.Name}
 	if why := s.cannotRun(ix); why != "" {
-		return nil, src, errors.New("cannot run here: " + why)
+		return nil, src, errors.New(cannotRunHereText(why))
 	}
 	if ix.BackoffUntil != nil && ix.BackoffUntil.After(time.Now()) {
 		// Not asked, not logged in to, while it backs off: the grab waits.
-		return nil, src, fmt.Errorf("the source is backing off until %s", ix.BackoffUntil.UTC().Format("15:04 UTC"))
+		return nil, src, errors.New(backingOffText(*ix.BackoffUntil))
 	}
 	if err := s.openDefinitionSource(ix, &src); err != nil {
 		return nil, src, err
 	}
 	return src.Runner.(sitedef.Runner).Site, src, nil
+}
+
+// cannotRunHereText and backingOffText are what a definition source's release cannot be fetched for,
+// in the words the reader of a grab not made (store.ClassifyTarget) reads.
+func cannotRunHereText(why string) string { return "cannot run here: " + why }
+
+func backingOffText(until time.Time) string {
+	return "the source is backing off until " + until.UTC().Format("15:04 UTC")
 }
 
 // fetchDefinitionRelease fetches a release file with its source's session:
@@ -905,10 +913,10 @@ func (s *Service) fetchDefinitionRelease(ctx context.Context, site *sitedef.Site
 	if err != nil {
 		switch indexer.KindOf(err) {
 		case indexer.KindOther:
-			return fetched{}, badRelease{fmt.Errorf("fetching the release: %w", err)}
+			return fetched{}, badRelease{fetchingErr(err)}
 		default:
 			s.recordOutcome(ctx, src, err)
-			return fetched{}, unavailable{error: fmt.Errorf("fetching the release: %w", err)}
+			return fetched{}, unavailable{error: fetchingErr(err)}
 		}
 	}
 	if p.Magnet != "" {
@@ -924,7 +932,7 @@ func (s *Service) fetchDefinitionRelease(ctx context.Context, site *sitedef.Site
 	default:
 		// Something else where the file should be: this release's link is
 		// broken, the source is not.
-		return fetched{}, badRelease{errors.New("the release link did not return a .torrent file")}
+		return fetched{}, badRelease{notReleaseFileErr("torrent")}
 	}
 	name := p.Name
 	if name == "" {
