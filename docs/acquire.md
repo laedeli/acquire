@@ -2082,6 +2082,23 @@ such releases like any other.
 - **Live updates** — the console reads `/api/events` with fetch-streaming, applying
   `download` rows in place and refetching on a `changed` ping (30s fallback poll).
 
+### The quality profile
+
+The profile decides which release wins when a title has several: the releases
+found for a target are ranked by its title's profile, and the ones it rejects are
+left out. The settings view edits it as one form:
+
+- **prefer protocol** — which kind of source wins when both are available: usenet
+  first, torrent first, or no preference;
+- **resolutions** — the first listed wins; one that is not ticked is never
+  preferred;
+- **preferred codecs** — a comma list (`x265, hevc`);
+- **reject terms** — a release with one of these in its name is never grabbed;
+- **min size** and **max size** (MB) — a release smaller than the first is
+  treated as junk, one larger than the second is kept out;
+- **min seeders** — torrents only;
+- **prefer HDR and Dolby Vision** — ranks releases that name them higher.
+
 ## In the apps
 
 acquire adds to the apps people watch in — chino on the web, the phones and
@@ -2578,6 +2595,15 @@ new download the client gave that job id: it replaces the row.
 | `ACQUIRE_SUBTITLE_DAILY_BUDGET` | `18` | the automatic downloads a UTC day; `0` downloads only the versions you pick |
 | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD`, `OPENSUBTITLES_API_KEY` | unset | the OpenSubtitles.com account and its API consumer's key; without all three, subtitles are off |
 | `ACQUIRE_VERSION` | `dev` | acquire's version, as its User-Agent names it to OpenSubtitles.com (for example `acquire v0.5.1`) |
+| `ACQUIRE_DOCS_URL` | `https://github.com/laedeli/acquire` | the repository whose docs the console's section headings lead to, as `<address>/blob/<commit>/docs/acquire.md#<section>`; an `https://` or `http://` address, without a query; empty, malformed or any other scheme takes the default |
+
+The console's docs links lead to the docs of the version that runs. The image
+build gives the server the commit it was built from: the Dockerfile's build
+argument `COMMIT` (the image workflow sets it to the commit's full hash) goes
+into the linker flags as `internal/config.Commit`. `GET /api/config` sends the
+address and the commit as `docsUrl` and `commit`. A server built without the
+argument (`go run`, `go build`, the test harness) sends no commit, and the links
+lead to the default branch (`main`).
 
 Search sources and download clients are not environment settings: they are
 added in the console. `INDEXER_URL` / `INDEXER_API_KEY` are no longer read. The
