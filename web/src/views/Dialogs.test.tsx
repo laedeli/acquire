@@ -418,7 +418,7 @@ describe('a switch under a field with an error', () => {
 
 describe('a text link outside a table', () => {
   test('the settings’ link to the documentation is the system’s text link, and has no look of its own', async () => {
-    await mount(<Settings api={api()} admin />)
+    await mount(<Settings api={api()} admin docs={{ docsUrl: 'https://docs.example.org/acquire' }} />)
     await wait(300)
     const links = [...document.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')]
     expect(links.length).toBeGreaterThan(0)

@@ -326,7 +326,7 @@ export const words = {
       machine: { label: 'machine translations', hint: 'translated by a machine or AI, as a source marks them', allowed: 'allowed', picked: 'picked only' },
     },
     profile: {
-      docs: 'the-console',
+      docs: 'the-quality-profile',
       profiles: 'profiles',
       default: 'default',
       none: 'no profiles',

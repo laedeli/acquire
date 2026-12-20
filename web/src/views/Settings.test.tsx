@@ -85,14 +85,14 @@ function fakeApi(failing = false) {
   return f as unknown as typeof f & Api
 }
 
-async function show(api: Api, admin = true) {
+async function show(api: Api, admin = true, docs?: { docsUrl?: string; commit?: string }) {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   await act(async () => {
     root!.render(
       <>
-        <Settings api={api} admin={admin} />
+        <Settings api={api} admin={admin} docs={docs} />
         <Toaster />
       </>,
     )
@@ -165,6 +165,30 @@ const sections: Spec[] = [
     body: [{ ...profile, config: { ...profile.config, minSeeders: 2 } }],
   },
 ]
+
+describe('the docs links of the sections', () => {
+  const heads = () => [...host!.querySelectorAll<HTMLAnchorElement>('.acq__settings-head a')].map((a) => a.getAttribute('href'))
+  const commit = 'fedcba9876543210fedcba9876543210fedcba98'
+  test('lead to the docs of the commit that runs, each to its own heading', async () => {
+    await show(fakeApi(), true, { docsUrl: 'https://docs.example.org/acquire', commit })
+    const base = `https://docs.example.org/acquire/blob/${commit}/docs/acquire.md#`
+    expect(heads()).toEqual([
+      base + 'what-is-grabbed-on-its-own',
+      base + 'approval',
+      base + 'the-daily-limit-and-what-waits',
+      base + 'the-quality-profile',
+    ])
+  })
+  test('lead to the default branch where the server does not know its commit', async () => {
+    await show(fakeApi(), true, { docsUrl: 'https://docs.example.org/acquire' })
+    expect(heads().every((h) => h?.startsWith('https://docs.example.org/acquire/blob/main/docs/acquire.md#'))).toBe(true)
+    expect(heads()).toHaveLength(4)
+  })
+  test('are not drawn before the server has said where the docs are', async () => {
+    await show(fakeApi())
+    expect(heads()).toEqual([])
+  })
+})
 
 describe.each(sections)('the $name section', (s) => {
   test('is clean at first: a footer with cancel and save changes, and no signal', async () => {

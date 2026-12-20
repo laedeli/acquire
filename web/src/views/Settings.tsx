@@ -5,7 +5,7 @@
 // name; a hint is one short line that says what the value means. What a section does as a whole is one sentence under
 // its heading, which leads to its part of the docs. Each section is a form with its footer at its end (components/
 // SettingsForm.tsx). Words are in lib/words.ts.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, Facts, Field, Input, Select, Text, TextLink } from '@nalet/design-system'
 import {
   ApiError,
@@ -22,23 +22,31 @@ import { ActionDialog } from '../components/ActionDialog'
 import { SettingsForm, differs, savedToast } from '../components/SettingsForm'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
-import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts } from '../lib/settings'
+import { airTimesFacts, docsLink, languageFacts, subtitleSourceFacts, type DocsSource } from '../lib/settings'
 import { words } from '../lib/words'
 
 const W = words.settings
+
+/** Where the docs are and which commit runs, as the server says (`/api/config`); the headings' links are built from it. */
+const DocsContext = createContext<DocsSource | null>(null)
 
 /**
  * A section's head: its name, which leads to its part of the docs, the one sentence that says what the section does as
  * a whole. Saving is the footer's of the form under it.
  */
 function SectionHead({ title, intro, docs }: { title: ReactNode; intro?: string; docs: string }) {
+  const href = docsLink(docs, useContext(DocsContext))
   return (
     <div className="acq__settings-head">
       <div>
         <span className="acq__mono">
-          <TextLink href={docsLink(docs)} target="_blank" rel="noreferrer">
-            {title}
-          </TextLink>
+          {href ? (
+            <TextLink href={href} target="_blank" rel="noreferrer">
+              {title}
+            </TextLink>
+          ) : (
+            title
+          )}
         </span>
         {intro && (
           <Text variant="muted" as="div">
@@ -62,14 +70,16 @@ function SectionFailed({ title, docs, failure, onRetry }: { title: ReactNode; do
 
 const RESOLUTIONS = ['2160p', '1080p', '720p', '480p']
 
-export function Settings({ api, admin, onChanged }: { api: Api; admin: boolean; onChanged?: () => void }) {
+export function Settings({ api, admin, onChanged, docs }: { api: Api; admin: boolean; onChanged?: () => void; docs?: DocsSource | null }) {
   return (
-    <div className="acq__settings-stack">
-      {admin && <SearchAndGrab api={api} onChanged={onChanged} />}
-      {admin && <Requests api={api} />}
-      {admin && <Subtitles api={api} />}
-      <QualityProfileSettings api={api} admin={admin} />
-    </div>
+    <DocsContext.Provider value={docs ?? null}>
+      <div className="acq__settings-stack">
+        {admin && <SearchAndGrab api={api} onChanged={onChanged} />}
+        {admin && <Requests api={api} />}
+        {admin && <Subtitles api={api} />}
+        <QualityProfileSettings api={api} admin={admin} />
+      </div>
+    </DocsContext.Provider>
   )
 }
 

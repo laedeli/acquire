@@ -7,9 +7,19 @@ import { subtitleSourceWords, words } from './words'
 import type { Fact } from './requests'
 export type { Fact }
 
-/** Where the docs are, and the part of them a section's heading leads to. */
-export const DOCS = 'https://github.com/laedeli/acquire/blob/main/docs/acquire.md'
-export const docsLink = (anchor: string) => `${DOCS}#${anchor}`
+/** What the server says of where the docs are (`docsUrl`) and which commit runs (`commit`). */
+export type DocsSource = { docsUrl?: string; commit?: string }
+
+/**
+ * The part of the docs a section's heading leads to, of the version that runs: `<docsUrl>/blob/<commit>/docs/acquire.md#<anchor>`,
+ * of the default branch where the server does not know its commit. None until the server has said where the docs are:
+ * the console has no address of its own.
+ */
+export function docsLink(anchor: string, src: DocsSource | null | undefined): string | undefined {
+  const base = src?.docsUrl?.replace(/\/+$/, '')
+  if (!base) return undefined
+  return `${base}/blob/${src?.commit || 'main'}/docs/acquire.md#${anchor}`
+}
 
 /**
  * How far TVmaze's air times are of the series that run, as the server counts them, a count each: how many of them are

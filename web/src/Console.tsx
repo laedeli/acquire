@@ -566,7 +566,7 @@ export function Console({
                 />
               )}
               {shown === 'clients' && <Clients api={api} admin={admin} onChanged={setupDone} />}
-              {shown === 'settings' && <Settings api={api} admin={admin} onChanged={setupDone} />}
+              {shown === 'settings' && <Settings api={api} admin={admin} onChanged={setupDone} docs={config} />}
               {/* A setup view waits for the role; when the config cannot be read, it says so instead of staying blank. */}
               {setup && role === undefined && configFailed && (
                 <EmptyState

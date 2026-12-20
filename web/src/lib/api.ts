@@ -8,6 +8,10 @@ import { words } from './words'
 export interface Config {
   adminRole: string
   autoGrab: boolean
+  /** The repository whose docs the console links to (the server's setting, https or http). */
+  docsUrl?: string
+  /** The commit the server was built from; empty where it does not know it. */
+  commit?: string
 }
 
 export interface Wanted {
