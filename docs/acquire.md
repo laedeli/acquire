@@ -1595,16 +1595,17 @@ grab. Beside it the row holds a code and the values of the sentence
 `IF NOT EXISTS` with an empty default, so a boot on a database that has them,
 or an older service writing the text alone, changes nothing). Whoever writes
 the text writes the code in the same statement: a writer of the text that is
-out of the list writes the empty code. As above, the stored text is the truth:
-a stored code is used only where the classifier reads the text as the same
-code, a text no rule knows has no code, and a row written before the code
-existed is read by its text.
+out of the list writes the empty code. The stored text is the truth: the
+answers carry what the sentence says, values included, and a text no rule
+knows has no code. The stored code and data are written by every writer but
+are not read back in this part (they are for queries and for the next part).
 
 The answers carry a typed member **`cause`** (`code`, and the values of the
 code, each beside its name; a number is sent as the number, `0` included).
-It is on a missing row, on a tracked title's target, on a request's
-`progress.movie`, and on the status route when its `detail` is the movie's.
-`detail` itself is unchanged. The other system's own error text is the value
+It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
+(each target, and `request.progress.movie`), `GET /api/wanted` and the answer of
+`POST /api/wanted` (`progress.movie`), `GET /api/status`, and `GET
+/api/targets/{id}` (admins only). `detail` itself is unchanged. The other system's own error text is the value
 `text`, sent to an admin alone and clipped as the stored text is.
 
 | `code` | values |
@@ -1615,7 +1616,9 @@ It is on a missing row, on a tracked title's target, on a request's
 | `grabbed` | `client`, `source` (the release's name is not in the sentence) |
 | `answerLost` | `text` |
 | `searchFailed` | `text` |
-| `releasesTooEarly` | `releasesFound`, `tooEarly` |
+| `nothingUsable` | none (the search is done and no release found is usable: none was found, or those found were refused) |
+| `releasesTooEarly` | `releasesFound`, `tooEarly` (at least one release found was published before the air date, and none is usable) |
+| `startedAgain` | none |
 | `importWaits` | `client` |
 | `handingOver`, `copying` | none |
 | `recordsUnreadable`, `copyFailed`, `handOverFailed`, `catalogNotReady` | `text` |
@@ -1631,12 +1634,13 @@ It is on a missing row, on a tracked title's target, on a request's
 
 A cause that a failure count wraps (the target failed again, or was left for a
 person after five failures) keeps the cause's own code and adds `failures`.
-These forms have no code and the console shows their text as before: a release,
-a link or a request refused by the gateway (the `402` and `404` forms and what
-wraps them), the replacement lines of a held item, the sentences of a follow, a
-schedule hold and the request's own built sentence, and "searched: no releases
-found" (the same text is written when releases were found and none passed, so
-it says nothing sure). The console shows a known code as its term and each
+Sentences with no code, which the console shows as before, include (examples,
+not a complete list): a release, a link or a request refused by the gateway (the
+`402` and `404` forms, what wraps them, and the older `grab failed: …`), the
+replacement lines of a held item, the sentences of a follow, of a schedule hold
+and of the library's own words (`in the library`, `no longer in the library; …`,
+`TMDB moved its air date: …`), and the request's own built sentence. A sentence
+no rule knows has no code. The console shows a known code as its term and each
 value as a fact of its own; a code it does not know, or no code, as the
 sentence; a term the row's status or grab column says already is not said
 twice.
