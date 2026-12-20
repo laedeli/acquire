@@ -84,14 +84,15 @@ describe('the setup banner', () => {
     expect(host?.textContent).toBe('')
   })
 
-  test('for a missing part is a warning with the status, what is missing as one fact, and configure', async () => {
+  test('for a missing part is a warning with the status, a name and a state per open part, and configure', async () => {
     const go = vi.fn()
     await mount(<SetupBanner setup={NEEDS} onNavigate={go} />)
     const banner = host!.querySelector('[role="status"]')!
     expect(banner).not.toBeNull()
     expect(text(banner)).toContain(W.needs)
-    expect(text(banner)).toContain(`${W.names.missing} search sources, clients`)
-    expect(text(banner)).not.toContain(W.names.degraded)
+    expect(text(banner)).toContain(`search sources ${W.partState['needs-setup']} clients ${W.partState['needs-setup']}`)
+    expect(text(banner)).not.toContain('search sources, clients')
+    expect(text(banner)).not.toContain(W.partState.degraded)
     expect(text(banner)).not.toMatch(/[.?]/)
     const configure = [...host!.querySelectorAll('button')].find((b) => text(b) === W.configure)!
     await act(async () => void configure.dispatchEvent(new MouseEvent('click', { bubbles: true })))
@@ -102,10 +103,8 @@ describe('the setup banner', () => {
     const go = vi.fn()
     await mount(<SetupBanner setup={DEGRADED} onNavigate={go} />)
     expect(text(host)).toContain(W.degraded)
-    // the status says degraded, so the fact names the parts and does not say it again
-    expect(text(host!.querySelector('[role="status"]'))).toContain(`${W.degraded} ${W.names.parts} search and grab`)
-    expect(text(host!.querySelector('[role="status"]')).split(W.names.degraded).length - 1).toBe(1)
-    expect(text(host)).not.toContain(W.names.missing)
+    expect(text(host!.querySelector('[role="status"]'))).toContain(`${W.degraded} search and grab ${W.partState.degraded}`)
+    expect(text(host)).not.toContain(W.partState['needs-setup'])
     await act(async () => void [...host!.querySelectorAll('button')].find((b) => text(b) === W.configure)!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(go).toHaveBeenCalledWith('settings')
   })
@@ -118,15 +117,53 @@ describe('the setup banner', () => {
     expect(text(host!.querySelector('[role="status"]'))).not.toContain('the platform says')
   })
 
-  test('the facts name the open parts of each state, and a state with none is left out', () => {
-    expect(setupFacts(openSections(NEEDS), NEEDS.state)).toEqual([{ id: 'missing', name: W.names.missing, value: 'search sources, clients' }])
-    expect(setupFacts(openSections(DEGRADED), DEGRADED.state)).toEqual([{ id: 'parts', name: W.names.parts, value: 'search and grab' }])
-    expect(setupFacts(openSections(READY), READY.state)).toEqual([])
-    // a missing part and a part that works in part: told apart by what is the matter
-    expect(setupFacts(openSections(MIXED), MIXED.state)).toEqual([
-      { id: 'missing', name: W.names.missing, value: 'search sources' },
-      { id: 'degraded', name: W.names.degraded, value: 'clients' },
+  test('a part that is not set up is a fact of its name and `missing`', () => {
+    expect(W.partState['needs-setup']).toBe('missing')
+    expect(setupFacts(openSections(status('needs-setup', { sources: 'needs-setup' })), 'needs-setup')).toEqual([{ id: 'sources', name: 'search sources', value: 'missing' }])
+  })
+
+  test('a part that works in part is a fact of its name and `degraded`', () => {
+    expect(W.partState.degraded).toBe('degraded')
+    expect(setupFacts(openSections(status('needs-setup', { clients: 'degraded' })), 'needs-setup')).toEqual([{ id: 'clients', name: 'clients', value: 'degraded' }])
+  })
+
+  test('there is one fact per open part, never a joined value', () => {
+    expect(setupFacts(openSections(NEEDS), NEEDS.state)).toEqual([
+      { id: 'sources', name: 'search sources', value: 'missing' },
+      { id: 'clients', name: 'clients', value: 'missing' },
     ])
+    expect(setupFacts(openSections(READY), READY.state)).toEqual([])
+    // a missing part and a part that works in part, each with its own state
+    expect(setupFacts(openSections(MIXED), MIXED.state)).toEqual([
+      { id: 'sources', name: 'search sources', value: 'missing' },
+      { id: 'clients', name: 'clients', value: 'degraded' },
+    ])
+    for (const f of setupFacts(openSections(NEEDS), NEEDS.state)) expect(f.value).not.toContain(',')
+  })
+
+  test('where the whole status is degraded, every open part is degraded', () => {
+    const all = status('degraded', { sources: 'degraded', clients: 'ready', 'grab-policy': 'degraded' })
+    expect(setupFacts(openSections(all), all.state)).toEqual([
+      { id: 'sources', name: 'search sources', value: 'degraded' },
+      { id: 'grab-policy', name: 'search and grab', value: 'degraded' },
+    ])
+    expect(setupFacts(openSections(DEGRADED), DEGRADED.state)).toEqual([{ id: 'grab-policy', name: 'search and grab', value: 'degraded' }])
+  })
+
+  test('the facts keep the order the server lists the parts in', () => {
+    const reversed = status('needs-setup', { 'grab-policy': 'degraded', clients: 'needs-setup', sources: 'needs-setup' })
+    expect(setupFacts(openSections(reversed), reversed.state).map((f) => f.id)).toEqual(['grab-policy', 'clients', 'sources'])
+  })
+
+  test('a part the console has no name for is named by its key', () => {
+    const odd = status('needs-setup', { 'new-part': 'needs-setup' })
+    expect(setupFacts(openSections(odd), odd.state)).toEqual([{ id: 'new-part', name: 'new-part', value: 'missing' }])
+  })
+
+  test('the notice shows a name and a state for each part of a mixed status', async () => {
+    await mount(<SetupBanner setup={MIXED} onNavigate={() => undefined} />)
+    await until(() => host!.querySelector('[role="status"]'), 'the notice')
+    expect(text(host!.querySelector('[role="status"]'))).toContain('search sources missing clients degraded')
   })
 
   test('its two groups of facts do not share one name', async () => {
@@ -173,7 +210,7 @@ describe('the setup views the navigation marks', () => {
 
   test('say the state’s own word: a part that works in part is degraded, not needing setup', async () => {
     const links = await nav({})
-    expect(links.find((l) => l.label.startsWith('settings'))?.label).toBe(`settings, ${W.names.degraded}`)
+    expect(links.find((l) => l.label.startsWith('settings'))?.label).toBe(`settings, ${W.partState.degraded}`)
     expect(links.filter((l) => l.label.includes(W.needsSetup))).toEqual([])
   })
 })
