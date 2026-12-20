@@ -1635,12 +1635,12 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `linkInvalid` | none |
 | `sourceRefusedFile` | `httpStatus` |
 | `fileTooLarge` | `sizeLimit` |
-| `awaitsApproval`, `notWatched`, `overRuleLimit`, `noTarget`, `sourceRemoved` | none |
+| `awaitsApproval`, `notMonitored`, `overRuleLimit`, `noTarget`, `sourceRemoved` | none |
 | `namesNoEpisode`, `wrongEpisode`, `noTrackedEpisode` | `release` |
-| `volumeUnreadable` | `volume`, `text` |
-| `noRoom` | `volume`, `needed`, `free` |
-| `belowReserve` | `volume`, `free`, `reserve` |
-| `noClient` | `protocol` or `client`, where the sentence names one |
+| `volumeUnreadable` | `volume` (only where the sentence names the downloads volume), `text` |
+| `noRoom` | `volume` (the same), `needed`, `free` |
+| `belowReserve` | `volume` (the same), `free`, `reserve` |
+| `noClient` | `protocol` (one a download client handles) or `client`, where the sentence names one |
 | `sourceLimitReached` | `source`, `limit` |
 | `grabFailed` | `text` |
 
@@ -1654,11 +1654,14 @@ release cannot be had) and `not grabbed: <reason>`. The cause is the reason's
 own code and values; the sentence around it adds at most the value **`outcome`**:
 `searchedLater` for the first, `releaseBlocked` for the second, absent for the
 third. The console shows it as the fact `grab`, with the status `searched again
-later` or `release blocked`. A sentence the writer cut to 300 characters has lost
+later` or `release blocked`. A sentence the writer cut to 300 bytes has lost
 its tail: its outcome is only read where its beginning tells it (the first
-sentence), and a value the cut removed is left out. A reason that says a state
-the codes above have already takes that code (`waitingForSlot`,
-`slotsUnknown`). `volume` is `downloads` or `library`; `needed`, `free`,
+sentence), and a value the cut removed is left out; a cut inside the tail, even
+right after its `;`, reads as the sentence with its tail. A reason that says a
+state the codes above have already takes that code (`waitingForSlot`,
+`slotsUnknown`). `volume` is `downloads`, sent only where the sentence says
+`the downloads volume` in its own words; the storage guard's sentences do not
+say which path they measured, so they carry no `volume`. `needed`, `free`,
 `reserve` and `sizeLimit` are sizes written as the sentence has them, and
 `httpStatus` and `limit` are numbers. A reason no rule above knows (a text of
 the source or the gateway, a failed fetch) is `grabFailed` with the reason as its
