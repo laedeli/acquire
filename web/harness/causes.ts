@@ -179,5 +179,8 @@ export function causeTargets(base: TrackedTarget[], causes: boolean, admin = tru
 
 /** The samples as requests (movies): id request-90 and on. */
 export function causeRequests(causes: boolean, make: (i: number, s: CauseSample, cause?: TargetCause) => Wanted, admin = true): Wanted[] {
-  return CAUSE_SAMPLES.map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))
+  // the samples of acquire's own texts are rows of the missing view and of the title's page; as requests they would
+  // make the list longer than the table draws (100 rows), which the dialogs' tests do not expect
+  const own = CAUSE_SAMPLES.findIndex((s) => s.name === 'grab-fetch-failed')
+  return CAUSE_SAMPLES.slice(0, own).map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))
 }
