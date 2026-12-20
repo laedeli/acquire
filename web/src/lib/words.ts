@@ -497,7 +497,7 @@ export const words = {
     /** The name of the group of the platform's own summaries under details. */
     summary: 'summary',
     configure: 'configure',
-    parts: { sources: 'search sources', clients: 'clients', 'grab-policy': 'search and grab' },
+    parts: { sources: 'search sources', clients: 'clients', 'grab-policy': 'search and grab', subtitles: 'subtitles' },
     /** The side navigation's word, for a screen reader, for a setup view whose part is missing; a degraded part is announced `partState.degraded`. */
     needsSetup: 'needs setup',
   },

@@ -36,14 +36,14 @@ export const viewsNeedingSetup = (setup: SetupStatus | null): Map<string, SetupS
 export const markWord = (state: SetupSection['state']): string => (state === 'degraded' ? W.partState.degraded : W.needsSetup)
 
 /**
- * The facts of the banner: one per open part, in the order the server lists them, the part's name and its state. Where
- * the whole status is degraded, every open part is degraded.
+ * The facts of the banner: one per open part, in the order the server lists them, the part's name and the part's own
+ * state (never the state of the whole status).
  */
-export function setupFacts(open: SetupSection[], status: SetupStatus['state'] = 'needs-setup'): { id: string; name: string; value: string }[] {
+export function setupFacts(open: SetupSection[]): { id: string; name: string; value: string }[] {
   return open.map((s) => ({
     id: s.key,
     name: partName(s.key),
-    value: status === 'degraded' || s.state === 'degraded' ? W.partState.degraded : W.partState['needs-setup'],
+    value: s.state === 'degraded' ? W.partState.degraded : W.partState['needs-setup'],
   }))
 }
 
@@ -100,7 +100,7 @@ export function SetupBanner({ setup, onNavigate }: { setup: SetupStatus | null; 
         }
       >
         {setup.state === 'needs-setup' ? W.needs : W.degraded}
-        <Facts items={setupFacts(open, setup.state)} aria-label={setup.state === 'needs-setup' ? W.needs : W.degraded} />
+        <Facts items={setupFacts(open)} aria-label={setup.state === 'needs-setup' ? W.needs : W.degraded} />
       </Banner>
     </div>
   )
