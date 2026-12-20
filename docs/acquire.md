@@ -1631,19 +1631,51 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `packaging`, `inLibrary` | none |
 | `notInPack` | `release` |
 | `fileNotTakenIn` | `file`, `text` |
+| `linkRefused` | `text` |
+| `linkInvalid` | none |
+| `sourceRefusedFile` | `httpStatus` |
+| `fileTooLarge` | `sizeLimit` |
+| `awaitsApproval`, `notWatched`, `overRuleLimit`, `noTarget`, `sourceRemoved` | none |
+| `namesNoEpisode`, `wrongEpisode`, `noTrackedEpisode` | `release` |
+| `volumeUnreadable` | `volume`, `text` |
+| `noRoom` | `volume`, `needed`, `free` |
+| `belowReserve` | `volume`, `free`, `reserve` |
+| `noClient` | `protocol` or `client`, where the sentence names one |
+| `sourceLimitReached` | `source`, `limit` |
+| `grabFailed` | `text` |
 
 A cause that a failure count wraps (the target failed again, or was left for a
 person after five failures) keeps the cause's own code and adds `failures`.
+
+A grab that was not made writes one of three sentences around its reason:
+`not grabbed for now: <reason>; searched again later` (the source or the gateway
+could not be had), `not grabbed: <reason>; that release is blocked for it` (the
+release cannot be had) and `not grabbed: <reason>`. The cause is the reason's
+own code and values; the sentence around it adds at most the value **`outcome`**:
+`searchedLater` for the first, `releaseBlocked` for the second, absent for the
+third. The console shows it as the fact `grab`, with the status `searched again
+later` or `release blocked`. A sentence the writer cut to 300 characters has lost
+its tail: its outcome is only read where its beginning tells it (the first
+sentence), and a value the cut removed is left out. A reason that says a state
+the codes above have already takes that code (`waitingForSlot`,
+`slotsUnknown`). `volume` is `downloads` or `library`; `needed`, `free`,
+`reserve` and `sizeLimit` are sizes written as the sentence has them, and
+`httpStatus` and `limit` are numbers. A reason no rule above knows (a text of
+the source or the gateway, a failed fetch) is `grabFailed` with the reason as its
+`text`. The text of another system, and a text of acquire's own that can hold an
+address or a path (a refused link, a volume that cannot be read), is the value
+`text`, for an admin alone.
+
 Sentences with no code, which the console shows as before, include (examples,
-not a complete list): a release, a link or a request refused by the gateway (the
-`402` and `404` forms, what wraps them, and the older `grab failed: …`), the
-replacement lines of a held item, the sentences of a follow, of a schedule hold
-and of the library's own words (`in the library`, `no longer in the library; …`,
-`TMDB moved its air date: …`), and the request's own built sentence. A sentence
-no rule knows has no code. The console shows a known code as its term and each
-value as a fact of its own; a code it does not know, or no code, as the
-sentence; a term the row's status or grab column says already is not said
-twice.
+not a complete list): the replacement lines of a held item, the sentences of a
+follow, of a schedule hold and of the library's own words (`in the library`, `no
+longer in the library; …`, `TMDB moved its air date: …`), the texts of an
+episode numbered anew, of a title that left the library and of releases seen in a
+source's list before the air date, the older `grab failed: …`, and the request's
+own built sentence. A sentence no rule knows has no code. The console shows a
+known code as its term and each value as a fact of its own; a code it does not
+know, or no code, as the sentence; a term the row's status or grab column says
+already is not said twice.
 
 ### Roles
 
