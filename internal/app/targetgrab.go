@@ -527,7 +527,7 @@ func (s *Service) targetGrabNext(ctx context.Context) bool {
 		return true
 	case err != nil && ctx.Err() != nil:
 		// Cut short by a shutdown: it stays queued, for whoever runs next.
-		_ = s.st.DeferTargetGrabRequest(wctx, id, 0, "queued for a search and grab")
+		_ = s.st.DeferTargetGrabRequest(wctx, id, 0, store.QueuedForGrabText)
 		return true
 	}
 	_ = s.st.FinishTargetGrabRequest(wctx, id)

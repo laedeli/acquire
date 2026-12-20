@@ -40,6 +40,21 @@ func searchWaiters(rows []store.MissingRow, now time.Time, pol SearchSettings) (
 	return targetIDs, titleIDs
 }
 
+// MissingSeenBy is the backlog's rows as by may read them: another system's
+// own error text in a row's cause is an admin's to see alone. The rows given
+// are left as they are.
+func MissingSeenBy(rows []store.MissingRow, by Requester) []store.MissingRow {
+	if by.Admin {
+		return rows
+	}
+	out := make([]store.MissingRow, len(rows))
+	copy(out, rows)
+	for i := range out {
+		out[i].Cause = out[i].Cause.WithoutText()
+	}
+	return out
+}
+
 // Missing lists the backlog (store.Store.Missing) with, of each episode that is
 // wanted and counts as aired but is not open to an automatic grab yet, the
 // moment it is (searchedFrom). The moment is not worth a failed list: where the

@@ -54,6 +54,9 @@ type Target struct {
 	// Detail is why the target is in its state: the grab, what the download
 	// held for it, the catalog's answer, the reason it failed.
 	Detail string `json:"detail"`
+	// Cause is the same as a code with the values it shows (targetcause.go),
+	// where the sentence is one the server knows. Detail stays as it is.
+	Cause *TargetCause `json:"cause,omitempty"`
 	// GrabID is the target grab that covers it now, or covered it last;
 	// ReservedBy the pending grab it is reserved for while that grab's release
 	// is handed to a client.
@@ -126,17 +129,22 @@ const targetCols = `a.id, a.title_id, a.kind, a.season_number, a.episode_number,
 	a.held_item_id, a.held_via, a.held_playable, a.held_release, a.held_score, a.held_source,
 	a.added_at, a.episode_title, a.air_window_opens_at, a.release_pending, a.release_kind, a.ever_held, a.tmdb_gone_at,
 	a.air_stamp, a.air_runtime, a.release_country, a.air_stamp_estimated, COALESCE(a.schedule_episode_id, 0), a.schedule_day,
-	a.schedule_hold`
+	a.schedule_hold, a.detail_code, a.detail_data`
 
 func scanTarget(r interface{ Scan(...any) error }) (Target, error) {
 	var t Target
+	var causeCode string
+	var causeData []byte
 	err := r.Scan(&t.ID, &t.TitleID, &t.Kind, &t.SeasonNumber, &t.EpisodeNumber, &t.AirDate, &t.Monitored, &t.State,
 		&t.Detail, &t.GrabID, &t.ReservedBy, &t.GrabFailures, &t.RetryAt, &t.HandedOverAt,
 		&t.SearchOutcome, &t.SearchDetail, &t.LastSearchAt, &t.NextSearchAt, &t.SearchFailures,
 		&t.HeldItemID, &t.HeldVia, &t.HeldPlayable, &t.HeldRelease, &t.HeldScore, &t.HeldSource,
 		&t.AddedAt, &t.EpisodeTitle, &t.WindowAt, &t.ReleasePending, &t.ReleaseKind, &t.EverHeld, &t.TMDBGoneAt,
 		&t.AirStamp, &t.AirRuntime, &t.ReleaseCountry, &t.AirStampEstimated, &t.ScheduleEpisodeID, &t.ScheduleDay,
-		&t.ScheduleHold)
+		&t.ScheduleHold, &causeCode, &causeData)
+	if err == nil {
+		t.Cause = targetCauseOf(causeCode, causeData, t.Detail)
+	}
 	return t, err
 }
 
@@ -229,10 +237,12 @@ func (s *Store) TitleTargets(ctx context.Context, titleID string) ([]Target, err
 // SetTargetState moves a target to a state, with its reason, when it is in
 // one of from (any state when from is empty). It reports whether it moved.
 func (s *Store) SetTargetState(ctx context.Context, id string, from []string, to, detail string) (bool, error) {
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE acquisition_targets SET state = $3, detail = $4, updated_at = now()
+		UPDATE acquisition_targets SET state = $3, detail = $4, detail_code = $5, detail_data = $6::jsonb, updated_at = now()
 		 WHERE id = $1 AND (cardinality($2::text[]) = 0 OR state = ANY($2))`,
-		id, nonNil(from), to, clipText(detail))
+		id, nonNil(from), to, detail, code, data)
 	if err != nil {
 		return false, err
 	}
@@ -241,8 +251,11 @@ func (s *Store) SetTargetState(ctx context.Context, id string, from []string, to
 
 // SetTargetDetail records why a target is as it is without moving it.
 func (s *Store) SetTargetDetail(ctx context.Context, id, detail string) error {
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	_, err := s.pool.Exec(ctx,
-		`UPDATE acquisition_targets SET detail = $2, updated_at = now() WHERE id = $1`, id, clipText(detail))
+		`UPDATE acquisition_targets SET detail = $2, detail_code = $3, detail_data = $4::jsonb, updated_at = now() WHERE id = $1`,
+		id, detail, code, data)
 	return err
 }
 
@@ -280,6 +293,8 @@ func (s *Store) HoldTarget(ctx context.Context, h Hold) error {
 	if err != nil {
 		return err
 	}
+	detail := clipText(h.Detail)
+	code, causeData := targetCauseColumns(detail)
 	_, err = s.pool.Exec(ctx, `
 		UPDATE acquisition_targets
 		   SET held_playable = CASE WHEN held_item_id = $2 THEN held_playable OR $4 ELSE $4 END,
@@ -287,13 +302,14 @@ func (s *Store) HoldTarget(ctx context.Context, h Hold) error {
 		       held_as = CASE WHEN held_item_id = $2 THEN held_as ELSE '' END,
 		       held_item_id = $2, held_via = $3, held_release = $5, held_source = $6,
 		       held_score_profile = $7, held_quality = $8, held_score = $9, held_scored_at = now(),
-		       state = 'held', ever_held = true, detail = $10, grab_requested_at = NULL, grab_claimed_until = NULL,
+		       state = 'held', ever_held = true, detail = $10, detail_code = $12, detail_data = $13::jsonb,
+		       grab_requested_at = NULL, grab_claimed_until = NULL,
 		       handed_over_at = CASE WHEN $11 THEN now() ELSE handed_over_at END,
 		       grab_failures = 0, retry_at = NULL, reserved_by = '',
 		       updated_at = now()
 		 WHERE id = $1`,
-		h.TargetID, h.ItemID, h.Via, h.Playable, h.Release, h.Source, h.ProfileID, quality, h.Score, clipText(h.Detail),
-		h.HandedOver)
+		h.TargetID, h.ItemID, h.Via, h.Playable, h.Release, h.Source, h.ProfileID, quality, h.Score, detail,
+		h.HandedOver, code, causeData)
 	return err
 }
 
@@ -302,9 +318,11 @@ func (s *Store) HoldTarget(ctx context.Context, h Hold) error {
 // it moved: a target a reconcile held meanwhile, or another grab took, is
 // left alone.
 func (s *Store) MoveGrabTarget(ctx context.Context, grabID, targetID string, from []string, to, detail string) (bool, error) {
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE acquisition_targets SET state = $4, detail = $5, updated_at = now()
-		 WHERE id = $2 AND grab_id = $1 AND state = ANY($3)`, grabID, targetID, nonNil(from), to, clipText(detail))
+		UPDATE acquisition_targets SET state = $4, detail = $5, detail_code = $6, detail_data = $7::jsonb, updated_at = now()
+		 WHERE id = $2 AND grab_id = $1 AND state = ANY($3)`, grabID, targetID, nonNil(from), to, detail, code, data)
 	if err != nil {
 		return false, err
 	}
@@ -329,6 +347,11 @@ const LeftForAHuman = "failed 5 times, not tried again on its own: "
 // each failure counts: the target is wanted again after the backoff, until it
 // failed MaxGrabFailures times. It reports how many it failed.
 func (s *Store) FailGrabTargets(ctx context.Context, grabID string, ids, from []string, reason string, byRelease bool) (int64, error) {
+	reason = clipText(reason)
+	// the sentence is the reason, or — the last failure — the reason behind
+	// what says it is left for someone to look at: each with its code
+	code, data := targetCauseColumns(reason)
+	lastCode, lastData := targetCauseColumns(LeftForAHuman + reason)
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE acquisition_targets
 		   SET state = 'failed',
@@ -336,10 +359,12 @@ func (s *Store) FailGrabTargets(ctx context.Context, grabID string, ids, from []
 		       retry_at = CASE WHEN NOT $5 OR grab_failures + 1 >= $6 THEN NULL
 		                       ELSE now() + make_interval(secs => LEAST($7::float8 * POWER(2, grab_failures), $8::float8)) END,
 		       detail = CASE WHEN $5 AND grab_failures + 1 >= $6 THEN $9 || $4 ELSE $4 END,
+		       detail_code = CASE WHEN $5 AND grab_failures + 1 >= $6 THEN $12::text ELSE $10::text END,
+		       detail_data = CASE WHEN $5 AND grab_failures + 1 >= $6 THEN $13::jsonb ELSE $11::jsonb END,
 		       reserved_by = '', updated_at = now()
 		 WHERE grab_id = $1 AND id = ANY($2) AND state = ANY($3)`,
-		grabID, nonNil(ids), nonNil(from), clipText(reason), byRelease, MaxGrabFailures,
-		RetryBase.Seconds(), RetryCeiling.Seconds(), LeftForAHuman)
+		grabID, nonNil(ids), nonNil(from), reason, byRelease, MaxGrabFailures,
+		RetryBase.Seconds(), RetryCeiling.Seconds(), LeftForAHuman, code, data, lastCode, lastData)
 	if err != nil {
 		return 0, err
 	}
@@ -354,6 +379,9 @@ func (s *Store) RecoverFailedTargets(ctx context.Context) (int64, error) {
 		   SET state = 'wanted', retry_at = NULL, search_backoff_until = NULL,
 		       detail = 'failed ' || grab_failures || CASE WHEN grab_failures = 1 THEN ' time' ELSE ' times' END ||
 		                '; wanted again, its failed releases blocked — ' || detail,
+		       -- the cause stays, with how many times it failed the target; a sentence with no code has none
+		       detail_code = detail_code,
+		       detail_data = CASE WHEN detail_code <> '' THEN detail_data || jsonb_build_object('failures', grab_failures) ELSE '{}'::jsonb END,
 		       updated_at = now()
 		 WHERE state = 'failed' AND retry_at IS NOT NULL AND retry_at <= now() AND grab_failures < $1`, MaxGrabFailures)
 	if err != nil {
@@ -402,6 +430,7 @@ const releaseHeldSQL = `
 		       state = 'wanted', ever_held = true,
 		       detail = CASE WHEN a.monitored AND t.monitored THEN 'no longer in the library; wanted again'
 		                     ELSE 'no longer in the library; not monitored, so not hunted' END,
+		       detail_code = '', detail_data = '{}'::jsonb,
 		       updated_at = now()`
 
 // ClearHolding reverses it when katalog says the file is gone. A target whose
@@ -956,6 +985,8 @@ func holdSet(profileParam string) string {
 			       held_as = CASE WHEN ` + same + ` THEN a.held_as ELSE '' END,
 			       held_item_id = h.item, held_via = h.via, held_playable = h.playable,
 			       detail = CASE WHEN a.state = 'held' THEN a.detail ELSE 'in the library' END,
+			       detail_code = CASE WHEN a.state = 'held' THEN a.detail_code ELSE '' END,
+			       detail_data = CASE WHEN a.state = 'held' THEN a.detail_data ELSE '{}'::jsonb END,
 			       state = 'held', ever_held = true, grab_requested_at = NULL, grab_claimed_until = NULL,
 			       grab_failures = 0, retry_at = NULL, reserved_by = '',
 			       updated_at = now()`

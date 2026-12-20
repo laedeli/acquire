@@ -395,6 +395,9 @@ type MissingRow struct {
 	// grab for it is under way; Detail says why.
 	State  string `json:"state"`
 	Detail string `json:"detail"`
+	// Cause is the same as a code with the values it shows (targetcause.go),
+	// where the sentence is one the server knows; Detail stays as it is.
+	Cause *TargetCause `json:"cause,omitempty"`
 	// The last search: found | none | error, what it said, when, and when
 	// the sweep looks again (backoffUntil, after misses).
 	SearchOutcome string     `json:"searchOutcome"`
@@ -428,7 +431,7 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 		       a.grab_requested_at IS NOT NULL,
 		       CASE WHEN t.kind = 'series' THEN t.tvdb_id IS NOT NULL
 		            ELSE t.imdb_id <> '' OR t.tmdb_id > 0 END,
-		       a.air_window_opens_at
+		       a.air_window_opens_at, a.detail_code, a.detail_data
 		  FROM acquisition_targets a
 		  JOIN titles t ON t.id = a.title_id
 		 WHERE `+missingSQL+`
@@ -441,11 +444,14 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 	out := []MissingRow{}
 	for rows.Next() {
 		var r MissingRow
+		var causeCode string
+		var causeData []byte
 		if err := rows.Scan(&r.TargetID, &r.TitleID, &r.Title, &r.Kind, &r.Season, &r.Episode, &r.AirDate,
 			&r.State, &r.Detail, &r.SearchOutcome, &r.SearchDetail, &r.LastSearchAt,
-			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt); err != nil {
+			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt, &causeCode, &causeData); err != nil {
 			return nil, err
 		}
+		r.Cause = targetCauseOf(causeCode, causeData, r.Detail)
 		out = append(out, r)
 	}
 	return out, rows.Err()

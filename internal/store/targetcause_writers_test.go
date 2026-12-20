@@ -1,0 +1,192 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+// storedCause is what a target's row holds: its sentence, its code and the
+// data beside it, as the columns say them.
+func storedCause(t *testing.T, s *Store, id string) (detail, code string, cause TargetCause) {
+	t.Helper()
+	var data []byte
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT detail, detail_code, detail_data FROM acquisition_targets WHERE id = $1`, id).Scan(&detail, &code, &data); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &cause); err != nil {
+		t.Fatal(err)
+	}
+	return detail, code, cause
+}
+
+// leaves checks one writer's work: the row holds the code its sentence reads
+// as, with the data of it, and the target reads as that.
+func leaves(t *testing.T, s *Store, who, id, text string, code TargetCode) {
+	t.Helper()
+	detail, stored, data := storedCause(t, s, id)
+	if detail != text {
+		t.Errorf("%s: the sentence is %q, want %q", who, detail, text)
+	}
+	read := ClassifyTarget(detail)
+	switch {
+	case code == "" && (stored != "" || read != nil):
+		t.Errorf("%s: %q is a sentence with no code: stored %q, read %+v", who, detail, stored, read)
+	case code != "" && (stored != string(code) || read == nil || read.Code != code):
+		t.Errorf("%s: %q: stored %q, read %+v, want %q", who, detail, stored, read, code)
+	}
+	if read != nil {
+		want := *read
+		want.Code, want.Text = "", clipText(want.Text)
+		if !reflect.DeepEqual(data, want) {
+			t.Errorf("%s: the data stored is %+v, the sentence reads %+v", who, data, want)
+		}
+	} else if !reflect.DeepEqual(data, TargetCause{}) {
+		t.Errorf("%s: data stored beside no code: %+v", who, data)
+	}
+	if got := stateOf(t, s, id).Cause; (got == nil) != (code == "") || (got != nil && got.Code != code) {
+		t.Errorf("%s: the target reads %+v, want code %q", who, got, code)
+	}
+}
+
+// Each writer of a target's detail leaves, in the same statement, the code its
+// sentence reads as, with its data: the ones that take a sentence, the ones
+// that write a fixed one, and the failure's, whose wrappers keep the cause's
+// code with how many times it failed. A mutant that stops one writer writing the
+// code fails here (and without a database in
+// TestEveryWriterOfATargetsDetailWritesItsCode). Runs over a database.
+func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	id, eps := series(t, s, 41, 8)
+	knownHoldings(t, s, id)
+
+	// a sentence given: SetTargetDetail, SetTargetState
+	const failed = "search failed: no source answered"
+	if err := s.SetTargetDetail(ctx, eps[0], failed); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "SetTargetDetail", eps[0], failed, CauseSearchFailed)
+	if err := s.SetTargetDetail(ctx, eps[0], "not grabbed: its release was refused"); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "SetTargetDetail, a sentence with no code", eps[0], "not grabbed: its release was refused", "")
+	if ok, err := s.SetTargetState(ctx, eps[0], nil, TargetWanted, "queued: 2 download(s) already in flight (cap 2); tried again when a slot is free"); err != nil || !ok {
+		t.Fatalf("SetTargetState: %v %v", ok, err)
+	}
+	leaves(t, s, "SetTargetState", eps[0], "queued: 2 download(s) already in flight (cap 2); tried again when a slot is free", CauseWaitingForSlot)
+
+	// the queue: RequestTargetGrabs writes its own, DeferTargetGrabRequest a given one
+	if q, err := s.RequestTargetGrabs(ctx, eps[1:2]); err != nil || len(q) != 1 {
+		t.Fatalf("RequestTargetGrabs: %v %v", q, err)
+	}
+	leaves(t, s, "RequestTargetGrabs", eps[1], QueuedForGrabText, CauseQueued)
+	const slots = "queued: refusing grab: 3 download(s) already in flight (cap 3)"
+	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, slots); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "DeferTargetGrabRequest", eps[1], slots, CauseWaitingForSlot)
+
+	// a grab: bound, moved, failed, recovered
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w1", TitleID: id, ReleaseTitle: "Show.S01E03"}, eps[2], []string{eps[2], eps[3]}); err != nil {
+		t.Fatal(err)
+	}
+	const grabbed = "grabbed NZB S01E03 from Example Source via nzbget"
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w1", Adapter: "nzbget", ClientJobID: "1"}, grabbed); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "BindTargetGrab", eps[2], grabbed, CauseGrabbed)
+	const copying = "downloaded; copying into the library"
+	if ok, err := s.MoveGrabTarget(ctx, "tg_w1", eps[2], []string{TargetGrabbed}, TargetDownloaded, copying); err != nil || !ok {
+		t.Fatalf("MoveGrabTarget: %v %v", ok, err)
+	}
+	leaves(t, s, "MoveGrabTarget", eps[2], copying, CauseCopying)
+	const handing = "downloaded; handing it over to the library"
+	if n, err := s.MoveGrabTargets(ctx, "tg_w1", []string{TargetGrabbed, TargetDownloaded}, TargetDownloaded, handing); err != nil || n != 2 {
+		t.Fatalf("MoveGrabTargets: %d %v", n, err)
+	}
+	leaves(t, s, "MoveGrabTargets", eps[3], handing, CauseHandingOver)
+	const packaging = "in the library as item it-1; pipeline running"
+	if err := s.HoldTarget(ctx, Hold{TargetID: eps[2], ItemID: "it-1", Source: "grab", Detail: packaging}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "HoldTarget", eps[2], packaging, CausePackaging)
+	if err := s.HoldTarget(ctx, Hold{TargetID: eps[3], ItemID: "it-2", Source: "derived", Detail: "in the library"}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "HoldTarget, a sentence with no code", eps[3], "in the library", "")
+	if n, err := s.ClearHolding(ctx, "it-1"); err != nil || n != 1 {
+		t.Fatalf("ClearHolding: %d %v", n, err)
+	}
+	leaves(t, s, "ClearHolding", eps[2], "no longer in the library; wanted again", "")
+
+	// a cancelled grab frees its targets with the reason
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w2", TitleID: id, ReleaseTitle: "Show.S01E05"}, eps[4], []string{eps[4]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w2", Adapter: "nzbget", ClientJobID: "2"}, "grabbed"); err != nil {
+		t.Fatal(err)
+	}
+	const cancelled = "cancelled: its download was removed from the client; wanted again, that release blocked for it"
+	if _, err := s.FreeTargetGrab(ctx, "tg_w2", cancelled); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "FreeTargetGrab", eps[4], cancelled, CauseDownloadCancelled)
+
+	// a download that failed: the cause's code, then wrapped as the target is
+	// wanted again after it, then — the fifth time — left for someone to look at
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w3", TitleID: id, ReleaseTitle: "Show.S01E06"}, eps[5], []string{eps[5]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w3", Adapter: "nzbget", ClientJobID: "3"}, "grabbed"); err != nil {
+		t.Fatal(err)
+	}
+	const lost = "download failed: not enough space"
+	if n, err := s.FailGrabTargets(ctx, "tg_w3", []string{eps[5]}, []string{TargetGrabbed}, lost, true); err != nil || n != 1 {
+		t.Fatalf("FailGrabTargets: %d %v", n, err)
+	}
+	leaves(t, s, "FailGrabTargets", eps[5], lost, CauseDownloadFailed)
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET retry_at = now() - interval '1 hour' WHERE id = $1`, eps[5]); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RecoverFailedTargets(ctx); err != nil || n != 1 {
+		t.Fatalf("RecoverFailedTargets: %d %v", n, err)
+	}
+	again := "failed 1 time; wanted again, its failed releases blocked — " + lost
+	leaves(t, s, "RecoverFailedTargets", eps[5], again, CauseDownloadFailed)
+	if c := stateOf(t, s, eps[5]).Cause; c == nil || c.Failures == nil || *c.Failures != 1 || c.Text != "not enough space" {
+		t.Errorf("the wanted again sentence reads %+v: the cause stays, with one failure", c)
+	}
+	// the fifth failure
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w4", TitleID: id, ReleaseTitle: "Show.S01E06b"}, eps[5], []string{eps[5]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w4", Adapter: "nzbget", ClientJobID: "4"}, "grabbed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET grab_failures = $2 WHERE id = $1`, eps[5], MaxGrabFailures-1); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.FailGrabTargets(ctx, "tg_w4", []string{eps[5]}, []string{TargetGrabbed}, lost, true); err != nil || n != 1 {
+		t.Fatalf("FailGrabTargets, the last: %d %v", n, err)
+	}
+	leaves(t, s, "FailGrabTargets, the last", eps[5], LeftForAHuman+lost, CauseDownloadFailed)
+	if c := stateOf(t, s, eps[5]).Cause; c == nil || c.Failures == nil || *c.Failures != MaxGrabFailures {
+		t.Errorf("left for someone to look at reads %+v", c)
+	}
+	// a stale code: the text rewritten without it (an older version beside this one) loses
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET detail = 'search failed: x' WHERE id = $1`, eps[1]); err != nil {
+		t.Fatal(err)
+	}
+	if c := stateOf(t, s, eps[1]).Cause; c == nil || c.Code != CauseSearchFailed || c.Text != "x" {
+		t.Errorf("a stale code won over its text: %+v", c)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET detail = 'TMDB moved its air date' WHERE id = $1`, eps[1]); err != nil {
+		t.Fatal(err)
+	}
+	if c := stateOf(t, s, eps[1]).Cause; c != nil {
+		t.Errorf("a code outlived its text: %+v", c)
+	}
+}

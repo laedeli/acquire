@@ -1,0 +1,350 @@
+package store
+
+import (
+	"encoding/json"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Why a target is in its state, as a code of a fixed list with the values the
+// code shows beside it: the stored sentence (acquisition_targets.detail) is
+// what the server writes at each step of a grab, and the code
+// (detail_code, detail_data) is the same step for a reader that wants a word
+// and its values (the console draws the term, never the sentence).
+//
+// Whoever writes the sentence writes the code, in the same statement
+// (targetCauseColumns for a sentence given; the fixed ones by their constants):
+// a code never outlives its text. The sentence is the truth where it and the
+// code disagree (targetCauseOf): an older version of the service, running
+// beside this one, writes the text and leaves the code as it was. A sentence
+// no rule of the classifier knows has no code. The sentences of what is not
+// said as a code here — a release, a link or a request refused, a replacement,
+// the air times' holds, the library's own words — read as no code too.
+
+// QueuedForGrabText is the sentence of a target whose search and grab is asked
+// for and waits for the worker (CauseQueued).
+const QueuedForGrabText = "queued for a search and grab"
+
+// TargetCode is why a target is as it is.
+type TargetCode string
+
+const (
+	// CauseQueued: a search and grab is asked for and waits for the worker.
+	CauseQueued TargetCode = "queued"
+	// CauseWaitingForSlot: as many downloads as the policy allows are under way.
+	CauseWaitingForSlot TargetCode = "waitingForSlot"
+	// CauseSlotsUnknown: the downloads under way could not be counted.
+	CauseSlotsUnknown TargetCode = "slotsUnknown"
+	// CauseGrabbed: a release is handed to a download client.
+	CauseGrabbed TargetCode = "grabbed"
+	// CauseAnswerLost: the gateway took the add and its answer was lost.
+	CauseAnswerLost TargetCode = "answerLost"
+	// CauseSearchFailed: the search could not be done.
+	CauseSearchFailed TargetCode = "searchFailed"
+	// CauseReleasesTooEarly: releases were found, every one published before the target aired.
+	CauseReleasesTooEarly TargetCode = "releasesTooEarly"
+	// CauseImportWaits: the download finished while its client job held another download's import.
+	CauseImportWaits TargetCode = "importWaits"
+	// CauseHandingOver: the download's files are handed over to the library.
+	CauseHandingOver TargetCode = "handingOver"
+	// CauseCopying: the download's files are copied into the library.
+	CauseCopying TargetCode = "copying"
+	// CauseRecordsUnreadable: acquire's own records, or the download client's, could not be read.
+	CauseRecordsUnreadable TargetCode = "recordsUnreadable"
+	// CauseFolderMissing: the folder of the download is not there.
+	CauseFolderMissing TargetCode = "folderMissing"
+	// CauseCopyFailed: the copy into the library failed, and is tried again.
+	CauseCopyFailed TargetCode = "copyFailed"
+	// CauseHandOverFailed: the hand-over to the catalog failed, and is tried again.
+	CauseHandOverFailed TargetCode = "handOverFailed"
+	// CauseCopyStopped: the copy failed as often as acquire tries.
+	CauseCopyStopped TargetCode = "copyStopped"
+	// CauseHandOverStopped: the hand-over failed as often as acquire tries.
+	CauseHandOverStopped TargetCode = "handOverStopped"
+	// CauseCatalogNotReady: the catalog does not take episodes by identity yet.
+	CauseCatalogNotReady TargetCode = "catalogNotReady"
+	// CauseFileRefused: the catalog refused a file.
+	CauseFileRefused TargetCode = "fileRefused"
+	// CauseTooManyEpisodes: a file covers more episodes in a row than the catalog takes.
+	CauseTooManyEpisodes TargetCode = "tooManyEpisodes"
+	// CauseNoMatchingFile: the download holds no file for the target.
+	CauseNoMatchingFile TargetCode = "noMatchingFile"
+	// CauseNoVideoFile: the download holds no video file.
+	CauseNoVideoFile TargetCode = "noVideoFile"
+	// CauseDownloadCancelled: the download was removed from its client.
+	CauseDownloadCancelled TargetCode = "downloadCancelled"
+	// CauseDownloadLost: nothing was heard of the download, and the gateway does not know it.
+	CauseDownloadLost TargetCode = "downloadLost"
+	// CauseDownloadFailed: the download failed.
+	CauseDownloadFailed TargetCode = "downloadFailed"
+	// CausePackaging: the catalog took the file in; its pipeline runs.
+	CausePackaging TargetCode = "packaging"
+	// CauseInLibrary: the catalog holds it already.
+	CauseInLibrary TargetCode = "inLibrary"
+	// CauseNotInPack: the pack held no file for the target.
+	CauseNotInPack TargetCode = "notInPack"
+	// CauseFileNotTakenIn: the catalog did not take a file in for the target.
+	CauseFileNotTakenIn TargetCode = "fileNotTakenIn"
+)
+
+// TargetCause is why a target is as it is: its code, and what that code shows
+// beside it. A number is nil where the code has none, 0 where it is 0. Text is
+// another system's own error text (a download client's, the catalog's, the file
+// system's, the database's) as it is: an admin's to see alone (SeenBy).
+type TargetCause struct {
+	Code TargetCode `json:"code,omitempty"`
+	// Downloads is how many downloads are under way, DownloadLimit how many
+	// the policy allows at once (CauseWaitingForSlot).
+	Downloads     *int `json:"downloads,omitempty"`
+	DownloadLimit *int `json:"downloadLimit,omitempty"`
+	// Client is the download client's name, Source the search source's name,
+	// each where the sentence has it (CauseGrabbed; the client of CauseImportWaits).
+	Client string `json:"client,omitempty"`
+	Source string `json:"source,omitempty"`
+	// ReleasesFound is how many releases the search found, TooEarly how many
+	// of them were published before the target aired (CauseReleasesTooEarly).
+	ReleasesFound *int `json:"releasesFound,omitempty"`
+	TooEarly      *int `json:"tooEarly,omitempty"`
+	// Tries is how often the step failed (CauseCopyStopped, CauseHandOverStopped).
+	Tries *int `json:"tries,omitempty"`
+	// File is the file's name as it is (CauseFileRefused, CauseFileNotTakenIn).
+	File string `json:"file,omitempty"`
+	// EpisodesCovered is how many episodes in a row the file covers,
+	// EpisodesAllowed the most the catalog takes in one (CauseTooManyEpisodes).
+	EpisodesCovered *int `json:"episodesCovered,omitempty"`
+	EpisodesAllowed *int `json:"episodesAllowed,omitempty"`
+	// Release is the release's name as it is (CauseNotInPack).
+	Release string `json:"release,omitempty"`
+	// Failures is how many times the target's release failed it in a row, of a
+	// cause that is told with it: the cause's own code stays.
+	Failures *int `json:"failures,omitempty"`
+	// Text is the other system's own text, where the sentence has one.
+	Text string `json:"text,omitempty"`
+}
+
+// WithoutText is the cause as someone who may not read another system's own
+// error text sees it: the same, without the text. Nil for none.
+func (c *TargetCause) WithoutText() *TargetCause {
+	if c == nil || c.Text == "" {
+		return c
+	}
+	cp := *c
+	cp.Text = ""
+	return &cp
+}
+
+// data is the jsonb column of a cause: the values the code shows, without the
+// code (a column of its own). The text is clipped as the text columns are.
+func (c TargetCause) data() string {
+	c.Code = ""
+	c.Text = clipText(c.Text)
+	return dataOf(c)
+}
+
+// targetCauseColumns are the code and the data to store beside a sentence: what
+// the classifier reads of it, "" and "{}" for a sentence it has no rule for.
+func targetCauseColumns(text string) (code, data string) {
+	if c := ClassifyTarget(text); c != nil {
+		return string(c.Code), c.data()
+	}
+	return "", "{}"
+}
+
+// targetCauseOf is the cause of a row: the stored text is the truth. No rule
+// for the text is no cause, whatever the code column holds; a text the
+// classifier reads as another code reads as that. Else the stored code and its
+// data. A row with no code is its text read by the classifier. Nil for none.
+func targetCauseOf(code string, data []byte, text string) *TargetCause {
+	read := ClassifyTarget(text)
+	if read == nil {
+		return nil
+	}
+	if code == "" || read.Code != TargetCode(code) {
+		return read
+	}
+	c := TargetCause{}
+	if err := json.Unmarshal(data, &c); err != nil {
+		return read
+	}
+	c.Code = read.Code
+	return &c
+}
+
+const (
+	slotWaitSuffix = `(?:; tried again when a slot is free)?`
+	keptInClient   = `(?:; the download stays in its client, the release blocked for it)?`
+	// a sentence cut short by the clip of its writer ends in "…"
+	clipped = `…?`
+)
+
+var (
+	slotsFullText    = regexp.MustCompile(`^queued: (?:refusing grab: )?(\d+) download\(s\) (?:already in flight|in flight or on their way) \(cap (\d+)\)` + slotWaitSuffix + `$`)
+	slotsUnknownText = regexp.MustCompile(`(?s)^queued: (?:refusing grab: )?cannot count active downloads: (.*?)` + slotWaitSuffix + clipped + `$`)
+	grabbedText      = regexp.MustCompile(`^grabbed (.+) via (\S+?)` + clipped + `$`)
+	answerLostText   = regexp.MustCompile(`(?s)^handed to the gateway, but its answer was lost: waiting for the download's events(?: \((.*?)\)?)?` + clipped + `$`)
+	searchFailedText = regexp.MustCompile(`(?s)^search failed: (.*)$`)
+	tooEarlyText     = regexp.MustCompile(`(?s)^searched: (\d+) release\(s\) found for .*, (\d+) of them published before it aired — most likely fakes, not taken on their own; ` +
+		`pick one under pick a release if you are sure` + clipped + `$`)
+	importWaitsText  = regexp.MustCompile(`^downloaded; not copied into the library yet: (.+?) gave its job id .* to an earlier download, whose import is not done \(.*\); queued once it is` + clipped + `$`)
+	unreadableText   = regexp.MustCompile(`(?s)^downloaded; the (?:grab|title|targets|download client) could not be read, trying again in \S+: (.*)$`)
+	folderMissText   = regexp.MustCompile(`^downloaded; the download's folder is not there, trying again in \S+(?:: .*)?$`)
+	copyFailedText   = regexp.MustCompile(`(?s)^downloaded; copying into the library failed, trying again in \S+: (.*)$`)
+	handOverFailText = regexp.MustCompile(`(?s)^downloaded; the hand-over to the catalog failed, trying again in \S+: (.*)$`)
+	copyStoppedText  = regexp.MustCompile(`(?s)^downloaded, not in the library: copying into the library failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
+	handOverStopText = regexp.MustCompile(`(?s)^downloaded, not in the library: the hand-over to the catalog failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
+	catalogWaitText  = regexp.MustCompile(`(?s)^waiting for the catalog: it does not take episodes by identity yet \((.*?)\)?` + clipped + `$`)
+	fileRefusedText  = regexp.MustCompile(`(?s)^the catalog refused (.+?): (.*?)` + keptInClient + clipped + `$`)
+	tooManyText      = regexp.MustCompile(`^.+ covers (\d+) episodes in a row \(.*\); the catalog takes at most (\d+) in one file` + keptInClient + clipped + `$`)
+	noFileText       = regexp.MustCompile(`^the download holds no file for (?:movie|S\d+E\d+)` + keptInClient + clipped + `$`)
+	noVideoText      = regexp.MustCompile(`^no video file in the completed download` + keptInClient + clipped + `$`)
+	cancelledText    = regexp.MustCompile(`^cancelled: its download was removed from the client; (?:wanted again|the library keeps the file it holds), that release blocked for it$`)
+	lostText         = regexp.MustCompile(`^nothing was heard of its download for two days and the gateway does not know it: given up, (?:wanted again|the library keeps the file it holds)$`)
+	downloadFailText = regexp.MustCompile(`(?s)^download failed: (.*)$`)
+	packagingText    = regexp.MustCompile(`^in the library as item \S+; pipeline running$`)
+	inLibraryText    = regexp.MustCompile(`^the library holds it already, as item \S+$`)
+	notInPackText    = regexp.MustCompile(`^the pack (.+) held no file for it; wanted again, the pack blocked for it$`)
+	notTakenInText   = regexp.MustCompile(`(?s)^(.+?) was not taken in \((.*?)\)?(?:; (?:S\d+E\d+|movie) is not in the library by it: wanted again, the release blocked for it)?` + clipped + `$`)
+	leftForHumanText = regexp.MustCompile(`(?s)^failed (\d+) times, not tried again on its own: (.*)$`)
+	wantedAgainText  = regexp.MustCompile(`(?s)^failed (\d+) times?; wanted again, its failed releases blocked — (.*)$`)
+)
+
+func countOf(s string) *int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return nil
+	}
+	return &n
+}
+
+// ClassifyTarget reads a target's sentence: its code and the values it shows,
+// by the sentence's fixed parts. A sentence no rule knows is nil.
+//
+// The target's cause is read through what the sentence is wrapped in when its
+// release failed it: "failed 5 times, not tried again on its own: <cause>" and
+// "failed N time(s); wanted again, … — <cause>" read as the cause, with the
+// number of failures beside it.
+func ClassifyTarget(text string) *TargetCause {
+	if m := leftForHumanText.FindStringSubmatch(text); m != nil {
+		return withFailures(ClassifyTarget(m[2]), m[1])
+	}
+	if m := wantedAgainText.FindStringSubmatch(text); m != nil {
+		return withFailures(ClassifyTarget(m[2]), m[1])
+	}
+	switch text {
+	case QueuedForGrabText:
+		return &TargetCause{Code: CauseQueued}
+	case "grabbed":
+		return &TargetCause{Code: CauseGrabbed}
+	case "downloaded; handing it over to the library":
+		return &TargetCause{Code: CauseHandingOver}
+	case "downloaded; copying into the library":
+		return &TargetCause{Code: CauseCopying}
+	}
+	if m := slotsFullText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseWaitingForSlot, Downloads: countOf(m[1]), DownloadLimit: countOf(m[2])}
+	}
+	if m := slotsUnknownText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseSlotsUnknown, Text: m[1]}
+	}
+	if m := grabbedText.FindStringSubmatch(text); m != nil {
+		return grabbedOf(m[1], m[2])
+	}
+	if m := answerLostText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseAnswerLost, Text: m[1]}
+	}
+	if m := searchFailedText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseSearchFailed, Text: m[1]}
+	}
+	if m := tooEarlyText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseReleasesTooEarly, ReleasesFound: countOf(m[1]), TooEarly: countOf(m[2])}
+	}
+	if m := importWaitsText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseImportWaits, Client: m[1]}
+	}
+	if m := unreadableText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseRecordsUnreadable, Text: m[1]}
+	}
+	if folderMissText.MatchString(text) {
+		return &TargetCause{Code: CauseFolderMissing}
+	}
+	if m := copyFailedText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseCopyFailed, Text: m[1]}
+	}
+	if m := handOverFailText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseHandOverFailed, Text: m[1]}
+	}
+	if m := copyStoppedText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseCopyStopped, Tries: countOf(m[1]), Text: m[2]}
+	}
+	if m := handOverStopText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseHandOverStopped, Tries: countOf(m[1]), Text: m[2]}
+	}
+	if m := catalogWaitText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseCatalogNotReady, Text: m[1]}
+	}
+	if m := fileRefusedText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseFileRefused, File: m[1], Text: m[2]}
+	}
+	if m := tooManyText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseTooManyEpisodes, EpisodesCovered: countOf(m[1]), EpisodesAllowed: countOf(m[2])}
+	}
+	switch {
+	case noFileText.MatchString(text):
+		return &TargetCause{Code: CauseNoMatchingFile}
+	case noVideoText.MatchString(text):
+		return &TargetCause{Code: CauseNoVideoFile}
+	case cancelledText.MatchString(text):
+		return &TargetCause{Code: CauseDownloadCancelled}
+	case lostText.MatchString(text):
+		return &TargetCause{Code: CauseDownloadLost}
+	case packagingText.MatchString(text):
+		return &TargetCause{Code: CausePackaging}
+	case inLibraryText.MatchString(text):
+		return &TargetCause{Code: CauseInLibrary}
+	}
+	if m := downloadFailText.FindStringSubmatch(text); m != nil {
+		c := &TargetCause{Code: CauseDownloadFailed}
+		// a failure with no text of the client's reads "download failed: download failed"
+		if m[1] != "download failed" {
+			c.Text = m[1]
+		}
+		return c
+	}
+	if m := notInPackText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseNotInPack, Release: m[1]}
+	}
+	if m := notTakenInText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseFileNotTakenIn, File: m[1], Text: m[2]}
+	}
+	return nil
+}
+
+// withFailures is the cause a failure's wrapper tells, with how many times the
+// release failed the target. A wrapped sentence no rule knows is no cause.
+func withFailures(c *TargetCause, n string) *TargetCause {
+	if c == nil {
+		return nil
+	}
+	c.Failures = countOf(n)
+	return c
+}
+
+// grabbedOf reads what a grab's sentence says between "grabbed" and its client:
+// "<NZB|torrent|link> <what> from <source>", or what alone where the release has
+// no source named. What is the episodes the release covers, or the title: the
+// sentence does not name the release.
+func grabbedOf(what, client string) *TargetCause {
+	c := &TargetCause{Code: CauseGrabbed, Client: client}
+	for _, protocol := range []string{"NZB ", "torrent ", "link "} {
+		rest, ok := strings.CutPrefix(what, protocol)
+		if !ok {
+			continue
+		}
+		if i := strings.LastIndex(rest, " from "); i >= 0 {
+			c.Source = rest[i+len(" from "):]
+		}
+		break
+	}
+	return c
+}

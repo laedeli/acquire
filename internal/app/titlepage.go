@@ -96,17 +96,21 @@ type TrackedTarget struct {
 	// SearchedFrom is when an automatic grab may take an episode that counts as
 	// aired and is not searched yet; absent where none would, and once it has
 	// opened.
-	SearchedFrom *time.Time    `json:"searchedFrom,omitempty"`
-	Status       string        `json:"status"`
-	Monitored    bool          `json:"monitored"`
-	Progress     *int          `json:"progress"`
-	LastSearchAt *time.Time    `json:"lastSearchAt"`
-	Result       string        `json:"result"`
-	Releases     *int          `json:"releases"`
-	BestRelease  string        `json:"bestRelease"`
-	Detail       string        `json:"detail"`
-	HeldPlayable bool          `json:"heldPlayable"`
-	Grabs        []TrackedGrab `json:"grabs,omitempty"`
+	SearchedFrom *time.Time `json:"searchedFrom,omitempty"`
+	Status       string     `json:"status"`
+	Monitored    bool       `json:"monitored"`
+	Progress     *int       `json:"progress"`
+	LastSearchAt *time.Time `json:"lastSearchAt"`
+	Result       string     `json:"result"`
+	Releases     *int       `json:"releases"`
+	BestRelease  string     `json:"bestRelease"`
+	Detail       string     `json:"detail"`
+	// Cause is the detail as a code with the values it shows, where the
+	// sentence is one the server knows; the other system's own text in it is an
+	// admin's to see alone.
+	Cause        *store.TargetCause `json:"cause,omitempty"`
+	HeldPlayable bool               `json:"heldPlayable"`
+	Grabs        []TrackedGrab      `json:"grabs,omitempty"`
 }
 
 // TrackedGrab is one of a target's newest grabs.
@@ -153,6 +157,12 @@ func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester,
 		grabs = grabsByTarget(all, recentGrabs)
 	}
 	out.Targets = trackedTargets(targets, progress, grabs, s.searchStarts(ctx, id))
+	if !by.Admin {
+		// another system's own error text is an admin's to see alone
+		for i := range out.Targets {
+			out.Targets[i].Cause = out.Targets[i].Cause.WithoutText()
+		}
+	}
 
 	var listed []tmdb.SeasonInfo
 	switch {
@@ -267,7 +277,7 @@ func trackedTargets(rows []store.TargetRow, progress map[string]float64, grabs m
 		}
 		tt := TrackedTarget{ID: t.ID, Season: t.SeasonNumber, Episode: t.EpisodeNumber, Title: t.EpisodeTitle, AirDate: air,
 			Status: r.Status, Monitored: t.Monitored, Progress: downloadPercent(t.State, progress[t.ID], hasKey(progress, t.ID)),
-			LastSearchAt: t.LastSearchAt, Result: searchResult(t.SearchOutcome), Detail: t.Detail, HeldPlayable: t.HeldPlayable}
+			LastSearchAt: t.LastSearchAt, Result: searchResult(t.SearchOutcome), Detail: t.Detail, Cause: t.Cause, HeldPlayable: t.HeldPlayable}
 		tt.Releases, tt.BestRelease = searchFacts(t.SearchOutcome, t.SearchDetail)
 		if searchStart != nil && t.Kind == "episode" && r.Status == store.TargetStatusMissing && t.State == store.TargetWanted {
 			tt.SearchedFrom = searchStart(t)

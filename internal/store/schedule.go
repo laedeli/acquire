@@ -107,6 +107,12 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 		       detail = CASE WHEN s.hold <> '' AND s.hold <> a.schedule_hold THEN s.hold
 		                     WHEN s.hold = '' AND a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN ''
 		                     ELSE a.detail END,
+		       detail_code = CASE WHEN s.hold <> '' AND s.hold <> a.schedule_hold THEN ''
+		                          WHEN s.hold = '' AND a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN ''
+		                          ELSE a.detail_code END,
+		       detail_data = CASE WHEN s.hold <> '' AND s.hold <> a.schedule_hold THEN '{}'::jsonb
+		                          WHEN s.hold = '' AND a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb
+		                          ELSE a.detail_data END,
 		       updated_at = now()
 		  FROM `+listed+`
 		 WHERE a.id = s.id AND a.title_id = $1 AND a.kind = 'episode' AND a.air_date IS NOT DISTINCT FROM s.tmdb_day
@@ -121,6 +127,8 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 		UPDATE acquisition_targets a
 		   SET schedule_episode_id = NULL, air_stamp = NULL, air_runtime = 0, air_stamp_estimated = false, schedule_day = NULL,
 		       schedule_hold = '', detail = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail END,
+		       detail_code = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail_code END,
+		       detail_data = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb ELSE a.detail_data END,
 		       updated_at = now()
 		 WHERE a.title_id = $1 AND a.kind = 'episode' AND NOT (a.id = ANY($2::text[]))
 		   AND (a.schedule_episode_id IS NOT NULL OR a.air_stamp IS NOT NULL OR a.schedule_day IS NOT NULL OR a.schedule_hold <> '')`,
@@ -190,6 +198,8 @@ func (s *Store) ScheduleFailed(ctx context.Context, titleID string, why AirTimes
 			       schedule_episode_id = CASE WHEN $2 THEN NULL ELSE a.schedule_episode_id END,
 			       schedule_day = NULL, schedule_hold = '',
 			       detail = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail END,
+			       detail_code = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '' ELSE a.detail_code END,
+			       detail_data = CASE WHEN a.schedule_hold <> '' AND a.detail = a.schedule_hold THEN '{}'::jsonb ELSE a.detail_data END,
 			       updated_at = now()
 			 WHERE a.title_id = $1 AND (a.air_stamp_estimated OR a.schedule_day IS NOT NULL OR a.schedule_hold <> ''
 			       OR ($2 AND (a.air_stamp IS NOT NULL OR a.schedule_episode_id IS NOT NULL)))`, titleID, other); err != nil {

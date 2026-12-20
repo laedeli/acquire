@@ -566,12 +566,18 @@ func requestPolicy(p store.Progress, now time.Time, pol SearchSettings) (exactAi
 // it was handed over for (SetRequester) —, whose name is not theirs to see.
 //
 // Another system's own error text — of a read of the title's data or of its
-// air times — is an admin's to see alone: anyone else gets the code.
+// air times, or of a movie's target (its cause) — is an admin's to see alone:
+// anyone else gets the code.
 func (v RequestView) SeenBy(by Requester) RequestView {
 	if !by.Admin {
 		v.RequestedByName, v.RequestedVia = "", ""
-		if p := v.Progress; p != nil && (p.ReadError != nil || p.AirTimesError != nil) {
+		if p := v.Progress; p != nil && (p.ReadError != nil || p.AirTimesError != nil || (p.Movie != nil && p.Movie.Cause != nil && p.Movie.Cause.Text != "")) {
 			c := *p
+			if c.Movie != nil && c.Movie.Cause != nil {
+				m := *c.Movie
+				m.Cause = m.Cause.WithoutText()
+				c.Movie = &m
+			}
 			if c.ReadError != nil {
 				e := *c.ReadError
 				e.Text = ""
@@ -586,6 +592,16 @@ func (v RequestView) SeenBy(by Requester) RequestView {
 		}
 	}
 	return v
+}
+
+// DetailCause is the cause of the sentence a request's detail is, where the
+// detail is its movie's own text (a movie on the way, or failed: movieState)
+// and that is one the server knows; nil otherwise.
+func (v RequestView) DetailCause() *store.TargetCause {
+	if p := v.Progress; p != nil && p.Movie != nil && v.Detail != "" && v.Detail == p.Movie.Detail {
+		return p.Movie.Cause
+	}
+	return nil
 }
 
 // ConsoleViews are requests as by may see them in the console: each as

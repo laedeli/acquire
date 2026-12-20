@@ -387,6 +387,8 @@ func (s *Store) ApplySeriesInventory(ctx context.Context, titleID string, r Seri
 		       schedule_day = CASE WHEN a.air_date IS NOT DISTINCT FROM EXCLUDED.air_date THEN a.schedule_day END,
 		       schedule_hold = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN $14 ELSE a.schedule_hold END,
 		       detail = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN $14 ELSE a.detail END,
+		       detail_code = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN '' ELSE a.detail_code END,
+		       detail_data = CASE WHEN a.air_date IS DISTINCT FROM EXCLUDED.air_date AND $13 THEN '{}'::jsonb ELSE a.detail_data END,
 		       updated_at = now()
 		 WHERE a.air_date IS DISTINCT FROM EXCLUDED.air_date OR a.episode_title <> EXCLUDED.episode_title
 		    OR a.air_window_opens_at IS DISTINCT FROM EXCLUDED.air_window_opens_at
@@ -600,7 +602,8 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 			UPDATE acquisition_targets
 			   SET state = 'held', ever_held = true, held_item_id = $4, held_via = $5, held_playable = $6, held_release = $7,
 			       held_quality = $8, held_score = $9, held_score_profile = $10, held_source = $11, held_scored_at = $12,
-			       held_at = $13, held_as = $14, detail = $15, grab_requested_at = NULL, grab_claimed_until = NULL,
+			       held_at = $13, held_as = $14, detail = $15, detail_code = '', detail_data = '{}'::jsonb,
+			       grab_requested_at = NULL, grab_claimed_until = NULL,
 			       grab_failures = 0, retry_at = NULL, updated_at = now()
 			 WHERE title_id = $1 AND season_number = $2 AND episode_number = $3 AND reserved_by = ''
 			   AND state IN ('wanted', 'failed', 'held')`,
@@ -621,7 +624,8 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 				why = "the library holds another file"
 			}
 			if _, err := tx.Exec(ctx, `
-				UPDATE acquisition_targets SET tmdb_episode_id = $2, detail = $3, updated_at = now() WHERE id = $1 AND state = 'held'`,
+				UPDATE acquisition_targets SET tmdb_episode_id = $2, detail = $3, detail_code = '', detail_data = '{}'::jsonb, updated_at = now()
+				 WHERE id = $1 AND state = 'held'`,
 				m.fromID, m.tid, clipText(fmt.Sprintf("in the library; TMDB numbers this episode %s now, where %s: it is held here "+
 					"until a read of TMDB can move it there", coords, why))); err != nil {
 				return moved, err
@@ -638,7 +642,7 @@ func applyMoves(ctx context.Context, tx pgx.Tx, titleID string, moves []heldMove
 			   SET held_item_id = '', held_via = '', held_playable = false, held_release = '', held_as = '',
 			       held_quality = '{}'::jsonb, held_score = 0, held_score_profile = '', held_source = '',
 			       held_scored_at = NULL, held_at = NULL, state = 'wanted', ever_held = false,
-			       detail = $3, updated_at = now()
+			       detail = $3, detail_code = '', detail_data = '{}'::jsonb, updated_at = now()
 			 WHERE id = $1 AND state = 'held' AND held_item_id = $2`, m.fromID, m.item,
 			clipText(fmt.Sprintf("TMDB numbers the episode the library held here %s now: this is another episode", coords))); err != nil {
 			return moved, err

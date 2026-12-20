@@ -1011,8 +1011,14 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// status stays in the words it had before a request could follow a
 	// title, for a client that knows those alone; state is what the request
 	// reads as now.
-	writeJSON(w, 200, map[string]any{"status": app.LegacyStatus(wnt), "state": wnt.Status, "detail": wnt.Detail,
-		"approval": wnt.Approval, "id": wnt.ID})
+	out := map[string]any{"status": app.LegacyStatus(wnt), "state": wnt.Status, "detail": wnt.Detail,
+		"approval": wnt.Approval, "id": wnt.ID}
+	// the detail's code and values, where it is a movie's own text; another
+	// system's text in it is an admin's alone
+	if c := wnt.SeenBy(s.requester(r.Context())).DetailCause(); c != nil {
+		out["cause"] = c
+	}
+	writeJSON(w, 200, out)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -1274,6 +1280,7 @@ func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 		failed(w, http.StatusInternalServerError, textDatabase, "the missing targets", err)
 		return
 	}
+	out = app.MissingSeenBy(out, s.requester(r.Context()))
 	holdings, err := s.st.HoldingsSummary(r.Context())
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the holdings summary", err)

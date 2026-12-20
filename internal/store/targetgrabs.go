@@ -349,9 +349,11 @@ func (s *Store) ReplaceSaid(ctx context.Context, g TargetGrab, detail string) er
 	if g.ReplacesItemID == "" || len(g.TargetIDs) == 0 {
 		return nil
 	}
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	_, err := s.pool.Exec(ctx, `
-		UPDATE acquisition_targets SET detail = $3, updated_at = now()
-		 WHERE id = ANY($1) AND state = 'held' AND held_item_id = $2`, g.TargetIDs, g.ReplacesItemID, clipText(detail))
+		UPDATE acquisition_targets SET detail = $3, detail_code = $4, detail_data = $5::jsonb, updated_at = now()
+		 WHERE id = ANY($1) AND state = 'held' AND held_item_id = $2`, g.TargetIDs, g.ReplacesItemID, detail, code, data)
 	return err
 }
 
@@ -402,6 +404,7 @@ func (s *Store) ReleaseTargetGrab(ctx context.Context, id string) error {
 // A grab that is no longer pending — bound already, or failed meanwhile — is
 // returned as it is: binding moves nothing twice.
 func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string) (TargetGrab, error) {
+	causeCode, causeData := targetCauseColumns(clipText(detail))
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return TargetGrab{}, err
@@ -422,10 +425,11 @@ func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string)
 		return TargetGrab{}, err
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE acquisition_targets SET state = 'grabbed', grab_id = $1, reserved_by = '', detail = $3, updated_at = now(),
+		UPDATE acquisition_targets SET state = 'grabbed', grab_id = $1, reserved_by = '', detail = $3,
+		       detail_code = $4, detail_data = $5::jsonb, updated_at = now(),
 		       grab_requested_at = NULL, grab_claimed_until = NULL
 		 WHERE reserved_by = $1 AND id = ANY($2) AND state IN ('wanted','failed')`,
-		bound.ID, bound.TargetIDs, clipText(detail)); err != nil {
+		bound.ID, bound.TargetIDs, clipText(detail), causeCode, causeData); err != nil {
 		return TargetGrab{}, err
 	}
 	// A target's row is keyed by its client job: one an earlier grab of the
@@ -530,6 +534,7 @@ var ErrNotInFlight = errors.New("the grab is not in flight any more")
 // grabbed or downloaded — is given up, whatever state the caller read it in:
 // one imported or failed meanwhile is left as it is (ErrNotInFlight).
 func (s *Store) FreeTargetGrab(ctx context.Context, id, reason string) (int64, error) {
+	causeCode, causeData := targetCauseColumns(clipText(reason))
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -549,8 +554,8 @@ func (s *Store) FreeTargetGrab(ctx context.Context, id, reason string) (int64, e
 	tag, err = tx.Exec(ctx, `
 		UPDATE acquisition_targets
 		   SET state = CASE WHEN grab_id = $1 AND state IN ('grabbed','downloaded','waiting') THEN 'wanted' ELSE state END,
-		       detail = $2, reserved_by = '', updated_at = now()
-		 WHERE reserved_by = $1 OR (grab_id = $1 AND state IN ('grabbed','downloaded','waiting'))`, id, clipText(reason))
+		       detail = $2, detail_code = $3, detail_data = $4::jsonb, reserved_by = '', updated_at = now()
+		 WHERE reserved_by = $1 OR (grab_id = $1 AND state IN ('grabbed','downloaded','waiting'))`, id, clipText(reason), causeCode, causeData)
 	if err != nil {
 		return 0, err
 	}
@@ -674,9 +679,11 @@ func (s *Store) SetTargetGrabState(ctx context.Context, id, state, detail string
 // another state, with its reason. A target the grab no longer holds — held by
 // a reconcile meanwhile, or grabbed again — is left alone.
 func (s *Store) MoveGrabTargets(ctx context.Context, grabID string, from []string, to, detail string) (int64, error) {
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE acquisition_targets SET state = $3, detail = $4, updated_at = now()
-		 WHERE grab_id = $1 AND state = ANY($2)`, grabID, nonNil(from), to, clipText(detail))
+		UPDATE acquisition_targets SET state = $3, detail = $4, detail_code = $5, detail_data = $6::jsonb, updated_at = now()
+		 WHERE grab_id = $1 AND state = ANY($2)`, grabID, nonNil(from), to, detail, code, data)
 	if err != nil {
 		return 0, err
 	}
@@ -736,13 +743,14 @@ func (s *Store) GrabFiles(ctx context.Context, grabID string) ([]GrabFile, error
 // be grabbed, for the worker that does them one at a time. It returns the ones
 // it queued; a target that is held or in flight is left as it is.
 func (s *Store) RequestTargetGrabs(ctx context.Context, ids []string) ([]string, error) {
+	code, data := targetCauseColumns(QueuedForGrabText)
 	rows, err := s.pool.Query(ctx, `
 		UPDATE acquisition_targets a
 		   SET grab_requested_at = now(), grab_claimed_until = NULL,
-		       detail = 'queued for a search and grab', updated_at = now()
+		       detail = $2, detail_code = $3, detail_data = $4::jsonb, updated_at = now()
 		  FROM titles t
 		 WHERE t.id = a.title_id AND a.id = ANY($1) AND a.state IN ('wanted','failed') AND NOT `+heldForApprovalSQL+`
-		 RETURNING a.id`, nonNil(ids))
+		 RETURNING a.id`, nonNil(ids), QueuedForGrabText, code, data)
 	if err != nil {
 		return nil, err
 	}
@@ -791,10 +799,12 @@ func (s *Store) FinishTargetGrabRequest(ctx context.Context, id string) error {
 // DeferTargetGrabRequest leaves a requested grab queued and looks at it again
 // after wait, saying why it waits.
 func (s *Store) DeferTargetGrabRequest(ctx context.Context, id string, wait time.Duration, detail string) error {
+	detail = clipText(detail)
+	code, data := targetCauseColumns(detail)
 	_, err := s.pool.Exec(ctx, `
 		UPDATE acquisition_targets SET grab_claimed_until = now() + make_interval(secs => $2),
-		       detail = $3, updated_at = now()
-		 WHERE id = $1 AND grab_requested_at IS NOT NULL`, id, wait.Seconds(), clipText(detail))
+		       detail = $3, detail_code = $4, detail_data = $5::jsonb, updated_at = now()
+		 WHERE id = $1 AND grab_requested_at IS NOT NULL`, id, wait.Seconds(), detail, code, data)
 	return err
 }
 
