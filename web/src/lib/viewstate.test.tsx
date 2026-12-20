@@ -3,7 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
-import { anchorOf, anchorOn, holdPlace, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
+import { HoldingList } from '../components/States'
+import { anchorOf, anchorOn, firstLayoutIsFinal, holdPlace, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace, type Popin } from './viewstate'
 import { useRef } from 'react'
 import { until } from '../../harness/until'
 
@@ -33,12 +34,22 @@ afterEach(() => {
 const ROWS = Array.from({ length: 250 }, (_, i) => ({ id: `r${i}`, name: `Row ${i}` }))
 
 /** A list as the console draws one: a view's root inside .acq__main, inside the box that scrolls. */
-function List({ kept, state = {}, page = 100 }: { kept: ReturnType<typeof keptOf>; state?: Record<string, unknown>; page?: number }) {
+function List({ kept, state = {}, page = 100, popin }: { kept: ReturnType<typeof keptOf>; state?: Record<string, unknown>; page?: number; popin?: Popin }) {
   const ref = useRef<HTMLDivElement>(null)
   useKeepView('demo', ref, () => state)
-  const { growing, growingStart } = useRestorePlace(ref, kept, true, page)
+  const { growing, growingStart } = useRestorePlace(ref, kept, true, page, popin)
   return (
     <div className="acq__view" ref={ref}>
+      <HoldingList root={ref}>
+        <DataTable<{ id: string; name: string }>
+          aria-label="rows"
+          columns={[{ id: 'name', header: 'name', sortable: false, cell: (r) => r.name }]}
+          rows={[]}
+          rowKey={(r) => r.id}
+          popinBelow={popin}
+          loading
+        />
+      </HoldingList>
       <DataTable<{ id: string; name: string }>
         aria-label="rows"
         columns={[{ id: 'name', header: 'name', sortable: false, cell: (r) => <a href={`/app#/library/${r.id}`}>{r.name}</a> }]}
@@ -51,13 +62,13 @@ function List({ kept, state = {}, page = 100 }: { kept: ReturnType<typeof keptOf
   )
 }
 
-async function draw(kept: ReturnType<typeof keptOf>, state?: Record<string, unknown>, page?: number) {
+async function draw(kept: ReturnType<typeof keptOf>, state?: Record<string, unknown>, page?: number, popin?: Popin) {
   host = document.createElement('div')
   host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
   document.body.append(host)
   const inner = host.querySelector('.acq__main')!
   root = createRoot(inner)
-  await act(async () => root!.render(<List kept={kept} state={state} page={page} />))
+  await act(async () => root!.render(<List kept={kept} state={state} page={page} popin={popin} />))
   return host.querySelector<HTMLElement>('.acq__view')!
 }
 
@@ -577,5 +588,166 @@ describe('holdPlace on a neighbour', () => {
     box.remove()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('the view is hidden only where its first layout is not the final one', () => {
+  const POPIN = { low: 804, medium: 610 }
+  const KEPT_ROW = { view: 'demo', state: {}, shown: 100, top: 0, opened: '#/library/r3', offset: 100, which: 0 }
+  let width = 0
+  let barWidth = 0
+  beforeEach(() => {
+    width = 0
+    barWidth = 0
+    // jsdom lays nothing out: the table's and the filter bar's width are what the test says
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('nc-dt') ? width : this.classList.contains('nc-filterbar') ? barWidth : 0
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** A view with a table of one data row, as far as `firstLayoutIsFinal` reads it. */
+  function viewWith(extra = '', table = 'nc-dt') {
+    const el = document.createElement('div')
+    el.innerHTML = `<div class="${table}">${extra}<table><tr data-kind="row"><td>a</td></tr></table></div>`
+    document.body.append(el)
+    els.push(el)
+    return el
+  }
+  const els: HTMLElement[] = []
+  afterEach(() => {
+    for (const e of els.splice(0)) e.remove()
+  })
+
+  test('a table wider than every width it folds at is final at once', () => {
+    width = 805
+    expect(firstLayoutIsFinal(viewWith(), POPIN)).toBe(true)
+  })
+
+  test('a table at or below the widest width it folds at is not, unless it has folded already', () => {
+    width = 804
+    expect(firstLayoutIsFinal(viewWith(), POPIN)).toBe(false)
+    width = 300
+    expect(firstLayoutIsFinal(viewWith(), POPIN)).toBe(false)
+    // it read its width while it was a loading table: its columns are under the row already
+    expect(firstLayoutIsFinal(viewWith('<div class="nc-dt__popin"></div>'), POPIN)).toBe(true)
+    expect(firstLayoutIsFinal(viewWith('', 'nc-dt nc-dt--narrow'), POPIN)).toBe(true)
+  })
+
+  test('the widths it folds at are the ones the table is given, and the design system\'s where it is given none', () => {
+    width = 700
+    expect(firstLayoutIsFinal(viewWith(), { low: 600 })).toBe(true) // 600 low, 480 medium and narrow
+    expect(firstLayoutIsFinal(viewWith(), { medium: 100 })).toBe(false) // low is 720 where none is given
+    width = 721
+    expect(firstLayoutIsFinal(viewWith(), { medium: 100 })).toBe(true)
+  })
+
+  test('a filter bar narrower than it collapses at is not final, whatever the table is; one that has collapsed is not counted', () => {
+    width = 1000
+    const bar = (cls: string) => viewWith(`<div class="${cls}"></div>`)
+    barWidth = 639
+    expect(firstLayoutIsFinal(bar('nc-filterbar'), POPIN)).toBe(false)
+    expect(firstLayoutIsFinal(bar('nc-filterbar nc-filterbar--narrow'), POPIN)).toBe(true)
+    barWidth = 640
+    expect(firstLayoutIsFinal(bar('nc-filterbar'), POPIN)).toBe(true)
+  })
+
+  test('no popinBelow given, or no table: not known to be final', () => {
+    width = 2000
+    expect(firstLayoutIsFinal(viewWith(), undefined)).toBe(false)
+    const none = document.createElement('div')
+    expect(firstLayoutIsFinal(none, POPIN)).toBe(false)
+  })
+
+  test('where the first layout is final the view is not hidden, and no loading list stands in it', async () => {
+    width = 1000
+    const view = await draw(KEPT_ROW, {}, 100, POPIN)
+    expect(view.style.visibility).toBe('')
+    expect(view.querySelector('.acq__holding')).toBeNull()
+    expect(view.querySelector('.nc-dt--loading')).toBeNull()
+    expect(rowsShown(view)).toBe(100)
+  })
+
+  test('where it is not, the view is hidden with a loading list in its place, and after the reveal the list is there and the loading list is gone', async () => {
+    width = 400
+    const view = await draw(KEPT_ROW, {}, 100, POPIN)
+    expect(view.style.visibility).toBe('hidden')
+    const holding = view.querySelector('.acq__holding')!
+    expect(holding.querySelector('.nc-dt--loading')).not.toBeNull()
+    // the list's rows are in the document under it, and the loading list is the only table that shows
+    expect(rowsShown(view)).toBe(100)
+    await until(() => view.style.visibility === '', 'the view shown')
+    expect(view.querySelector('.acq__holding')).toBeNull()
+    expect(view.querySelector('.nc-dt--loading')).toBeNull()
+    expect(rowsShown(view)).toBe(100)
+  })
+
+  test('a view that gives no popinBelow is hidden as before, with its loading list', async () => {
+    width = 1000
+    const view = await draw(KEPT_ROW)
+    expect(view.style.visibility).toBe('hidden')
+    expect(view.querySelector('.acq__holding .nc-dt--loading')).not.toBeNull()
+    await until(() => view.style.visibility === '', 'the view shown')
+    expect(view.querySelector('.acq__holding')).toBeNull()
+  })
+
+  test('a place without a row to hold neither hides the view nor draws a loading list', async () => {
+    width = 400
+    const view = await draw({ view: 'demo', state: {}, shown: 100, top: 0, opened: '' }, {}, 100, POPIN)
+    expect(view.style.visibility).toBe('')
+    expect(view.querySelector('.acq__holding')).toBeNull()
+  })
+
+  describe('holdPlace', () => {
+    let frames: FrameRequestCallback[] = []
+    beforeEach(() => {
+      frames = []
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => void frames.push(cb))
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+    const frame = () => {
+      const now = frames
+      frames = []
+      for (const cb of now) cb(0)
+    }
+    function setup() {
+      const box = document.createElement('div')
+      box.innerHTML = '<div class="acq__main"><div class="acq__view"><a href="#/library/r3">r3</a></div></div>'
+      document.body.append(box)
+      els.push(box)
+      box.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
+      box.querySelector('a')!.getBoundingClientRect = () => ({ top: 300, bottom: 320 }) as DOMRect
+      return box.querySelector('.acq__view') as HTMLElement
+    }
+
+    test('without hiding the view is left as it is, and the hold goes on', () => {
+      const view = setup()
+      const shown = vi.fn()
+      expect(holdPlace(view, { ...KEPT_ROW, top: 5000, offset: 300 }, { hide: false, onReveal: shown })).toBe(false)
+      expect(view.style.visibility).toBe('')
+      frame()
+      frame()
+      frame()
+      expect(view.style.visibility).toBe('')
+      expect(shown).toHaveBeenCalledTimes(1)
+    })
+
+    test('what stood in the view\'s place goes before the view is shown, once', () => {
+      const view = setup()
+      const seen: string[] = []
+      expect(holdPlace(view, { ...KEPT_ROW, top: 5000, offset: 300 }, { onReveal: () => seen.push(view.style.visibility) })).toBe(true)
+      frame()
+      frame()
+      frame()
+      vi.advanceTimersByTime(2000)
+      expect(seen).toEqual(['hidden'])
+      expect(view.style.visibility).toBe('')
+    })
   })
 })

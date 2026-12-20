@@ -153,3 +153,57 @@ describe('a list comes back with the rows it was left with, the rows arriving af
     expect(rowsShown()).toBe(KEPT)
   }, LONG)
 })
+
+// A list that comes back to a row is hidden while its place is held (a table in jsdom has read no width, so its first layout
+// is not known to be final): the box then shows the design system's loading table, and after the reveal the rows.
+describe('a list that is hidden while its place comes back shows a loading list, then its rows', () => {
+  const HELD = 100
+  const keepRow = (view: string, state: Record<string, unknown>) =>
+    window.history.replaceState({ acquireView: { view, state, shown: HELD, top: 0, opened: '#/library/x1', offset: 100, which: 0 } }, '')
+  const viewOf = () => host!.querySelector<HTMLElement>('.acq__view')!
+  /** The tables a reader sees: those not under a hidden view, unless they stand in the holding place. */
+  const loadingList = () => viewOf().querySelector('.acq__holding .nc-dt--loading')
+
+  test('missing', async () => {
+    keepRow('missing', {})
+    const rows = Array.from({ length: HELD }, (_, i) => ({
+      targetId: `t${i}`, titleId: `x${i}`, title: `Movie ${i}`, kind: 'movie', season: null, episode: null, airDate: '2020-01-01T00:00:00Z',
+      state: 'wanted', detail: '', searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null,
+      grabQueued: false, searchable: true,
+    })) as MissingRow[]
+    const answer: MissingAnswer = { missing: rows, holdings: { known: HELD, unknown: 0, lastAt: null }, autoGrab: false, autoGrabNew: false, newWithinDays: 7 }
+    const counts = { titles: HELD, series: 0, movies: HELD, targets: HELD, held: 0, missing: HELD, inFlight: 0, failed: 0, unaired: 0, inBackoff: 0, holdingsUnknown: 0, unknownTargets: 0 } as Counts
+    const read = gate<MissingAnswer>()
+    const api = { missing: () => read.promise, counts: async () => counts } as unknown as Api
+    mount()
+    await show(<Missing api={api} admin tick={0} />)
+    await act(async () => read.open(answer))
+    await until(() => rowsShown() > 0, 'the rows')
+    // hidden, and a loading list stands in the place
+    expect(viewOf().style.visibility).toBe('hidden')
+    expect(loadingList()).not.toBeNull()
+    await until(() => viewOf().style.visibility === '', 'the view shown')
+    expect(viewOf().querySelector('.acq__holding')).toBeNull()
+    expect(viewOf().querySelector('.nc-dt--loading')).toBeNull()
+    expect(rowsShown()).toBe(HELD)
+  }, LONG)
+
+  test('requests, one flat list', async () => {
+    keepRow('requests', { tab: 'open', q: '', status: '' })
+    const rows = Array.from({ length: HELD }, (_, i) => ({
+      id: `r${i}`, tmdbId: 1, mediaType: 'tv', title: `Title ${i}`, year: 2020, posterUrl: '', requestedBy: 'x', requestedByName: 'Ada Example',
+      requestedAt: '2026-12-01T10:00:00Z', status: 'pending', detail: '', itemId: '', updatedAt: '', approval: 'approved',
+    })) as Wanted[]
+    const view = (r: Wanted[], load = READ) => <Requests api={{} as Api} rows={r} load={load} downloads={[]} admin autoGrab refresh={() => undefined} />
+    mount()
+    await show(view([], LOADING))
+    await show(view(rows))
+    await until(() => rowsShown() > 0, 'the rows')
+    expect(viewOf().style.visibility).toBe('hidden')
+    expect(loadingList()).not.toBeNull()
+    await until(() => viewOf().style.visibility === '', 'the view shown')
+    expect(viewOf().querySelector('.acq__holding')).toBeNull()
+    expect(viewOf().querySelector('.nc-dt--loading')).toBeNull()
+    expect(rowsShown()).toBe(HELD)
+  }, LONG)
+})
