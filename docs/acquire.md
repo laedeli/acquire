@@ -1638,7 +1638,7 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `grabbed` | `client`, `source` (the release's name is not in the sentence) |
 | `answerLost` | `text` |
 | `searchFailed` | `text` |
-| `nothingUsable` | none (the search is done and no release found is usable: none was found, or those found were refused) |
+| `nothingUsable` | `releasesFound` (the search is done and no release found is usable: none was found, `0`, or those found were refused; the sentence says the same for both, the value tells them apart) |
 | `releasesTooEarly` | `releasesFound`, `tooEarly` (at least one release found was published before the air date, and none is usable) |
 | `startedAgain` | none |
 | `importWaits` | `client` |
@@ -1659,17 +1659,19 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `fileTooLarge` | `sizeLimit` |
 | `awaitsApproval`, `notMonitored`, `overRuleLimit`, `noTarget`, `sourceRemoved` | none |
 | `namesNoEpisode`, `wrongEpisode`, `noTrackedEpisode` | `release` |
-| `volumeUnreadable` | `volume` (only where the sentence names the downloads volume), `text` |
+| `volumeUnreadable` | `volume` (the place measured), `text` |
 | `noRoom` | `volume` (the same), `needed`, `free` |
 | `belowReserve` | `volume` (the same), `free`, `reserve` |
 | `noClient` | `protocol` (one a download client handles) or `client`, where the sentence names one |
 | `sourceLimitReached` | `source`, `limit` |
 | `timedOut`, `gatewayBusy`, `gatewayNotConfigured` | none |
 | `fetchFailed`, `sourceCannotRun`, `releaseUnreadable`, `gatewayUnreachable` | `text` |
-| `sourceBackingOff` | `until` (the time of day as the sentence says it, `14:30 UTC`) |
+| `sourceBackingOff` | `until` (the time of day as the sentence says it, `14:30 UTC`), `untilAt` (the moment itself, a time as the other moments of the API, where the cause has it; the console shows one fact `until`, the moment where there is one) |
 | `notReleaseFile` | `protocol` (`usenet` for an NZB, `torrent` for a .torrent file) |
 | `clientRefusedRelease`, `gatewayFailing`, `gatewayRefused` | `httpStatus` (the gateway's answer to the add), `text` (a client the gateway does not know is `gatewayRefused` with `text` alone) |
 | `grabFailed` | `text` |
+| `clientDisabled` | `client` (the download client named for the grab, which is turned off) |
+| `clientNotHandling` | `client`, `protocol` (the download client named for the grab does not take that protocol) |
 
 A cause that a failure count wraps (the target failed again, or was left for a
 person after five failures) keeps the cause's own code and adds `failures`.
@@ -1686,9 +1688,14 @@ its tail: its outcome is only read where its beginning tells it (the first
 sentence), and a value the cut removed is left out; a cut inside the tail, even
 right after its `;`, reads as the sentence with its tail. A reason that says a
 state the codes above have already takes that code (`waitingForSlot`,
-`slotsUnknown`). `volume` is `downloads`, sent only where the sentence says
-`the downloads volume` in its own words; the storage guard's sentences do not
-say which path they measured, so they carry no `volume`. `needed`, `free`,
+`slotsUnknown`). `volume` is the kind of place measured, one of three: `downloads`
+(the volume a download client the deployment runs works on; the sentence says `the
+downloads volume`), `library` (the library's storage a finished download of such a
+client is copied into) and `clientFolder` (the folder a download client writes to, as
+acquire sees it). The storage guard's sentences do not say which place they
+measured; the cause the guard gives names it, and a sentence stored by an older
+version of the service carries no `volume`. The console shows `downloads`, `library`
+and `acquire folder`, and leaves out a value it does not know. `needed`, `free`,
 `reserve` and `sizeLimit` are sizes written as the sentence has them, and
 `httpStatus` and `limit` are numbers. A reason no rule above knows (a text of
 the download client, say) is `grabFailed` with the reason as its `text`. The text
@@ -1711,13 +1718,22 @@ a client the gateway does not know is `gatewayRefused` as well. `the download
 gateway is busy with other large adds` is `gatewayBusy`, `the download gateway
 cannot be reached` is `gatewayUnreachable`, and `download gateway not configured`
 is `gatewayNotConfigured`. A context that is done, cancelled or out of time, as
-the whole reason, is `timedOut`, as a search's source that ran out of time is.
+the whole reason, is `timedOut`, as a search's source that ran out of time is. So is
+a fetch of a release file, or the reading of its body, that ended because the fetch's own
+time limit ran out (60 seconds, 90 for a site definition's file): the sentence is the
+one it always was, the cause has no text. A caller that went away, or whose own time ran
+out, is not this: it stays `fetchFailed` or `releaseUnreadable`. A download client named
+for a grab that is turned off, or that does not take the release's protocol, is
+`clientDisabled` or `clientNotHandling` with the client's name (and the protocol); the
+sentence is read as `grabFailed` with its text, as before.
+
 The console says each with the word the lists give the state: `timed out` is the
 search's entry; of the sources' and the gateway's lists, the thing's word and then
 the entry: `source backing off`, `source cannot run`, `gateway unreachable`,
 `gateway not configured` and `gateway refused`; `fetch failed`, `release
 unreadable`, `file invalid`, `client refused release`, `gateway failing` and
-`gateway busy` are the list's own. A reading is as strict as the sentence is: a
+`gateway busy` are the list's own; a download client named for a grab is `client
+disabled` or `client not handling`. A reading is as strict as the sentence is: a
 text of a source, a gateway or a client that only begins like one of these words
 stays `grabFailed`; a release's name or a source's name that begins with them is
 read by the rule of its own sentence first (a source's name before the words
