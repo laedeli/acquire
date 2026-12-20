@@ -3,7 +3,8 @@
 // opened. The browser's back button, and the page's own "back to …" link, which goes back in the history too, find the
 // list as it was left; a link opens it fresh, and a reload keeps what the history entry kept. The library keeps its filter in its address as well
 // (lib/library.ts); the rest of its place is kept here.
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { remember } from './discover'
 
 const KEY = 'acquireView'
@@ -221,24 +222,68 @@ export const holdsRow = (kept: Kept) => kept.offset !== undefined || (kept.near?
 /** How long the place is held on its row after coming back, at most, and the frames the table gets to lay itself out. */
 const HOLD_MS = 1500
 
+/** The widths (rem-normalised px, as the table reads them) at and below which a table moves columns under the row: its `popinBelow`. */
+export type Popin = { low?: number; medium?: number }
+
+/** The widths the design system's table folds at where a view gives none: low and medium columns, and its narrow look. */
+const FOLD_LOW = 720
+const FOLD_MEDIUM = 480
+
+/** The width below which a filter bar collapses its filters behind a button (the design system's `collapseBelow`, which no view changes). */
+const FILTERBAR_COLLAPSE = 640
+
+/** The width of an element's content as the design system's components read it: rem-normalised px. */
+function contentWidth(el: HTMLElement): number {
+  const style = getComputedStyle(el)
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  return ((el.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)) * 16) / rem
+}
+
+/**
+ * Whether the first layout of the view, painted as it is, is already the final one: then the view need not be hidden
+ * for its place to come back. The design system's components read their own width after their first paint: the table
+ * folds columns under the row, the filter bar collapses its filters behind a button (and is a hundred pixels shorter).
+ * The first layout is final where no filter bar is narrower than it collapses at, and the table is wider than every width
+ * it folds at or has folded already (it stood as a loading table before its rows came, and read its width then). A table
+ * not found, or no `popinBelow` given, is not known to be final.
+ */
+export function firstLayoutIsFinal(root: HTMLElement, popin: Popin | undefined): boolean {
+  if (!popin) return false
+  const table = root.querySelector('tr[data-kind="row"]')?.closest<HTMLElement>('.nc-dt')
+  if (!table) return false
+  for (const bar of root.querySelectorAll<HTMLElement>('.nc-filterbar:not(.nc-filterbar--narrow)')) {
+    if (contentWidth(bar) < FILTERBAR_COLLAPSE) return false
+  }
+  if (contentWidth(table) > Math.max(popin.low ?? FOLD_LOW, popin.medium ?? FOLD_MEDIUM, FOLD_MEDIUM)) return true
+  return table.classList.contains('nc-dt--narrow') || table.querySelector('.nc-dt__popin') !== null
+}
+
 /**
  * Hold the restored place while the table settles its layout, with the view hidden (its place in the page kept) until
- * then, so the first thing painted is the final layout at the place: no wide layout flashing before the narrow one. The
+ * then, so the first thing painted is the final layout at the place: no wide layout flashing before the narrow one.
+ * Where the first layout is final already (`firstLayoutIsFinal`) the caller says `hide: false`: the view stays shown and
+ * only the anchoring below runs. `onReveal` is called when the view is shown again, just before it is. The
  * row stays anchored on every later change of the view's size until the admin's first input after the view is shown, or
  * `HOLD_MS` pass. An input while the view is still hidden does not count: there was nothing to see or to scroll. A touch
  * that began before the reveal is ended by its first `touchmove` after it (not by `scroll`: the anchor's own scrolling
  * fires that).
  */
-export function holdPlace(root: HTMLElement, kept: Kept) {
+export function holdPlace(root: HTMLElement, kept: Kept, how: { hide?: boolean; onReveal?: () => void } = {}): boolean {
   const box = scrollBoxOf(root)
-  if (!box || typeof ResizeObserver === 'undefined') return
-  root.style.visibility = 'hidden'
+  if (!box || typeof ResizeObserver === 'undefined') return false
+  const hide = how.hide ?? true
+  if (hide) root.style.visibility = 'hidden'
   let stopped = false
   let shown = false
   const reveal = () => {
     if (shown) return
     shown = true
-    root.style.visibility = ''
+    // what stood in the view's place goes before the view is shown again: never both in one frame
+    try {
+      how.onReveal?.()
+    } finally {
+      if (hide) root.style.visibility = ''
+    }
   }
   const watcher = new ResizeObserver(() => {
     if (!stopped) anchorOn(root, kept)
@@ -268,26 +313,58 @@ export function holdPlace(root: HTMLElement, kept: Kept) {
       }),
     ),
   )
+  return hide
 }
 const INPUT = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']
 
 /**
  * Restore the place once, before the browser paints the view's rows (`ready`). Returns what the table is given: its
  * `growing`, the page size, which stays as it is, and its `growingStart`, the rows the list was left with (a page for a
- * first visit), which the table draws first. "Show more" then adds a page.
+ * first visit), which the table draws first. "Show more" then adds a page. `popin` is the table's `popinBelow`: with it the
+ * view is hidden only where its first layout is not the final one (`firstLayoutIsFinal`); while it is hidden, the view's
+ * `HoldingList` draws its loading list in its place (`useHolding`).
  */
 export function useRestorePlace(
   root: RefObject<HTMLElement | null>,
   kept: Kept | null,
   ready: boolean,
   page: number,
+  popin?: Popin,
 ): { growing: number; growingStart: number } {
   const done = useRef(false)
   useLayoutEffect(() => {
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
-    restorePlace(root.current, kept)
-    if (holdsRow(kept)) holdPlace(root.current, kept)
-  }, [root, kept, ready])
+    const view = root.current
+    restorePlace(view, kept)
+    if (!holdsRow(kept)) return
+    const hide = !firstLayoutIsFinal(view, popin)
+    const hidden = holdPlace(view, kept, { hide, onReveal: () => flushSync(() => holdOf(view, false)) })
+    // set here, in the layout effect: the loading list is committed before the first paint
+    if (hidden) holdOf(view, true)
+  }, [root, kept, ready, popin])
   return { growing: page, growingStart: initialRows(kept, page) }
+}
+
+// The views that are hidden for their place to come back. Kept outside the views: the loading list in a hidden view's place
+// is the only thing that draws again when it comes and goes, not the view and its rows.
+const held = new Set<HTMLElement>()
+const heldListeners = new Set<() => void>()
+function holdOf(view: HTMLElement, on: boolean) {
+  if (on === held.has(view)) return
+  if (on) held.add(view)
+  else held.delete(view)
+  for (const l of [...heldListeners]) l()
+}
+
+/** Whether the view with this root is hidden for its place to come back: where its loading list is drawn (`HoldingList`). */
+export function useHolding(root: RefObject<HTMLElement | null>): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      heldListeners.add(l)
+      return () => void heldListeners.delete(l)
+    },
+    () => !!root.current && held.has(root.current),
+    () => false,
+  )
 }

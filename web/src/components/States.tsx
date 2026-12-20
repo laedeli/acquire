@@ -2,9 +2,10 @@
 // error empty state when nothing loaded, an error banner when a send failed or a refresh did over a list on screen, and
 // the empty state with a short term as its title, and the step that adds the first item as its button. Each says a
 // cause by one term of the list (lib/states.ts) and keeps the server's own text under details.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { Banner, Button, EmptyState, Spinner } from '@nalet/design-system'
 import { LOADING_DELAY_MS, causeWord, type Failure, type ListState } from '../lib/states'
+import { useHolding } from '../lib/viewstate'
 import { words } from '../lib/words'
 
 const W = words.states
@@ -67,6 +68,16 @@ export function DelayedLoading() {
     return () => clearTimeout(t)
   }, [])
   return late ? <Loading /> : null
+}
+
+/**
+ * A list's loading table, in the place of the list while the view is hidden for its place to come back
+ * (`useRestorePlace`): the table the view draws while it reads, given as `children`. It stands out of the flow, so the
+ * hidden list keeps the layout the place is restored on. Only this draws again when the list is hidden and shown, not the
+ * view: it reads from the view's `root` whether the view is hidden.
+ */
+export function HoldingList({ root, children }: { root: RefObject<HTMLElement | null>; children: ReactNode }) {
+  return useHolding(root) ? <div className="acq__holding">{children}</div> : null
 }
 
 /** The props a view gives its table for the state it is in: the loading line while nothing has been read, the empty state when the read found nothing. */

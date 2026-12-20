@@ -30,7 +30,7 @@ import { DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
 import { isUnderWay } from '../lib/downloads'
 import { downloadsPercent, howFarOf, requestBar } from '../lib/progress'
 import { magnetProblem } from '../lib/dialog'
-import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
+import { FailureBanner, HoldingList, LoadFailed, NothingYet, tableState } from '../components/States'
 import { failureOf, type Failure, type Load } from '../lib/states'
 import { NONE, listStateOf, useOpeningTab } from '../lib/opening'
 import { ReleasePicker } from '../components/ReleasePicker'
@@ -350,7 +350,7 @@ export function Requests({
     setStatus('')
   }
   // the rows the list was left with are drawn at once, not grown to by presses
-  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE, REQUESTS_POPIN)
   const tabs: FilterTab[] = REQUEST_TABS.map((id) => ({
     id,
     label: W.tabs[id],
@@ -362,6 +362,9 @@ export function Requests({
 
   return (
     <div className="acq__view" ref={root}>
+      <HoldingList root={root}>
+        <DataTable<Wanted> aria-label={W.tableLabel} columns={columns} rows={[]} rowKey={(w) => w.id} manualSort popinBelow={REQUESTS_POPIN} dense className="acq-list" loading />
+      </HoldingList>
       <Worklist
         title={W.title}
         headingLevel={2}

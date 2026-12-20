@@ -45,7 +45,7 @@ import {
 } from '../lib/library'
 import { DateOrEmpty, Empty, TitleLink, TitleLinks } from '../components/Bits'
 import { titleStatusWords, words } from '../lib/words'
-import { FailureBanner, LoadFailed } from '../components/States'
+import { FailureBanner, HoldingList, LoadFailed } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 
@@ -223,7 +223,7 @@ export function Library({
   }, [address, onAddress])
 
   const shown = useMemo(() => sortTitles(filterTitles(rows, s), s.sort, s.dir), [rows, s])
-  const { growing, growingStart } = useRestorePlace(root, kept, shown.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, shown.length > 0, PAGE, POPIN)
   const count = resultCount(rows, shown.length, s.tab)
   const filtersActive = !!(s.q.trim() || s.status || s.runs || s.request)
   const clearFilters = () => setS(cleared)
@@ -281,6 +281,9 @@ export function Library({
   const any = { value: '', label: W.facets.any }
   return (
     <div className="acq__view" ref={root}>
+      <HoldingList root={root}>
+        <DataTable<TitleRow> aria-label={W.tableLabel} columns={LIBRARY_COLUMNS} rows={[]} rowKey={(r) => r.titleId} loading popinBelow={POPIN} dense />
+      </HoldingList>
       <Worklist
         title={W.title}
         headingLevel={2}

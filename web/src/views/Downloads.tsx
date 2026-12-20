@@ -23,7 +23,7 @@ import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
 import { ClientTable, DateOrEmpty, Empty, Progress, TitleLink } from '../components/Bits'
 import { downloadBar, isStalled } from '../lib/progress'
-import { FailureBanner, LoadFailed, NothingYet, tableState } from '../components/States'
+import { FailureBanner, HoldingList, LoadFailed, NothingYet, tableState } from '../components/States'
 import { failureOf, type Failure, type Load } from '../lib/states'
 import { NONE, listStateOf, useOpeningTab } from '../lib/opening'
 import { eta, speed } from '../lib/format'
@@ -214,7 +214,7 @@ export function Downloads({
     setStateFilter('')
   }
   // the rows the list was left with are drawn at once, not grown to by presses
-  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE, DOWNLOADS_POPIN)
   const tabs: FilterTab[] = DOWNLOAD_TABS.map((id) => ({
     id,
     label: W.tabs[id],
@@ -226,6 +226,19 @@ export function Downloads({
 
   return (
     <div className="acq__view" ref={root}>
+      <HoldingList root={root}>
+        <DataTable<Download>
+          aria-label={W.title}
+          columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
+          rows={[]}
+          rowKey={keyOf}
+          manualSort
+          popinBelow={DOWNLOADS_POPIN}
+          dense
+          className="acq-list"
+          loading
+        />
+      </HoldingList>
       <Worklist
         title={W.title}
         headingLevel={2}

@@ -50,7 +50,7 @@ import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { fitWord } from '../lib/format'
 import { languageScope } from '../lib/settings'
-import { Loading } from '../components/States'
+import { HoldingList, Loading } from '../components/States'
 import { requestStatusWords, titleStatusWords, words } from '../lib/words'
 
 const W = words.subtitles
@@ -582,7 +582,7 @@ export function Subtitles({
   }
 
   // the rows the list was left with are drawn at once, not grown to by presses
-  const { growing, growingStart } = useRestorePlace(root, kept, rows.length > 0 && filtered.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, rows.length > 0 && filtered.length > 0, PAGE, POPIN)
 
   let body: ReactNode
   if (loading && !rows.length && !loadError) {
@@ -674,6 +674,9 @@ export function Subtitles({
 
   return (
     <div className="acq__view" ref={root}>
+      <HoldingList root={root}>
+        <DataTable<SubtitleItem> popinBelow={POPIN} aria-label={W.tableLabel} columns={columns} rows={[]} rowKey={key} loading />
+      </HoldingList>
       <Worklist
         title={words.settings.subtitles.title}
         headingLevel={2}

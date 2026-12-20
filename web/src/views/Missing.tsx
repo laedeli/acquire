@@ -51,6 +51,7 @@ import {
 import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
 import { DatedFacts, DateOrEmpty, Empty, TitleLink } from '../components/Bits'
+import { HoldingList } from '../components/States'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { targetStatusWords, titleStatusWords, words } from '../lib/words'
@@ -585,7 +586,7 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
 
   const listShown = tab !== 'unaired' && tab !== 'unknown' && rows.length > 0
   // the rows the list was left with are drawn at once, not grown to by presses
-  const { growing, growingStart } = useRestorePlace(root, kept, listShown && filtered.length > 0, PAGE)
+  const { growing, growingStart } = useRestorePlace(root, kept, listShown && filtered.length > 0, PAGE, POPIN)
   // The loading table and the table of rows stand in the same place, so they are one table to the design system, which
   // reads the start at its first draw and starts over when `growing` or the key changes: both get the same three.
   const growSettings = { growing, growingStart, growingResetKey: `${tab}|${q}|${kind}|${aired}` }
@@ -752,6 +753,9 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
 
   return (
     <div className="acq__view" ref={root}>
+      <HoldingList root={root}>
+        <DataTable<MissingRow> popinBelow={POPIN} aria-label={W.tableLabel} columns={columns} rows={[]} rowKey={(r) => r.targetId} loading />
+      </HoldingList>
       <Worklist
         title={W.title}
         subtitle={W.subtitle}

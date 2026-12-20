@@ -43,6 +43,16 @@
   padding: var(--s-6);
 }
 
+/* A loading list in the place of a view that is hidden while its place comes back: out of the flow (no height), held at the
+   top of the scrolled box, shown although the view is hidden. Its look is the design system's table's own. */
+.acq__holding {
+  position: sticky;
+  top: var(--s-4);
+  height: 0;
+  overflow: visible;
+  visibility: visible;
+}
+
 /* Secondary line under a value: numbers, client state, reasons. */
 .acq__sub {
   margin-top: var(--s-1);
