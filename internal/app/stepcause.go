@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -82,6 +84,29 @@ func noReleasesErr(title, target string) error {
 func onlyPreAiredErr(found, preAired int, what string) error {
 	return because(onlyPreAired{found: found, preAired: preAired, what: what},
 		store.TargetCause{Code: store.CauseReleasesTooEarly, ReleasesFound: &found, TooEarly: &preAired})
+}
+
+// grabbedSentence is the sentence of a release handed to a download client, and its
+// cause: the client, and the search source where the release has one named. The
+// reader splits the sentence at its own words, so a name that holds them is read
+// wrongly; the cause is the names whole. The reader takes the client as one word:
+// for a client's name with a space or a line break in it no cause is given.
+func grabbedSentence(protocol, what, source, client string) (string, *store.TargetCause) {
+	sentence := "grabbed " + protoLabel(protocol) + " " + what + " from " + source + " via " + client
+	if source == "" {
+		sentence = "grabbed " + what + " via " + client
+	}
+	if strings.ContainsFunc(client, unicode.IsSpace) {
+		return sentence, nil
+	}
+	return sentence, withCause(sentence, store.TargetCause{Code: store.CauseGrabbed, Client: client, Source: source})
+}
+
+// answerLostSentence is the sentence of an add whose answer was lost, and its
+// cause: the text of the error, which is the gateway's own.
+func answerLostSentence(lost error) (string, *store.TargetCause) {
+	sentence := answerLostDetail + " (" + lost.Error() + ")"
+	return sentence, withCause(sentence, store.TargetCause{Code: store.CauseAnswerLost, Text: lost.Error()})
 }
 
 // searchedSentence is the sentence of a search that found nothing to take (an

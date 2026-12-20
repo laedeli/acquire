@@ -1597,7 +1597,10 @@ or an older service writing the text alone, changes nothing). Whoever writes
 the text writes the code in the same statement: a writer of the text that is
 out of the list writes the empty code. For a grab that was not made, the code
 and the values come from the code that makes the reason, which gives them with
-the sentence, and from the sentence where it gives none. The stored text is the truth: the
+the sentence, and from the sentence where it gives none. A grab waiting in the
+queue, a search that failed or found nothing to take, and a release handed over
+give their code and values the same way, from the code that makes the sentence.
+The stored text is the truth: the
 answers carry what the sentence says, values included, and a text no rule
 knows has no code. The stored code and data are used for an answer when they
 fit the sentence now stored, under the rules of the reader now in force; in

@@ -245,11 +245,8 @@ func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.T
 	if what == "" {
 		what = title.Title
 	}
-	detail := "grabbed " + protoLabel(out.Protocol) + " " + what + " from " + c.Indexer + " via " + out.Client.ID
-	if c.Indexer == "" {
-		detail = "grabbed " + what + " via " + out.Client.ID
-	}
-	bound, err := s.st.BindTargetGrab(wctx, g, clip(detail, 300), nil)
+	detail, given := grabbedSentence(out.Protocol, what, c.Indexer, out.Client.ID)
+	bound, err := s.st.BindTargetGrab(wctx, g, clip(detail, 300), given)
 	if err != nil {
 		// The download is on its way and its events carry the grab's id: the
 		// completed event binds it then (onTargetCompleted).
@@ -277,14 +274,15 @@ func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.T
 func (s *Service) handOverFailed(ctx context.Context, g store.TargetGrab, c Candidate, err error) {
 	var lost answerLost
 	if errors.As(err, &lost) {
-		why := clip(answerLostDetail+" ("+lost.Error()+")", 300)
+		sentence, given := answerLostSentence(lost)
+		why := clip(sentence, 300)
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabPending, why)
 		if g.ReplacesItemID != "" {
 			// A replacement's target is held, and says so first.
 			_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file is being replaced: "+why))
 		} else {
 			for _, id := range g.TargetIDs {
-				_ = s.st.SetTargetDetail(ctx, id, why)
+				s.setTargetText(ctx, id, why, given)
 			}
 		}
 		log.Printf("acquire: grab %s: %v; its reservation stays for the download's events", g.ID, err)

@@ -319,3 +319,109 @@ func TestASearchThatFoundNothingIsStoredWithItsCause(t *testing.T) {
 		}
 	}
 }
+
+// A release handed to a client gives the cause its sentence says: the client and the
+// source, whole where a name holds the words the reader splits the sentence at.
+func TestAReleaseHandedOverGivesTheCauseOfItsSentence(t *testing.T) {
+	grabbed := func(name, protocol, what, source, client string, reader *store.TargetCause, except ...causeException) stepCase {
+		sentence, given := grabbedSentence(protocol, what, source, client)
+		return stepCase{name: name, sentence: sentence, given: given, reader: reader, except: except}
+	}
+	readAs := func(client, source string) *store.TargetCause {
+		return &store.TargetCause{Code: store.CauseGrabbed, Client: client, Source: source}
+	}
+	// notRead is a case whose sentence the reader reads as no cause: the writer's cause is the one named
+	notRead := func(c stepCase, writer store.TargetCause, why string) stepCase {
+		c.notRead, c.notReadWhy = &writer, why
+		return c
+	}
+	const lineBreak = "the reader's rule reads one line: a name with a line break does not match it, so it reads no cause"
+
+	cases := []stepCase{
+		grabbed("an NZB from a source", "usenet", "S01E02", "Example Source", "nzbget", readAs("nzbget", "Example Source")),
+		grabbed("a torrent from a source", "torrent", "Example Film", "Example Source", "qbit", readAs("qbit", "Example Source")),
+		grabbed("a link from a source", "", "Example Film", "Example Source", "nzbget", readAs("nzbget", "Example Source")),
+		grabbed("a release with no source named", "usenet", "S01E02", "", "nzbget", readAs("nzbget", "")),
+		grabbed("a title that holds ' from ', with a source", "usenet", "Made from Scratch", "Example Source", "nzbget", readAs("nzbget", "Example Source")),
+		grabbed("a title that holds ' from ', with no source", "usenet", "Made from Scratch", "", "nzbget", readAs("nzbget", "")),
+		grabbed("a title that holds ' via ', with a source", "usenet", "Hand via Foot", "Example Source", "nzbget", readAs("nzbget", "Example Source")),
+		grabbed("a title that holds ' via ', with no source", "usenet", "Hand via Foot", "", "nzbget", readAs("nzbget", "")),
+		grabbed("a source's name that holds ' via '", "usenet", "S01E02", "A via B", "nzbget", readAs("nzbget", "A via B")),
+		grabbed("a title that starts like a protocol, with no source", "usenet", "NZB Show", "", "nzbget", readAs("nzbget", "")),
+		grabbed("a source's name that holds a closing bracket", "usenet", "S01E02", "A (B) C)", "nzbget", readAs("nzbget", "A (B) C)")),
+		grabbed("a source's name that ends in the cut mark", "usenet", "S01E02", "A…", "nzbget", readAs("nzbget", "A…")),
+
+		// the exceptions: a name holds the words the reader splits the sentence at
+		grabbed("a source's name that holds ' from '", "usenet", "S01E02", "A from B", "nzbget", readAs("nzbget", "B"),
+			causeException{member: "Source", reader: "B", writer: "A from B",
+				why: "the reader takes the source's name after the last ' from ' of the sentence; the writer gives the name whole"}),
+		grabbed("a title that starts like a protocol and holds ' from ', with no source", "usenet", "link a from b", "", "nzbget", readAs("nzbget", "b"),
+			causeException{member: "Source", reader: "b", writer: "",
+				why: "the sentence of a release with no source named has no protocol word, so the reader takes the title's own 'link' for it and its ' from ' for a source; the writer names none"}),
+		grabbed("a client's name that ends in the cut mark", "usenet", "S01E02", "Example Source", "nzb…", readAs("nzb", "Example Source"),
+			causeException{member: "Client", reader: "nzb", writer: "nzb…",
+				why: "the reader takes a final cut mark off the sentence; the writer's client is whole"}),
+		// the reader reads no cause: a name holds a line break
+		notRead(grabbed("a source's name with a line break", "usenet", "S01E02", "S\nrc", "nzbget", nil),
+			*readAs("nzbget", "S\nrc"), lineBreak),
+		notRead(grabbed("a title with a line break, with a source", "usenet", "A\nB", "Example Source", "nzbget", nil),
+			*readAs("nzbget", "Example Source"), lineBreak),
+		notRead(grabbed("a title with a line break, with no source", "usenet", "A\nB", "", "nzbget", nil),
+			*readAs("nzbget", ""), lineBreak),
+	}
+
+	// a client's name the reader takes as one word: with a space or a line break in it no cause is given
+	for _, client := range []string{"my client", "my\nclient", "client "} {
+		if _, given := grabbedSentence("usenet", "S01E02", "Example Source", client); given != nil {
+			t.Errorf("a client named %q: %s", client, showCause(given))
+		}
+	}
+
+	// a sentence the clip cuts gives no cause: what is left has no client
+	sentence, given := grabbedSentence("usenet", strings.Repeat("x", 400), "Example Source", "nzbget")
+	cases = append(cases, stepCase{name: "a sentence the clip cuts", sentence: sentence, given: given, cut: true})
+
+	seen := map[string]bool{}
+	for _, c := range cases {
+		if seen[c.name] {
+			t.Errorf("%s: a case twice", c.name)
+		}
+		seen[c.name] = true
+		checkStep(t, c)
+	}
+}
+
+// An add whose answer was lost gives the cause its sentence says: the error's text.
+func TestAnAnswerLostGivesTheCauseOfItsSentence(t *testing.T) {
+	lost := func(name, text string) stepCase {
+		sentence, given := answerLostSentence(answerLost{errors.New(text)})
+		return stepCase{name: name, sentence: sentence, given: given,
+			reader: &store.TargetCause{Code: store.CauseAnswerLost, Text: text}}
+	}
+	cases := []stepCase{
+		lost("a text", "the gateway did not answer in time"),
+		lost("an empty text", ""),
+		lost("a text with a line break", "a\nb"),
+		lost("a text with a closing bracket in it", "x) y"),
+		lost("a text that ends in a closing bracket", "x (y)"),
+		lost("a text that is a closing bracket", ")"),
+		lost("a text that ends in the cut mark", "x…"),
+		lost("a text that holds the cut mark and a closing bracket", "x…)"),
+		lost("a text with an opening bracket", "x (y"),
+	}
+	long := strings.Repeat("x", 400)
+	sentence, given := answerLostSentence(answerLost{errors.New(long)})
+	left := strings.TrimSuffix(clip(sentence, 300), "…")
+	left = strings.TrimPrefix(left, answerLostDetail+" (")
+	cases = append(cases, stepCase{name: "a sentence the clip cuts", sentence: sentence, given: given, cut: true,
+		reader: &store.TargetCause{Code: store.CauseAnswerLost, Text: left}})
+
+	seen := map[string]bool{}
+	for _, c := range cases {
+		if seen[c.name] {
+			t.Errorf("%s: a case twice", c.name)
+		}
+		seen[c.name] = true
+		checkStep(t, c)
+	}
+}
