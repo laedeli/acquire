@@ -87,6 +87,22 @@ export function makeTracked(spec: TrackedSpec, hits: DiscoverHit[], requests: Ma
       onTheWay: count(ts, 'onTheWay'), upcoming: count(ts, 'upcoming'), failed: count(ts, 'failed'), status: statusOf(ts, read),
     })
   }
+  if (spec.id === 'series:2007') {
+    // Three missing episodes, values as the server sends them (the air delay is 30 hours): the first aired yesterday
+    // and is inside the delay (`searchedFrom`: the air day's midnight and 30 hours, still ahead), the second aired
+    // three days ago (none: it is searched), the third aired yesterday of a title no automatic grab takes anything of
+    // (none either).
+    const midnightToday = Math.floor(NOW / DAY) * DAY
+    const sample = (i: number, ago: number, from?: number): TrackedTarget => {
+      const t = target(spec.id, 1, i + 1, 'missing', midnightToday - ago * DAY, seed++)
+      return { ...t, result: '', releases: null, bestRelease: '', detail: '', lastSearchAt: null, grabs: [], ...(from ? { searchedFrom: iso(from) } : {}) }
+    }
+    const ts = [sample(0, 1, midnightToday - DAY + 30 * 3600_000), sample(1, 3), sample(2, 1)]
+    targets.push(...ts)
+    seasons.push({
+      season: 1, name: 'Season 1', read: true, airDate: day(midnightToday - 3 * DAY), episodes: 3, held: 0, missing: 3, onTheWay: 0, upcoming: 0, failed: 0, status: 'missing',
+    })
+  }
   if (spec.kind === 'movie') targets.push(target(spec.id, null, 1, spec.movie ?? 'held', NOW - 200 * DAY, seed))
   seasons.sort((a, b) => (a.season === 0 ? -1 : b.season === 0 ? 1 : 0) || b.season - a.season)
   seasons.sort((a, b) => (a.season === 0 ? 1 : b.season === 0 ? -1 : b.season - a.season))
@@ -144,6 +160,8 @@ const SPECS: TrackedSpec[] = [
     { season: 2, statuses: ['held', 'missing', 'missing', 'notMonitored', 'held', 'held'] },
     { season: 3, read: false, statuses: [] },
   ] },
+  // aired episodes not searched yet: one inside the air delay says `searched from` (its seasons come from makeTracked)
+  { id: 'series:2007', title: 'Fresh Signal', year: 2026, tmdbId: 1047, kind: 'series', runs: 'running', seasons: [] },
   // (d) a movie
   { id: 'movie:2003', title: 'The Paper Lantern', year: 2023, tmdbId: 1020, kind: 'movie', movie: 'held' },
   // (e) no TMDB id

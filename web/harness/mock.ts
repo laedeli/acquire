@@ -154,6 +154,20 @@ export function makeBacklog(seed = 21) {
     rows.push(row(r, title, uuid(r), 'movie', null, null, NOW - Math.floor(r() * 900) * DAY))
   }
   rows.sort((a, b) => (b.airDate ?? '').localeCompare(a.airDate ?? ''))
+  // Three aired episodes not searched yet, values as the server sends them (the air delay is 30 hours): one inside the
+  // delay (aired yesterday, its search opens 30 hours after the air day's midnight, still ahead), one past it (no
+  // `searchedFrom`) and one of a title no automatic grab takes anything of (none either).
+  const yesterday = Math.floor(NOW / DAY) * DAY - DAY
+  const aired = (title: string, aired: number, searchedFrom?: number): MissingRow => ({
+    ...row(r, title, uuid(r), 'series', 1, 1, aired),
+    state: 'wanted', detail: '', searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null, grabQueued: false,
+    searchable: true, ...(searchedFrom ? { searchedFrom: iso(searchedFrom) } : {}),
+  })
+  rows.unshift(
+    aired('Sample Inside The Delay', yesterday, yesterday + 30 * 3600_000),
+    aired('Sample Past The Delay', yesterday - 2 * DAY),
+    aired('Sample Grabs Off', yesterday),
+  )
   // titles of unknown holdings: 105, the catalog holds them without an identity.
   const unknown = names(105, 300).map((title, i) => {
     const item = uuid(r)
