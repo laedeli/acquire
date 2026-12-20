@@ -151,7 +151,8 @@ func withoutPartOf(suffix, s string) string {
 
 // notGrabbedReason is the cause of the reason inside the sentence (cut: the writer's clip
 // cut the sentence; outcome: what its beginning told). The order of the rules is the order
-// they are tried in: a rule whose text another rule's values may hold comes after it.func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
+// they are tried in: a rule whose text another rule's values may hold comes after it.
+func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
 	switch s {
 	case "context canceled", "context deadline exceeded":
 		// a context that is done, cancelled or out of time alike: the search's word for it
