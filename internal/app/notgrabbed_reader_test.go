@@ -65,9 +65,9 @@ import (
 //
 // The cases from "a text that ends in the cut mark" on are the exceptions (causeExceptions):
 // each holds both values and why. Two more differences cannot be reached in production and
-// have no case: D4, a fetchFailed text that starts with "cannot run here: " or "the source is
+// have no case: a fetchFailed text that starts with "cannot run here: " or "the source is
 // backing off until " (the definition source's own download makes the first itself, and its
-// fetch checks the cannot-run before), and D9, a volume error that does not start with
+// fetch checks the cannot-run before), and a volume error that does not start with
 // "statfs " or "storage guard: no path configured" (the only reader of the free space,
 // storage.FreeAt, says no other).
 func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
