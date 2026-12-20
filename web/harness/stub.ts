@@ -404,6 +404,8 @@ export type StubOptions = {
   writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422' | 'enabled422'
   /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
   removes?: boolean
+  /** The missing view's reads leave out every row of a title whose page was opened (`#/library/<id>`) since the harness loaded: the opened row has left the list when it is read again. */
+  leaves?: boolean
   /** The reads (by path, "wanted", "downloads", "download-clients", "indexers", "discover", "search", "settings/search", …) that answer HTTP 502. */
   fail?: string[]
   /** The n-th call of a read in `fail` is the first that fails: 2 is a refresh that fails after a good read (default 1). */
@@ -426,6 +428,16 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   let writeNumber = 0
   // what a write removed (with `removes`), by its kind and id; the reads leave it out
   const removed = new Set<string>()
+  // the titles whose page was opened (with `leaves`): the missing reads leave their rows out
+  const opened = new Set<string>()
+  if (options.leaves) {
+    const note = () => {
+      const id = /^#\/library\/([^/?]+)/.exec(window.location.hash)?.[1]
+      if (id) opened.add(decodeURIComponent(id))
+    }
+    note()
+    window.addEventListener('hashchange', note)
+  }
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
     config: () => pause(options.config === 'slow' ? 2000 : 0).then(() => ({ adminRole: ADMIN_ROLE, autoGrab: true })),
     wanted: () => wanted().filter((w) => !removed.has(`wanted/${w.id}`)),
@@ -441,7 +453,8 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     profiles: () => api.profiles(),
     missing: async (q) => {
       const answer = await api.missing(Number(q.get('limit')) || 500)
-      return options.noFailed ? { ...answer, missing: answer.missing.filter((r) => r.state !== 'failed') } : answer
+      const rows = answer.missing.filter((r) => !(options.noFailed && r.state === 'failed') && !opened.has(r.titleId))
+      return { ...answer, missing: rows }
     },
     counts: () => api.counts(),
     series: () => api.series().then((series) => ({ series })),
