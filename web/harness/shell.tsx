@@ -14,7 +14,7 @@
 //   /shell.html#/library/series%3A1022  a tracked title's page (series:2001 complete, series:2002 specials and a season not read,
 //                                 movie:2003 a movie, series:local-7 no TMDB id, series:2005 a season of 100 episodes)
 //   /shell.html?grabfail=2        the second call of a grab fails (a title of 450 targets: series:2006)
-//   /shell.html?setup=needs       search sources and clients not set up (setup=ready: nothing open; default: the search and grab part degraded)
+//   /shell.html?setup=needs       search sources and clients not set up (setup=mixed: sources not set up, clients degraded; setup=ready: nothing open; default: the search and grab part degraded)
 //   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
 //   /shell.html?writes=confirm422  the second yes answers 422 with two field errors; ?removes=1  a removed row stays gone
 //   /shell.html?fail=wanted,downloads  those reads answer 502 (failfrom=2: only from the second ask on, a refresh that fails after a good read)

@@ -344,6 +344,15 @@ const SETUP_NEEDS: SetupStatus = {
     { key: 'grab-policy', state: 'ready', summary: 'new episodes and requests are grabbed on their own' },
   ],
 }
+// one part not set up and one that works in part
+const SETUP_MIXED: SetupStatus = {
+  state: 'needs-setup',
+  sections: [
+    { key: 'sources', state: 'needs-setup', summary: 'no search source is enabled' },
+    { key: 'clients', state: 'degraded', summary: '2 download clients, one reachable' },
+    { key: 'grab-policy', state: 'ready', summary: 'new episodes and requests are grabbed on their own' },
+  ],
+}
 const SETUP_READY: SetupStatus = { state: 'ready', sections: SETUP_NEEDS.sections.map((s) => ({ ...s, state: 'ready' as const })) }
 
 const discover = (q: string) => discoverHits(SERIES.slice(20, 32), q)
@@ -383,8 +392,8 @@ export type StubOptions = {
   noFailed?: boolean
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
-  /** The setup checklist: needs (search sources and clients missing), ready (nothing open); default one part degraded. */
-  setup?: 'needs' | 'ready'
+  /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
+  setup?: 'needs' | 'mixed' | 'ready'
   /** Every write waits this many ms before it is answered. */
   delay?: number
   /** Every write waits until this settles before it is answered: a test that looks at what a send shows while it runs settles it when it has looked, and so does not race a timer. */
@@ -422,7 +431,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     wanted: () => wanted().filter((w) => !removed.has(`wanted/${w.id}`)),
     downloads: () => downloads().filter((d) => !removed.has(`downloads/${d.clientJobId}`)),
     clients: () => CLIENTS,
-    setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'ready' ? SETUP_READY : SETUP),
+    setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'mixed' ? SETUP_MIXED : options.setup === 'ready' ? SETUP_READY : SETUP),
     indexers: () => ({ ...sources(), sources: sources().sources.filter((s) => !removed.has(`indexers/${s.id}`)) }),
     'download-clients': () => ({ ...downloadClients(), clients: downloadClients().clients.filter((c) => !removed.has(`download-clients/${c.id}`)) }),
     'download-clients/types': () => CLIENT_TYPES,
