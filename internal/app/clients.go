@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -652,9 +653,14 @@ func (s *Service) TestClient(ctx context.Context, in ClientInput) (gateway.TestR
 // errNoClient is the grab failure an operator can act on.
 func errNoClient(protocol string) error {
 	if protocol == "" {
-		return errors.New("no download client is enabled — add one under download clients")
+		return because(errors.New("no download client is enabled — add one under download clients"), store.TargetCause{Code: store.CauseNoClient})
 	}
-	return fmt.Errorf("no download client handles %s — add one under download clients", protocol)
+	err := fmt.Errorf("no download client handles %s — add one under download clients", protocol)
+	if !slices.Contains(store.ClientProtocols, protocol) {
+		// a kind of release no client can be told of: no code of its own
+		return otherReason(err)
+	}
+	return because(err, store.TargetCause{Code: store.CauseNoClient, Protocol: protocol})
 }
 
 // protocolOrder is the order protocols are tried for a link of unknown kind.
@@ -695,7 +701,7 @@ func chooseClient(clients []store.DownloadClient, protocol, prefer string) (stor
 func (s *Service) pickClient(ctx context.Context, protocol string) (store.DownloadClient, error) {
 	clients, err := s.st.ListDownloadClients(ctx)
 	if err != nil {
-		return store.DownloadClient{}, fmt.Errorf("cannot read download clients: %w", err)
+		return store.DownloadClient{}, otherReason(fmt.Errorf("cannot read download clients: %w", err))
 	}
 	return chooseClient(clients, protocol, s.grabPolicy(ctx).PreferProtocol)
 }

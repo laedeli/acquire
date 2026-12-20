@@ -29,6 +29,12 @@ func because(err error, cause store.TargetCause) error {
 	return caused{error: err, cause: cause}
 }
 
+// otherReason is err as a reason that has no code of its own: the cause is
+// CauseGrabFailed, with the reason's text.
+func otherReason(err error) error {
+	return because(err, store.TargetCause{Code: store.CauseGrabFailed, Text: err.Error()})
+}
+
 // causeOfErr is the cause an error carries, found along its chain.
 func causeOfErr(err error) (store.TargetCause, bool) {
 	var c caused

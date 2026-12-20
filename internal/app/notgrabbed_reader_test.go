@@ -110,6 +110,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	low := &Service{freeSpace: free(12*gb, nil)}
 	low.cfg.ArrivalsRoot, low.cfg.DownloadsReserveBytes = "/arrivals", 30*gb
 	_, noClientErr := chooseClient(nil, "usenet", "")
+	_, noClientOtherErr := chooseClient(nil, "ftp", "")
 	volumeErr := func(s *Service, size int64, protocol string) error {
 		return s.admitDownloadsVolume(managed, size, protocol)
 	}
@@ -209,6 +210,8 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: causeInt(3), DownloadLimit: causeInt(3)}, ""},
 		{"no client enabled", errNoClient(""), store.TargetCause{Code: store.CauseNoClient}, ""},
 		{"no client for a protocol", noClientErr, store.TargetCause{Code: store.CauseNoClient, Protocol: "usenet"}, ""},
+		{"no client for a kind the reader does not know", noClientOtherErr,
+			store.TargetCause{Code: store.CauseGrabFailed, Text: "no download client handles ftp — add one under download clients"}, ""},
 		{"the downloads volume unreadable", volumeErr(unreadable, 1, "usenet"),
 			store.TargetCause{Code: store.CauseVolumeUnreadable, Volume: store.VolumeDownloads, Text: "input/output error"}, ""},
 		{"the downloads volume below its reserve", volumeErr(low, 0, "usenet"),

@@ -310,16 +310,17 @@ func (s *Service) resolveClient(ctx context.Context, id, protocol string) (store
 	}
 	c, err := s.st.GetDownloadClient(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.DownloadClient{}, fmt.Errorf("no download client %q — add it under download clients", id)
+		return store.DownloadClient{}, because(fmt.Errorf("no download client %q — add it under download clients", id),
+			store.TargetCause{Code: store.CauseNoClient, Client: id})
 	}
 	if err != nil {
 		return store.DownloadClient{}, err
 	}
 	if !c.Enabled {
-		return store.DownloadClient{}, fmt.Errorf("download client %s is disabled", id)
+		return store.DownloadClient{}, otherReason(fmt.Errorf("download client %s is disabled", id))
 	}
 	if protocol != "" && !contains(c.Protocols, protocol) {
-		return store.DownloadClient{}, fmt.Errorf("download client %s does not handle %s", id, protocol)
+		return store.DownloadClient{}, otherReason(fmt.Errorf("download client %s does not handle %s", id, protocol))
 	}
 	return c, nil
 }
