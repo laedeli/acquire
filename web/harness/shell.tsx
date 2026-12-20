@@ -21,7 +21,9 @@
 //   /shell.html?leaves=1          the missing view's reads leave out the rows of a title whose page was opened (it has left the list when you come back)
 //   /shell.html?fail=wanted,downloads  those reads answer 502 (failfrom=2: only from the second ask on, a refresh that fails after a good read)
 //   /shell.html?hold=wanted       that read never answers (the loading state); ?empty=wanted,download-clients  those lists answer with nothing in them
-//   /shell.html?host=height     a shell that gives the app a height (host=area: everything under its top bar)
+//   /shell.html                 the area as the portal gives an app with the app layout: everything under the top bar, edge to edge
+//   /shell.html?host=column     the column of 1200 px the portal gives an app WITHOUT the app layout
+//   /shell.html?host=height     a shell that gives the app a height (host=area: the default area in a window of its own height)
 import { StrictMode, useEffect, useReducer } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Console } from '../src/Console'
@@ -69,7 +71,9 @@ function Shell() {
         <span>the shell's top bar</span>
       </header>
       <main className="sh__main">
-        <section className="sh__app">
+        {/* the portal's AppHost (src/apps/AppHost.tsx): a section.apphost around the app; without the class (?host=column) the
+            shell's rule for an app with the app layout does not match, and the app is in the column */}
+        <section className={host === 'column' ? 'sh__app' : 'apphost'}>
           <Console apiBase={base} token={token} onUnauthorized={() => undefined} />
         </section>
       </main>

@@ -11,14 +11,21 @@
     />
     <style>
       /* The page the portal shell gives an app, as the console finds it: a
-         column at least as high as the window, a top bar that sticks, a padded
-         column of 1200 at the most, and a plain section around the app. Nothing
-         in it has a height, so the page scrolls; the console takes the height
-         the window has left itself (src/lib/fit.ts). */
+         column at least as high as the window, a top bar that sticks, and the
+         rules of the area the app gets. The rules of .sh, .sh__main and
+         .apphost below are copied from the portal's files src/shell/shell.css
+         and src/apps/apphost.css, as of the portal's commit 419b5a7. The
+         console brings the design system's app layout, so by default the area
+         is the whole window under the top bar, edge to edge, as the portal
+         gives it; ?host=column gives the column of 1200 an app without that
+         layout gets. Nothing in the area has a height, so the page scrolls; the
+         console takes the height the window has left itself (src/lib/fit.ts). */
       html,
       body {
-        margin: 0;
         background: #0b0f19;
+      }
+      body:has(.sh) {
+        margin: 0;
       }
       .sh {
         min-height: 100vh;
@@ -27,6 +34,7 @@
         background: var(--bg);
         color: var(--fg);
       }
+      /* the stand-in's own top bar (the portal draws the design system's) */
       .sh__bar {
         display: flex;
         align-items: center;
@@ -45,19 +53,21 @@
       }
       .sh__main {
         flex: 1;
-        width: 100%;
+        width: calc(100% - 16px);
         max-width: 1200px;
         margin: 0 auto;
         padding: 24px 20px 48px;
         box-sizing: border-box;
       }
-      .sh__app {
+      .sh__main:has(> .apphost .nc-applayout) {
+        width: 100%;
+        max-width: none;
+        padding: 0;
+      }
+      .apphost {
         display: block;
       }
       @media (max-width: 720px) {
-        .sh__bar {
-          padding: 10px 12px;
-        }
         .sh__main {
           padding: 16px 12px 32px;
         }
@@ -69,19 +79,18 @@
       }
 
       /* ?host=height: a shell that gives the app a height of its own. */
-      .sh--height .sh__app {
+      .sh--height .apphost {
         height: 520px;
       }
-      /* ?host=area: a shell that gives the app everything under the top bar. */
+      /* ?host=area: the area as the portal gives it, in a window of its own
+         height: the page does not scroll, the app has what is under the bar. */
       .sh--area {
         height: 100vh;
       }
       .sh--area .sh__main {
         min-height: 0;
-        max-width: none;
-        padding: 0;
       }
-      .sh--area .sh__app {
+      .sh--area .apphost {
         height: 100%;
       }
     </style>
