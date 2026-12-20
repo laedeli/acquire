@@ -336,7 +336,7 @@ describe('coming back from a title’s page', () => {
     // a title's page is opened: the view keeps its place in the history entry
     window.history.replaceState({}, '')
     act(() => keepView('t1'))
-    expect(window.history.state.acquireView.state).toEqual({ tab: 'open', q: 'o', status: 'pending' })
+    expect(window.history.state.acquireView.state).toEqual({ tab: 'open', q: 'o', status: 'pending', sort: null })
     act(() => root!.unmount())
     host!.remove()
     await draw(MIXED)

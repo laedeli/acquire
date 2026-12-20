@@ -2,8 +2,9 @@
 // its own, and the facts behind its details. The view draws these; nothing here is a sentence.
 import type { Download, Wanted } from './api'
 import { bytes, eta, health, speed } from './format'
-import { formatCount } from '@nalet/design-system'
+import { formatCount, type DataTableSort } from '@nalet/design-system'
 import { causeFacts } from './causes'
+import { sortFrom } from './sorting'
 import {
   airTimesErrorWords,
   airTimesWords,
@@ -71,16 +72,20 @@ export function openingTab(rows: Wanted[], admin: boolean): RequestTab {
 export const attentionOf = (tab: RequestTab, counts: Record<RequestTab, number>, admin: boolean): 'warning' | 'error' | undefined =>
   admin && counts[tab] > 0 ? (tab === 'awaiting' ? 'warning' : tab === 'failed' ? 'error' : undefined) : undefined
 
-/** What the view keeps of its place: the tab, the search and the status filter. */
-export type RequestsView = { tab: RequestTab | null; q: string; status: string }
+/** The columns the list sorts by: its title, its date and its status. */
+export const REQUEST_SORT_COLUMNS = ['title', 'requested', 'status'] as const
 
-/** The place as a history entry kept it: what it does not hold or holds wrongly is the view's start (no tab yet: it opens on its rule). */
+/** What the view keeps of its place: the tab, the search, the status filter and the order (none: the list as it comes). */
+export type RequestsView = { tab: RequestTab | null; q: string; status: string; sort: DataTableSort | null }
+
+/** The place as a history entry kept it: what it does not hold or holds wrongly is the view's start (no tab yet: it opens on its rule; no order). */
 export function requestsViewFrom(saved: Record<string, unknown> | undefined): RequestsView {
   const o = saved ?? {}
   return {
     tab: (REQUEST_TABS as readonly unknown[]).includes(o.tab) ? (o.tab as RequestTab) : null,
     q: typeof o.q === 'string' ? o.q : '',
     status: (REQUEST_FACETS as readonly unknown[]).includes(o.status) ? (o.status as string) : '',
+    sort: sortFrom(o.sort, REQUEST_SORT_COLUMNS),
   }
 }
 

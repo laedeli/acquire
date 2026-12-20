@@ -20,9 +20,12 @@ import {
   defineStates,
   formatCount,
   type DataTableColumn,
+  type DataTableSort,
   type FilterTab,
+  type StateSpec,
 } from '@nalet/design-system'
 import { fill } from '../lib/fill'
+import { byStatus, momentOf } from '../lib/sorting'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, Download, Wanted } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
@@ -58,7 +61,7 @@ const W = words.requests
 /** How many rows the table draws first, and adds at each press of "show more". */
 const PAGE = 100
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 882 px to show every column, 739 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (6rem on a narrow table) and breaks where its cell ends past that. The widest box the console gives the table is 886, so every column shows there. */
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 882 px to show every column, 739 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. A name keeps 7rem (6rem on a narrow table) and breaks where its cell ends past that. At a 1280 px screen the box is 1006, so every column shows there. Measured again in a production build with the header buttons and the order set on each sortable column in turn: the table's smallest width with the widest values is 867 px, the same without an order, and at the box 882 and at 739 it is no wider than its box. */
 export const REQUESTS_POPIN = { low: 881, medium: 738 } as const
 
 /** A request's status as the design system's Status shows it. */
@@ -96,6 +99,13 @@ type Actions = {
   onRemove: (w: Wanted) => void
 }
 
+/** A request's status as its cell draws it: a downloading request says what its downloads say together (the server's rule), queued, paused or stalled, else downloading. */
+export function requestStatusSpec(w: Wanted, downloadsOf: (w: Wanted) => Download[]): StateSpec {
+  const how = w.status === 'downloading' ? howFarOf(downloadsOf(w)) : null
+  if (how === 'queued' || how === 'paused' || how === 'stalled') return WAITING_STATES[how]
+  return REQUEST_STATES[requestStatusOf(w.status)]
+}
+
 /** The columns of the requests table, in their order: title, year, requested, requested by (an admin's), status, grabbed, from, progress, actions (an admin's). */
 export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
   const C = W.columns
@@ -104,11 +114,19 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
       id: 'title',
       header: C.title,
       importance: 'high',
-      sortable: false,
       cell: (w) => <span className="acq__mono">{w.titleId ? <TitleLink id={w.titleId}>{w.title}</TitleLink> : w.title}</span>,
+      sortValue: (w) => w.title,
     },
     { id: 'year', header: words.library.columns.year, importance: 'low', sortable: false, cell: (w) => (w.year ? String(w.year) : <Empty read={words.library.noYear} />) },
-    { id: 'requested', header: C.requested, importance: 'low', sortable: false, cell: (w) => <DateOrEmpty value={w.requestedAt} read={W.noDate} /> },
+    {
+      id: 'requested',
+      header: C.requested,
+      importance: 'low',
+      cell: (w) => <DateOrEmpty value={w.requestedAt} read={W.noDate} />,
+      // by the moment, the newest first
+      sortValue: (w) => momentOf(w.requestedAt),
+      firstSortDirection: 'descending',
+    },
     ...(a.admin
       ? [{ id: 'requestedBy', header: C.requestedBy, importance: 'medium' as const, sortable: false, cell: (w: Wanted) => w.requestedByName || <Empty read={W.noName} /> }]
       : []),
@@ -116,13 +134,9 @@ export function requestColumns(a: Actions): DataTableColumn<Wanted>[] {
       id: 'status',
       header: C.status,
       importance: 'high',
-      sortable: false,
-      cell: (w) => {
-        // a request downloading says what its downloads say together (the server's rule): queued or stalled, else downloading
-        const how = w.status === 'downloading' ? howFarOf(a.downloadsOf(w)) : null
-        if (how === 'queued' || how === 'paused' || how === 'stalled') return <StatusCell {...WAITING_STATES[how]} />
-        return <StatusCell {...REQUEST_STATES[requestStatusOf(w.status)]} />
-      },
+      cell: (w) => <StatusCell {...requestStatusSpec(w, a.downloadsOf)} />,
+      // by the term the cell draws, the most urgent first
+      compare: (x, y) => byStatus(requestStatusSpec(x, a.downloadsOf), requestStatusSpec(y, a.downloadsOf)),
     },
     {
       id: 'grabbed',
@@ -283,6 +297,8 @@ export function Requests({
   const start = useRef(requestsViewFrom(kept?.state)).current
   const [q, setQ] = useState(start.q)
   const [status, setStatus] = useState(start.status)
+  // the order of the rows: none until the reader presses a header, and then the one pressed
+  const [sort, setSort] = useState<DataTableSort | null>(start.sort)
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState<Wanted | null>(null)
   const [error, setError] = useState<Failure | null>(null)
@@ -341,7 +357,7 @@ export function Requests({
   // until then no tab is chosen and the loading state is drawn
   const counts = tabCounts(rows)
   const { tab, pick } = useOpeningTab(start.tab, load.loaded && roleKnown, () => openingTab(rows, admin))
-  useKeepView('requests', root, () => ({ tab, q, status }))
+  useKeepView('requests', root, () => ({ tab, q, status, sort }))
 
   const filtered = useMemo(() => (tab === null ? [] : filterRequests(rows, tab, q, status, admin)), [rows, tab, q, status, admin])
   const filtersActive = !!(q.trim() || status)
@@ -363,7 +379,7 @@ export function Requests({
   return (
     <div className="acq__view" ref={root}>
       <HoldingList root={root}>
-        <DataTable<Wanted> aria-label={W.tableLabel} columns={columns} rows={[]} rowKey={(w) => w.id} manualSort popinBelow={REQUESTS_POPIN} dense className="acq-list" loading />
+        <DataTable<Wanted> aria-label={W.tableLabel} columns={columns} rows={[]} rowKey={(w) => w.id} sort={sort} onSortChange={setSort} popinBelow={REQUESTS_POPIN} dense className="acq-list" loading />
       </HoldingList>
       <Worklist
         title={W.title}
@@ -409,7 +425,8 @@ export function Requests({
             columns={columns}
             rows={filtered}
             rowKey={(w) => w.id}
-            manualSort
+            sort={sort}
+            onSortChange={setSort}
             popinBelow={REQUESTS_POPIN}
             rowDetails={details}
             hasRowDetails={(w) => hasRequestDetails(w, admin, downloadOf(w))}
@@ -418,7 +435,7 @@ export function Requests({
             className="acq-list"
             growing={growing}
             growingStart={growingStart}
-            growingResetKey={`${tab}|${q}|${status}`}
+            growingResetKey={`${tab}|${q}|${status}|${sort?.columnId ?? ''}|${sort?.direction ?? ''}`}
             {...tableState(state, <NothingYet title={filtersActive && rows.length > 0 ? W.noMatch : W.empty} />)}
           />
         )}

@@ -15,9 +15,12 @@ import {
   defineStates,
   formatCount,
   type DataTableColumn,
+  type DataTableSort,
   type FilterTab,
+  type StateSpec,
 } from '@nalet/design-system'
 import { fill } from '../lib/fill'
+import { byStatus, momentOf } from '../lib/sorting'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
@@ -37,6 +40,7 @@ import {
   filterDownloads,
   isPaused,
   isUnderWay,
+  nameOf,
   openingTab,
   tabCounts,
   type DownloadTab,
@@ -51,7 +55,7 @@ const D = words.dialog
 /** How many rows the table draws first, and adds at each press of "show more". */
 const PAGE = 100
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in a production build of the harness, for an admin, on the widest value each column can show: the longest state word, a full per cent, the longest speed and time left the formatters give, and a finished date with its time. 772 px to show every column (the table's smallest width with those values is 771.7), 471 to show all but the low ones; each fold width is the widest box that still folds. A table is never wider than its box above them. The title keeps 6rem and breaks anywhere past that. */
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in a production build of the harness, for an admin, on the widest value each column can show: the longest state word, a full per cent, the longest speed and time left the formatters give, and a finished date with its time. 772 px to show every column (the table's smallest width with those values is 771.7), 471 to show all but the low ones; each fold width is the widest box that still folds. A table is never wider than its box above them. The title keeps 6rem and breaks anywhere past that. Measured again with the header buttons and the order set on each sortable column in turn: 771.7 px with or without an order, so both fold widths hold. */
 export const DOWNLOADS_POPIN = { low: 771, medium: 470 } as const
 
 /** A download's state as the design system's Status shows it. */
@@ -86,6 +90,9 @@ export function downloadFacts(d: Download): Fact[] {
   return [...(d.error ? [{ id: 'reason', name: W.facts.reason, value: d.error }] : []), ...numbers]
 }
 
+/** A download's status as its cell draws it: one term, where a download that downloads at no speed is stalled, as the server says it, not "downloading". */
+export const downloadStatusSpec = (d: Download): StateSpec => (isStalled(d) ? STALLED : DOWNLOAD_STATES[downloadStateOf(d.state)])
+
 type Actions = { admin: boolean; busy: string; onControl: (d: Download, action: 'pause' | 'resume' | 'cancel' | 'import') => void }
 
 /** The columns of the downloads table, in their order: title, client, state, progress, speed, left, finished, actions (an admin's). */
@@ -96,19 +103,20 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
       id: 'title',
       header: C.title,
       importance: 'high',
-      sortable: false,
       cell: (d) => (
-        <span className="acq__mono acq__release">{d.titleId ? <TitleLink id={d.titleId}>{d.title || d.clientJobId}</TitleLink> : d.title || d.clientJobId}</span>
+        <span className="acq__mono acq__release">{d.titleId ? <TitleLink id={d.titleId}>{nameOf(d)}</TitleLink> : nameOf(d)}</span>
       ),
+      // by the name the cell draws: the title, else the id of the job
+      sortValue: nameOf,
     },
     { id: 'client', header: C.client, importance: 'medium', sortable: false, cell: (d) => d.adapter },
     {
       id: 'state',
       header: C.state,
       importance: 'high',
-      sortable: false,
-      // one term: a download that downloads at no speed is stalled, as the server says it, not "downloading"
-      cell: (d) => <StatusCell {...(isStalled(d) ? STALLED : DOWNLOAD_STATES[downloadStateOf(d.state)])} />,
+      cell: (d) => <StatusCell {...downloadStatusSpec(d)} />,
+      // by the term the cell draws, the most urgent first
+      compare: (x, y) => byStatus(downloadStatusSpec(x), downloadStatusSpec(y)),
     },
     {
       id: 'progress',
@@ -119,7 +127,15 @@ export function downloadColumns(a: Actions): DataTableColumn<Download>[] {
     },
     { id: 'speed', header: C.speed, align: 'right', importance: 'low', sortable: false, cell: (d) => speed(d.speedBps) || <Empty read={W.noSpeed} /> },
     { id: 'left', header: C.left, align: 'right', importance: 'low', sortable: false, cell: (d) => eta(d.etaSec) || <Empty read={W.noLeft} /> },
-    { id: 'finished', header: C.finished, importance: 'low', sortable: false, cell: (d) => <DateOrEmpty value={d.finishedAt} read={W.noFinish} time /> },
+    {
+      id: 'finished',
+      header: C.finished,
+      importance: 'low',
+      cell: (d) => <DateOrEmpty value={d.finishedAt} read={W.noFinish} time />,
+      // by the moment, the newest first
+      sortValue: (d) => momentOf(d.finishedAt),
+      firstSortDirection: 'descending',
+    },
     ...(a.admin
       ? [
           {
@@ -172,6 +188,8 @@ export function Downloads({
   const start = useRef(downloadsViewFrom(kept?.state)).current
   const [q, setQ] = useState(start.q)
   const [stateFilter, setStateFilter] = useState(start.state)
+  // the order of the rows: none until the reader presses a header, and then the one pressed
+  const [sort, setSort] = useState<DataTableSort | null>(start.sort)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState<Failure | null>(null)
 
@@ -205,7 +223,7 @@ export function Downloads({
   // until then no tab is chosen and the loading state is drawn
   const counts = tabCounts(rows)
   const { tab, pick } = useOpeningTab(start.tab, load.loaded && roleKnown, () => openingTab(rows, admin))
-  useKeepView('downloads', root, () => ({ tab, q, state: stateFilter }))
+  useKeepView('downloads', root, () => ({ tab, q, state: stateFilter, sort }))
 
   const filtered = useMemo(() => (tab === null ? [] : filterDownloads(rows, tab, q, stateFilter)), [rows, tab, q, stateFilter])
   const filtersActive = !!(q.trim() || stateFilter)
@@ -232,7 +250,8 @@ export function Downloads({
           columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
           rows={[]}
           rowKey={keyOf}
-          manualSort
+          sort={sort}
+          onSortChange={setSort}
           popinBelow={DOWNLOADS_POPIN}
           dense
           className="acq-list"
@@ -291,7 +310,8 @@ export function Downloads({
             columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
             rows={filtered}
             rowKey={keyOf}
-            manualSort
+            sort={sort}
+            onSortChange={setSort}
             popinBelow={DOWNLOADS_POPIN}
             rowDetails={details}
             hasRowDetails={(d) => downloadFacts(d).length > 0}
@@ -300,7 +320,7 @@ export function Downloads({
             className="acq-list"
             growing={growing}
             growingStart={growingStart}
-            growingResetKey={`${tab}|${q}|${stateFilter}`}
+            growingResetKey={`${tab}|${q}|${stateFilter}|${sort?.columnId ?? ''}|${sort?.direction ?? ''}`}
             {...tableState(state, <NothingYet title={filtersActive && rows.length > 0 ? W.noMatch : W.empty} />)}
           />
         )}

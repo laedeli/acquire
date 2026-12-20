@@ -1,6 +1,8 @@
 // What the downloads view says of its list, as values: a download's state as the list has it, the tab each download
 // belongs to, the counts, the opening tab, the place the view keeps, and what the search and the state filter keep.
+import type { DataTableSort } from '@nalet/design-system'
 import type { Download } from './api'
+import { sortFrom } from './sorting'
 import { downloadStateWords } from './words'
 
 /** A download's state as the list has it: a state the list does not know is "unknown". */
@@ -43,16 +45,20 @@ export const openingTab = (rows: Download[], admin: boolean): DownloadTab => (ad
 export const attentionOf = (tab: DownloadTab, counts: Record<DownloadTab, number>, admin: boolean): 'error' | undefined =>
   admin && tab === 'failed' && counts.failed > 0 ? 'error' : undefined
 
-/** What the view keeps of its place: the tab, the search and the state filter. */
-export type DownloadsView = { tab: DownloadTab | null; q: string; state: string }
+/** The columns the list sorts by: its title, its date and its state. */
+export const DOWNLOAD_SORT_COLUMNS = ['title', 'finished', 'state'] as const
 
-/** The place as a history entry kept it: what it does not hold or holds wrongly is the view's start (no tab yet: it opens on its rule). */
+/** What the view keeps of its place: the tab, the search, the state filter and the order (none: the list as it comes). */
+export type DownloadsView = { tab: DownloadTab | null; q: string; state: string; sort: DataTableSort | null }
+
+/** The place as a history entry kept it: what it does not hold or holds wrongly is the view's start (no tab yet: it opens on its rule; no order). */
 export function downloadsViewFrom(saved: Record<string, unknown> | undefined): DownloadsView {
   const o = saved ?? {}
   return {
     tab: (DOWNLOAD_TABS as readonly unknown[]).includes(o.tab) ? (o.tab as DownloadTab) : null,
     q: typeof o.q === 'string' ? o.q : '',
     state: (DOWNLOAD_FACETS as readonly unknown[]).includes(o.state) ? (o.state as string) : '',
+    sort: sortFrom(o.sort, DOWNLOAD_SORT_COLUMNS),
   }
 }
 
