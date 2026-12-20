@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
 import type { LibraryStatus, TargetStatus, TitleRow, TrackedSeason, TrackedTarget, TrackedTitle } from '../lib/api'
 import { grabStateWords, grabViaWords, targetStatusWords, titleStatusWords } from '../lib/words'
-import { grabStateOf, grabViaText } from '../lib/tracked'
+import { DatedFacts } from '../components/Bits'
+import { detailItems, grabStateOf, grabViaText } from '../lib/tracked'
 import type { TrackedGrab } from '../lib/api'
 import { EPISODE_WIDTHS, GRAB_COLUMNS, GRAB_STATES, TARGET_STATES, TitleFacts, seasonColumns, targetColumns } from './Tracked'
 
@@ -245,6 +246,22 @@ describe('no value', () => {
       // DateCell's own empty mark is another one (smaller, dimmer)
       expect(markup, name).not.toContain('nc-cell-date--empty')
     }
+  })
+})
+
+describe('the details of an episode row', () => {
+  const FROM = '2026-12-20T06:00:00Z'
+  const facts = (t: TrackedTarget) => renderToStaticMarkup(<DatedFacts items={detailItems(t)} read="no date" />)
+
+  test('say `searched from` with its moment and time of day, where the server sent it', () => {
+    const html = facts(target('a', 'missing', { searchedFrom: FROM }))
+    // the words a reader sees, not the markup's own machine-readable time
+    const seen = html.replace(/<[^>]*>/g, ' ')
+    expect(seen).toContain('searched from')
+    expect(seen).toMatch(/\d{2}:\d{2}/)
+  })
+  test('say nothing of it where the server sent none', () => {
+    expect(facts(target('a', 'missing', { detail: 'gone' }))).not.toContain('searched from')
   })
 })
 

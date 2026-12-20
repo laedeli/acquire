@@ -1,4 +1,6 @@
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import { DatedFacts } from '../components/Bits'
 import type { MissingRow } from '../lib/api'
 import { words } from '../lib/words'
 import { DEFAULT_VIEW, detailItems, groupName, grabOf, hasDetails, searchAgainAt, searchOf, viewFrom } from './Missing'
@@ -87,6 +89,27 @@ describe('the row details', () => {
       { name: 'search by', value: 'text only' },
     ])
     expect(detailItems(row())).toEqual([])
+  })
+
+  const FROM = '2026-12-20T06:00:00Z'
+  test('`searched from` is a fact where the server sent it, first, with its moment', () => {
+    expect(hasDetails(row({ searchedFrom: FROM }))).toBe(true)
+    expect(detailItems(row({ searchedFrom: FROM, detail: 'a' }))).toEqual([
+      { name: words.requests.facts.searchedFrom, value: FROM, date: FROM },
+      { name: 'reason', value: 'a' },
+    ])
+    expect(words.requests.facts.searchedFrom).toBe('searched from')
+  })
+  test('`searched from` is absent where the server sent none', () => {
+    expect(detailItems(row({ detail: 'a' })).map((f) => f.name)).toEqual(['reason'])
+    expect(detailItems(row({ searchedFrom: undefined }))).toEqual([])
+  })
+  test('the moment is drawn with its time of day', () => {
+    const html = renderToStaticMarkup(<DatedFacts items={detailItems(row({ searchedFrom: FROM }))} read={W.noDate} />)
+    // the words a reader sees, not the markup's own machine-readable time
+    const seen = html.replace(/<[^>]*>/g, ' ')
+    expect(seen).toContain('searched from')
+    expect(seen).toMatch(/\d{2}:\d{2}/)
   })
 })
 

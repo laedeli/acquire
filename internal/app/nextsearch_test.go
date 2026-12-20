@@ -34,7 +34,7 @@ func TestTheNextEpisodeSaysWhenItIsSearchedFrom(t *testing.T) {
 		"an exact time": {&stamp, stamp.Add(store.RuntimeUnknown*time.Minute + 60*time.Minute)},
 	} {
 		n, title := nextOf(day, c.stamp, "")
-		got := withSearchedFrom(n, true, pol)
+		got := withSearchedFrom(n, true, pol, day.Add(-time.Hour))
 		if got.SearchedFrom == nil || !got.SearchedFrom.Equal(c.want) {
 			t.Errorf("%s: searched from %v, want %v", name, got.SearchedFrom, c.want)
 		}
@@ -48,19 +48,19 @@ func TestTheNextEpisodeSaysWhenItIsSearchedFrom(t *testing.T) {
 
 	// where nothing would grab it, there is none
 	n, _ := nextOf(day, nil, "")
-	if got := withSearchedFrom(n, false, pol); got.SearchedFrom != nil {
+	if got := withSearchedFrom(n, false, pol, day.Add(-time.Hour)); got.SearchedFrom != nil {
 		t.Errorf("automatic grabs off: %v", got.SearchedFrom)
 	}
-	if got := withSearchedFrom(nil, true, pol); got != nil {
+	if got := withSearchedFrom(nil, true, pol, day); got != nil {
 		t.Errorf("no next episode: %v", got)
 	}
 	held, _ := nextOf(day, nil, "held for the source")
-	if got := withSearchedFrom(held, true, pol); got.SearchedFrom != nil {
+	if got := withSearchedFrom(held, true, pol, day.Add(-time.Hour)); got.SearchedFrom != nil {
 		t.Errorf("held for the schedule: %v", got.SearchedFrom)
 	}
 	waiting, _ := nextOf(day, nil, "")
 	waiting.Series.ScheduleAt = nil
-	if got := withSearchedFrom(waiting, true, pol); got.SearchedFrom != nil {
+	if got := withSearchedFrom(waiting, true, pol, day.Add(-time.Hour)); got.SearchedFrom != nil {
 		t.Errorf("waiting for the air times: %v", got.SearchedFrom)
 	}
 }
@@ -86,7 +86,7 @@ func TestARequestIsAutoOnlyWhereAGrabWouldTakeIt(t *testing.T) {
 	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	n, _ := nextOf(day, nil, "")
 	pol := SearchSettings{AutoGrab: true, AirDelayHours: 30}
-	if got := withSearchedFrom(n, requestAuto(true, awaiting, p), pol); got.SearchedFrom != nil {
+	if got := withSearchedFrom(n, requestAuto(true, awaiting, p), pol, day.Add(-time.Hour)); got.SearchedFrom != nil {
 		t.Errorf("awaiting approval: %v", got.SearchedFrom)
 	}
 }

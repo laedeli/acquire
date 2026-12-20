@@ -312,6 +312,15 @@ describe('the cells of a target', () => {
     expect(detailItems(target('a', 'failed', { detail: 'gone' }))).toEqual([{ name: 'reason', value: 'gone' }])
     expect(detailItems(target('a', 'held'))).toEqual([])
   })
+  test('`searched from` is a fact first where the server sent it, with its moment, and absent where it did not', () => {
+    const from = '2026-12-20T06:00:00Z'
+    expect(hasDetails(target('a', 'missing', { searchedFrom: from }))).toBe(true)
+    expect(detailItems(target('a', 'missing', { searchedFrom: from, detail: 'gone' }))).toEqual([
+      { name: 'searched from', value: from, date: from }, { name: 'reason', value: 'gone' },
+    ])
+    expect(detailItems(target('a', 'missing', { detail: 'gone' })).map((f) => f.name)).toEqual(['reason'])
+    expect(hasDetails(target('a', 'missing'))).toBe(false)
+  })
 })
 
 describe('the request on a tracked title’s page', () => {
