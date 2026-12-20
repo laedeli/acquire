@@ -1535,8 +1535,18 @@ whoever writes the cause (`wanted_items.wait_code`, `titles.inventory_code`,
 sentence stored beside it stays what the built `detail` of a request, and the
 status route, say. A cause stored before the codes (code `''`, text not empty)
 is read by the text's fixed parts, one classifier for each place, and a text no
-rule knows is `other` with the text as its value. The console says each code as
-a term of its own lists and each value as a fact of its own.
+rule knows is `other` with the text as its value. Where the stored text and the
+stored code disagree the text is the truth (an older version of the service may
+run beside this one and write the text alone): no text is no cause, whatever
+the code column holds, and a text the place's classifier reads as another
+known code reads as that code. The text of another system in a data column is
+clipped as the text column is. The console says each code as a term of its own
+lists and each value as a fact of its own.
+
+What is sent of another system's own error text is the typed field only:
+`readError.text` and `airTimesError.text` go to an admin alone. This does not
+change the built sentence `detail` of a request, which still carries the stored
+text for everyone who may see the request (issue #120).
 
 **`wait`** on a request awaiting an admin's approval where a rule could not
 approve it (and on a title's page's `request`):
@@ -1552,7 +1562,7 @@ approve it (and on a title's page's `request`):
 
 **`progress.readError`** is why the last read of the title's data failed; the
 other system's own error text (`text`) is sent to an admin only, everyone else
-gets the code alone:
+gets the code alone in this field:
 
 | `code` | `text` | a next read |
 |---|---|---|
@@ -1575,7 +1585,7 @@ alone), `otherSeries` (with `matchedSeries`, the other series' name as it is)
 and `other` (with `text`).
 
 The fields `waitReason`, `progress.inventoryError` and `progress.scheduleError`
-are no longer sent: nothing but the console read them.
+are no longer sent: nothing in this repository but the console read them.
 
 ### Roles
 
@@ -1674,10 +1684,11 @@ The views, in the navigation's groups.
   **approved by**, **wait reason** (*seasons unknown*, *too many seasons*,
   *weekly limit reached*, *start failed*, *releases over limit*, *other*; the
   code the server sends) with the values it shows (**seasons allowed**,
-  **weekly limit**, **size allowed**, **quality allowed**, **wait reason
-  text**) and **until approved** (*not searched*, *tracked as before*),
-  **seasons** (said once, also where the wait reason brings the series' own
-  number), **title data** (*reading*, *read failed*) with **read error**
+  **weekly limit**, **size allowed** (the rule's number of MB, as the settings
+  take it: *4,000 MB*), **quality allowed**, **wait reason text**) and
+  **until approved** (*not searched*, *tracked as before*), **seasons** (said
+  once, and directly before **seasons allowed** where the wait reason is *too
+  many seasons*, the row's own fact moved there or the wait's number), **title data** (*reading*, *read failed*) with **read error**
   (*not configured*, *no answer*, *title unknown*, *unreadable*, *save failed*,
   *other*), **read error text** (an admin's alone) and **read again** (only
   where the server sent a date), **runs**, **holdings asked**, **air times**
