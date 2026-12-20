@@ -137,17 +137,40 @@ func dataOf(v any) string {
 }
 
 // data is the jsonb column of a wait: what the code shows besides itself.
-func (w Wait) data() string { w.Code = ""; return dataOf(w) }
+// A text in the data is clipped as the text columns are (clipText): the other
+// system's error can hold the body of its answer.
+func (w Wait) data() string {
+	w.Code = ""
+	w.Text = clipText(w.Text)
+	return dataOf(w)
+}
 
-func (e ReadError) data() string { e.Code = ""; return dataOf(e) }
+func (e ReadError) data() string {
+	e.Code = ""
+	e.Text = clipText(e.Text)
+	return dataOf(e)
+}
 
-func (e AirTimesError) data() string { e.Code = ""; return dataOf(e) }
+func (e AirTimesError) data() string {
+	e.Code = ""
+	e.Text = clipText(e.Text)
+	e.MatchedSeries = clipText(e.MatchedSeries)
+	return dataOf(e)
+}
 
-// waitOf is the wait of a row: its code and data where stored, else its text
-// read by the classifier; nil where the row has none.
+// waitOf is the wait of a row. The stored text is the truth where it and the
+// code disagree (an older version of the service, running beside this one,
+// writes the text and leaves code and data as they were): no text is no wait,
+// whatever the code column holds; a text the classifier reads as another known
+// code reads as that. Else the stored code and data; a row with no code is its
+// text read by the classifier. Nil where the row has none.
 func waitOf(code string, data []byte, text string) *Wait {
-	if code == "" {
-		return ClassifyWait(text)
+	read := ClassifyWait(text)
+	if read == nil {
+		return nil
+	}
+	if code == "" || (read.Code != WaitOther && read.Code != WaitCode(code)) {
+		return read
 	}
 	w := Wait{}
 	_ = json.Unmarshal(data, &w)
@@ -156,8 +179,12 @@ func waitOf(code string, data []byte, text string) *Wait {
 }
 
 func readErrorOf(code string, data []byte, text string) *ReadError {
-	if code == "" {
-		return ClassifyReadError(text)
+	read := ClassifyReadError(text)
+	if read == nil {
+		return nil
+	}
+	if code == "" || (read.Code != ReadOther && read.Code != ReadCode(code)) {
+		return read
 	}
 	e := ReadError{}
 	_ = json.Unmarshal(data, &e)
@@ -166,8 +193,12 @@ func readErrorOf(code string, data []byte, text string) *ReadError {
 }
 
 func airTimesErrorOf(code string, data []byte, text string) *AirTimesError {
-	if code == "" {
-		return ClassifyAirTimesError(text)
+	read := ClassifyAirTimesError(text)
+	if read == nil {
+		return nil
+	}
+	if code == "" || (read.Code != AirTimesOther && read.Code != AirTimesCode(code)) {
+		return read
 	}
 	e := AirTimesError{}
 	_ = json.Unmarshal(data, &e)
