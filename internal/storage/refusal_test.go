@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+// A refusal that could not read the free space and holds no error says its words
+// without the error's text, and does not panic.
+func TestAnUnreadableRefusalWithNoErrorSaysItsWords(t *testing.T) {
+	r := &Refusal{Kind: Unreadable}
+	if got, want := r.Error(), "refusing grab: "; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if errors.Unwrap(r) != nil {
+		t.Error("a refusal with no error wraps one")
+	}
+}
+
 // A download the guard refused says what it measured as typed fields, and its
 // text is what an operator read before.
 func TestARefusalHasItsMeasuresAndItsText(t *testing.T) {

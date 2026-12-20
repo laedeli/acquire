@@ -98,6 +98,10 @@ func (e *Refusal) Error() string {
 		return fmt.Sprintf("refusing grab: needs %s (%s + %s headroom) but only %s free",
 			Human(e.Need), Human(e.Size), Human(e.Headroom), Human(e.Free))
 	}
+	if e.Err == nil {
+		// the same words, without the text of an error there is not
+		return "refusing grab: "
+	}
 	return "refusing grab: " + e.Err.Error()
 }
 
