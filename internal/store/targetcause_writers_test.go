@@ -69,10 +69,19 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaves(t, s, "SetTargetDetail", eps[0], failed, CauseSearchFailed)
-	if err := s.SetTargetDetail(ctx, eps[0], "not grabbed: its release was refused"); err != nil {
+	if err := s.SetTargetDetail(ctx, eps[0], "TMDB numbers this episode S01E02 now"); err != nil {
 		t.Fatal(err)
 	}
-	leaves(t, s, "SetTargetDetail, a sentence with no code", eps[0], "not grabbed: its release was refused", "")
+	leaves(t, s, "SetTargetDetail, a sentence with no code", eps[0], "TMDB numbers this episode S01E02 now", "")
+	// a grab not made: the code of its reason, with the outcome of its sentence
+	const notMade = "not grabbed for now: the source answered HTTP 503 for the release file; searched again later"
+	if err := s.SetTargetDetail(ctx, eps[0], notMade); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "SetTargetDetail, a grab not made", eps[0], notMade, CauseSourceRefusedFile)
+	if _, _, data := storedCause(t, s, eps[0]); data.Outcome != OutcomeSearchedLater || data.HTTPStatus == nil || *data.HTTPStatus != 503 {
+		t.Errorf("the data of a grab not made: %+v", data)
+	}
 	if ok, err := s.SetTargetState(ctx, eps[0], nil, TargetWanted, "queued: 2 download(s) already in flight (cap 2); tried again when a slot is free"); err != nil || !ok {
 		t.Fatalf("SetTargetState: %v %v", ok, err)
 	}

@@ -99,13 +99,9 @@ func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
 		{"downloaded, not in the library: copying into the library failed 5 times, so acquire stopped trying; start it again once that is fixed (no sp…",
 			&TargetCause{Code: CauseCopyStopped, Tries: n(5), Text: "no sp"}},
 
-		// no code: the forms of a release, a link or a request refused (the 402 and the 404 forms and what they wrap)
-		{"not grabbed for now: the gateway is down; searched again later", nil},
-		{"not grabbed: its release was refused; that release is blocked for it", nil},
-		{"not grabbed: refusing grab: 3 download(s) already in flight (cap 3)", nil},
-		{"not grabbed: cannot count active downloads: x", nil},
-		{"not grabbed: no download client is enabled — add one under download clients", nil},
+		// no code: a reason of a grab not made without the sentence around it (the three sentences: TestTheSentencesOfAGrabNotMade)
 		{"its request awaits an admin's approval: approve it in the requests view first", nil},
+		{"no download client is enabled — add one under download clients", nil},
 		// no code: a replacement
 		{"held as item it-1; its file is being replaced: grabbed NZB S01E02 from Source via client-1", nil},
 		{"held as item it-1; its new file is downloaded; it goes to the catalog, which replaces the file it has with it", nil},
@@ -118,8 +114,8 @@ func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
 		{"grab failed: the gateway is down", nil},
 		{"the download failed: 412 blocks missing", nil},
 		{"", nil},
-		{LeftForAHuman + "not grabbed: x", nil},
-		{"failed 2 times; wanted again, its failed releases blocked — not grabbed: x", nil},
+		{LeftForAHuman + "a text no rule knows", nil},
+		{"failed 2 times; wanted again, its failed releases blocked — a text no rule knows", nil},
 	} {
 		got := ClassifyTarget(c.text)
 		if !reflect.DeepEqual(got, c.want) {
@@ -165,7 +161,7 @@ func TestTheDataOfACauseIsItsValuesAlone(t *testing.T) {
 	if code, data = targetCauseColumns("the pack x held no file for it; wanted again, the pack blocked for it"); code != "notInPack" || data != `{"release":"x"}` {
 		t.Errorf("a release: %q %s", code, data)
 	}
-	if code, data = targetCauseColumns("not grabbed: x"); code != "" || data != "{}" {
+	if code, data = targetCauseColumns("a text no rule knows"); code != "" || data != "{}" {
 		t.Errorf("no rule: %q %s", code, data)
 	}
 	long := strings.Repeat("e", 900)

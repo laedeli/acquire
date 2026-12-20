@@ -21,8 +21,9 @@ import (
 // the answers carry what the sentence says (they are for queries and for the
 // next part). A sentence
 // no rule of the classifier knows has no code. The sentences of what is not
-// said as a code here — a release, a link or a request refused, a replacement,
-// the air times' holds, the library's own words — read as no code too.
+// said as a code here — a replacement, the air times' holds, the library's own
+// words — read as no code too. The sentences of a grab not made are read by
+// notGrabbedOf.
 
 // QueuedForGrabText is the sentence of a target whose search and grab is asked
 // for and waits for the worker (CauseQueued).
@@ -94,6 +95,59 @@ const (
 	CauseNotInPack TargetCode = "notInPack"
 	// CauseFileNotTakenIn: the catalog did not take a file in for the target.
 	CauseFileNotTakenIn TargetCode = "fileNotTakenIn"
+
+	// Why a grab was not made (the inner text of "not grabbed: …", see notGrabbedOf).
+
+	// CauseLinkRefused: the release's link was refused by acquire's own rule for addresses.
+	CauseLinkRefused TargetCode = "linkRefused"
+	// CauseLinkInvalid: the release's link is not an address.
+	CauseLinkInvalid TargetCode = "linkInvalid"
+	// CauseSourceRefusedFile: the source answered the release file with an HTTP status.
+	CauseSourceRefusedFile TargetCode = "sourceRefusedFile"
+	// CauseFileTooLarge: the release file is larger than the limit.
+	CauseFileTooLarge TargetCode = "fileTooLarge"
+	// CauseAwaitsApproval: the target's request awaits an admin's approval.
+	CauseAwaitsApproval TargetCode = "awaitsApproval"
+	// CauseNotWatched: acquire no longer watches the title.
+	CauseNotWatched TargetCode = "notWatched"
+	// CauseOverRuleLimit: the releases found are over the limits of the rule that approved the request.
+	CauseOverRuleLimit TargetCode = "overRuleLimit"
+	// CauseNoTarget: the title has no target to grab for.
+	CauseNoTarget TargetCode = "noTarget"
+	// CauseNamesNoEpisode: the release names no episode or season of the title.
+	CauseNamesNoEpisode TargetCode = "namesNoEpisode"
+	// CauseWrongEpisode: the release does not hold the target's episode.
+	CauseWrongEpisode TargetCode = "wrongEpisode"
+	// CauseNoTrackedEpisode: the release holds no episode acquire tracks.
+	CauseNoTrackedEpisode TargetCode = "noTrackedEpisode"
+	// CauseVolumeUnreadable: a volume's free room could not be read.
+	CauseVolumeUnreadable TargetCode = "volumeUnreadable"
+	// CauseNoRoom: a volume has less room than the grab needs.
+	CauseNoRoom TargetCode = "noRoom"
+	// CauseBelowReserve: a volume's free room is below what it keeps free.
+	CauseBelowReserve TargetCode = "belowReserve"
+	// CauseNoClient: no enabled download client can take the release.
+	CauseNoClient TargetCode = "noClient"
+	// CauseSourceLimitReached: the source has used its release downloads of the day.
+	CauseSourceLimitReached TargetCode = "sourceLimitReached"
+	// CauseSourceRemoved: the release's search source was removed or changed.
+	CauseSourceRemoved TargetCode = "sourceRemoved"
+	// CauseGrabFailed: a grab that was not made for a reason no rule above knows.
+	CauseGrabFailed TargetCode = "grabFailed"
+)
+
+// What the sentence around the reason of a grab not made says (TargetCause.Outcome).
+const (
+	// OutcomeSearchedLater: "not grabbed for now: …; searched again later".
+	OutcomeSearchedLater = "searchedLater"
+	// OutcomeReleaseBlocked: "not grabbed: …; that release is blocked for it".
+	OutcomeReleaseBlocked = "releaseBlocked"
+)
+
+// The volumes a cause names (TargetCause.Volume).
+const (
+	VolumeDownloads = "downloads"
+	VolumeLibrary   = "library"
 )
 
 // TargetCause is why a target is as it is: its code, and what that code shows
@@ -127,7 +181,26 @@ type TargetCause struct {
 	// Failures is how many times the target's release failed it in a row, of a
 	// cause that is told with it: the cause's own code stays.
 	Failures *int `json:"failures,omitempty"`
-	// Text is the other system's own text, where the sentence has one.
+	// Outcome is what the sentence around a grab's reason says: OutcomeSearchedLater,
+	// OutcomeReleaseBlocked, absent for the plain "not grabbed: …".
+	Outcome string `json:"outcome,omitempty"`
+	// HTTPStatus is the status the source answered the release file with (CauseSourceRefusedFile).
+	HTTPStatus *int `json:"httpStatus,omitempty"`
+	// SizeLimit is the largest size a release file may have, as the sentence says it (CauseFileTooLarge).
+	SizeLimit string `json:"sizeLimit,omitempty"`
+	// Volume is VolumeDownloads or VolumeLibrary; Needed, Free and Reserve are sizes as the
+	// sentence says them (CauseVolumeUnreadable, CauseNoRoom, CauseBelowReserve).
+	Volume  string `json:"volume,omitempty"`
+	Needed  string `json:"needed,omitempty"`
+	Free    string `json:"free,omitempty"`
+	Reserve string `json:"reserve,omitempty"`
+	// Protocol is the kind of release no client handles (CauseNoClient); Client above
+	// names the client the grab asked for, where it named one.
+	Protocol string `json:"protocol,omitempty"`
+	// Limit is how many release downloads the source allows a day (CauseSourceLimitReached).
+	Limit *int `json:"limit,omitempty"`
+	// Text is the other system's own text, where the sentence has one. Acquire's own text that
+	// can hold an address or a path (a link rule's, a volume's error) counts as one.
 	Text string `json:"text,omitempty"`
 }
 
@@ -226,6 +299,9 @@ func ClassifyTarget(text string) *TargetCause {
 	}
 	if m := wantedAgainText.FindStringSubmatch(text); m != nil {
 		return withFailures(ClassifyTarget(m[2]), m[1])
+	}
+	if c, ok := notGrabbedOf(text); ok {
+		return c
 	}
 	switch text {
 	case QueuedForGrabText:
