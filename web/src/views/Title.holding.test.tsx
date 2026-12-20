@@ -220,12 +220,13 @@ describe('what the page’s details say of the request', () => {
   })
   test('the series a request created that awaits approval: why it waits, and what holds until then; its seasons are the head’s', () => {
     const r = request('awaiting', SENTENCE, {
-      approval: 'awaiting', waitReason: 'more than 2 requests in 7 days',
+      approval: 'awaiting', wait: { code: 'weeklyLimit', weeklyLimit: 2 },
       progress: seriesProgress({ fromRequest: true, seasons: 3, episodes: 0, held: 0, playable: 0, onTheWay: 0, missing: 0, failed: 0 }),
     })
     const p = pageOf('series', { episodes: 0, held: 0, onTheWay: 0, missing: 0, failed: 0, heldForApproval: true, status: 'unknown' }, { request: r, seasonCount: 3 })
     expect(requestDetailFacts(p, true)).toEqual([
-      { id: 'waitReason', name: 'wait reason', value: 'more than 2 requests in 7 days' },
+      { id: 'waitReason', name: 'wait reason', value: 'weekly limit reached' },
+      { id: 'weeklyLimit', name: 'weekly limit', value: '2' },
       { id: 'untilApproved', name: 'until approved', value: 'not searched' },
     ])
     // where the head does not say the seasons, the details do
@@ -261,7 +262,7 @@ describe('the facts of a page, said once', () => {
   })
   test('a sample that awaits approval, and one a rule approved, show the facts the list shows of them', () => {
     const by = (id: number) => Object.fromEntries(requestDetailFacts(titlePage('tv', id, [], new Map()) as unknown as TitlePage, true).map((f) => [f.id, f.value]))
-    expect(by(7211)).toEqual({ waitReason: 'more than 2 requests in 7 days', untilApproved: 'not searched' })
+    expect(by(7211)).toEqual({ waitReason: 'weekly limit reached', weeklyLimit: '2', untilApproved: 'not searched' })
     expect(by(7212)).toEqual({ approvedBy: 'Trusted friends' })
   })
   test('the sample of a cinema-only movie: the cinema day and no home date in the box, and the search start in the details', () => {
@@ -277,10 +278,10 @@ describe('the details under the box', () => {
     await show({ ...following, request: { ...following.request!, decidedBy: undefined, ruleName: undefined } })
     expect(box().querySelector('details')).toBeNull()
   })
-  test('the awaiting series’ page opens its details on the two facts', async () => {
+  test('the awaiting series’ page opens its details on the wait reason, its value and what holds until then', async () => {
     await show(titlePage('tv', 7211, [], new Map()) as unknown as TitlePage)
     const d = box().querySelector('details.acq__details')!
-    expect([...d.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(['wait reason', 'until approved'])
+    expect([...d.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(['wait reason', 'weekly limit', 'until approved'])
     expect(d.textContent).not.toContain('·')
   })
 })
