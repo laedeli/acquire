@@ -99,8 +99,10 @@ export interface TargetCause {
   failures?: number
   /** What the sentence around the reason of a grab that was not made says: searchedLater, releaseBlocked; absent for neither. */
   outcome?: string
-  /** The status the source answered the release file with. */
+  /** The status the source answered the release file with, or the gateway answered an add with. */
   httpStatus?: number
+  /** The time of day a source backs off until, as the sentence says it. */
+  until?: string
   /** The largest size a release file may have, as the sentence says it. */
   sizeLimit?: string
   /** The volume a size is about (downloads, library), and the sizes as the sentence says them. */

@@ -5,7 +5,9 @@ import { detailItems as missingItems } from '../views/Missing'
 import { causeFacts, causeTerm } from './causes'
 import { requestFacts } from './requests'
 import { detailItems } from './tracked'
-import { causeVolumeWords, grabOutcomeWords, requestStatusWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words } from './words'
+import {
+  causeVolumeWords, gatewayStatusWords, grabOutcomeWords, noAnswerWords, requestStatusWords, sourceHealthWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words,
+} from './words'
 
 const reason = { id: 'reason', name: 'reason' }
 const pairs = (c: TargetCause | undefined, status: string[] = [], shown: Parameters<typeof causeFacts>[3] = []) =>
@@ -61,8 +63,29 @@ describe('the term of a target’s cause', () => {
       noClient: 'no client',
       sourceLimitReached: 'source limit reached',
       sourceRemoved: 'source removed',
+      timedOut: 'timed out',
+      fetchFailed: 'fetch failed',
+      sourceBackingOff: 'backing off',
+      sourceCannotRun: 'cannot run',
+      releaseUnreadable: 'release unreadable',
+      notReleaseFile: 'file invalid',
+      clientRefusedRelease: 'release refused',
+      gatewayFailing: 'gateway failing',
+      gatewayRefused: 'refused',
+      gatewayBusy: 'gateway busy',
+      gatewayUnreachable: 'unreachable',
+      gatewayNotConfigured: 'not configured',
       grabFailed: 'grab failed',
     })
+    // a state a list names has its entry there, by reference
+    expect(targetCauseWords.timedOut).toBe(noAnswerWords.timedOut)
+    expect(targetCauseWords.sourceBackingOff).toBe(sourceHealthWords.backingOff)
+    expect(targetCauseWords.sourceBackingOff).toBe(noAnswerWords.backingOff)
+    expect(targetCauseWords.sourceCannotRun).toBe(sourceHealthWords.cannotRun)
+    expect(targetCauseWords.sourceCannotRun).toBe(noAnswerWords.cannotRun)
+    expect(targetCauseWords.gatewayNotConfigured).toBe(gatewayStatusWords.notConfigured)
+    expect(targetCauseWords.gatewayUnreachable).toBe(gatewayStatusWords.unreachable)
+    expect(targetCauseWords.gatewayRefused).toBe(gatewayStatusWords.refused)
     expect(targetCauseWords.awaitsApproval).toBe(requestStatusWords.awaiting)
     expect(grabOutcomeWords).toEqual({ searchedLater: 'searched again later', releaseBlocked: 'release blocked' })
     expect(targetCauseWords.notMonitored).toBe(titleStatusWords.notMonitored)
@@ -138,6 +161,49 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'sourceLimitReached', source: 'Source A', limit: 25 })).toEqual([['reason', 'source limit reached'], ['source', 'Source A'], ['limit', '25']])
     expect(pairs({ code: 'sourceRemoved' })).toEqual([['reason', 'source removed']])
     expect(pairs({ code: 'grabFailed', text: 'fetching the release: no answer' })).toEqual([['reason', 'grab failed'], ['reason text', 'fetching the release: no answer']])
+  })
+  test('acquire’s own texts of a grab that was not made: the term, then each value as a fact of its own', () => {
+    expect(pairs({ code: 'timedOut' })).toEqual([['reason', 'timed out']])
+    expect(pairs({ code: 'fetchFailed', text: 'the source did not answer' })).toEqual([['reason', 'fetch failed'], ['reason text', 'the source did not answer']])
+    expect(pairs({ code: 'sourceBackingOff', until: '14:30 UTC' })).toEqual([['reason', 'backing off'], ['until', '14:30 UTC']])
+    expect(pairs({ code: 'sourceCannotRun', text: 'needs a browser' })).toEqual([['reason', 'cannot run'], ['reason text', 'needs a browser']])
+    expect(pairs({ code: 'releaseUnreadable', text: 'unexpected EOF' })).toEqual([['reason', 'release unreadable'], ['reason text', 'unexpected EOF']])
+    expect(pairs({ code: 'notReleaseFile', protocol: 'usenet' })).toEqual([['reason', 'file invalid'], ['protocol', 'usenet']])
+    expect(pairs({ code: 'notReleaseFile', protocol: 'torrent' })).toEqual([['reason', 'file invalid'], ['protocol', 'torrent']])
+    expect(pairs({ code: 'clientRefusedRelease', httpStatus: 502, text: 'the client rejected the source' })).toEqual([
+      ['reason', 'release refused'], ['http status', '502'], ['reason text', 'the client rejected the source'],
+    ])
+    expect(pairs({ code: 'gatewayFailing', httpStatus: 503, text: 'the client is down' })).toEqual([
+      ['reason', 'gateway failing'], ['http status', '503'], ['reason text', 'the client is down'],
+    ])
+    expect(pairs({ code: 'gatewayRefused', httpStatus: 400, text: 'malformed add' })).toEqual([['reason', 'refused'], ['http status', '400'], ['reason text', 'malformed add']])
+    expect(pairs({ code: 'gatewayRefused', text: 'no such client' })).toEqual([['reason', 'refused'], ['reason text', 'no such client']])
+    expect(pairs({ code: 'gatewayBusy' })).toEqual([['reason', 'gateway busy']])
+    expect(pairs({ code: 'gatewayUnreachable', text: 'connection refused' })).toEqual([['reason', 'unreachable'], ['reason text', 'connection refused']])
+    expect(pairs({ code: 'gatewayNotConfigured' })).toEqual([['reason', 'not configured']])
+    // a status is a number that is no count: it is shown in digits as it was sent
+    expect(pairs({ code: 'gatewayFailing', httpStatus: 1503 })).toEqual([['reason', 'gateway failing'], ['http status', '1503']])
+  })
+  test('their grab outcome shows as the fact `grab`', () => {
+    expect(pairs({ code: 'timedOut', outcome: 'searchedLater' })).toEqual([['reason', 'timed out'], ['grab', 'searched again later']])
+    expect(pairs({ code: 'clientRefusedRelease', httpStatus: 502, outcome: 'releaseBlocked' })).toEqual([
+      ['reason', 'release refused'], ['http status', '502'], ['grab', 'release blocked'],
+    ])
+    expect(pairs({ code: 'sourceBackingOff', until: '09:05 UTC', outcome: 'searchedLater' })).toEqual([
+      ['reason', 'backing off'], ['until', '09:05 UTC'], ['grab', 'searched again later'],
+    ])
+  })
+  test('a non-admin’s answer has no text: the same term and values without the fact `reason text`', () => {
+    for (const code of ['fetchFailed', 'sourceCannotRun', 'releaseUnreadable', 'clientRefusedRelease', 'gatewayFailing', 'gatewayRefused', 'gatewayUnreachable']) {
+      const names = causeFacts({ code, httpStatus: 502 }, reason)?.map((f) => f.name)
+      expect(names, code).not.toContain('reason text')
+      expect(names?.[0], code).toBe('reason')
+    }
+    expect(pairs({ code: 'gatewayFailing', httpStatus: 503 })).toEqual([['reason', 'gateway failing'], ['http status', '503']])
+    expect(pairs({ code: 'fetchFailed' })).toEqual([['reason', 'fetch failed']])
+  })
+  test('a code of a later server keeps the sentence, whatever its outcome', () => {
+    expect(causeFacts({ code: 'gatewayAsksForSomethingNew', httpStatus: 400, outcome: 'searchedLater' }, reason)).toBeNull()
   })
   test('a state part 2 has a code for keeps that code and its values', () => {
     expect(pairs({ code: 'waitingForSlot', downloads: 3, downloadLimit: 3, outcome: 'releaseBlocked' })).toEqual([
@@ -290,6 +356,20 @@ describe('why a grab was not made, in each place that draws a cause', () => {
     ])
     const noText = { code: 'linkRefused', outcome: 'releaseBlocked' }
     expect(missingItems(missingRow({ detail: 's', cause: noText })).map((i) => i.name)).toEqual(['reason', 'grab'])
+  })
+  test('acquire’s own text of a grab not made is facts in each place; a non-admin’s answer has no text', () => {
+    const SENT = 'not grabbed: gateway add 502: the client rejected the source; that release is blocked for it'
+    const refused = { code: 'clientRefusedRelease', outcome: 'releaseBlocked', httpStatus: 502, text: 'the client rejected the source' }
+    const { text: _text, ...noText } = refused
+    const admin = [['reason', 'release refused'], ['http status', '502'], ['reason text', 'the client rejected the source'], ['grab', 'release blocked']]
+    const other = [['reason', 'release refused'], ['http status', '502'], ['grab', 'release blocked']]
+    for (const [cause, facts] of [[refused, admin], [noText, other]] as const) {
+      expect(missingItems(missingRow({ detail: SENT, cause })).map((i) => [i.name, i.value])).toEqual(facts)
+      expect(detailItems(target({ detail: SENT, cause })).map((i) => [i.name, i.value])).toEqual(facts)
+      const w = want({ status: 'waiting', progress: movie({ state: 'waiting', detail: SENT, cause }) })
+      expect(named(w).map((f) => f[2])).not.toContain(SENT)
+      expect(named(w).slice(0, 2)).toEqual([['note', 'note', 'release refused'], ['httpStatus', 'http status', '502']])
+    }
   })
   test('a code the list does not know keeps showing the sentence in each place', () => {
     const unknown = { code: 'aCodeOfALaterVersion', outcome: 'searchedLater' }

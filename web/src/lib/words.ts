@@ -1168,6 +1168,19 @@ export const targetCauseWords = {
   noClient: 'no client',
   sourceLimitReached: 'source limit reached',
   sourceRemoved: 'source removed',
+  // acquire's own texts of a grab that was not made: a state a list names is that entry, the others are new
+  timedOut: noAnswerWords.timedOut,
+  fetchFailed: 'fetch failed',
+  sourceBackingOff: sourceHealthWords.backingOff,
+  sourceCannotRun: sourceHealthWords.cannotRun,
+  releaseUnreadable: 'release unreadable',
+  notReleaseFile: 'file invalid',
+  clientRefusedRelease: 'release refused',
+  gatewayFailing: 'gateway failing',
+  gatewayRefused: gatewayStatusWords.refused,
+  gatewayBusy: 'gateway busy',
+  gatewayUnreachable: gatewayStatusWords.unreachable,
+  gatewayNotConfigured: gatewayStatusWords.notConfigured,
   grabFailed: 'grab failed',
 } as const
 
@@ -1194,6 +1207,7 @@ export const targetCauseFactWords = {
   /** What the sentence around a grab's reason says: the fact `grab` and its status. */
   grab: 'grab',
   httpStatus: 'http status',
+  until: 'until',
   sizeLimit: 'size limit',
   volume: 'volume',
   needed: 'needed',
