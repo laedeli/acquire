@@ -196,6 +196,18 @@ describe('the tab the view opens on', () => {
     expect(host.querySelector('table')?.outerHTML).toBe(loadingRows)
   })
 
+  test('while the view waits for the role no tab is chosen and the first tab is the one the Tab key reaches', async () => {
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    await act(async () => root!.render(<Requests api={{} as Api} rows={MIXED} load={READ} downloads={[]} admin={false} roleKnown={false} autoGrab refresh={() => undefined} />))
+    expect(chosen()).toEqual([])
+    const reachable = tabs().filter((t) => t.tabIndex === 0)
+    expect(reachable).toHaveLength(1)
+    expect(reachable[0]).toBe(tabs()[0])
+  })
+
   test('a tab the reader picks while the role is unknown is used at once and stays', async () => {
     host = document.createElement('div')
     host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
