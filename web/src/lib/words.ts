@@ -225,6 +225,8 @@ export const words = {
       failed: 'failed',
     },
   },
+  /** What the lists that sort share (lib/sorting.ts): the option of the order the server gives, where a list opens with it. */
+  sort: { default: 'default' },
   discover: { empty: 'no titles', placeholder: 'search a movie or show to request…', facts: { label: 'title', year: 'year', kind: 'kind' } },
   /** What stands in a picture's place where a title has none (components/Bits.tsx). */
   noPicture: { noPhoto: 'no photo', noPoster: 'no poster' },

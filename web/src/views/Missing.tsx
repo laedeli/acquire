@@ -57,6 +57,7 @@ import { HoldingList } from '../components/States'
 import { GrabBanner } from '../components/GrabBanner'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { grabChanged, grabNotice, needsConfirm, selectionAfterGrab, sendGrab, type GrabNotice } from '../lib/tracked'
+import { sortFilter } from '../lib/sorting'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { targetStatusWords, titleStatusWords, words } from '../lib/words'
 
@@ -429,6 +430,11 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
     setQ('')
     setKind('')
     setAired('')
+  }
+  // "clear all" brings back the opening order too
+  const clearAll = () => {
+    clearFilters()
+    setSort(DEFAULT_VIEW.sort)
   }
 
   // Only what the person can see is selected: a filter that hides a row drops it from the grab.
@@ -831,13 +837,15 @@ export function Missing({ api, admin, tick }: { api: Api; admin: boolean; tick: 
                     { value: 'older', label: W.filters.older },
                   ],
                 },
+                // the order, also where its column stands under the row; the opening order is the aired column's
+                sortFilter({ columns, sort, onSort: setSort, opening: DEFAULT_VIEW.sort }),
               ]}
               resultCount={
                 filtersActive
                   ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(inTab.length) })
                   : undefined
               }
-              onClearAll={clearFilters}
+              onClearAll={clearAll}
             />
           ) : undefined
         }

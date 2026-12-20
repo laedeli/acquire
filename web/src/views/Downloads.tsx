@@ -20,7 +20,7 @@ import {
   type StateSpec,
 } from '@nalet/design-system'
 import { fill } from '../lib/fill'
-import { byStatus, momentOf } from '../lib/sorting'
+import { byStatus, momentOf, sortFilter } from '../lib/sorting'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import type { Api, ClientStatus, Download } from '../lib/api'
 import { ActionDialog } from '../components/ActionDialog'
@@ -231,6 +231,11 @@ export function Downloads({
     setQ('')
     setStateFilter('')
   }
+  // "clear all" brings back the opening order too: the one the server gives
+  const clearAll = () => {
+    clearFilters()
+    setSort(null)
+  }
   // the rows the list was left with are drawn at once, not grown to by presses
   const { growing, growingStart } = useRestorePlace(root, kept, filtered.length > 0, PAGE, DOWNLOADS_POPIN)
   const tabs: FilterTab[] = DOWNLOAD_TABS.map((id) => ({
@@ -242,12 +247,14 @@ export function Downloads({
 
   const state = listStateOf(tab, load, filtered.length)
 
+  const columns = downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })
+
   return (
     <div className="acq__view" ref={root}>
       <HoldingList root={root}>
         <DataTable<Download>
           aria-label={W.title}
-          columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
+          columns={columns}
           rows={[]}
           rowKey={keyOf}
           sort={sort}
@@ -295,9 +302,11 @@ export function Downloads({
                   onChange: setStateFilter,
                   options: [{ value: '', label: W.facets.any }, ...DOWNLOAD_FACETS.map((id) => ({ value: id, label: downloadStateWords[id] }))],
                 },
+                // the order, also where its column stands under the row; the opening order is the one the server gives
+                sortFilter({ columns, sort, onSort: setSort, opening: null }),
               ]}
               resultCount={filtersActive ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(counts[tab ?? 'all']) }) : undefined}
-              onClearAll={clearFilters}
+              onClearAll={clearAll}
             />
           ) : undefined
         }
@@ -307,7 +316,7 @@ export function Downloads({
         ) : (
           <DataTable<Download>
             aria-label={W.title}
-            columns={downloadColumns({ admin, busy, onControl: (d, action) => void control(d, action) })}
+            columns={columns}
             rows={filtered}
             rowKey={keyOf}
             sort={sort}

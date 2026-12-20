@@ -46,6 +46,7 @@ import {
 import { Search } from 'lucide-react'
 import type { Api, SubtitleItem, SubtitleKey, SubtitleOverview, SubtitleStatus } from '../lib/api'
 import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
+import { sortFilter } from '../lib/sorting'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { SubtitlePicker } from '../components/SubtitlePicker'
 import { fitWord } from '../lib/format'
@@ -395,6 +396,11 @@ export function Subtitles({
     setQ('')
     setLanguage('')
   }
+  // "clear all" brings back the opening order too: the one the server gives
+  const clearAll = () => {
+    clearFilters()
+    setSort(null)
+  }
 
   const columns = useMemo<DataTableColumn<SubtitleItem>[]>(
     () => [
@@ -695,13 +701,15 @@ export function Subtitles({
               search={{ value: q, onChange: setQ, placeholder: words.missing.filters.placeholder, label: words.library.search.label }}
               filters={[
                 { type: 'select', id: 'language', label: W.columns.language, value: language, onChange: setLanguage, options: languageOptions },
+                // the order, also where its column stands under the row; the opening order is the one the server gives
+                sortFilter({ columns, sort, onSort: setSort, opening: null }),
               ]}
               resultCount={
                 filtersActive
                   ? fill(words.library.resultCount, { shown: formatCount(filtered.length), total: formatCount(rows.length) })
                   : undefined
               }
-              onClearAll={clearFilters}
+              onClearAll={clearAll}
             />
           ) : undefined
         }
