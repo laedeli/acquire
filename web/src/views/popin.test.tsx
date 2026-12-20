@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { CLIENT_POPIN } from '../components/Bits'
 import { CLIENTS_POPIN as CLIENTS } from './Clients'
+import { DOWNLOADS_POPIN } from './Downloads'
 import { SOURCES_POPIN as SOURCES } from './Indexers'
 import { POPIN as LIBRARY } from './Library'
 import { REQUESTS_POPIN as REQUESTS } from './Requests'
@@ -24,21 +25,40 @@ describe('the thresholds at which a table moves columns under the row', () => {
   })
 })
 
-// The widest box the console gives a table (measured in the harness at a 1400 px screen, the same at 1920): a table
-// whose top threshold is at or above it never shows all its columns at any screen width.
-const WIDEST_BOX = 886
-describe('every table shows all its columns in the widest box it gets', () => {
-  const tops: [string, number][] = [
-    ['library', LIBRARY.low],
-    ['missing', MISSING.low],
-    ['subtitles', SUBTITLES.low],
-    ['requests', REQUESTS.low],
-    ['search sources', SOURCES.low],
-    ['clients', CLIENTS.low],
-    ['the client table on downloads', CLIENT_POPIN.low],
-    ['a title’s episodes', EPISODES_POPIN.low],
+// The reference screen is 1280 px wide. The portal's shell gives the console the whole area under its top bar, so a table's
+// box grows with the screen; at the reference screen each table has the box below (px), measured once in the production
+// build of the harness's stand-in shell (web/harness/shell.html, the portal's layout rules), in a browser without a
+// scrollbar, on the console as of 2026-12-20. A table is meant to show all its columns at the reference screen: its top
+// threshold must be below its box with at least 4 px to spare. (The box is the screen less 274 px; a table inside a
+// season's row is narrower by the row's own indent: 4 px for the episodes, 8 px for the grabs.)
+const BOX_AT_1280 = {
+  library: 1006,
+  missing: 1006,
+  subtitles: 1006,
+  requests: 1006,
+  searchSources: 1006,
+  clients: 1006,
+  clientTable: 1006,
+  downloads: 1006,
+  seasons: 1006,
+  episodes: 1002,
+  grabs: 998,
+}
+describe('every table shows all its columns at the reference screen of 1280 px', () => {
+  const tops: [string, number, number][] = [
+    ['library', LIBRARY.low, BOX_AT_1280.library],
+    ['missing', MISSING.low, BOX_AT_1280.missing],
+    ['subtitles', SUBTITLES.low, BOX_AT_1280.subtitles],
+    ['requests', REQUESTS.low, BOX_AT_1280.requests],
+    ['search sources', SOURCES.low, BOX_AT_1280.searchSources],
+    ['clients', CLIENTS.low, BOX_AT_1280.clients],
+    ['the client table on downloads', CLIENT_POPIN.low, BOX_AT_1280.clientTable],
+    ['downloads', DOWNLOADS_POPIN.low, BOX_AT_1280.downloads],
+    ['a title’s seasons', SEASONS_POPIN.low, BOX_AT_1280.seasons],
+    ['a title’s episodes', EPISODES_POPIN.low, BOX_AT_1280.episodes],
+    ['a title’s grabs', GRABS_POPIN.low, BOX_AT_1280.grabs],
   ]
-  test.each(tops)('%s keeps a few pixels to spare', (_name, top) => {
-    expect(top).toBeLessThan(WIDEST_BOX - 4)
+  test.each(tops)('%s keeps a few pixels to spare', (_name, top, box) => {
+    expect(top).toBeLessThan(box - 4)
   })
 })
