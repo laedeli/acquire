@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import type { TargetCause, TrackedTarget, Wanted } from './api'
+import type { MissingRow, TargetCause, TrackedTarget, Wanted } from './api'
+import { detailItems as missingItems } from '../views/Missing'
 import { causeFacts, causeTerm } from './causes'
 import { requestFacts } from './requests'
 import { detailItems } from './tracked'
-import { requestStatusWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words } from './words'
+import { causeVolumeWords, grabOutcomeWords, requestStatusWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words } from './words'
 
 const reason = { id: 'reason', name: 'reason' }
 const pairs = (c: TargetCause | undefined, status: string[] = [], shown: Parameters<typeof causeFacts>[3] = []) =>
@@ -42,13 +43,34 @@ describe('the term of a target’s cause', () => {
       inLibrary: 'in the library',
       notInPack: 'not in the pack',
       fileNotTakenIn: 'file not taken in',
+      linkRefused: 'link refused',
+      linkInvalid: 'link invalid',
+      sourceRefusedFile: 'source refused file',
+      fileTooLarge: 'file too large',
+      awaitsApproval: 'awaiting',
+      notWatched: 'not watched',
+      overRuleLimit: 'over rule limit',
+      noTarget: 'no target',
+      namesNoEpisode: 'names no episode',
+      wrongEpisode: 'wrong episode',
+      noTrackedEpisode: 'no tracked episode',
+      volumeUnreadable: 'volume unreadable',
+      noRoom: 'no room',
+      belowReserve: 'below reserve',
+      noClient: 'no client',
+      sourceLimitReached: 'source limit reached',
+      sourceRemoved: 'source removed',
+      grabFailed: 'grab failed',
     })
+    expect(targetCauseWords.awaitsApproval).toBe(requestStatusWords.awaiting)
+    expect(grabOutcomeWords).toEqual({ searchedLater: 'searched again later', releaseBlocked: 'release blocked' })
+    expect(causeVolumeWords).toEqual({ downloads: 'downloads', library: 'library' })
     expect(targetCauseWords.packaging).toBe(titleStatusWords.packaging)
     expect(targetCauseWords.queued).toBe(words.missing.grab.queued)
     expect(targetCauseWords.grabbed).toBe(words.missing.grab.grabbed)
   })
   test('no term is a sentence: lowercase, no stop, no colon, no joined phrase', () => {
-    for (const w of [...Object.values(targetCauseWords), ...Object.values(targetCauseFactWords)]) {
+    for (const w of [...Object.values(targetCauseWords), ...Object.values(targetCauseFactWords), ...Object.values(grabOutcomeWords), ...Object.values(causeVolumeWords)]) {
       expect(w, w).toBe(w.toLowerCase())
       expect(w, w).not.toMatch(/[.:;·,]| and | or /)
       expect(w.split(' ').length, w).toBeLessThanOrEqual(4)
@@ -80,6 +102,53 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'tooManyEpisodes', episodesCovered: 9, episodesAllowed: 4 })).toEqual([['reason', 'too many episodes'], ['episodes covered', '9'], ['episodes allowed', '4']])
     expect(pairs({ code: 'notInPack', release: 'Example.Show.S01.1080p' })).toEqual([['reason', 'not in the pack'], ['release', 'Example.Show.S01.1080p']])
     expect(pairs({ code: 'fileNotTakenIn', file: 'A.mkv', text: 'HTTP 409' })).toEqual([['reason', 'file not taken in'], ['file', 'A.mkv'], ['reason text', 'HTTP 409']])
+  })
+  test('why a grab was not made: the term, then each value as a fact of its own, as the code shows them', () => {
+    expect(pairs({ code: 'linkRefused', text: 'the address is not allowed' })).toEqual([['reason', 'link refused'], ['reason text', 'the address is not allowed']])
+    expect(pairs({ code: 'linkInvalid' })).toEqual([['reason', 'link invalid']])
+    expect(pairs({ code: 'sourceRefusedFile', httpStatus: 404 })).toEqual([['reason', 'source refused file'], ['http status', '404']])
+    expect(pairs({ code: 'fileTooLarge', sizeLimit: '50 MiB' })).toEqual([['reason', 'file too large'], ['size limit', '50 MiB']])
+    expect(pairs({ code: 'awaitsApproval' })).toEqual([['reason', 'awaiting']])
+    expect(pairs({ code: 'notWatched' })).toEqual([['reason', 'not watched']])
+    expect(pairs({ code: 'overRuleLimit' })).toEqual([['reason', 'over rule limit']])
+    expect(pairs({ code: 'noTarget' })).toEqual([['reason', 'no target']])
+    expect(pairs({ code: 'namesNoEpisode', release: 'Example.Show.2020-GRP' })).toEqual([['reason', 'names no episode'], ['release', 'Example.Show.2020-GRP']])
+    expect(pairs({ code: 'wrongEpisode', release: 'Example.Show.S02E05-GRP' })).toEqual([['reason', 'wrong episode'], ['release', 'Example.Show.S02E05-GRP']])
+    expect(pairs({ code: 'noTrackedEpisode', release: 'Example.Show.S09E01-GRP' })).toEqual([['reason', 'no tracked episode'], ['release', 'Example.Show.S09E01-GRP']])
+    expect(pairs({ code: 'volumeUnreadable', volume: 'downloads', text: 'input/output error' })).toEqual([
+      ['reason', 'volume unreadable'], ['volume', 'downloads'], ['reason text', 'input/output error'],
+    ])
+    expect(pairs({ code: 'noRoom', volume: 'library', needed: '80.0 GB', free: '70.0 GB' })).toEqual([
+      ['reason', 'no room'], ['volume', 'library'], ['needed', '80.0 GB'], ['free', '70.0 GB'],
+    ])
+    expect(pairs({ code: 'belowReserve', volume: 'downloads', free: '12.5 GB', reserve: '20.0 GB' })).toEqual([
+      ['reason', 'below reserve'], ['volume', 'downloads'], ['free', '12.5 GB'], ['reserve', '20.0 GB'],
+    ])
+    expect(pairs({ code: 'noClient' })).toEqual([['reason', 'no client']])
+    expect(pairs({ code: 'noClient', protocol: 'usenet' })).toEqual([['reason', 'no client'], ['protocol', 'usenet']])
+    expect(pairs({ code: 'noClient', client: 'Client One' })).toEqual([['reason', 'no client'], ['client', 'Client One']])
+    expect(pairs({ code: 'sourceLimitReached', source: 'Source A', limit: 25 })).toEqual([['reason', 'source limit reached'], ['source', 'Source A'], ['limit', '25']])
+    expect(pairs({ code: 'sourceRemoved' })).toEqual([['reason', 'source removed']])
+    expect(pairs({ code: 'grabFailed', text: 'fetching the release: no answer' })).toEqual([['reason', 'grab failed'], ['reason text', 'fetching the release: no answer']])
+  })
+  test('a state part 2 has a code for keeps that code and its values', () => {
+    expect(pairs({ code: 'waitingForSlot', downloads: 3, downloadLimit: 3, outcome: 'releaseBlocked' })).toEqual([
+      ['reason', 'waiting for slot'], ['downloads', '3'], ['download limit', '3'], ['grab', 'release blocked'],
+    ])
+  })
+  test('the sentence around a grab’s reason is the fact `grab`, one term of two', () => {
+    expect(pairs({ code: 'linkInvalid', outcome: 'searchedLater' })).toEqual([['reason', 'link invalid'], ['grab', 'searched again later']])
+    expect(pairs({ code: 'linkInvalid', outcome: 'releaseBlocked' })).toEqual([['reason', 'link invalid'], ['grab', 'release blocked']])
+    expect(pairs({ code: 'linkInvalid' })).toEqual([['reason', 'link invalid']])
+    // a status of a later server is left out, not drawn as it came
+    expect(pairs({ code: 'linkInvalid', outcome: 'aLaterOutcome' })).toEqual([['reason', 'link invalid']])
+    expect(pairs({ code: 'sourceRefusedFile', httpStatus: 503, outcome: 'searchedLater' })).toEqual([
+      ['reason', 'source refused file'], ['http status', '503'], ['grab', 'searched again later'],
+    ])
+  })
+  test('a volume of a later server is left out; a name and a size are drawn as they came', () => {
+    expect(pairs({ code: 'noRoom', volume: 'a later volume', needed: '80.0 GB', free: 'x Y' })).toEqual([['reason', 'no room'], ['needed', '80.0 GB'], ['free', 'x Y']])
+    expect(pairs({ code: 'sourceLimitReached', source: 'SOURCE a', limit: 0 })).toEqual([['reason', 'source limit reached'], ['source', 'SOURCE a'], ['limit', '0']])
   })
   test('a failure’s count follows the cause, whatever the code', () => {
     expect(pairs({ code: 'downloadFailed', text: 'not enough space', failures: 5 })).toEqual([['reason', 'download failed'], ['reason text', 'not enough space'], ['failures', '5']])
@@ -180,5 +249,50 @@ describe('a request’s movie', () => {
       const w = want({ progress: movie({ state: 'failed', detail: SENTENCE, cause }) })
       expect(named(w)[0]).toEqual(['reason', 'reason', SENTENCE])
     }
+  })
+})
+
+const missingRow = (more: Partial<MissingRow> = {}): MissingRow => ({
+  targetId: 't1', titleId: 'series:1', title: 'Example Show', kind: 'series', season: 1, episode: 2, airDate: '2020-01-01T00:00:00Z', state: 'wanted', detail: '',
+  searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null, grabQueued: false, searchable: true, ...more,
+})
+
+describe('why a grab was not made, in each place that draws a cause', () => {
+  const SENTENCE = 'not grabbed for now: the source answered HTTP 503 for the release file; searched again later'
+  const cause = { code: 'sourceRefusedFile', httpStatus: 503, outcome: 'searchedLater' }
+  const facts = [['reason', 'source refused file'], ['http status', '503'], ['grab', 'searched again later']]
+  test('the missing view: the term and each value, never the sentence', () => {
+    const items = missingItems(missingRow({ detail: SENTENCE, cause }))
+    expect(items.map((i) => [i.name, i.value])).toEqual(facts)
+    expect(items.map((i) => i.value)).not.toContain(SENTENCE)
+  })
+  test('a title’s page: the term and each value, never the sentence', () => {
+    const items = detailItems(target({ detail: SENTENCE, cause }))
+    expect(items.map((i) => [i.name, i.value])).toEqual(facts)
+  })
+  test('a request’s row: the term and each value, never the sentence', () => {
+    const w = want({ status: 'waiting', progress: movie({ state: 'waiting', detail: SENTENCE, cause }) })
+    expect(named(w).slice(0, 3)).toEqual([['note', 'note', 'source refused file'], ['httpStatus', 'http status', '503'], ['outcome', 'grab', 'searched again later']])
+    expect(named(w).map((f) => f[2])).not.toContain(SENTENCE)
+  })
+  test('the other outcome, and the text only an admin gets', () => {
+    const blocked = { code: 'linkRefused', outcome: 'releaseBlocked', text: 'the address is not allowed' }
+    expect(missingItems(missingRow({ detail: 's', cause: blocked })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'link refused'], ['reason text', 'the address is not allowed'], ['grab', 'release blocked'],
+    ])
+    const noText = { code: 'linkRefused', outcome: 'releaseBlocked' }
+    expect(missingItems(missingRow({ detail: 's', cause: noText })).map((i) => i.name)).toEqual(['reason', 'grab'])
+  })
+  test('a code the list does not know keeps showing the sentence in each place', () => {
+    const unknown = { code: 'aCodeOfALaterVersion', outcome: 'searchedLater' }
+    expect(missingItems(missingRow({ detail: SENTENCE, cause: unknown })).map((i) => [i.name, i.value])).toEqual([['reason', SENTENCE]])
+    expect(detailItems(target({ detail: SENTENCE, cause: unknown })).map((i) => [i.name, i.value])).toEqual([['reason', SENTENCE]])
+    expect(named(want({ progress: movie({ state: 'failed', detail: SENTENCE, cause: unknown }) }))[0]).toEqual(['reason', 'reason', SENTENCE])
+  })
+  test('the term a row says already is not said twice, the grab still is', () => {
+    const w = want({ status: 'awaiting', progress: movie({ state: 'waiting', detail: 's', cause: { code: 'awaitsApproval', outcome: 'releaseBlocked' } }) })
+    const facts = named(w)
+    expect(facts.map((f) => f[0])).not.toContain('note')
+    expect(facts).toContainEqual(['outcome', 'grab', 'release blocked'])
   })
 })

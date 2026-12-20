@@ -40,6 +40,22 @@ describe('a missing row’s reason', () => {
       ['reason', 'copy stopped'], ['tries', '5'], ['reason text', 'no space left'],
     ])
   })
+  test('why a grab was not made: the term, each value and the grab as facts of their own, in the missing view', () => {
+    const SENT = 'not grabbed for now: the source answered HTTP 503 for the release file; searched again later'
+    const cause = { code: 'sourceRefusedFile', httpStatus: 503, outcome: 'searchedLater' }
+    const items = detailItems(row({ detail: SENT, cause }))
+    expect(items.map((i) => [i.name, i.value])).toEqual([['reason', 'source refused file'], ['http status', '503'], ['grab', 'searched again later']])
+    expect(items.map((i) => i.value)).not.toContain(SENT)
+    expect(detailItems(row({ detail: 's', cause: { code: 'noRoom', volume: 'downloads', needed: '60.0 GB', free: '31.0 GB', outcome: 'releaseBlocked' } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'no room'], ['volume', 'downloads'], ['needed', '60.0 GB'], ['free', '31.0 GB'], ['grab', 'release blocked'],
+    ])
+    // the other system's text only where the server sent it
+    expect(detailItems(row({ detail: 's', cause: { code: 'grabFailed' } }))).toEqual([{ name: 'reason', value: 'grab failed' }])
+    // a grab that was not made is drawn with the grab column's own status beside: the fact `grab` is the sentence's, not the column's
+    expect(detailItems(row({ grabQueued: true, detail: 's', cause: { code: 'linkInvalid', outcome: 'releaseBlocked' } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'link invalid'], ['grab', 'release blocked'],
+    ])
+  })
   test('with no code: the sentence, as it was', () => {
     expect(detailItems(row({ detail: 'TMDB moved its air date' }))).toEqual([{ name: 'reason', value: 'TMDB moved its air date' }])
   })

@@ -2,7 +2,7 @@
 // own. The one function of the missing view, a title page's targets and a request's movie. Nothing here is a sentence.
 import { formatCount } from '@nalet/design-system'
 import type { TargetCause } from './api'
-import { targetCauseFactWords as F, targetCauseWords } from './words'
+import { causeVolumeWords, grabOutcomeWords, targetCauseFactWords as F, targetCauseWords } from './words'
 
 /** One fact of a cause: its id, its name and its value as text. */
 export type CauseFact = { id: string; name: string; value: string }
@@ -44,6 +44,24 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   inLibrary: [],
   notInPack: ['release'],
   fileNotTakenIn: ['file', 'text'],
+  linkRefused: ['text'],
+  linkInvalid: [],
+  sourceRefusedFile: ['httpStatus'],
+  fileTooLarge: ['sizeLimit'],
+  awaitsApproval: [],
+  notWatched: [],
+  overRuleLimit: [],
+  noTarget: [],
+  namesNoEpisode: ['release'],
+  wrongEpisode: ['release'],
+  noTrackedEpisode: ['release'],
+  volumeUnreadable: ['volume', 'text'],
+  noRoom: ['volume', 'needed', 'free'],
+  belowReserve: ['volume', 'free', 'reserve'],
+  noClient: ['protocol', 'client'],
+  sourceLimitReached: ['source', 'limit'],
+  sourceRemoved: [],
+  grabFailed: ['text'],
 }
 
 const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
@@ -59,7 +77,24 @@ const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
   episodesAllowed: F.episodesAllowed,
   release: F.release,
   failures: F.failures,
+  outcome: F.grab,
+  httpStatus: F.httpStatus,
+  sizeLimit: F.sizeLimit,
+  volume: F.volume,
+  needed: F.needed,
+  free: F.free,
+  reserve: F.reserve,
+  protocol: F.protocol,
+  limit: F.limit,
   text: F.reasonText,
+}
+
+/** A value as the place says it: a number as a count, a code of a fixed list as its term (null for one the list does not have), data as it is. */
+function valueText(key: keyof Omit<TargetCause, 'code'>, v: string | number): string | null {
+  if (typeof v === 'number') return formatCount(v)
+  if (key === 'outcome') return Object.hasOwn(grabOutcomeWords, v) ? grabOutcomeWords[v as keyof typeof grabOutcomeWords] : null
+  if (key === 'volume') return Object.hasOwn(causeVolumeWords, v) ? causeVolumeWords[v as keyof typeof causeVolumeWords] : null
+  return v
 }
 
 /**
@@ -78,12 +113,13 @@ export function causeFacts(
   if (!cause || term === null) return null
   const items: CauseFact[] = []
   if (!status.includes(term)) items.push({ id: reason.id, name: reason.name, value: term })
-  const values = [...VALUES[cause.code as keyof typeof targetCauseWords], 'failures' as const]
+  const values = [...VALUES[cause.code as keyof typeof targetCauseWords], 'outcome' as const, 'failures' as const]
   for (const key of values) {
     if (shown.includes(key)) continue
     const v = cause[key]
     if (v === undefined || v === null || v === '') continue
-    items.push({ id: key === 'text' ? 'reasonText' : key, name: NAMES[key], value: typeof v === 'number' ? formatCount(v) : v })
+    const value = valueText(key, v)
+    if (value !== null) items.push({ id: key === 'text' ? 'reasonText' : key, name: NAMES[key], value })
   }
   return items
 }

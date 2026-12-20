@@ -1151,7 +1151,32 @@ export const targetCauseWords = {
   inLibrary: 'in the library',
   notInPack: 'not in the pack',
   fileNotTakenIn: 'file not taken in',
+  // why a grab was not made
+  linkRefused: 'link refused',
+  linkInvalid: 'link invalid',
+  sourceRefusedFile: 'source refused file',
+  fileTooLarge: 'file too large',
+  awaitsApproval: requestStatusWords.awaiting,
+  notWatched: 'not watched',
+  overRuleLimit: 'over rule limit',
+  noTarget: 'no target',
+  namesNoEpisode: 'names no episode',
+  wrongEpisode: 'wrong episode',
+  noTrackedEpisode: 'no tracked episode',
+  volumeUnreadable: 'volume unreadable',
+  noRoom: 'no room',
+  belowReserve: 'below reserve',
+  noClient: 'no client',
+  sourceLimitReached: 'source limit reached',
+  sourceRemoved: 'source removed',
+  grabFailed: 'grab failed',
 } as const
+
+/** What the sentence around the reason of a grab that was not made says, by the code the server sends (`cause.outcome`): the status of the fact `grab`. */
+export const grabOutcomeWords = { searchedLater: 'searched again later', releaseBlocked: 'release blocked' } as const
+
+/** The volume a cause is about, by the code the server sends (`cause.volume`). */
+export const causeVolumeWords = { downloads: 'downloads', library: 'library' } as const
 
 /** The names of the values a target's cause shows beside its term, where the server sent them. */
 export const targetCauseFactWords = {
@@ -1167,6 +1192,16 @@ export const targetCauseFactWords = {
   episodesAllowed: 'episodes allowed',
   release: 'release',
   failures: 'failures',
+  /** What the sentence around a grab's reason says: the fact `grab` and its status. */
+  grab: 'grab',
+  httpStatus: 'http status',
+  sizeLimit: 'size limit',
+  volume: 'volume',
+  needed: 'needed',
+  free: 'free',
+  reserve: 'reserve',
+  protocol: 'protocol',
+  limit: 'limit',
   /** Another system's own error text: only an admin gets it. */
   reasonText: 'reason text',
 } as const

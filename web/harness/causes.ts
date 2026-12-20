@@ -45,28 +45,85 @@ export const CAUSE_SAMPLES: CauseSample[] = [
   { name: 'packaging', state: 'downloaded', detail: 'in the library as item it-1; pipeline running', cause: { code: 'packaging' }, tracked: 'onTheWay' },
   { name: 'nothing-usable', state: 'wanted', detail: 'searched: no releases found for Invented Show S01E02', cause: { code: 'nothingUsable' }, tracked: 'missing' },
   { name: 'started-again', state: 'downloaded', detail: 'downloaded; started again by an admin', cause: { code: 'startedAgain' }, tracked: 'onTheWay' },
-  { name: 'text-only', state: 'failed', detail: 'not grabbed for now: the gateway is down; searched again later', tracked: 'failed' },
+  { name: 'text-only', state: 'failed', detail: 'the download client answered with a text no rule knows', tracked: 'failed' },
   { name: 'unknown-code', state: 'failed', detail: 'a sentence a newer server wrote', cause: { code: 'aCodeFromANewerServer' }, tracked: 'failed' },
+
+  // a grab that was not made: the reason's own code; the sentence around it adds `outcome` (searched again later, release blocked, neither)
+  {
+    name: 'grab-link-refused', state: 'wanted', detail: 'not grabbed: release link refused: the address is not allowed; that release is blocked for it',
+    cause: { code: 'linkRefused', outcome: 'releaseBlocked', text: 'the address is not allowed' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-source-refused-file', state: 'wanted', detail: 'not grabbed for now: the source answered HTTP 503 for the release file; searched again later',
+    cause: { code: 'sourceRefusedFile', outcome: 'searchedLater', httpStatus: 503 }, tracked: 'missing',
+  },
+  {
+    name: 'grab-file-too-large', state: 'wanted', detail: 'not grabbed: the an NZB is larger than 50 MiB; that release is blocked for it',
+    cause: { code: 'fileTooLarge', outcome: 'releaseBlocked', sizeLimit: '50 MiB' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-awaits-approval', state: 'wanted', detail: "not grabbed: its request awaits an admin's approval: approve it in the requests view first",
+    cause: { code: 'awaitsApproval' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-wrong-episode', state: 'wanted', detail: 'not grabbed: Example.Show.S02E05.1080p-GRP does not hold S01E02',
+    cause: { code: 'wrongEpisode', release: 'Example.Show.S02E05.1080p-GRP' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-no-room', state: 'wanted',
+    detail: 'not grabbed: waiting for room: this NZB needs 60.0 GB on the downloads volume (twice its 20.0 GB, for the archive and its unpacking, and the 20.0 GB reserve) and 31.0 GB is free',
+    cause: { code: 'noRoom', volume: 'downloads', needed: '60.0 GB', free: '31.0 GB' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-below-reserve', state: 'wanted', detail: 'not grabbed: refusing grab: 40.0 GB free is below the 100.0 GB floor',
+    cause: { code: 'belowReserve', volume: 'library', free: '40.0 GB', reserve: '100.0 GB' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-volume-unreadable', state: 'wanted', detail: 'not grabbed: refusing grab: the downloads volume: statfs /downloads: input/output error',
+    cause: { code: 'volumeUnreadable', volume: 'downloads', text: 'statfs /downloads: input/output error' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-no-client', state: 'wanted', detail: 'not grabbed: no download client handles usenet — add one under download clients',
+    cause: { code: 'noClient', protocol: 'usenet' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-source-limit', state: 'wanted', detail: 'not grabbed: Source A has used its 25 release downloads for today: daily release download limit reached',
+    cause: { code: 'sourceLimitReached', source: 'Source A', limit: 25 }, tracked: 'missing',
+  },
+  {
+    name: 'grab-waiting-for-slot', state: 'wanted', detail: 'not grabbed: refusing grab: 3 download(s) already in flight (cap 3)',
+    cause: { code: 'waitingForSlot', downloads: 3, downloadLimit: 3 }, tracked: 'missing',
+  },
+  {
+    name: 'grab-failed', state: 'wanted', detail: 'not grabbed for now: fetching the release: the source did not answer; searched again later',
+    cause: { code: 'grabFailed', outcome: 'searchedLater', text: 'fetching the release: the source did not answer' }, tracked: 'missing',
+  },
 ]
 
-const without = (on: boolean, c?: TargetCause) => (on ? c : undefined)
+/** What the server sends: the other system's text for an admin alone (TargetCause.WithoutText). */
+const without = (on: boolean, admin: boolean, c?: TargetCause) => {
+  if (!on || !c) return undefined
+  if (admin || c.text === undefined) return c
+  const { text: _text, ...rest } = c
+  return rest
+}
 
 /** The samples as rows of the missing view; `cause` only when the harness sends causes. */
-export function causeRows(causes: boolean): MissingRow[] {
+export function causeRows(causes: boolean, admin = true): MissingRow[] {
   return CAUSE_SAMPLES.map((s, i) => ({
     targetId: `cause-${s.name}`, titleId: `series:cause-${i}`, title: `Cause sample ${s.name}`, kind: 'series', season: 1, episode: i + 1,
     airDate: '2020-01-01T00:00:00Z', state: s.state, detail: s.detail, searchOutcome: '', searchDetail: '', lastSearchAt: null,
-    searchFailures: 0, backoffUntil: null, grabQueued: false, searchable: true, cause: without(causes, s.cause),
+    searchFailures: 0, backoffUntil: null, grabQueued: false, searchable: true, cause: without(causes, admin, s.cause),
   }))
 }
 
 /** The samples as targets of one tracked title (series:cause); the first sample is the first episode. */
 export const CAUSE_TITLE = 'series:cause'
-export function causeTargets(base: TrackedTarget[], causes: boolean): TrackedTarget[] {
-  return CAUSE_SAMPLES.map((s, i) => ({ ...base[i % base.length], status: s.tracked, detail: s.detail, cause: without(causes, s.cause) }))
+export function causeTargets(base: TrackedTarget[], causes: boolean, admin = true): TrackedTarget[] {
+  return CAUSE_SAMPLES.map((s, i) => ({ ...base[i % base.length], status: s.tracked, detail: s.detail, cause: without(causes, admin, s.cause) }))
 }
 
 /** The samples as requests (movies): id request-90 and on. */
-export function causeRequests(causes: boolean, make: (i: number, s: CauseSample, cause?: TargetCause) => Wanted): Wanted[] {
-  return CAUSE_SAMPLES.map((s, i) => make(90 + i, s, without(causes, s.cause)))
+export function causeRequests(causes: boolean, make: (i: number, s: CauseSample, cause?: TargetCause) => Wanted, admin = true): Wanted[] {
+  return CAUSE_SAMPLES.map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))
 }

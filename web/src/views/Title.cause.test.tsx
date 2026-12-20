@@ -25,6 +25,14 @@ describe('the title page’s request details', () => {
     expect(f.slice(0, 2)).toEqual([{ id: 'reason', name: 'reason', value: 'download failed' }, { id: 'reasonText', name: 'reason text', value: 'not enough space' }])
     expect(f.map((x) => x.value)).not.toContain(SENTENCE)
   })
+  test('why a grab was not made: the term, each value and the grab, never the sentence', () => {
+    const SENT = 'not grabbed: the an NZB is larger than 50 MiB; that release is blocked for it'
+    const f = requestDetailFacts(page(request('waiting', { state: 'waiting', detail: SENT, cause: { code: 'fileTooLarge', sizeLimit: '50 MiB', outcome: 'releaseBlocked' } })), true)
+    expect(f.slice(0, 3)).toEqual([
+      { id: 'note', name: 'note', value: 'file too large' }, { id: 'sizeLimit', name: 'size limit', value: '50 MiB' }, { id: 'outcome', name: 'grab', value: 'release blocked' },
+    ])
+    expect(f.map((x) => x.value)).not.toContain(SENT)
+  })
   test('anyone else gets the term alone: the text is not sent', () => {
     const f = requestDetailFacts(page(request('failed', { state: 'failed', detail: SENTENCE, cause: { code: 'downloadFailed' } })), false)
     expect(f.filter((x) => x.id === 'reason' || x.id === 'reasonText')).toEqual([{ id: 'reason', name: 'reason', value: 'download failed' }])

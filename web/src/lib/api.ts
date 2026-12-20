@@ -97,6 +97,21 @@ export interface TargetCause {
   release?: string
   /** How many times the target's release failed it in a row, of a cause told with its failures. */
   failures?: number
+  /** What the sentence around the reason of a grab that was not made says: searchedLater, releaseBlocked; absent for neither. */
+  outcome?: string
+  /** The status the source answered the release file with. */
+  httpStatus?: number
+  /** The largest size a release file may have, as the sentence says it. */
+  sizeLimit?: string
+  /** The volume a size is about (downloads, library), and the sizes as the sentence says them. */
+  volume?: string
+  needed?: string
+  free?: string
+  reserve?: string
+  /** The kind of release no download client handles. */
+  protocol?: string
+  /** How many release downloads a source allows in a day. */
+  limit?: number
   text?: string
 }
 

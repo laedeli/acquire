@@ -47,7 +47,7 @@ const backlog = makeBacklog()
 const SERIES = backlog.seriesRows.slice(0, 120)
 const MOVIES = backlog.rows.filter((r) => r.kind === 'movie').map((r) => r.title.replace(/ \(\d+\)$/, ''))
 
-function wanted(causes = true): Wanted[] {
+function wanted(causes = true, admin = true): Wanted[] {
   const base = (i: number, title: string, mediaType: string, status: string, detail: string, more: Partial<Wanted> = {}): Wanted => ({
     id: `request-${i}`, tmdbId: 9000 + i, mediaType, title, year: 2015 + (i % 11), posterUrl: '', requestedBy: 'someone',
     requestedAt: iso(NOW - (i * 9 + 2) * HOUR), status, detail, itemId: '', updatedAt: iso(NOW - i * HOUR), ...asked(i), ...more,
@@ -261,6 +261,7 @@ function wanted(causes = true): Wanted[] {
     base(i, `Cause sample ${s.name}`, 'movie', s.state === 'failed' ? 'failed' : s.state === 'wanted' ? 'pending' : s.state === 'grabbed' ? 'downloading' : 'waiting', s.detail, {
       titleId: `movie-${i}`, approval: 'approved', autoGrab: true, progress: movie(s.state, { detail: s.detail, ...(cause ? { cause } : {}) }),
     }),
+    admin,
   )
   out.splice(7, 0, ...sample, ...causeSamples)
   return out
@@ -503,7 +504,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   }
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
     config: () => pause(options.config === 'slow' ? 2000 : 0).then(() => ({ adminRole: ADMIN_ROLE, autoGrab: true })),
-    wanted: () => wanted(options.causes !== 'off').filter((w) => !removed.has(`wanted/${w.id}`)),
+    wanted: () => wanted(options.causes !== 'off', options.admin !== false).filter((w) => !removed.has(`wanted/${w.id}`)),
     downloads: () => downloads().filter((d) => !removed.has(`downloads/${d.clientJobId}`)),
     clients: () => CLIENTS,
     setup: () => (options.setup === 'needs' ? SETUP_NEEDS : options.setup === 'mixed' ? SETUP_MIXED : options.setup === 'ready' ? SETUP_READY : SETUP),
@@ -517,7 +518,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     missing: async (q) => {
       const answer = await api.missing(Number(q.get('limit')) || 500)
       const rows = answer.missing.filter((r) => !(options.noFailed && r.state === 'failed') && !opened.has(r.titleId))
-      return { ...answer, missing: [...causeRows(options.causes !== 'off'), ...rows] }
+      return { ...answer, missing: [...causeRows(options.causes !== 'off', options.admin !== false), ...rows] }
     },
     counts: () => api.counts(),
     series: () => api.series().then((series) => ({ series })),
@@ -643,7 +644,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
       await pause(120)
       const page = trackedFor(decodeURIComponent(tracked[1]), library, discover(''), requests, taken)
-      if (page && decodeURIComponent(tracked[1]) === CAUSE_TITLE) page.targets = causeTargets(page.targets, options.causes !== 'off')
+      if (page && decodeURIComponent(tracked[1]) === CAUSE_TITLE) page.targets = causeTargets(page.targets, options.causes !== 'off', options.admin !== false)
       if (page && options.pageState) page.pageState = options.pageState
       return page ? json(page) : new Response('no such title\n', { status: 404 })
     }
