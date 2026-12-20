@@ -18,7 +18,9 @@ describe('the term of a target’s cause', () => {
       grabbed: 'grabbed',
       answerLost: 'answer lost',
       searchFailed: 'search failed',
+      nothingUsable: 'nothing usable',
       releasesTooEarly: 'releases too early',
+      startedAgain: 'started again',
       importWaits: 'import waits',
       handingOver: 'handing over',
       copying: 'copying',
@@ -69,6 +71,8 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'grabbed' })).toEqual([['reason', 'grabbed']])
     expect(pairs({ code: 'searchFailed', text: 'no source answered' })).toEqual([['reason', 'search failed'], ['reason text', 'no source answered']])
     expect(pairs({ code: 'releasesTooEarly', releasesFound: 3, tooEarly: 2 })).toEqual([['reason', 'releases too early'], ['releases found', '3'], ['too early', '2']])
+    expect(pairs({ code: 'nothingUsable' })).toEqual([['reason', 'nothing usable']])
+    expect(pairs({ code: 'startedAgain' })).toEqual([['reason', 'started again']])
     expect(pairs({ code: 'importWaits', client: 'client-1' })).toEqual([['reason', 'import waits'], ['client', 'client-1']])
     expect(pairs({ code: 'copyStopped', tries: 5, text: 'no space left' })).toEqual([['reason', 'copy stopped'], ['tries', '5'], ['reason text', 'no space left']])
     expect(pairs({ code: 'handOverStopped', tries: 5 })).toEqual([['reason', 'hand-over stopped'], ['tries', '5']])
@@ -121,6 +125,10 @@ describe('a tracked title’s target', () => {
       { name: 'failures', value: '2' },
     ])
     expect(items.map((i) => i.value)).not.toContain(SENTENCE)
+  })
+  test('nothing usable: the term, never the sentence', () => {
+    const detail = 'searched: no releases found for The Quiet Harbour S01E02'
+    expect(detailItems(target({ detail, cause: { code: 'nothingUsable' } }))).toEqual([{ name: 'reason', value: 'nothing usable' }])
   })
   test('with no code: the sentence, as it was', () => {
     expect(detailItems(target({ detail: 'TMDB moved its air date' }))).toEqual([{ name: 'reason', value: 'TMDB moved its air date' }])

@@ -166,7 +166,7 @@ const SPECS: TrackedSpec[] = [
   { id: 'movie:2003', title: 'The Paper Lantern', year: 2023, tmdbId: 1020, kind: 'movie', movie: 'held' },
   // one episode for each sample of why a target is as it is (causes.ts), its sentences and codes put on by the stub
   { id: 'series:cause', title: 'Cause Samples', year: 2020, tmdbId: 1099, kind: 'series', runs: 'running', seasons: [
-    { season: 1, statuses: ['missing', 'missing', 'onTheWay', 'failed', 'missing', 'failed', 'failed', 'onTheWay', 'failed', 'failed'] },
+    { season: 1, statuses: ['missing', 'missing', 'onTheWay', 'failed', 'missing', 'failed', 'failed', 'onTheWay', 'missing', 'onTheWay', 'failed', 'failed'] },
   ] },
   // (e) no TMDB id
   { id: 'series:local-7', title: 'Brass Bureau', year: 2009, tmdbId: 0, kind: 'series', page: false, seasons: [{ season: 1, statuses: ['held', 'held', 'missing', 'missing'] }] },

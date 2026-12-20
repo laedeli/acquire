@@ -43,6 +43,8 @@ export const CAUSE_SAMPLES: CauseSample[] = [
     cause: { code: 'fileRefused', file: 'Invented.S01E02.mkv', text: 'not a video' }, tracked: 'failed',
   },
   { name: 'packaging', state: 'downloaded', detail: 'in the library as item it-1; pipeline running', cause: { code: 'packaging' }, tracked: 'onTheWay' },
+  { name: 'nothing-usable', state: 'wanted', detail: 'searched: no releases found for Invented Show S01E02', cause: { code: 'nothingUsable' }, tracked: 'missing' },
+  { name: 'started-again', state: 'downloaded', detail: 'downloaded; started again by an admin', cause: { code: 'startedAgain' }, tracked: 'onTheWay' },
   { name: 'text-only', state: 'failed', detail: 'not grabbed for now: the gateway is down; searched again later', tracked: 'failed' },
   { name: 'unknown-code', state: 'failed', detail: 'a sentence a newer server wrote', cause: { code: 'aCodeFromANewerServer' }, tracked: 'failed' },
 ]
