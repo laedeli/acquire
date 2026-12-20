@@ -1698,7 +1698,11 @@ The views, in the navigation's groups.
   search, facets and sort are in the address, and the number of rows shown, how
   far it was scrolled and the row opened (brought into view) are in the history
   entry, which a link does not carry and a reload does; the rows come back in
-  one step, as many as were shown. On a narrow screen
+  one step, as many as were shown. Where the opened title has left the list
+  meanwhile, the list anchors on a neighbouring row instead: the history entry
+  also keeps the rows next to the opened one (the one after, the one before and,
+  where those are of the same title, the nearest of another title on each side),
+  and the first of them still in the list is put where it was. On a narrow screen
   the status stays beside the title and the other columns move under it. The
   list is read in one call and shown a hundred rows at a time.
 
