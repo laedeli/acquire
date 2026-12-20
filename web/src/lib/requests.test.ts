@@ -251,8 +251,9 @@ describe('what the details of a request that follows a title say, from its typed
     // weekly limit
     expect(by(awaiting({ wait: { code: 'weeklyLimit', weeklyLimit: 2 } }), 'weeklyLimit')).toEqual({ id: 'weeklyLimit', name: 'weekly limit', value: '2' })
     expect(by(awaiting({ wait: { code: 'weeklyLimit' } }), 'weeklyLimit')).toBeUndefined()
-    // releases over limit: the size in the console's size form, the quality as it is, each where the rule sets it
-    expect(by(awaiting({ wait: { code: 'releasesOverRule', sizeAllowedMb: 4000, qualityAllowed: '1080p' } }), 'sizeAllowed')).toEqual({ id: 'sizeAllowed', name: 'size allowed', value: '3.7 GB' })
+    // releases over limit: the size as the rule has it, in MB, the quality as it is, each where the rule sets it
+    expect(by(awaiting({ wait: { code: 'releasesOverRule', sizeAllowedMb: 4000, qualityAllowed: '1080p' } }), 'sizeAllowed')).toEqual({ id: 'sizeAllowed', name: 'size allowed', value: '4,000 MB' })
+    expect(by(awaiting({ wait: { code: 'releasesOverRule', sizeAllowedMb: 500 } }), 'sizeAllowed')?.value).toBe('500 MB')
     expect(by(awaiting({ wait: { code: 'releasesOverRule', sizeAllowedMb: 4000, qualityAllowed: '1080p' } }), 'qualityAllowed')).toEqual({ id: 'qualityAllowed', name: 'quality allowed', value: '1080p' })
     expect(by(awaiting({ wait: { code: 'releasesOverRule', qualityAllowed: '720p' } }), 'sizeAllowed')).toBeUndefined()
     expect(by(awaiting({ wait: { code: 'releasesOverRule', sizeAllowedMb: 2000 } }), 'qualityAllowed')).toBeUndefined()
@@ -272,11 +273,16 @@ describe('what the details of a request that follows a title say, from its typed
     // a series the request created, its data read: the row says its seasons (the data's), so the wait adds none
     const said = facts(awaiting({ wait: over }))
     expect(said.filter((x) => x.id === 'seasons')).toEqual([{ id: 'seasons', name: 'seasons', value: '3' }])
+    // and it stands directly before seasons allowed: the row's own fact moved there
+    const ids = said.map((x) => x.id)
+    expect(ids[ids.indexOf('seasonsAllowed') - 1]).toBe('seasons')
     // its data not read, a title tracked before, a movie: the row says none, the wait does
     const unread = facts(awaiting({ wait: over, progress: created({ inventoryAt: null }) }))
     expect(unread.filter((x) => x.id === 'seasons')).toEqual([{ id: 'seasons', name: 'seasons', value: '5' }])
     expect(unread.map((x) => x.id).slice(0, 3)).toEqual(['waitReason', 'seasons', 'seasonsAllowed'])
     expect(facts(awaiting({ wait: over, progress: series() })).filter((x) => x.id === 'seasons').map((x) => x.value)).toEqual(['5'])
+    const tracked = facts(awaiting({ wait: over, progress: series() })).map((x) => x.id)
+    expect(tracked[tracked.indexOf('seasonsAllowed') - 1]).toBe('seasons')
     // not for another code
     expect(by(awaiting({ wait: { code: 'weeklyLimit', seasons: 5 }, progress: created({ inventoryAt: null }) }), 'seasons')).toBeUndefined()
   })

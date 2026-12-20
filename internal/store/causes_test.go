@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -135,6 +136,57 @@ func TestACauseWithItsCodeIsReadBackAsWritten(t *testing.T) {
 	b, _ := json.Marshal(Wait{Code: WaitWeeklyLimit, WeeklyLimit: 2})
 	if string(b) != `{"code":"weeklyLimit","weeklyLimit":2}` {
 		t.Errorf("wait answer = %s", b)
+	}
+}
+
+// Where the stored text and the stored code disagree, the text is the truth:
+// an older version of the service running beside this one writes the text and
+// leaves code and data. No text is no cause, whatever the code column holds
+// (a); a text the place's classifier reads as another known code reads as that
+// (b); a text it does not know leaves the stored code and data.
+func TestTheStoredTextIsTheTruthWhereItAndTheCodeDisagree(t *testing.T) {
+	// (a) the text is empty
+	if got := waitOf("weeklyLimit", []byte(`{"weeklyLimit":2}`), ""); got != nil {
+		t.Errorf("wait with no text = %+v, want none", got)
+	}
+	if got := readErrorOf("unreadable", []byte(`{"text":"x"}`), ""); got != nil {
+		t.Errorf("read error with no text = %+v, want none", got)
+	}
+	if got := airTimesErrorOf("noAnswer", []byte(`{"text":"x"}`), ""); got != nil {
+		t.Errorf("air times error with no text = %+v, want none", got)
+	}
+	// (b) the text reads as another known code
+	if got := waitOf("weeklyLimit", []byte(`{"weeklyLimit":2}`), "it has 3 seasons now, more than its rule approves (2)"); got == nil || *got != (Wait{Code: WaitSeasonsOverRule, Seasons: 3, SeasonsAllowed: 2}) {
+		t.Errorf("wait with another text = %+v", got)
+	}
+	if got := readErrorOf("unreadable", []byte(`{"text":"x"}`), "TMDB did not answer: HTTP 503"); got == nil || *got != (ReadError{Code: ReadNoAnswer, Text: "HTTP 503"}) {
+		t.Errorf("read error with another text = %+v", got)
+	}
+	if got := airTimesErrorOf("unreadable", []byte(`{"text":"x"}`), "no TVDB or IMDb id to look it up at TVmaze by; looked up again in a week"); got == nil || *got != (AirTimesError{Code: AirTimesNoLookupID}) {
+		t.Errorf("air times error with another text = %+v", got)
+	}
+	// a text no rule knows: the stored code and data stand
+	if got := readErrorOf("unreadable", []byte(`{"text":"x"}`), "decoding failed"); got == nil || *got != (ReadError{Code: ReadUnreadable, Text: "x"}) {
+		t.Errorf("read error with an unknown text = %+v", got)
+	}
+}
+
+// The other system's text in a data column is clipped as the text column is.
+func TestTheTextInADataColumnIsClipped(t *testing.T) {
+	long := strings.Repeat("x", 2000)
+	for name, data := range map[string]string{
+		"wait":      Wait{Code: WaitOther, Text: long}.data(),
+		"read":      ReadError{Code: ReadUnreadable, Text: long}.data(),
+		"air times": AirTimesError{Code: AirTimesUnreadable, Text: long}.data(),
+		"matched":   AirTimesError{Code: AirTimesOtherSeries, MatchedSeries: long}.data(),
+	} {
+		var v struct{ Text, MatchedSeries string }
+		if err := json.Unmarshal([]byte(data), &v); err != nil {
+			t.Fatal(err)
+		}
+		if len(v.Text) > len(clipText(long)) || len(v.MatchedSeries) > len(clipText(long)) || len(data) > 600 {
+			t.Errorf("%s: the data holds %d bytes", name, len(data))
+		}
 	}
 }
 
