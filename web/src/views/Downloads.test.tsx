@@ -16,7 +16,7 @@ describe('the downloads table', () => {
     expect(downloadColumns({ admin: true, busy: '', onControl: noop }).map((c) => c.id)).toEqual([...base, 'actions'])
   })
   test('pins the widths at which it moves columns under the row', () => {
-    expect(DOWNLOADS_POPIN).toEqual({ low: 679, medium: 470 })
+    expect(DOWNLOADS_POPIN).toEqual({ low: 771, medium: 470 })
   })
 })
 

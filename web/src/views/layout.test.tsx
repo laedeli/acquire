@@ -178,7 +178,7 @@ describe('downloads', () => {
   afterAll(unmount)
   layout(
     'the downloads',
-    { low: 679, medium: 470 },
+    { low: 771, medium: 470 },
     { high: ['title', 'status'], medium: ['client', 'progress'], low: ['speed', 'time left', 'finished'] },
     () => tableBox(),
   )

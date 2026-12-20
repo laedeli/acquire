@@ -51,8 +51,8 @@ const D = words.dialog
 /** How many rows the table draws first, and adds at each press of "show more". */
 const PAGE = 100
 
-/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in the harness with the longest values it holds: 680 px to show every column, 471 to show all but the low ones. The component compares the width inside the table's border, 2 pixels under its box, so a box that shows a column is the need plus 2: each is the need less 1; swept box by box in the harness, with nothing wider than its box. The title keeps 6rem and breaks anywhere past that. */
-export const DOWNLOADS_POPIN = { low: 679, medium: 470 } as const
+/** The table widths (px) at and below which the low columns, and then the medium ones, move under the row. Measured in a production build of the harness, for an admin, on the widest value each column can show: the longest state word, a full per cent, the longest speed and time left the formatters give, and a finished date with its time. 772 px to show every column (the table's smallest width with those values is 771.7), 471 to show all but the low ones; each fold width is the widest box that still folds. A table is never wider than its box above them. The title keeps 6rem and breaks anywhere past that. */
+export const DOWNLOADS_POPIN = { low: 771, medium: 470 } as const
 
 /** A download's state as the design system's Status shows it. */
 export const DOWNLOAD_STATES = defineStates<keyof typeof downloadStateWords>({
