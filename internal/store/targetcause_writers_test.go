@@ -46,8 +46,30 @@ func leaves(t *testing.T, s *Store, who, id, text string, code TargetCode) {
 	} else if !reflect.DeepEqual(data, TargetCause{}) {
 		t.Errorf("%s: data stored beside no code: %+v", who, data)
 	}
-	if got := stateOf(t, s, id).Cause; (got == nil) != (code == "") || (got != nil && got.Code != code) {
+	var proof string
+	if err := s.pool.QueryRow(context.Background(), `SELECT detail_proof FROM acquisition_targets WHERE id = $1`, id).Scan(&proof); err != nil {
+		t.Fatal(err)
+	}
+	before := targetClassifications.Load()
+	got := stateOf(t, s, id).Cause
+	ran := targetClassifications.Load() != before
+	if (got == nil) != (code == "") || (got != nil && got.Code != code) {
 		t.Errorf("%s: the target reads %+v, want code %q", who, got, code)
+	}
+	if !reflect.DeepEqual(got, read) {
+		t.Errorf("%s: the target reads %s, the sentence reads %s", who, show(got), show(read))
+	}
+	// the statement that stored the sentence stored its proof, and the read
+	// used the pair without running the rules; the one that builds its text in
+	// SQL (a recovered target) stores none, and the sentence is read
+	if who == "RecoverFailedTargets" {
+		if proof != "" || !ran {
+			t.Errorf("%s: proof %q, rules run %v: want no proof and the sentence read", who, proof, ran)
+		}
+		return
+	}
+	if proof != targetProof(detail) || ran {
+		t.Errorf("%s: proof %q (want %q), rules run %v: want the pair used as it is", who, proof, targetProof(detail), ran)
 	}
 }
 

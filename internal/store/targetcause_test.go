@@ -18,11 +18,25 @@ func n(v int) *int { return &v }
 // code, with the values the sentence carries; every sentence of the forms that
 // are not coded here reads as none.
 func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
+	for _, c := range targetSentenceCases() {
+		got := ClassifyTarget(c.text)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%q reads as %s, want %s", c.text, show(got), show(c.want))
+		}
+	}
+}
+
+type targetSentenceCase struct {
+	text string
+	want *TargetCause
+}
+
+// targetSentenceCases are the sentences the tests hold of a target, each with
+// what the rules give for it (the rules' version follows them:
+// TestTheRulesVersionFollowsTheRules).
+func targetSentenceCases() []targetSentenceCase {
 	tail := "; the download stays in its client, the release blocked for it"
-	for _, c := range []struct {
-		text string
-		want *TargetCause
-	}{
+	return []targetSentenceCase{
 		// queued, waiting for a slot, the slots not counted
 		{"queued for a search and grab", &TargetCause{Code: CauseQueued}},
 		{"queued: 3 download(s) already in flight (cap 3); tried again when a slot is free",
@@ -116,11 +130,6 @@ func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
 		{"", nil},
 		{LeftForAHuman + "a text no rule knows", nil},
 		{"failed 2 times; wanted again, its failed releases blocked — a text no rule knows", nil},
-	} {
-		got := ClassifyTarget(c.text)
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q reads as %s, want %s", c.text, show(got), show(c.want))
-		}
 	}
 }
 
@@ -186,12 +195,13 @@ func TestACauseWithoutTheOtherSystemsText(t *testing.T) {
 
 // Whoever writes the sentence writes the code, in the same statement: every
 // statement of this package that sets acquisition_targets.detail sets
-// detail_code and detail_data too. Read from the source, so a writer that stops
+// detail_code, detail_data and detail_proof too. Read from the source, so a writer that stops
 // writing them fails here without a database.
 func TestEveryWriterOfATargetsDetailWritesItsCode(t *testing.T) {
 	setsDetail := regexp.MustCompile(`(?:^|[\s,])detail\s*=\s`)
 	setsCode := regexp.MustCompile(`(?:^|[\s,])detail_code\s*=\s`)
 	setsData := regexp.MustCompile(`(?:^|[\s,])detail_data\s*=\s`)
+	setsProof := regexp.MustCompile(`(?:^|[\s,])detail_proof\s*=\s`)
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", nil, 0)
 	if err != nil {
@@ -224,8 +234,8 @@ func TestEveryWriterOfATargetsDetailWritesItsCode(t *testing.T) {
 					return true
 				}
 				seen++
-				if !setsCode.MatchString(sql) || !setsData.MatchString(sql) {
-					t.Errorf("%s: a statement sets detail and not its code and data:\n%s", fset.Position(lit.Pos()), sql)
+				if !setsCode.MatchString(sql) || !setsData.MatchString(sql) || !setsProof.MatchString(sql) {
+					t.Errorf("%s: a statement sets detail and not its code, data and proof:\n%s", fset.Position(lit.Pos()), sql)
 				}
 				return true
 			})
