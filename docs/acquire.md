@@ -1880,7 +1880,7 @@ The views, in the navigation's groups.
 On **requests** and **search**, admins see what setup still needs, with a link
 to the view that fixes it. The notice is a status (`setup incomplete` or `setup
 degraded`) and one fact per open part, in the order the checklist lists them:
-the part's name and its state, `missing` for a part that is not set up and
+the part's name and its own state (never the whole status's), `missing` for a part that is not set up and
 `degraded` for one that works in part. Parts are never joined into one value;
 the checklist's own text for each part is under details.
 
