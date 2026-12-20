@@ -1157,7 +1157,7 @@ export const targetCauseWords = {
   sourceRefusedFile: 'source refused file',
   fileTooLarge: 'file too large',
   awaitsApproval: requestStatusWords.awaiting,
-  notWatched: 'not watched',
+  notMonitored: titleStatusWords.notMonitored,
   overRuleLimit: 'over rule limit',
   noTarget: 'no target',
   namesNoEpisode: 'names no episode',
@@ -1176,7 +1176,7 @@ export const targetCauseWords = {
 export const grabOutcomeWords = { searchedLater: 'searched again later', releaseBlocked: 'release blocked' } as const
 
 /** The volume a cause is about, by the code the server sends (`cause.volume`). */
-export const causeVolumeWords = { downloads: 'downloads', library: 'library' } as const
+export const causeVolumeWords = { downloads: 'downloads' } as const
 
 /** The names of the values a target's cause shows beside its term, where the server sent them. */
 export const targetCauseFactWords = {

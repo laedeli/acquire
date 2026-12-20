@@ -76,7 +76,11 @@ export const CAUSE_SAMPLES: CauseSample[] = [
   },
   {
     name: 'grab-below-reserve', state: 'wanted', detail: 'not grabbed: refusing grab: 40.0 GB free is below the 100.0 GB floor',
-    cause: { code: 'belowReserve', volume: 'library', free: '40.0 GB', reserve: '100.0 GB' }, tracked: 'missing',
+    cause: { code: 'belowReserve', free: '40.0 GB', reserve: '100.0 GB' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-not-monitored', state: 'wanted', detail: 'not grabbed: acquire no longer watches it: nothing of it is grabbed on its own',
+    cause: { code: 'notMonitored' }, tracked: 'missing',
   },
   {
     name: 'grab-volume-unreadable', state: 'wanted', detail: 'not grabbed: refusing grab: the downloads volume: statfs /downloads: input/output error',

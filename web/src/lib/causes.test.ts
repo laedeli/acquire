@@ -1,3 +1,4 @@
+import { formatCount } from '@nalet/design-system'
 import { describe, expect, test } from 'vitest'
 import type { MissingRow, TargetCause, TrackedTarget, Wanted } from './api'
 import { detailItems as missingItems } from '../views/Missing'
@@ -48,7 +49,7 @@ describe('the term of a target’s cause', () => {
       sourceRefusedFile: 'source refused file',
       fileTooLarge: 'file too large',
       awaitsApproval: 'awaiting',
-      notWatched: 'not watched',
+      notMonitored: 'not monitored',
       overRuleLimit: 'over rule limit',
       noTarget: 'no target',
       namesNoEpisode: 'names no episode',
@@ -64,7 +65,8 @@ describe('the term of a target’s cause', () => {
     })
     expect(targetCauseWords.awaitsApproval).toBe(requestStatusWords.awaiting)
     expect(grabOutcomeWords).toEqual({ searchedLater: 'searched again later', releaseBlocked: 'release blocked' })
-    expect(causeVolumeWords).toEqual({ downloads: 'downloads', library: 'library' })
+    expect(targetCauseWords.notMonitored).toBe(titleStatusWords.notMonitored)
+    expect(causeVolumeWords).toEqual({ downloads: 'downloads' })
     expect(targetCauseWords.packaging).toBe(titleStatusWords.packaging)
     expect(targetCauseWords.queued).toBe(words.missing.grab.queued)
     expect(targetCauseWords.grabbed).toBe(words.missing.grab.grabbed)
@@ -109,7 +111,7 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'sourceRefusedFile', httpStatus: 404 })).toEqual([['reason', 'source refused file'], ['http status', '404']])
     expect(pairs({ code: 'fileTooLarge', sizeLimit: '50 MiB' })).toEqual([['reason', 'file too large'], ['size limit', '50 MiB']])
     expect(pairs({ code: 'awaitsApproval' })).toEqual([['reason', 'awaiting']])
-    expect(pairs({ code: 'notWatched' })).toEqual([['reason', 'not watched']])
+    expect(pairs({ code: 'notMonitored' })).toEqual([['reason', 'not monitored']])
     expect(pairs({ code: 'overRuleLimit' })).toEqual([['reason', 'over rule limit']])
     expect(pairs({ code: 'noTarget' })).toEqual([['reason', 'no target']])
     expect(pairs({ code: 'namesNoEpisode', release: 'Example.Show.2020-GRP' })).toEqual([['reason', 'names no episode'], ['release', 'Example.Show.2020-GRP']])
@@ -118,9 +120,15 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'volumeUnreadable', volume: 'downloads', text: 'input/output error' })).toEqual([
       ['reason', 'volume unreadable'], ['volume', 'downloads'], ['reason text', 'input/output error'],
     ])
-    expect(pairs({ code: 'noRoom', volume: 'library', needed: '80.0 GB', free: '70.0 GB' })).toEqual([
-      ['reason', 'no room'], ['volume', 'library'], ['needed', '80.0 GB'], ['free', '70.0 GB'],
+    expect(pairs({ code: 'noRoom', needed: '80.0 GB', free: '70.0 GB' })).toEqual([
+      ['reason', 'no room'], ['needed', '80.0 GB'], ['free', '70.0 GB'],
     ])
+    expect(pairs({ code: 'belowReserve', free: '40.0 GB', reserve: '100.0 GB' })).toEqual([
+      ['reason', 'below reserve'], ['free', '40.0 GB'], ['reserve', '100.0 GB'],
+    ])
+    // a number that is no count is shown as it was sent; a count is grouped
+    expect(pairs({ code: 'sourceRefusedFile', httpStatus: 1503 })).toEqual([['reason', 'source refused file'], ['http status', '1503']])
+    expect(pairs({ code: 'sourceLimitReached', source: 'Source A', limit: 1503 })).toEqual([['reason', 'source limit reached'], ['source', 'Source A'], ['limit', formatCount(1503)]])
     expect(pairs({ code: 'belowReserve', volume: 'downloads', free: '12.5 GB', reserve: '20.0 GB' })).toEqual([
       ['reason', 'below reserve'], ['volume', 'downloads'], ['free', '12.5 GB'], ['reserve', '20.0 GB'],
     ])

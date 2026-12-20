@@ -49,7 +49,7 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   sourceRefusedFile: ['httpStatus'],
   fileTooLarge: ['sizeLimit'],
   awaitsApproval: [],
-  notWatched: [],
+  notMonitored: [],
   overRuleLimit: [],
   noTarget: [],
   namesNoEpisode: ['release'],
@@ -89,9 +89,9 @@ const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
   text: F.reasonText,
 }
 
-/** A value as the place says it: a number as a count, a code of a fixed list as its term (null for one the list does not have), data as it is. */
+/** A value as the place says it: a count as a count, a number that is no count (a status) in digits as it was sent, a code of a fixed list as its term (null for one the list does not have), data as it is. */
 function valueText(key: keyof Omit<TargetCause, 'code'>, v: string | number): string | null {
-  if (typeof v === 'number') return formatCount(v)
+  if (typeof v === 'number') return key === 'httpStatus' ? String(v) : formatCount(v)
   if (key === 'outcome') return Object.hasOwn(grabOutcomeWords, v) ? grabOutcomeWords[v as keyof typeof grabOutcomeWords] : null
   if (key === 'volume') return Object.hasOwn(causeVolumeWords, v) ? causeVolumeWords[v as keyof typeof causeVolumeWords] : null
   return v
