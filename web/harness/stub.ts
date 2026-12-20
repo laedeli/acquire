@@ -17,7 +17,9 @@ import type {
   SetupStatus,
   Source,
   SourceList,
+  SubtitleCandidate,
   SubtitleKey,
+  SubtitleSearch,
   SubtitleStatus,
   Wanted,
 } from '../src/lib/api'
@@ -455,6 +457,26 @@ function search(q: string, wide = false): { candidates: Candidate[]; incomplete:
   }
 }
 
+/**
+ * The widest versions the subtitle picker's list can show, after the search's own: a long release name with all four badges
+ * (a machine translation, hearing impaired, Traditional, one that cannot be taken) and the longest of the lines that say
+ * why, in the longest language name the list has, from a source of twenty letters, with a fit of each word, six digits of
+ * downloads and the highest rating.
+ */
+function widestSubtitles(answer: SubtitleSearch): SubtitleCandidate[] {
+  const base = answer.candidates[0]
+  const wide = (n: number, more: Partial<SubtitleCandidate>): SubtitleCandidate => ({
+    ...base, subtitleId: `wide-${n}`, fileId: 9_000_000 + n, source: 'abcdefghijklmnopqrst', downloads: 999_999, votes: 99, rating: 10, best: false,
+    release: `Invented.Show.The.Whole.Run.Of.The.Show.Complete.Series.S01E01.2160p.UHD.BluRay.REMUX.HDR10Plus.DV.TrueHD.Atmos.7.1.HEVC-SPECIMEN${n}`,
+    ...more,
+  })
+  return [
+    wide(1, { match: 'unknown', language: 'zh-tw', tag: 'zh-Hant', traditional: true, aiTranslated: true, machineTranslated: true, hearingImpaired: true, foreignPartsOnly: true, excluded: 'foreign parts only' }),
+    wide(2, { match: 'file', language: 'zh-tw', tag: 'zh-Hant' }),
+    wide(3, { match: 'release', language: 'zh-tw', tag: 'zh-Hant' }),
+  ]
+}
+
 export type StubOptions = {
   /** How /api/config answers: at once, after two seconds, or not at all (HTTP 503). The role is known only once it has. */
   config?: 'slow' | 'fail'
@@ -478,6 +500,8 @@ export type StubOptions = {
   targetSearch?: 'empty'
   /** wide: the search view's and the release dialog's lists have two rows more, of the widest values their columns can show (a picture and a measure; no test reads it). */
   releases?: 'wide'
+  /** wide: the subtitle picker's list has three rows more, of the widest values its columns can show (a picture and a measure; no test reads it). */
+  candidates?: 'wide'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
@@ -659,6 +683,12 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     // a title's page; ids 404 and 502 answer as a title TMDB does not know, and TMDB not answering
     // a target's typed search: the same made-up releases as the search view
     // a request's releases: the same made-up releases, one source of them not answering
+    // the subtitle picker's search: the made-up versions of mock.ts, and with `candidates: 'wide'` three more of the widest values
+    const subtitlesOf = /^subtitles\/(.+)\/([^/]+)\/search$/.exec(path)
+    if (subtitlesOf) {
+      const answer = await api.subtitleSearch(decodeURIComponent(subtitlesOf[1]), decodeURIComponent(subtitlesOf[2]))
+      return json(options.candidates === 'wide' ? { ...answer, candidates: [...answer.candidates, ...widestSubtitles(answer)] } : answer)
+    }
     const releasesOf = /^wanted\/(.+)\/releases$/.exec(path)
     if (releasesOf) return json(search(decodeURIComponent(releasesOf[1]), options.releases === 'wide'))
     const found = /^targets\/(.+)\/search$/.exec(path)

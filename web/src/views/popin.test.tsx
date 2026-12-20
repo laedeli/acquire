@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { CLIENT_POPIN } from '../components/Bits'
 import { PICKER_POPIN } from '../components/ReleasePicker'
+import { SUBTITLE_PICKER_POPIN } from '../components/SubtitlePicker'
 import { SEARCH_POPIN } from './Search'
 import { CLIENTS_POPIN as CLIENTS } from './Clients'
 import { DOWNLOADS_POPIN } from './Downloads'
@@ -22,6 +23,7 @@ describe('the thresholds at which a table moves columns under the row', () => {
   test('the clients’', () => expect(CLIENTS).toEqual({ low: 572, medium: 479 }))
   test('the search view’s list of releases', () => expect(SEARCH_POPIN).toEqual({ low: 653, medium: 388 }))
   test('the release dialog’s list of releases', () => expect(PICKER_POPIN).toEqual({ low: 565, medium: 312 }))
+  test('the subtitle picker’s list of versions', () => expect(SUBTITLE_PICKER_POPIN).toEqual({ low: 804, medium: 471 }))
   test('a title’s seasons, episodes and grabs', () => {
     expect(SEASONS_POPIN).toEqual({ low: 730, medium: 480 })
     expect(EPISODES_POPIN).toEqual({ low: 800, medium: 570 })
@@ -50,6 +52,8 @@ const BOX_AT_1280 = {
   searchReleases: 1006,
   // inside the dialog, which is 900 px wide at most (the box is what its body leaves the table)
   dialogReleases: 864,
+  // inside the subtitle picker's dialog, which is 980 px wide at most
+  dialogSubtitles: 944,
 }
 describe('every table shows all its columns at the reference screen of 1280 px', () => {
   const tops: [string, number, number][] = [
@@ -66,6 +70,7 @@ describe('every table shows all its columns at the reference screen of 1280 px',
     ['a title’s grabs', GRABS_POPIN.low, BOX_AT_1280.grabs],
     ['the search view’s releases', SEARCH_POPIN.low, BOX_AT_1280.searchReleases],
     ['the release dialog’s releases', PICKER_POPIN.low, BOX_AT_1280.dialogReleases],
+    ['the subtitle picker’s versions', SUBTITLE_PICKER_POPIN.low, BOX_AT_1280.dialogSubtitles],
   ]
   test.each(tops)('%s keeps a few pixels to spare', (_name, top, box) => {
     expect(top).toBeLessThan(box - 4)

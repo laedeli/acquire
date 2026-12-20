@@ -14,7 +14,8 @@ import { stubFetch, stubToken } from '../../harness/stub'
 import { until } from '../../harness/until'
 import { ClientTable } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
-import { makeApi, type Api, type ClientStatus, type TrackedGrab, type TrackedTarget, type TrackedTitle } from '../lib/api'
+import { SubtitlePicker } from '../components/SubtitlePicker'
+import { makeApi, type Api, type ClientStatus, type SubtitleItem, type TrackedGrab, type TrackedTarget, type TrackedTitle } from '../lib/api'
 import { READ } from '../lib/states'
 import { Clients } from './Clients'
 import { Downloads } from './Downloads'
@@ -250,6 +251,25 @@ describe('the release dialog’s list of releases', () => {
     'the releases in the dialog',
     { low: 565, medium: 312 },
     { high: ['release'], medium: ['protocol', 'size'], low: ['source', 'seeders'] },
+    dialogBox,
+  )
+})
+
+describe('the subtitle picker’s list of versions', () => {
+  const dialogBox = () => document.querySelector<HTMLElement>('[role="dialog"] .nc-dt')!
+  beforeAll(async () => {
+    const a = api()
+    const item = { itemId: 'item-1', language: 'de', languageName: 'German' } as unknown as SubtitleItem
+    await mount(
+      <SubtitlePicker api={a} row={item} name="quiet" source="source-a" onClose={() => undefined} onPicked={() => undefined} />,
+      () => document.querySelector('[role="dialog"] tbody tr[data-kind="row"]'),
+    )
+  })
+  afterAll(unmount)
+  layout(
+    'the versions in the dialog',
+    { low: 804, medium: 471 },
+    { high: ['version'], medium: ['fit', 'downloads', 'rating'], low: ['language', 'source'] },
     dialogBox,
   )
 })

@@ -17,7 +17,8 @@
 //   /shell.html?targetsearch=empty  a target's typed search finds nothing and names two sources that did not answer (older=1: no sources named)
 //   /shell.html?grabfail=2       the second call of a grab fails (a title of 450 targets: series:2006)
 //   /shell.html?releases=wide     the search view's and the release dialog's lists with two rows more, of the widest values a release can show
-//   /shell.html?setup=needs       search sources and clients not set up (setup=mixed: sources not set up, clients degraded; setup=ready: nothing open; default: the search and grab part degraded)
+//   /shell.html?candidates=wide   the subtitle picker's list (a row's "pick a version") with three rows more, of the widest values a version can show
+//   /shell.html?setup=needs     search sources and clients not set up (setup=mixed: sources not set up, clients degraded; setup=ready: nothing open; default: the search and grab part degraded)
 //   /shell.html?delay=700        every write waits 700 ms; &writes=fail: every write answers 500; &writes=confirm: the search settings ask a second yes (409)
 //   /shell.html?writes=confirm422  the second yes answers 422 with two field errors; ?removes=1  a removed row stays gone
 //   /shell.html?leaves=1          the missing view's reads leave out the rows of a title whose page was opened (it has left the list when you come back)
@@ -49,6 +50,7 @@ stubFetch(base, {
   older: params.get('older') === '1',
   targetSearch: params.get('targetsearch') === 'empty' ? 'empty' : undefined,
   releases: params.get('releases') === 'wide' ? 'wide' : undefined,
+  candidates: params.get('candidates') === 'wide' ? 'wide' : undefined,
   setup: (params.get('setup') ?? undefined) as StubOptions['setup'],
   delay: Number(params.get('delay')) || undefined,
   writes: (params.get('writes') ?? undefined) as StubOptions['writes'],

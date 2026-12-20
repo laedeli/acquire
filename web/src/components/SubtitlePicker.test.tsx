@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import type { Api, SubtitleSearch } from '../lib/api'
 import { fitWord } from '../lib/format'
+import { words } from '../lib/words'
 import { SubtitlePicker } from './SubtitlePicker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -68,6 +69,26 @@ describe('the subtitle picker’s details', () => {
 
   test('a fact that is not known is left out', async () => {
     expect(await facts(search({}))).toEqual([['searched by', 'title, language']])
+  })
+})
+
+describe('a version nobody rated', () => {
+  test('has the console’s empty mark in its rating, and a rated one its number', async () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const one = (fileId: number, votes: number, rating: number) =>
+      ({ fileId, release: `Harbour.${fileId}`, fileName: 'x.srt', tag: 'de', match: 'file', downloads: 10, votes, rating, source: 'Source A' }) as never
+    const answer = search({ candidates: [one(1, 0, 0), one(2, 3, 7.25)] })
+    const api = { subtitleSearch: () => Promise.resolve(answer) } as unknown as Api
+    await act(async () =>
+      root!.render(<SubtitlePicker api={api} row={{ itemId: 'i1', language: 'de', languageName: 'German' } as never} name="x" source="Source A" onClose={() => undefined} onPicked={() => undefined} />),
+    )
+    const rows = [...document.querySelectorAll('[role="dialog"] tbody tr[data-kind="row"]')]
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector('.acq__sr')?.textContent).toBe(words.subtitlePicker.noRating)
+    expect(rows[1].querySelector('.acq__sr')).toBeNull()
+    expect(rows[1].textContent).toContain('7.3')
   })
 })
 
