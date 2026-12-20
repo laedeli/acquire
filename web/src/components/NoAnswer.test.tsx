@@ -4,7 +4,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
-import type { Api, SearchResult, Source } from '../lib/api'
+import { makeApi, type Api, type SearchResult, type Source } from '../lib/api'
+import { stubToken } from '../../harness/stub'
 import { Search } from '../views/Search'
 import { ReleasePicker } from './ReleasePicker'
 
@@ -123,5 +124,43 @@ describe('the search view', () => {
     const view = await searchView(answer({ incomplete: ['source-a'] }))
     expect(factsOf(view).filter(([name]) => name === 'no answer from')).toEqual([['no answer from', 'source-a']])
     expect(view.querySelector('[aria-label="no answer"]')).toBeNull()
+  })
+})
+
+describe('a target’s typed search', () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+  const served = (body: unknown) => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+  }
+  const targetApi = () => makeApi('/stub/', stubToken(true), () => undefined)
+
+  test('passes the two members through', async () => {
+    served({ candidates: [], incomplete: BY.map((n) => n.name), incompleteBy: BY })
+    expect(await targetApi().targetReleases('movie:1:movie')).toEqual({ candidates: [], incomplete: BY.map((n) => n.name), incompleteBy: BY })
+  })
+
+  test('an answer without them reads as no source without an answer', async () => {
+    served({ candidates: null })
+    expect(await targetApi().targetReleases('movie:1:movie')).toEqual({ candidates: [], incomplete: [] })
+    served({ candidates: [], incomplete: null, incompleteBy: null })
+    expect(await targetApi().targetReleases('movie:1:movie')).toEqual({ candidates: [], incomplete: [] })
+  })
+
+  test('the picker draws one fact for each source, also with an empty list', async () => {
+    served({ candidates: [], incomplete: BY.map((n) => n.name), incompleteBy: BY })
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const api = targetApi()
+    await act(async () =>
+      root!.render(<ReleasePicker title="x" load={() => api.targetReleases('movie:1:movie')} pick={() => Promise.resolve()} onClose={() => undefined} onGrabbed={() => undefined} />),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(factsOf(dialog, 'no answer')).toEqual([['Source-One', 'timed out'], ['source-two', 'backing off'], ['source-three', 'failed']])
+    expect(dialog.textContent).toContain('no releases')
   })
 })

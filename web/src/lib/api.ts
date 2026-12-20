@@ -976,8 +976,15 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
         body: JSON.stringify({ targetIds }),
       }),
     targetReleases: (id: string) =>
-      call<{ candidates: Candidate[] | null }>('targets/' + idPath(id) + '/search').then(
-        (r): SearchResult => ({ candidates: r.candidates ?? [], incomplete: [] }),
+      call<{ candidates: Candidate[] | null; incomplete?: string[] | null; incompleteBy?: NoAnswer[] | null }>(
+        'targets/' + idPath(id) + '/search',
+      ).then(
+        // An answer without the two members (an older server) reads as no source without an answer.
+        (r): SearchResult => ({
+          candidates: r.candidates ?? [],
+          incomplete: r.incomplete ?? [],
+          ...(r.incompleteBy ? { incompleteBy: r.incompleteBy } : {}),
+        }),
       ),
     // replace: the release replaces the file the library holds of a held target.
     pickTarget: (id: string, c: Candidate, replace = false) =>

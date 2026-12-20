@@ -454,6 +454,8 @@ export type StubOptions = {
   noFailed?: boolean
   /** true: the grab and the search answer without their reasons (`skippedBy`, `incompleteBy`), as an older server does. */
   older?: boolean
+  /** empty: a target's typed search finds no release, and still names the two sources that did not answer. */
+  targetSearch?: 'empty'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
@@ -638,7 +640,19 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     const releasesOf = /^wanted\/(.+)\/releases$/.exec(path)
     if (releasesOf) return json(search(decodeURIComponent(releasesOf[1])))
     const found = /^targets\/(.+)\/search$/.exec(path)
-    if (found) return json({ candidates: search(decodeURIComponent(found[1])).candidates })
+    if (found) {
+      // two sources did not answer; an older server (older: true) does not say so
+      const candidates = options.targetSearch === 'empty' ? [] : search(decodeURIComponent(found[1])).candidates
+      if (options.older) return json({ candidates })
+      return json({
+        candidates,
+        incomplete: ['Source-B', 'NewsHub-D'],
+        incompleteBy: [
+          { name: 'Source-B', code: 'backingOff' },
+          { name: 'NewsHub-D', code: 'timedOut' },
+        ],
+      })
+    }
     const tracked = /^titles\/(.+)$/.exec(path)
     if (tracked) {
       if (options.tracked === 'off') return new Response('no such title\n', { status: 404 })
