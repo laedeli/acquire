@@ -205,7 +205,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		{"over the rule's limits", errOverRule, store.TargetCause{Code: store.CauseOverRuleLimit}, ""},
 		{"a release that names no episode", openedErr,
 			store.TargetCause{Code: store.CauseNamesNoEpisode, Release: "Example.Show.2020-GRP"}, ""},
-		{"the reservation's cap", atCapacity{msg: "refusing grab: " + (&store.AtCapacityError{InFlight: 3, Max: 3}).Error()},
+		{"the reservation's cap", reservationFull(&store.AtCapacityError{InFlight: 3, Max: 3}),
 			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: causeInt(3), DownloadLimit: causeInt(3)}, ""},
 		{"no client enabled", errNoClient(""), store.TargetCause{Code: store.CauseNoClient}, ""},
 		{"no client for a protocol", noClientErr, store.TargetCause{Code: store.CauseNoClient, Protocol: "usenet"}, ""},

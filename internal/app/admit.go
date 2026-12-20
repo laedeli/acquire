@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/laedeli/acquire/internal/storage"
@@ -63,16 +64,39 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		media = 2 * sizeBytes
 	}
 	if err := g.Admit(media); err != nil {
+		var refusal *storage.Refusal
+		if errors.As(err, &refusal) {
+			err = because(err, guardCause(refusal))
+		}
 		if replaces {
 			return fmt.Errorf("%w; a replacement counts twice its %s: its copy and the new package, while the old original is kept "+
 				"until the new version is verified", err, storage.Human(sizeBytes))
 		}
 		return err
 	}
-	if full, why := s.slotsFull(ctx); full {
-		return atCapacity{msg: "refusing grab: " + why}
+	if full, why, cause := s.slotsHeld(ctx); full {
+		return because(atCapacity{msg: "refusing grab: " + why}, cause)
 	}
 	return nil
+}
+
+// reservationFull is the grab the reservation refused for the cap: the downloads
+// that run, or are on their way, and the cap.
+func reservationFull(full *store.AtCapacityError) error {
+	return because(atCapacity{msg: "refusing grab: " + full.Error()},
+		store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: &full.InFlight, DownloadLimit: &full.Max})
+}
+
+// guardCause is the cause of a download the storage guard refused: the sizes as
+// the sentence says them.
+func guardCause(r *storage.Refusal) store.TargetCause {
+	switch r.Kind {
+	case storage.BelowFloor:
+		return store.TargetCause{Code: store.CauseBelowReserve, Free: storage.Human(r.Free), Reserve: storage.Human(r.Floor)}
+	case storage.NoRoom:
+		return store.TargetCause{Code: store.CauseNoRoom, Needed: storage.Human(r.Need), Free: storage.Human(r.Free)}
+	}
+	return store.TargetCause{Code: store.CauseVolumeUnreadable, Text: r.Err.Error()}
 }
 
 // atCapacity is a grab turned away because as many downloads as the policy
@@ -86,14 +110,23 @@ func (e atCapacity) Error() string { return e.msg }
 // gateway has not reported yet (store.ActiveDownloads). A count that cannot be
 // read is full: refuse rather than guess.
 func (s *Service) slotsFull(ctx context.Context) (bool, string) {
+	full, why, _ := s.slotsHeld(ctx)
+	return full, why
+}
+
+// slotsHeld is slotsFull with the cause of the answer: the downloads counted and
+// the cap, or the count that could not be read.
+func (s *Service) slotsHeld(ctx context.Context) (bool, string, store.TargetCause) {
 	active, err := s.st.ActiveDownloads(ctx)
 	if err != nil {
-		return true, fmt.Sprintf("cannot count active downloads: %v", err)
+		return true, fmt.Sprintf("cannot count active downloads: %v", err),
+			store.TargetCause{Code: store.CauseSlotsUnknown, Text: fmt.Sprintf("%v", err)}
 	}
 	if max := s.grabPolicy(ctx).MaxConcurrentGrabs; active >= max {
-		return true, fmt.Sprintf("%d download(s) already in flight (cap %d)", active, max)
+		return true, fmt.Sprintf("%d download(s) already in flight (cap %d)", active, max),
+			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: &active, DownloadLimit: &max}
 	}
-	return false, ""
+	return false, "", store.TargetCause{}
 }
 
 // onDownloadsVolume reports whether a client works on the deployment's
@@ -113,26 +146,31 @@ func (s *Service) admitDownloadsVolume(c store.DownloadClient, sizeBytes int64, 
 	free, err := s.freeSpace(s.downloadsPath(c))
 	if err != nil {
 		// Fails closed, like the floor: "could not check" is never "there is room".
-		return fmt.Errorf("refusing grab: the downloads volume: %w", err)
+		return because(fmt.Errorf("refusing grab: the downloads volume: %w", err),
+			store.TargetCause{Code: store.CauseVolumeUnreadable, Volume: store.VolumeDownloads, Text: err.Error()})
 	}
 	reserve := s.cfg.DownloadsReserveBytes
 	var need int64
 	var msg string
+	cause := store.TargetCause{Code: store.CauseNoRoom, Volume: store.VolumeDownloads}
 	switch {
 	case sizeBytes <= 0:
 		need = reserve
 		msg = fmt.Sprintf("the downloads volume keeps a %s reserve and has %s free", storage.Human(reserve), storage.Human(free))
+		cause = store.TargetCause{Code: store.CauseBelowReserve, Volume: store.VolumeDownloads, Free: storage.Human(free), Reserve: storage.Human(reserve)}
 	case protocol == "usenet":
 		need = 2*sizeBytes + reserve
 		msg = fmt.Sprintf("this NZB needs %s on the downloads volume (twice its %s, for the archive and its unpacking, and the %s reserve) and %s is free",
 			storage.Human(need), storage.Human(sizeBytes), storage.Human(reserve), storage.Human(free))
+		cause.Needed, cause.Free = storage.Human(need), storage.Human(free)
 	default:
 		need = sizeBytes + reserve
 		msg = fmt.Sprintf("this release needs %s on the downloads volume (its %s and the %s reserve) and %s is free",
 			storage.Human(need), storage.Human(sizeBytes), storage.Human(reserve), storage.Human(free))
+		cause.Needed, cause.Free = storage.Human(need), storage.Human(free)
 	}
 	if free < need {
-		return noRoom{msg: "waiting for room: " + msg}
+		return because(noRoom{msg: "waiting for room: " + msg}, cause)
 	}
 	return nil
 }

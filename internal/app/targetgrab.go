@@ -162,7 +162,7 @@ func (s *Service) grabRelease(ctx context.Context, title store.Title, anchor sto
 	g, err = s.st.ReserveTargetGrabWithin(ctx, g, anchor.ID, ids, s.grabPolicy(ctx).MaxConcurrentGrabs)
 	var full *store.AtCapacityError
 	if errors.As(err, &full) {
-		return store.TargetGrab{}, atCapacity{msg: "refusing grab: " + full.Error()}
+		return store.TargetGrab{}, reservationFull(full)
 	}
 	if err != nil {
 		return store.TargetGrab{}, err

@@ -56,18 +56,52 @@ func FreeAt(path string) (int64, error) {
 func (g Guard) Admit(sizeBytes int64) error {
 	free, err := g.Free()
 	if err != nil {
-		return fmt.Errorf("refusing grab: %w", err)
+		return &Refusal{Kind: Unreadable, Err: err}
 	}
 	if g.FloorBytes > 0 && free < g.FloorBytes {
-		return fmt.Errorf("refusing grab: %s free is below the %s floor",
-			Human(free), Human(g.FloorBytes))
+		return &Refusal{Kind: BelowFloor, Free: free, Floor: g.FloorBytes}
 	}
 	if need := sizeBytes + g.HeadroomBytes; sizeBytes > 0 && free < need {
-		return fmt.Errorf("refusing grab: needs %s (%s + %s headroom) but only %s free",
-			Human(need), Human(sizeBytes), Human(g.HeadroomBytes), Human(free))
+		return &Refusal{Kind: NoRoom, Free: free, Need: need, Size: sizeBytes, Headroom: g.HeadroomBytes}
 	}
 	return nil
 }
+
+// RefusalKind is why the guard refused a download.
+type RefusalKind int
+
+const (
+	// Unreadable: the free space could not be read (Err says why).
+	Unreadable RefusalKind = iota
+	// BelowFloor: the free space is below the floor.
+	BelowFloor
+	// NoRoom: the free space cannot hold the download and the headroom.
+	NoRoom
+)
+
+// Refusal is a download the guard refused, with what it measured. Its text is
+// what an operator reads.
+type Refusal struct {
+	Kind RefusalKind
+	// Err is why the free space could not be read (Unreadable).
+	Err error
+	// Free is the free space, Floor the floor (BelowFloor); Need is what the
+	// download and the headroom need, Size and Headroom its parts (NoRoom).
+	Free, Floor, Need, Size, Headroom int64
+}
+
+func (e *Refusal) Error() string {
+	switch e.Kind {
+	case BelowFloor:
+		return fmt.Sprintf("refusing grab: %s free is below the %s floor", Human(e.Free), Human(e.Floor))
+	case NoRoom:
+		return fmt.Sprintf("refusing grab: needs %s (%s + %s headroom) but only %s free",
+			Human(e.Need), Human(e.Size), Human(e.Headroom), Human(e.Free))
+	}
+	return "refusing grab: " + e.Err.Error()
+}
+
+func (e *Refusal) Unwrap() error { return e.Err }
 
 // Human writes a byte count as an operator reads it.
 func Human(b int64) string {

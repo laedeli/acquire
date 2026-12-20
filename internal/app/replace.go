@@ -149,7 +149,7 @@ func (s *Service) ReplaceTargetCandidate(ctx context.Context, targetID string, c
 	g, err = s.st.ReserveReplaceGrab(ctx, g, t.ID, t.HeldItemID, s.grabPolicy(ctx).MaxConcurrentGrabs)
 	var full *store.AtCapacityError
 	if errors.As(err, &full) {
-		return store.TargetGrab{}, atCapacity{msg: "refusing grab: " + full.Error()}
+		return store.TargetGrab{}, reservationFull(full)
 	}
 	if err != nil {
 		return store.TargetGrab{}, err
