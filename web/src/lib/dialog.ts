@@ -33,16 +33,24 @@ const FIRST_CONTROL = 'button:not([disabled]), a[href], input:not([disabled]), s
 const gridOf = (name: string, doc: Document): HTMLElement | null =>
   [...doc.querySelectorAll<HTMLElement>('[role="grid"], [role="treegrid"]')].find((g) => g.getAttribute('aria-label') === name) ?? null
 
-/** Where the row is now: its place among the table's rows, and how many there are; null if the table or the row is not there. */
-export function placeOfRow(row: RemovedRow, doc: Document = document): { index: number; count: number } | null {
+const carries = (r: Element, opener: string): boolean => [...r.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === opener)
+
+/**
+ * Where the row is now: its place among the table's rows, and how many drawn
+ * rows carry its name (two rows may); null if the table or the row is not there.
+ * The count of all drawn rows says nothing of a removal in a list longer than the
+ * table draws: the next row fills the place and the count stays.
+ */
+export function placeOfRow(row: RemovedRow, doc: Document = document): { index: number; same: number } | null {
   const grid = gridOf(row.table, doc)
   if (!grid) return null
   const rows = [...grid.querySelectorAll<HTMLElement>(ROWS)]
-  const index = rows.findIndex((r) => [...r.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === row.opener))
-  return index < 0 ? null : { index, count: rows.length }
+  const index = rows.findIndex((r) => carries(r, row.opener))
+  return index < 0 ? null : { index, same: rows.filter((r) => carries(r, row.opener)).length }
 }
 
-const rowsIn = (table: string, doc: Document): number => gridOf(table, doc)?.querySelectorAll(ROWS).length ?? 0
+const namedIn = (row: RemovedRow, doc: Document): number =>
+  [...(gridOf(row.table, doc)?.querySelectorAll<HTMLElement>(ROWS) ?? [])].filter((r) => carries(r, row.opener)).length
 
 /**
  * Where the focus goes once a row is removed and the list is read again: the
@@ -77,9 +85,10 @@ export function focusAfterRemoval(row: RemovedRow, was: { index: number }, doc: 
  * puts the focus where `focusAfterRemoval` says. It stands apart from the
  * dialog, which is unmounted by then.
  */
-export function landAfterRemoval(row: RemovedRow, was: { index: number; count: number }, doc: Document = document, waitMs = 3000): void {
+export function landAfterRemoval(row: RemovedRow, was: { index: number; same: number }, doc: Document = document, waitMs = 3000): void {
   let finished = false
-  const ready = () => !doc.querySelector('[role="dialog"]') && rowsIn(row.table, doc) < was.count
+  // the removed row itself is gone: fewer rows carry its name than before (the count of all rows would not fall in a long list)
+  const ready = () => !doc.querySelector('[role="dialog"]') && namedIn(row, doc) < was.same
   const land = () => {
     if (finished) return
     finished = true

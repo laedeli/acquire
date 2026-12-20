@@ -575,6 +575,56 @@ describe('the focus after a confirm that removes the row', () => {
     expect(where()?.isRow).toBe(true)
     expect(tableOf(downloads)?.contains(document.activeElement)).toBe(true)
   })
+
+  /** The requests as the stand-in answers them (a removed one stays out of the next read), and the `extra` ones after them. */
+  function LiveRequests({ a, extra, short = false }: { a: ReturnType<typeof api>; extra: Wanted[]; short?: boolean }) {
+    const [wanted, setWanted] = useState<Wanted[]>([])
+    // `short` leaves out the stand-in's many samples of why a target is as it is, so the list stays under what the table draws
+    const read = () => void a.wanted().then((rows) => setWanted([...rows.filter((r) => !short || !r.title.startsWith('Cause sample ')), ...extra]))
+    useEffect(read, [])
+    return <Requests api={a} rows={wanted} load={READ} downloads={[]} admin autoGrab refresh={read} />
+  }
+  /** `n` more requests like `from`, each for another title (own ids), named by `title` or the same as `from`. */
+  const copies = (from: Wanted, n: number, title?: (i: number) => string): Wanted[] =>
+    Array.from({ length: n }, (_, i) => ({ ...from, id: `${from.id}-copy-${i}`, tmdbId: from.tmdbId + 1000 + i, title: title ? title(i) : from.title }))
+
+  test('a request removed from a list longer than the table draws: the focus lands as the list is read again, not at the time limit', async () => {
+    const a = api({ removes: true })
+    const base = await a.wanted()
+    // more requests than the table draws at first: the next one fills the removed row's place, the number of drawn rows stays
+    const extra = copies(base[0], 30, (i) => `Filler request ${i}`)
+    await mount(<LiveRequests a={a} extra={extra} />)
+    const requests = words.requests.tableLabel
+    const names = () => rowsOf(requests).flatMap((r) => [...r.querySelectorAll('button[aria-label^="actions "]')].map((b) => (b.getAttribute('aria-label') ?? '').replace(/^actions /, '')))
+    expect(base.length + extra.length).toBeGreaterThan(rowsOf(requests).length)
+    const drawn = rowsOf(requests).length
+    const removed = 'The Copper Lantern'
+    const at = names().indexOf(removed)
+    expect(at).toBeGreaterThanOrEqual(0)
+    await choose(removed, 'remove')
+    // confirm() waits 200 ms after the dialog is gone, the time limit is 3000 ms: a focus on the row by then did not wait for the limit
+    await confirm(D.removeRequest.verb)
+    expect(names()).not.toContain(removed)
+    expect(rowsOf(requests).length).toBe(drawn)
+    expect(document.activeElement).toBe(rowsOf(requests)[at])
+  })
+
+  test('two requests of one title, one removed: the focus lands on the row that took its place', async () => {
+    const a = api({ removes: true })
+    const removed = 'The Copper Lantern'
+    // a second request of the same title, which the removal of the first does not touch
+    const twin = copies((await a.wanted()).find((r) => r.title === removed)!, 1)
+    await mount(<LiveRequests a={a} extra={twin} short />)
+    const requests = words.requests.tableLabel
+    const named = () => rowsOf(requests).filter((r) => r.querySelector(`button[aria-label="actions ${removed}"]`))
+    expect(named()).toHaveLength(2)
+    const at = rowsOf(requests).indexOf(named()[0])
+    await choose(removed, 'remove')
+    await confirm(D.removeRequest.verb)
+    expect(named()).toHaveLength(1)
+    // the one that stays is the row that took the removed row's place; the focus is on it well before the time limit
+    expect(document.activeElement).toBe(rowsOf(requests)[at])
+  })
 })
 
 describe('the facts of the remove-download dialog are the ones the row proves', () => {
