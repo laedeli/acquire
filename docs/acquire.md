@@ -1484,7 +1484,7 @@ authenticated. Clients read it with **fetch-streaming** rather than
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
 | `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
 | `GET` | `/api/targets/{id}` | **admin** | a target `{target, grabs}`: its state and detail, and its newest grabs (ten), each with its state, detail, `via`, the item whose file it replaces (`replacesItemId`) and what became of its file (`files`) |
-| `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped, skippedBy}`: `skipped` counts the distinct ids not queued and `skippedBy` says why, always with its four counts, which sum to `skipped` — `inLibrary` (the target is held), `onTheWay` (grabbed, downloaded or waiting), `awaiting` (its title waits for an admin's approval), `notFound` (no target of that id); where two apply, the first of `notFound`, the state, `awaiting` counts |
+| `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped, skippedBy}`: `skipped` counts the distinct ids not queued and `skippedBy` says why, always with its four counts, which sum to `skipped` — `inLibrary` (the target is held), `onTheWay` (grabbed, downloaded or waiting), `awaiting` (its title waits for an admin's approval), `notFound` (no target of that id, or one whose title is gone); where two apply, the first of `notFound`, the state, `awaiting` counts |
 | `POST` | `/api/holdings/reconcile` | **admin** | ask the catalog now what the library holds; `202` |
 
 The big list reads (`GET /api/wanted`, `/api/series`, `/api/titles`,
@@ -1806,11 +1806,15 @@ The views, in the navigation's groups.
   its country put one out. Admin actions: one action menu per row (**pick a release** — the
   target's typed search, a season pack among them — and **grab now**), **grab
   all** per group, and **grab N selected** for the rows ticked, sent as a
-  title's page sends a grab (in calls of 200). A grab that sent everything and
-  skipped nothing says one toast (*8 episodes queued*); otherwise the banner of
-  a title's page (below): *queued*, *skipped* and *not sent*, then one fact for
-  each reason a target was left out, with the term *in library*, *on the way*,
-  *awaiting*, *not found* or *other*. There is no second toast.
+  title's page sends a grab (in calls of 200): more than one target asks for the
+  same yes as the title's page, with the count, before anything is sent. A grab
+  that sent everything and skipped nothing says one toast (*8 episodes queued*);
+  otherwise the banner of a title's page (below): *queued*, *skipped* and *not
+  sent*, then one fact for each reason a target was left out, with the term *in
+  library*, *on the way*, *awaiting*, *not found* or *other*; a call that failed
+  is that banner too, with what it said under its details. There is no second
+  toast. After a grab the selection is what it was, less the targets that were
+  sent: a grab of one row or one group takes none of the other ticked rows out.
 - **library** — every tracked title, movies and series, as a worklist, at
   `#/library`; `#/series` opens it on its series tab. Tabs with their totals:
   *all*, *series*, *movies*. A search by title, year or TMDB id; facets
@@ -1888,11 +1892,14 @@ The views, in the navigation's groups.
   fact for each reason a target was left out whose count is above zero, in this
   order: *in library* (`inLibrary`), *on the way* (`onTheWay`), *awaiting*
   (`awaiting`), *not found* (`notFound`), and *other* for a reason the console
-  does not know (the counts are summed over the calls; an answer without
-  `skippedBy` gives no such fact) and, in its details, what a failed call said.
-  The banner stays until it is dismissed or the next grab starts. After a call that failed the page reads
-  the title again and only the targets not sent stay selected, so a repeat
-  sends only those. The head has no request badge: **request** is offered only
+  does not know (the counts are summed over the calls; where some answers say
+  why and others do not, the rest is *other*, so the reasons sum to *skipped*;
+  an answer without `skippedBy` at all gives no such fact) and, in its details,
+  what a failed call said.
+  The banner stays until it is dismissed or the next grab starts. After a grab
+  the page reads the title again and the selection is what it was, less the
+  targets that were sent, so a repeat sends only those not sent. A target
+  whose title is gone is *not found*. The head has no request badge: **request** is offered only
   where a request is possible (none exists, the account may ask and the library
   does not hold the title, and the title is not complete), and who asked is the
   **requested by** fact. Others see the same page with no actions and no
@@ -1912,8 +1919,8 @@ The views, in the navigation's groups.
 - **search** — free-text search across the sources, scoped to some of them if
   wanted, with every release scored and grabbable. A source that did not answer
   is one fact: its name, as the server gives it, and the term of why — *backing
-  off*, *query limit*, *cannot run here*, *settings unreadable*, *timed out*,
-  *sign-in refused*, *rate limited*, *unreachable* or *failed* (a code the
+  off*, *limit reached*, *cannot run*, *key unreadable*, *timed out*,
+  *login failed*, *rate limited*, *unreachable* or *failed* (a code the
   console does not know reads *failed*) —, in a group labelled *no answer*. The
   release picker draws the same facts. From a server that sends no reason the
   console draws one fact, *no answer from*, with the names joined.
