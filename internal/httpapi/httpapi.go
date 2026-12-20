@@ -514,7 +514,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
-		writeJSON(w, 200, app.SearchResult{Candidates: []app.Candidate{}, Incomplete: []string{}})
+		writeJSON(w, 200, app.SearchResult{Candidates: []app.Candidate{}, Incomplete: []string{}, IncompleteBy: []app.NoAnswer{}})
 		return
 	}
 	var only []int64

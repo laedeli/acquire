@@ -122,6 +122,81 @@ type SearchResult struct {
 	// out, failed, or could not be asked (backing off, out of allowance, key
 	// unreadable). A short list is then not mistaken for everything there is.
 	Incomplete []string `json:"incomplete"`
+	// IncompleteBy says why, for each name of Incomplete and in its order: the
+	// name and one code of NoAnswerCodes, nothing else.
+	IncompleteBy []NoAnswer `json:"incompleteBy"`
+}
+
+// NoAnswer is a source that did not answer, and the code of why.
+type NoAnswer struct {
+	Name string `json:"name"`
+	Code string `json:"code"`
+}
+
+// The codes a source without an answer carries (NoAnswer.Code).
+const (
+	NoAnswerBackingOff         = "backingOff"         // it backs off
+	NoAnswerQueryLimit         = "queryLimit"         // its daily query limit is reached
+	NoAnswerCannotRun          = "cannotRun"          // its definition cannot run here
+	NoAnswerSettingsUnreadable = "settingsUnreadable" // its key or secret settings cannot be opened
+	NoAnswerTimedOut           = "timedOut"           // its own timeout, or the search's time, ran out
+	NoAnswerSignInRefused      = "signInRefused"      // the source refused the credentials
+	NoAnswerRateLimited        = "rateLimited"        // the source limits requests
+	NoAnswerUnreachable        = "unreachable"        // the source is down or cannot be reached
+	NoAnswerFailed             = "failed"             // anything else
+)
+
+// noAnswerError carries the code of why a source asked did not answer.
+type noAnswerError struct {
+	code string
+	err  error
+}
+
+func (e *noAnswerError) Error() string { return e.err.Error() }
+func (e *noAnswerError) Unwrap() error { return e.err }
+
+// noAnswerCode is the code of an error ask returned.
+func noAnswerCode(err error) string {
+	var e *noAnswerError
+	if errors.As(err, &e) {
+		return e.code
+	}
+	if errors.Is(err, errQueryLimit) {
+		return NoAnswerQueryLimit
+	}
+	return NoAnswerFailed
+}
+
+// answerFailure is the code of a failed request, from what is known where it
+// failed: the search's time or the source's own ran out, or the kind of the
+// error.
+func answerFailure(timedOut bool, err error) string {
+	if timedOut {
+		return NoAnswerTimedOut
+	}
+	switch indexer.KindOf(err) {
+	case indexer.KindNotSent:
+		return NoAnswerTimedOut
+	case indexer.KindCredentials:
+		return NoAnswerSignInRefused
+	case indexer.KindRateLimited:
+		return NoAnswerRateLimited
+	case indexer.KindUnavailable:
+		return NoAnswerUnreachable
+	}
+	return NoAnswerFailed
+}
+
+// noAnswers sorts the sources that did not answer by name and splits them into
+// the two lists of a SearchResult, never nil.
+func noAnswers(list []NoAnswer) (names []string, by []NoAnswer) {
+	by = append([]NoAnswer{}, list...)
+	sort.SliceStable(by, func(i, j int) bool { return by[i].Name < by[j].Name })
+	names = make([]string, len(by))
+	for i, n := range by {
+		names[i] = n.Name
+	}
+	return names, by
 }
 
 // ── the fleet ──────────────────────────────────────────────────────────────
@@ -134,22 +209,29 @@ type fleet struct {
 	spent      map[int64]bool    // the sources that used their release downloads for today
 	unusable   []string          // names of enabled sources in scope that cannot be asked now
 	reasons    map[string]string // why, by name
+	codes      map[string]string // the code of why (NoAnswer.Code), by name
 }
 
 // sourceUnusable says why an enabled source cannot be asked now, or "".
 func sourceUnusable(ix store.Indexer, now time.Time) string {
+	reason, _ := sourceUnusableCode(ix, now)
+	return reason
+}
+
+// sourceUnusableCode is sourceUnusable with the code of the reason.
+func sourceUnusableCode(ix store.Indexer, now time.Time) (reason, code string) {
 	if ix.BackoffUntil != nil && ix.BackoffUntil.After(now) {
-		return "backing off until " + ix.BackoffUntil.UTC().Format("15:04 UTC")
+		return "backing off until " + ix.BackoffUntil.UTC().Format("15:04 UTC"), NoAnswerBackingOff
 	}
 	if ix.QueryLimitDay != nil && ix.QueriesToday >= *ix.QueryLimitDay {
-		return "daily query limit reached"
+		return "daily query limit reached", NoAnswerQueryLimit
 	}
-	return ""
+	return "", ""
 }
 
 // loadFleet reads the sources; only, when non-empty, restricts it to those ids.
 func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
-	f := fleet{limits: map[int64]*int{}, spent: map[int64]bool{}, reasons: map[string]string{}}
+	f := fleet{limits: map[int64]*int{}, spent: map[int64]bool{}, reasons: map[string]string{}, codes: map[string]string{}}
 	if s.st == nil {
 		return f, errNoSources
 	}
@@ -167,13 +249,13 @@ func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
 		if !ix.Enabled || (len(scope) > 0 && !scope[ix.ID]) {
 			continue
 		}
-		reason := sourceUnusable(ix, now)
+		reason, code := sourceUnusableCode(ix, now)
 		if why := s.cannotRun(ix); why != "" && reason == "" {
-			reason = "cannot run here: " + why
+			reason, code = "cannot run here: "+why, NoAnswerCannotRun
 		}
 		src, err := s.openSource(ix)
 		if err != nil && reason == "" {
-			reason = "its API key cannot be opened"
+			reason, code = "its API key cannot be opened", NoAnswerSettingsUnreadable
 			if ix.Kind == store.KindDefinition {
 				reason = "its secret settings cannot be opened"
 			}
@@ -181,6 +263,7 @@ func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
 		if reason != "" {
 			f.unusable = append(f.unusable, ix.Name)
 			f.reasons[ix.Name] = reason
+			f.codes[ix.Name] = code
 			continue
 		}
 		f.sources = append(f.sources, src)
@@ -192,8 +275,8 @@ func (s *Service) loadFleet(ctx context.Context, only []int64) (fleet, error) {
 
 // byProtocol splits a fleet into the preferred protocol's sources and the rest.
 func (f fleet) byProtocol(prefer string) (first, second fleet) {
-	first = fleet{configured: f.configured, limits: f.limits, spent: f.spent, reasons: f.reasons}
-	second = fleet{configured: f.configured, limits: f.limits, spent: f.spent, reasons: f.reasons}
+	first = fleet{configured: f.configured, limits: f.limits, spent: f.spent, reasons: f.reasons, codes: f.codes}
+	second = fleet{configured: f.configured, limits: f.limits, spent: f.spent, reasons: f.reasons, codes: f.codes}
 	for _, src := range f.sources {
 		if src.Protocol == prefer {
 			first.sources = append(first.sources, src)
@@ -252,16 +335,24 @@ func (s *Service) slot(ctx context.Context) (func(), error) {
 func (s *Service) ask(ctx context.Context, src indexer.Source, limit *int, perSource time.Duration, q indexer.Query) ([]release.Release, error) {
 	ok, err := s.st.ReserveIndexerQuery(ctx, src.ID, limit)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, &noAnswerError{code: NoAnswerTimedOut, err: err}
+		}
+		return nil, &noAnswerError{code: NoAnswerFailed, err: err}
 	}
 	if !ok {
-		return nil, fmt.Errorf("%s: %w", src.Name, errQueryLimit)
+		return nil, &noAnswerError{code: NoAnswerQueryLimit, err: fmt.Errorf("%s: %w", src.Name, errQueryLimit)}
 	}
 	cctx, cancel := context.WithTimeout(ctx, perSource)
 	items, err := s.ixc.Search(cctx, src, q)
+	// Read before cancel: the source's own timeout, or the search's, passed.
+	timedOut := ctx.Err() != nil || cctx.Err() != nil
 	cancel()
 	s.recordOutcome(ctx, src, err)
-	return items, err
+	if err != nil {
+		return items, &noAnswerError{code: answerFailure(timedOut, err), err: err}
+	}
+	return items, nil
 }
 
 // recordOutcome turns a request's result into the source's health: a rejected
@@ -302,18 +393,18 @@ func (s *Service) recordOutcome(ctx context.Context, src indexer.Source, err err
 // searchAll sends one query to every source of a fleet, at most
 // maxSourceRequests at a time, taking slots in the fleet's order so the sources
 // asked first are the ones that matter most. It returns what arrived and the
-// names of the sources that did not answer.
-func (s *Service) searchAll(ctx context.Context, f fleet, q indexer.Query, perSource time.Duration) ([]release.Release, []string) {
+// sources that did not answer, each with the code of why.
+func (s *Service) searchAll(ctx context.Context, f fleet, q indexer.Query, perSource time.Duration) ([]release.Release, []NoAnswer) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var out []release.Release
-	var incomplete []string
+	var incomplete []NoAnswer
 	for i, src := range f.sources {
 		done, err := s.slot(ctx)
 		if err != nil {
 			// Out of time before these could even be asked.
 			for _, rest := range f.sources[i:] {
-				incomplete = append(incomplete, rest.Name)
+				incomplete = append(incomplete, NoAnswer{Name: rest.Name, Code: NoAnswerTimedOut})
 			}
 			break
 		}
@@ -325,7 +416,7 @@ func (s *Service) searchAll(ctx context.Context, f fleet, q indexer.Query, perSo
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				incomplete = append(incomplete, src.Name)
+				incomplete = append(incomplete, NoAnswer{Name: src.Name, Code: noAnswerCode(err)})
 				return
 			}
 			out = append(out, items...)
@@ -367,15 +458,14 @@ func (s *Service) search(parent context.Context, query, media string, only []int
 	f.sources = append(first.sources, second.sources...)
 
 	releases, incomplete := s.searchAll(ctx, f, indexer.Query{Kind: "search", Term: query, Media: media}, s.timing.manualPerSource)
-	incomplete = append(incomplete, f.unusable...)
-	sort.Strings(incomplete)
-	if incomplete == nil {
-		incomplete = []string{}
+	for _, name := range f.unusable {
+		incomplete = append(incomplete, NoAnswer{Name: name, Code: f.codes[name]})
 	}
+	names, by := noAnswers(incomplete)
 	// Ranking reads the profile and the clients after the deadline may have
 	// passed; it is not part of the search's time budget.
 	profile := s.st.DefaultProfile(parent)
-	return SearchResult{Candidates: s.rank(parent, releases, profile), Incomplete: incomplete}, nil
+	return SearchResult{Candidates: s.rank(parent, releases, profile), Incomplete: names, IncompleteBy: by}, nil
 }
 
 // Releases runs the interactive search for one request — same ranking as
@@ -395,7 +485,7 @@ func (s *Service) Releases(ctx context.Context, wantedID string) (SearchResult, 
 		if err != nil {
 			return SearchResult{}, err
 		}
-		return SearchResult{Candidates: cands, Incomplete: []string{}}, nil
+		return SearchResult{Candidates: cands, Incomplete: []string{}, IncompleteBy: []NoAnswer{}}, nil
 	}
 	return s.search(ctx, wantedQuery(w), mediaOf(w), nil)
 }
@@ -461,7 +551,9 @@ func (s *Service) AutoGrab(ctx context.Context, wantedID string) error {
 		sctx, cancel := context.WithTimeout(ctx, s.timing.manualDeadline)
 		releases, inc := s.searchAll(sctx, stage, indexer.Query{Kind: "search", Term: wantedQuery(w), Media: mediaOf(w)}, s.timing.manualPerSource)
 		cancel()
-		incomplete = append(incomplete, inc...)
+		for _, n := range inc {
+			incomplete = append(incomplete, n.Name)
+		}
 		ranked = acceptable(s.rank(ctx, releases, profile))
 		if len(ranked) > 0 {
 			break

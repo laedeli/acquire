@@ -198,10 +198,11 @@ func TestEmptySearchAnswersTheResultShape(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.search(w, r)
 	var body struct {
-		Candidates []any    `json:"candidates"`
-		Incomplete []string `json:"incomplete"`
+		Candidates   []any    `json:"candidates"`
+		Incomplete   []string `json:"incomplete"`
+		IncompleteBy []any    `json:"incompleteBy"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Candidates == nil || body.Incomplete == nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Candidates == nil || body.Incomplete == nil || body.IncompleteBy == nil {
 		t.Fatalf("empty search: %d %s", w.Code, w.Body.String())
 	}
 }

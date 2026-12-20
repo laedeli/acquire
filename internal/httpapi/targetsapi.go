@@ -39,12 +39,13 @@ func (s *Server) grabTargets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "at most 200 targets at once", http.StatusBadRequest)
 		return
 	}
-	queued, err := s.svc.RequestTargetGrabs(r.Context(), body.TargetIDs)
+	queued, by, err := s.svc.RequestTargetGrabsWhy(r.Context(), body.TargetIDs)
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "queuing the grabs of targets", err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "skipped": len(body.TargetIDs) - len(queued)})
+	// skipped counts distinct ids left out; skippedBy says why, and sums to it.
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "skipped": by.Total(), "skippedBy": by})
 }
 
 // pickTarget grabs one release picked among a target's typed search results

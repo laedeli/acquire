@@ -743,27 +743,78 @@ func (s *Store) GrabFiles(ctx context.Context, grabID string) ([]GrabFile, error
 // be grabbed, for the worker that does them one at a time. It returns the ones
 // it queued; a target that is held or in flight is left as it is.
 func (s *Store) RequestTargetGrabs(ctx context.Context, ids []string) ([]string, error) {
+	queued, _, err := s.RequestTargetGrabsWhy(ctx, ids)
+	return queued, err
+}
+
+// SkippedBy counts the distinct targets a grab request did not queue, by the
+// one reason each was left out for. The four always sum to the number left out.
+type SkippedBy struct {
+	InLibrary int `json:"inLibrary"` // the target is held
+	OnTheWay  int `json:"onTheWay"`  // grabbed, downloaded or waiting
+	Awaiting  int `json:"awaiting"`  // its title waits for an admin's approval
+	NotFound  int `json:"notFound"`  // no target of that id
+}
+
+// Total is the number of targets left out.
+func (b SkippedBy) Total() int { return b.InLibrary + b.OnTheWay + b.Awaiting + b.NotFound }
+
+// RequestTargetGrabsWhy is RequestTargetGrabs that also says why each target
+// it did not queue was left out. The ids are made distinct first (the order
+// kept) and the queued ones come back in that order. The reason is read in the
+// statement that queues, on its snapshot: where two apply, the first of
+// not found, the state (held, or in flight), awaiting approval counts. A
+// target that changed under the statement (another grab took it between the
+// snapshot and the update) counts as on the way.
+func (s *Store) RequestTargetGrabsWhy(ctx context.Context, ids []string) ([]string, SkippedBy, error) {
 	code, data := targetCauseColumns(QueuedForGrabText)
 	rows, err := s.pool.Query(ctx, `
-		UPDATE acquisition_targets a
-		   SET grab_requested_at = now(), grab_claimed_until = NULL,
-		       detail = $2, detail_code = $3, detail_data = $4::jsonb, updated_at = now()
-		  FROM titles t
-		 WHERE t.id = a.title_id AND a.id = ANY($1) AND a.state IN ('wanted','failed') AND NOT `+heldForApprovalSQL+`
-		 RETURNING a.id`, nonNil(ids), QueuedForGrabText, code, data)
+		WITH asked AS (
+		  SELECT id, min(ord) AS ord FROM unnest($1::text[]) WITH ORDINALITY AS u(id, ord) GROUP BY id),
+		queued AS (
+		  UPDATE acquisition_targets a
+		     SET grab_requested_at = now(), grab_claimed_until = NULL,
+		         detail = $2, detail_code = $3, detail_data = $4::jsonb, updated_at = now()
+		    FROM titles t
+		   WHERE t.id = a.title_id AND a.id IN (SELECT id FROM asked) AND a.state IN ('wanted','failed')
+		     AND NOT `+heldForApprovalSQL+`
+		   RETURNING a.id)
+		SELECT k.id, q.id IS NOT NULL, a0.id IS NOT NULL, COALESCE(a0.state, ''), COALESCE(`+heldForApprovalSQL+`, false)
+		  FROM asked k
+		  LEFT JOIN queued q ON q.id = k.id
+		  LEFT JOIN acquisition_targets a0 ON a0.id = k.id
+		  LEFT JOIN titles t ON t.id = a0.title_id
+		 ORDER BY k.ord`, nonNil(ids), QueuedForGrabText, code, data)
 	if err != nil {
-		return nil, err
+		return nil, SkippedBy{}, err
 	}
 	defer rows.Close()
 	out := []string{}
+	var by SkippedBy
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		var id, state string
+		var queued, found, awaiting bool
+		if err := rows.Scan(&id, &queued, &found, &state, &awaiting); err != nil {
+			return nil, SkippedBy{}, err
 		}
-		out = append(out, id)
+		switch {
+		case queued:
+			out = append(out, id)
+		case !found:
+			by.NotFound++
+		case state == TargetHeld:
+			by.InLibrary++
+		case state == TargetWanted || state == TargetFailed:
+			if awaiting {
+				by.Awaiting++
+			} else {
+				by.OnTheWay++ // it changed under the statement
+			}
+		default: // grabbed, downloaded, waiting
+			by.OnTheWay++
+		}
 	}
-	return out, rows.Err()
+	return out, by, rows.Err()
 }
 
 // ClaimTargetGrab takes the requested grab due first and holds it for lease,

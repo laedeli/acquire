@@ -34,7 +34,7 @@ type fakeSource struct {
 	mu       sync.Mutex
 	key      string
 	protocol string
-	mode     string // "" | slow | 401 | 503
+	mode     string // "" | slow | 401 | 503 | 429 | 404
 	delay    time.Duration
 	titles   []string
 	queries  []string
@@ -91,6 +91,12 @@ func (f *fakeSource) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	case "503":
 		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	case "429":
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	case "404":
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if f.key != "" && q.Get("apikey") != f.key && q.Get("t") != "caps" {

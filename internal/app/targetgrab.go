@@ -457,15 +457,22 @@ func (s *Service) recordSearch(ctx context.Context, t store.Target, cands []Cand
 // RequestTargetGrabs queues a search and grab for each target named that can
 // be grabbed, done by the worker one at a time, and returns the ones queued.
 func (s *Service) RequestTargetGrabs(ctx context.Context, ids []string) ([]string, error) {
-	queued, err := s.st.RequestTargetGrabs(ctx, ids)
+	queued, _, err := s.RequestTargetGrabsWhy(ctx, ids)
+	return queued, err
+}
+
+// RequestTargetGrabsWhy is RequestTargetGrabs that also counts, by reason, the
+// distinct targets it did not queue (store.SkippedBy).
+func (s *Service) RequestTargetGrabsWhy(ctx context.Context, ids []string) ([]string, store.SkippedBy, error) {
+	queued, by, err := s.st.RequestTargetGrabsWhy(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, store.SkippedBy{}, err
 	}
 	if len(queued) > 0 {
 		s.wakeTargetGrabs()
 		s.notify()
 	}
-	return queued, nil
+	return queued, by, nil
 }
 
 func (s *Service) wakeTargetGrabs() {
