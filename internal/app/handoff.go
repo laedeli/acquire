@@ -152,7 +152,7 @@ func (s *Service) handOff(ctx context.Context, h handoff) (handedOff, error) {
 	}
 	if err := ctx.Err(); err != nil {
 		// The caller went away before anything reached the gateway.
-		return handedOff{}, unavailable{error: err}
+		return handedOff{}, unavailable{error: contextDone(err)}
 	}
 	// From the add on, nothing the caller does cuts it short: once the gateway
 	// may have the release, what follows is the only record of its job.

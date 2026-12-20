@@ -300,7 +300,7 @@ func (s *Service) GrabTarget(ctx context.Context, targetID, via string) (store.T
 	cands, err := s.SearchTarget(ctx, targetID)
 	if cerr := ctx.Err(); cerr != nil {
 		// Cut short — a shutdown, a caller gone: no word on the target.
-		return store.TargetGrab{}, unavailable{error: cerr}
+		return store.TargetGrab{}, unavailable{error: contextDone(cerr)}
 	}
 	usable := s.recordSearch(ctx, t, cands, err, nil)
 	if err != nil {

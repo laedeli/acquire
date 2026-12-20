@@ -35,6 +35,12 @@ func otherReason(err error) error {
 	return because(err, store.TargetCause{Code: store.CauseGrabFailed, Text: err.Error()})
 }
 
+// contextDone is a context that is done, cancelled or out of time, as the
+// reason of a grab not made.
+func contextDone(err error) error {
+	return because(err, store.TargetCause{Code: store.CauseTimedOut})
+}
+
 // causeOfErr is the cause an error carries, found along its chain.
 func causeOfErr(err error) (store.TargetCause, bool) {
 	var c caused

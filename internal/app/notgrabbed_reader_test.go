@@ -19,7 +19,10 @@ import (
 
 // The reader of a grab not made (store.ClassifyTarget) is tied to its writers:
 // each case builds the REAL error a writer returns, makes the stored sentence
-// with notGrabbedDetail, and reads it back.
+// with notGrabbedDetail, and reads it back. Each case also takes the cause the writer gives
+// off the same error, as targetGrabFailed does (notGrabbed), and compares it with the
+// reader's, member by member: the exceptions are the list causeExceptions, and the cases
+// whose reason carries no cause are the list writtenAsSentence.
 //
 // Tied here: linkRefused, sourceRefusedFile (a status that is the source's own
 // and one that is the release's), fileTooLarge (the .torrent form of fetchRelease),
@@ -38,16 +41,23 @@ import (
 // from the real gateway client through addFailed), timedOut (both kinds of a done
 // context).
 //
-// NOT tied, because the writer needs a database or a definition source to run:
-// linkInvalid (the policy refuses an address that is no URL first), noTarget,
-// wrongEpisode, noTrackedEpisode (covering reads the title's targets), waitingForSlot
-// (the count's form) and slotsUnknown (slotsFull reads the downloads), noClient with a
-// named client (resolveClient reads the client), sourceLimitReached (spendGrab reads the
-// source), sourceRemoved (fetchFrom reads the source's definition), the fileTooLarge
-// form of an NZB, and the definition source's own fetch (definitionSite reads the
-// source, fetchDefinitionRelease needs its site): there the rows build the wrapped error
-// by hand (fetchingErr around the sentence builders), so the call sites that wrap it,
-// fetchFrom (handoff.go) and fetchDefinitionRelease (sitedefs.go), are NOT tied.
+// Also tied now: sourceRemoved (fetchFrom with no source to read), fileTooLarge of an NZB,
+// noClient for a kind the reader does not know, and a release whose name holds the
+// sentence's own words.
+//
+// NOT tied, because the writer needs a database or a definition source to run (each still
+// gives its cause, made by the code that makes the reason): linkInvalid (the policy refuses
+// an address that is no URL first), noTarget, wrongEpisode, noTrackedEpisode (covering reads
+// the title's targets), waitingForSlot's count of downloads and slotsUnknown (slotsHeld
+// reads the downloads), noClient with a named client, the client that is disabled or does
+// not take the kind, and the clients that cannot be read (resolveClient and pickClient read
+// the clients), sourceLimitReached (spendGrab reads the source), and the definition source's
+// own fetch (definitionSite reads the source, fetchDefinitionRelease needs its site): there
+// the rows build the wrapped error by hand (fetchingErr around the real builders of the
+// backing off and the cannot run), so the call sites that wrap it, fetchFrom (handoff.go)
+// and fetchDefinitionRelease (sitedefs.go), are NOT tied. The reason of a context that is out
+// of time as it comes, and of any other error (the standard library's, the store's), carries
+// no cause: it is stored as its sentence (writtenAsSentence).
 func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +127,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	_, _, openedErr := (&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Example.Show.2020-GRP")
 
 	_, _, oddNameErr := (&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Odd names no episode or season of Name")
+	// a caller that went away: the context's own error, as the two places that check it give it
+	gone, goneCancel := context.WithCancel(ctx)
+	goneCancel()
+	callerGone := gone.Err()
 	// a release a definition source offered, whose source is gone (the real call: no source is read for id 0)
 	_, removedErr := fetchService().fetchFrom(ctx, 0, true, "http://example.invalid/x.nzb", "usenet", "Example")
 
@@ -187,7 +201,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		{"the gateway cannot be reached", addFailed(gwGoneErr),
 			store.TargetCause{Code: store.CauseGatewayUnreachable, Text: tail(gwGoneErr, "the download gateway cannot be reached: ")}, store.OutcomeSearchedLater},
 		{"no gateway is configured", addFailed(gwOffErr), store.TargetCause{Code: store.CauseGatewayNotConfigured}, ""},
-		{"the caller went away before the add", unavailable{error: context.Canceled}, store.TargetCause{Code: store.CauseTimedOut}, store.OutcomeSearchedLater},
+		{"the caller went away before the add", unavailable{error: contextDone(callerGone)}, store.TargetCause{Code: store.CauseTimedOut}, store.OutcomeSearchedLater},
 		{"the time ran out", context.DeadlineExceeded, store.TargetCause{Code: store.CauseTimedOut}, ""},
 
 		{"the link refused", refusedErr,
@@ -254,12 +268,14 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		if sentence != text {
 			t.Errorf("%s: the sentence is %q, then %q", c.name, text, sentence)
 		}
-		if given == nil {
-			if requireCauses {
-				t.Errorf("%s: the writer gives no cause", c.name)
-			} else {
-				t.Logf("%s: the writer gives no cause yet", c.name)
+		if why, none := writtenAsSentence[c.name]; none {
+			if given != nil {
+				t.Errorf("%s: the writer gives a cause (%+v), and none is meant: %s", c.name, given, why)
 			}
+			continue
+		}
+		if given == nil {
+			t.Errorf("%s: the writer gives no cause", c.name)
 			continue
 		}
 		wantGiven := want
@@ -272,9 +288,13 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	}
 }
 
-// requireCauses: every case of the table has its writer give a cause. A reason whose writer
-// does not give one yet is stored as its sentence, and the reader's rules read it.
-const requireCauses = false
+// writtenAsSentence are the cases whose reason carries no cause: no code makes it (an error
+// of the standard library or of the store, a context that is out of time as it comes), so it
+// is stored as its sentence alone and the reader's rules read it.
+var writtenAsSentence = map[string]string{
+	"the time ran out":      "a deadline of the standard library, as it comes: no code makes it",
+	"an error nothing says": "an error of the standard library: no code makes it",
+}
 
 // causeException is a member where the cause a writer gives is not what the reader reads of
 // the sentence it stores: a name, or another system's text, that the sentence cut, clipped or
