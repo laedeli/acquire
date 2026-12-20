@@ -912,8 +912,9 @@ func cannotRunHereErr(why string) error {
 
 // backingOffErr is a definition source that backs off until a time, with its cause.
 func backingOffErr(until time.Time) error {
+	at := until.UTC()
 	return because(errors.New(backingOffText(until)),
-		store.TargetCause{Code: store.CauseSourceBackingOff, Until: until.UTC().Format(backingOffClock)})
+		store.TargetCause{Code: store.CauseSourceBackingOff, Until: at.Format(backingOffClock), UntilAt: &at})
 }
 
 // fetchDefinitionRelease fetches a release file with its source's session:
@@ -921,16 +922,19 @@ func backingOffErr(until time.Time) error {
 // site that challenges or refuses, is the source's health as a search's
 // would be.
 func (s *Service) fetchDefinitionRelease(ctx context.Context, site *sitedef.Site, src indexer.Source, link, title string) (fetched, error) {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, definitionFetchLimit)
 	defer cancel()
 	p, err := site.Download(ctx, link)
 	if err != nil {
+		// told by the time limit set here, not by the error: what the site returns need not keep the context's error in its chain
+		timedOut := ranOutOfTime(caller, ctx)
 		switch indexer.KindOf(err) {
 		case indexer.KindOther:
-			return fetched{}, badRelease{fetchingErr(err)}
+			return fetched{}, badRelease{fetchingErrWhen(timedOut, err)}
 		default:
 			s.recordOutcome(ctx, src, err)
-			return fetched{}, unavailable{error: fetchingErr(err)}
+			return fetched{}, unavailable{error: fetchingErrWhen(timedOut, err)}
 		}
 	}
 	if p.Magnet != "" {

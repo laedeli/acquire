@@ -6,7 +6,7 @@ import { causeFacts, causeTerm } from './causes'
 import { requestFacts } from './requests'
 import { detailItems } from './tracked'
 import {
-  causeVolumeWords, gatewayStatusWords, grabOutcomeWords, noAnswerWords, requestStatusWords, sourceHealthWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words,
+  causeVolumeWords, clientStateWords, gatewayStatusWords, grabOutcomeWords, noAnswerWords, requestStatusWords, sourceHealthWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words,
 } from './words'
 
 const reason = { id: 'reason', name: 'reason' }
@@ -76,6 +76,8 @@ describe('the term of a target’s cause', () => {
       gatewayUnreachable: 'gateway unreachable',
       gatewayNotConfigured: 'gateway not configured',
       grabFailed: 'grab failed',
+      clientDisabled: 'client disabled',
+      clientNotHandling: 'client not handling',
     })
     // a state a list names has its entry there, by reference; of a gateway or a source, after the thing's word
     expect(targetCauseWords.timedOut).toBe(noAnswerWords.timedOut)
@@ -92,7 +94,10 @@ describe('the term of a target’s cause', () => {
     expect(targetCauseWords.awaitsApproval).toBe(requestStatusWords.awaiting)
     expect(grabOutcomeWords).toEqual({ searchedLater: 'searched again later', releaseBlocked: 'release blocked' })
     expect(targetCauseWords.notMonitored).toBe(titleStatusWords.notMonitored)
-    expect(causeVolumeWords).toEqual({ downloads: 'downloads' })
+    expect(causeVolumeWords).toEqual({ downloads: 'downloads', library: 'library', clientFolder: 'acquire folder' })
+    expect(causeVolumeWords.library).toBe(words.navigation.views.library)
+    expect(causeVolumeWords.clientFolder).toBe(words.clients.columns.acquireFolder)
+    expect(targetCauseWords.clientDisabled).toBe(`client ${clientStateWords.disabled}`)
     expect(targetCauseWords.packaging).toBe(titleStatusWords.packaging)
     expect(targetCauseWords.queued).toBe(words.missing.grab.queued)
     expect(targetCauseWords.grabbed).toBe(words.missing.grab.grabbed)
@@ -227,6 +232,53 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'noRoom', volume: 'a later volume', needed: '80.0 GB', free: 'x Y' })).toEqual([['reason', 'no room'], ['needed', '80.0 GB'], ['free', 'x Y']])
     expect(pairs({ code: 'sourceLimitReached', source: 'SOURCE a', limit: 0 })).toEqual([['reason', 'source limit reached'], ['source', 'SOURCE a'], ['limit', '0']])
   })
+  test('a search that took nothing shows how many releases it found, 0 as 0, and none where the server did not send it', () => {
+    expect(pairs({ code: 'nothingUsable', releasesFound: 4 })).toEqual([['reason', 'nothing usable'], ['releases found', '4']])
+    expect(pairs({ code: 'nothingUsable', releasesFound: 0 })).toEqual([['reason', 'nothing usable'], ['releases found', '0']])
+    expect(pairs({ code: 'nothingUsable', releasesFound: 1503 })).toEqual([['reason', 'nothing usable'], ['releases found', formatCount(1503)]])
+    expect(pairs({ code: 'nothingUsable' })).toEqual([['reason', 'nothing usable']])
+    // the column of a tracked title has the count already
+    expect(pairs({ code: 'nothingUsable', releasesFound: 4 }, [], ['releasesFound'])).toEqual([['reason', 'nothing usable']])
+  })
+  test('the storage check names the place it measured, one term of the list; a place of a later server is left out', () => {
+    expect(pairs({ code: 'belowReserve', volume: 'library', free: '40.0 GB', reserve: '100.0 GB' })).toEqual([
+      ['reason', 'below reserve'], ['volume', 'library'], ['free', '40.0 GB'], ['reserve', '100.0 GB'],
+    ])
+    expect(pairs({ code: 'noRoom', volume: 'clientFolder', needed: '80.0 GB', free: '70.0 GB' })).toEqual([
+      ['reason', 'no room'], ['volume', 'acquire folder'], ['needed', '80.0 GB'], ['free', '70.0 GB'],
+    ])
+    expect(pairs({ code: 'volumeUnreadable', volume: 'clientFolder', text: 'input/output error' })).toEqual([
+      ['reason', 'volume unreadable'], ['volume', 'acquire folder'], ['reason text', 'input/output error'],
+    ])
+    expect(pairs({ code: 'belowReserve', volume: 'a later place', free: '40.0 GB', reserve: '100.0 GB' })).toEqual([
+      ['reason', 'below reserve'], ['free', '40.0 GB'], ['reserve', '100.0 GB'],
+    ])
+  })
+  test('a source that backs off shows the fact `until` once: the moment where the server sent it, else the time of day', () => {
+    const at = '2026-12-20T14:30:00Z'
+    expect(causeFacts({ code: 'sourceBackingOff', until: '14:30 UTC', untilAt: at }, reason)).toEqual([
+      { id: 'reason', name: 'reason', value: 'source backing off' }, { id: 'until', name: 'until', value: at, date: at, time: true },
+    ])
+    expect(causeFacts({ code: 'sourceBackingOff', until: '14:30 UTC' }, reason)).toEqual([
+      { id: 'reason', name: 'reason', value: 'source backing off' }, { id: 'until', name: 'until', value: '14:30 UTC' },
+    ])
+    expect(causeFacts({ code: 'sourceBackingOff', untilAt: at }, reason)?.filter((f) => f.name === 'until')).toEqual([{ id: 'until', name: 'until', value: at, date: at, time: true }])
+    expect(causeFacts({ code: 'sourceBackingOff', until: '14:30 UTC', untilAt: at, outcome: 'searchedLater' }, reason)?.map((f) => f.name)).toEqual(['reason', 'until', 'grab'])
+    // a moment of a code that does not show `until` is not drawn
+    expect(pairs({ code: 'fetchFailed', untilAt: at })).toEqual([['reason', 'fetch failed']])
+  })
+  test('a fetch that ran out of time is the term of the grab’s timed out; a named client that cannot take the grab has a term and its values', () => {
+    expect(pairs({ code: 'timedOut', outcome: 'searchedLater' })).toEqual([['reason', 'timed out'], ['grab', 'searched again later']])
+    expect(pairs({ code: 'clientDisabled', client: 'client-1' })).toEqual([['reason', 'client disabled'], ['client', 'client-1']])
+    expect(pairs({ code: 'clientNotHandling', client: 'client-1', protocol: 'torrent' })).toEqual([
+      ['reason', 'client not handling'], ['client', 'client-1'], ['protocol', 'torrent'],
+    ])
+    // a name is drawn as it came, and a value the code does not show is left out
+    expect(pairs({ code: 'clientDisabled', client: 'Client ONE', protocol: 'torrent', text: 'x' })).toEqual([['reason', 'client disabled'], ['client', 'Client ONE']])
+    expect(pairs({ code: 'clientNotHandling', client: 'client-1', protocol: 'torrent', outcome: 'releaseBlocked' })).toEqual([
+      ['reason', 'client not handling'], ['client', 'client-1'], ['protocol', 'torrent'], ['grab', 'release blocked'],
+    ])
+  })
   test('a failure’s count follows the cause, whatever the code', () => {
     expect(pairs({ code: 'downloadFailed', text: 'not enough space', failures: 5 })).toEqual([['reason', 'download failed'], ['reason text', 'not enough space'], ['failures', '5']])
     expect(pairs({ code: 'noVideoFile', failures: 2 })).toEqual([['reason', 'no video file'], ['failures', '2']])
@@ -359,6 +411,18 @@ describe('why a grab was not made, in each place that draws a cause', () => {
     ])
     const noText = { code: 'linkRefused', outcome: 'releaseBlocked' }
     expect(missingItems(missingRow({ detail: 's', cause: noText })).map((i) => i.name)).toEqual(['reason', 'grab'])
+  })
+  test('a back-off with its moment: the fact `until` is that moment, drawn as a date, in each place', () => {
+    const at = '2026-12-20T14:30:00Z'
+    const backOff = { code: 'sourceBackingOff', until: '14:30 UTC', untilAt: at, outcome: 'searchedLater' }
+    const items = [{ name: 'reason', value: 'source backing off' }, { name: 'until', value: at, date: at }, { name: 'grab', value: 'searched again later' }]
+    expect(missingItems(missingRow({ detail: 's', cause: backOff }))).toEqual(items)
+    expect(detailItems(target({ detail: 's', cause: backOff }))).toEqual(items)
+    const w = want({ status: 'waiting', progress: movie({ state: 'waiting', detail: 's', cause: backOff }) })
+    expect(requestFacts(w, true).filter((f) => f.name === 'until')).toEqual([{ id: 'until', name: 'until', value: at, date: at, time: true }])
+    // without the moment (an older server): the time of day, as before
+    const old = { code: 'sourceBackingOff', until: '14:30 UTC', outcome: 'searchedLater' }
+    expect(missingItems(missingRow({ detail: 's', cause: old })).filter((i) => i.name === 'until')).toEqual([{ name: 'until', value: '14:30 UTC' }])
   })
   test('acquire’s own text of a grab not made is facts in each place; a non-admin’s answer has no text', () => {
     const SENT = 'not grabbed: gateway add 502: the client rejected the source; that release is blocked for it'

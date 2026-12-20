@@ -53,11 +53,22 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		HeadroomBytes: 50 << 30, // never let a grab be the thing that fills it
 		FreeAt:        s.freeSpace,
 	}
+	// the place the guard measures: the client's own folder where it has one, else the
+	// deployment's downloads root, and for a client the deployment runs the library's
+	// storage its finished files are copied into; none where no path is set
+	measured := ""
+	switch {
+	case c.LocalPath != "":
+		measured = store.VolumeClientFolder
+	case s.cfg.DownloadsRoot != "":
+		measured = store.VolumeDownloads
+	}
 	if s.onDownloadsVolume(c) {
 		if err := s.admitDownloadsVolume(c, sizeBytes, protocol); err != nil {
 			return err
 		}
 		g.Path = s.cfg.ArrivalsRoot
+		measured = store.VolumeLibrary
 	}
 	media := sizeBytes
 	if replaces && sizeBytes > 0 {
@@ -67,7 +78,7 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		var cause *store.TargetCause
 		var refusal *storage.Refusal
 		if errors.As(err, &refusal) {
-			c := guardCause(refusal)
+			c := guardCause(refusal, measured)
 			cause = &c
 		}
 		if replaces {
@@ -94,15 +105,17 @@ func reservationFull(full *store.AtCapacityError) error {
 }
 
 // guardCause is the cause of a download the storage guard refused: the sizes as
-// the sentence says them.
-func guardCause(r *storage.Refusal) store.TargetCause {
+// the sentence says them, and the kind of place the guard measured (a volume of
+// the store's list: the client's folder, the downloads root or the library's
+// storage; none where no path was set), which the sentence does not say.
+func guardCause(r *storage.Refusal, volume string) store.TargetCause {
 	switch r.Kind {
 	case storage.BelowFloor:
-		return store.TargetCause{Code: store.CauseBelowReserve, Free: storage.Human(r.Free), Reserve: storage.Human(r.Floor)}
+		return store.TargetCause{Code: store.CauseBelowReserve, Volume: volume, Free: storage.Human(r.Free), Reserve: storage.Human(r.Floor)}
 	case storage.NoRoom:
-		return store.TargetCause{Code: store.CauseNoRoom, Needed: storage.Human(r.Need), Free: storage.Human(r.Free)}
+		return store.TargetCause{Code: store.CauseNoRoom, Volume: volume, Needed: storage.Human(r.Need), Free: storage.Human(r.Free)}
 	}
-	return store.TargetCause{Code: store.CauseVolumeUnreadable, Text: r.Err.Error()}
+	return store.TargetCause{Code: store.CauseVolumeUnreadable, Volume: volume, Text: r.Err.Error()}
 }
 
 // atCapacity is a grab turned away because as many downloads as the policy

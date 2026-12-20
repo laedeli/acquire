@@ -103,14 +103,16 @@ export interface TargetCause {
   httpStatus?: number
   /** The time of day a source backs off until, as the sentence says it. */
   until?: string
+  /** The moment itself, where the server has it: the fact `until` shows it in place of the time of day. */
+  untilAt?: string
   /** The largest size a release file may have, as the sentence says it. */
   sizeLimit?: string
-  /** The volume a size is about (downloads, library), and the sizes as the sentence says them. */
+  /** The volume a size is about (downloads, library, clientFolder), and the sizes as the sentence says them. */
   volume?: string
   needed?: string
   free?: string
   reserve?: string
-  /** The kind of release no download client handles. */
+  /** The kind of release no download client handles, or the kind the client named for the grab does not take. */
   protocol?: string
   /** How many release downloads a source allows in a day. */
   limit?: number

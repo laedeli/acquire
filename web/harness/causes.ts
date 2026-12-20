@@ -11,6 +11,8 @@ export interface CauseSample {
   /** The sentence the server stores. */
   detail: string
   cause?: TargetCause
+  /** The note of the row's last search in the missing view; none where the sample has not searched. */
+  searchDetail?: string
   /** The tracked title's status of the target. */
   tracked: TargetStatus
   /** Whether the sample is also a request (a movie of the requests view); true unless it says false. */
@@ -113,7 +115,7 @@ export const CAUSE_SAMPLES: CauseSample[] = [
   },
   {
     name: 'grab-source-backing-off', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: the source is backing off until 14:30 UTC; searched again later',
-    cause: { code: 'sourceBackingOff', outcome: 'searchedLater', until: '14:30 UTC' }, tracked: 'missing',
+    cause: { code: 'sourceBackingOff', outcome: 'searchedLater', until: '14:30 UTC', untilAt: '2026-12-20T14:30:00Z' }, tracked: 'missing',
   },
   {
     name: 'grab-source-cannot-run', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: cannot run here: needs a browser; searched again later',
@@ -155,6 +157,29 @@ export const CAUSE_SAMPLES: CauseSample[] = [
     name: 'grab-timed-out', request: false, state: 'wanted', detail: 'not grabbed for now: context canceled; searched again later',
     cause: { code: 'timedOut', outcome: 'searchedLater' }, tracked: 'missing',
   },
+
+  // what a writer says that its sentence cannot
+  {
+    name: 'grab-nothing-usable', request: false, state: 'wanted', detail: 'searched: no releases found for Invented Show S01E02',
+    searchDetail: '3 release(s), none an automatic grab takes',
+    cause: { code: 'nothingUsable', releasesFound: 3 }, tracked: 'missing',
+  },
+  {
+    name: 'grab-storage-refused', request: false, state: 'wanted', detail: 'not grabbed: refusing grab: 40.0 GB free is below the 100.0 GB floor',
+    cause: { code: 'belowReserve', volume: 'library', free: '40.0 GB', reserve: '100.0 GB' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-fetch-timed-out', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: context deadline exceeded; searched again later',
+    cause: { code: 'timedOut', outcome: 'searchedLater' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-client-disabled', request: false, state: 'wanted', detail: 'not grabbed: download client client-1 is disabled',
+    cause: { code: 'clientDisabled', client: 'client-1' }, tracked: 'missing',
+  },
+  {
+    name: 'grab-client-not-handling', request: false, state: 'wanted', detail: 'not grabbed: download client client-1 does not handle torrent',
+    cause: { code: 'clientNotHandling', client: 'client-1', protocol: 'torrent' }, tracked: 'missing',
+  },
 ]
 
 /** What the server sends: the other system's text for an admin alone (TargetCause.WithoutText). */
@@ -169,7 +194,7 @@ const without = (on: boolean, admin: boolean, c?: TargetCause) => {
 export function causeRows(causes: boolean, admin = true): MissingRow[] {
   return CAUSE_SAMPLES.map((s, i) => ({
     targetId: `cause-${s.name}`, titleId: `series:cause-${i}`, title: `Cause sample ${s.name}`, kind: 'series', season: 1, episode: i + 1,
-    airDate: '2020-01-01T00:00:00Z', state: s.state, detail: s.detail, searchOutcome: '', searchDetail: '', lastSearchAt: null,
+    airDate: '2020-01-01T00:00:00Z', state: s.state, detail: s.detail, searchOutcome: '', searchDetail: s.searchDetail ?? '', lastSearchAt: null,
     searchFailures: 0, backoffUntil: null, grabQueued: false, searchable: true, cause: without(causes, admin, s.cause),
   }))
 }

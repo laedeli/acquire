@@ -327,7 +327,7 @@ func (s *Service) GrabTarget(ctx context.Context, targetID, via string) (store.T
 		if n := preAiredCount(cands); n > 0 {
 			return store.TargetGrab{}, onlyPreAiredErr(len(cands), n, title.Title+" "+coords(t))
 		}
-		return store.TargetGrab{}, noReleasesErr(title.Title, coords(t))
+		return store.TargetGrab{}, noReleasesErr(title.Title, coords(t), len(cands))
 	}
 	return s.grabBest(ctx, title, t, usable, via)
 }

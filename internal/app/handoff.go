@@ -330,14 +330,16 @@ func noClientNamedErr(id string) error {
 		store.TargetCause{Code: store.CauseNoClient, Client: id})
 }
 
-// clientDisabledErr is a download client named for a grab that is turned off: no code of its own.
+// clientDisabledErr is a download client named for a grab that is turned off, with its cause.
 func clientDisabledErr(id string) error {
-	return otherReason(fmt.Errorf("download client %s is disabled", id))
+	return because(fmt.Errorf("download client %s is disabled", id),
+		store.TargetCause{Code: store.CauseClientDisabled, Client: id})
 }
 
-// clientNotHandlingErr is a download client named for a grab that does not take the protocol: no code of its own.
+// clientNotHandlingErr is a download client named for a grab that does not take the protocol, with its cause.
 func clientNotHandlingErr(id, protocol string) error {
-	return otherReason(fmt.Errorf("download client %s does not handle %s", id, protocol))
+	return because(fmt.Errorf("download client %s does not handle %s", id, protocol),
+		store.TargetCause{Code: store.CauseClientNotHandling, Client: id, Protocol: protocol})
 }
 
 // inferProtocol reads what a link is from its shape alone.
@@ -408,7 +410,8 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 	if _, err := s.policy.Check(link); err != nil {
 		return fetched{}, badRelease{linkRefusedErr(err)}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, releaseFetchLimit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
@@ -421,7 +424,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 		return fetched{Kind: "torrent", Magnet: mr.Magnet}, nil
 	}
 	if err != nil {
-		return fetched{}, unavailable{error: fetchingErr(endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: fetchingErrWhen(ranOutOfTime(caller, ctx), endpoint.RedactError(err))}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -438,7 +441,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 
 	head, err := endpoint.ReadCapped(io.LimitReader(resp.Body, sniffBytes), sniffBytes)
 	if err != nil {
-		return fetched{}, unavailable{error: readingErr(endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: readingErrWhen(ranOutOfTime(caller, ctx), endpoint.RedactError(err))}
 	}
 	kind := sniffRelease(head)
 	if protocol == "" && kind == "" {
@@ -463,7 +466,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 			store.TargetCause{Code: store.CauseFileTooLarge, SizeLimit: fmt.Sprintf("%d MiB", limit>>20)})}
 	}
 	if err != nil {
-		return fetched{}, unavailable{error: readingErr(endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: readingErrWhen(ranOutOfTime(caller, ctx), endpoint.RedactError(err))}
 	}
 	body := append(head, rest...)
 	return fetched{Kind: want, Body: body, Name: payloadName(resp, link, title, want)}, nil
@@ -509,8 +512,42 @@ func fetchingErr(err error) error {
 // readingErr is a release file whose body could not be read to its end, with what went
 // wrong: the fixed words of both reads of fetchRelease (the first bytes and the rest).
 func readingErr(err error) error {
-	return because(fmt.Errorf("reading the release: %w", err),
-		store.TargetCause{Code: store.CauseReleaseUnreadable, Text: err.Error()})
+	return readingErrWhen(false, err)
+}
+
+// releaseFetchLimit is how long fetchRelease may take for a release file, the request and
+// the reading of its body together; definitionFetchLimit is the same for a definition
+// source's file.
+var (
+	releaseFetchLimit    = 60 * time.Second
+	definitionFetchLimit = 90 * time.Second
+)
+
+// ranOutOfTime is whether a fetch ended because the time limit it set itself ran out: own
+// is the context with that limit, caller the one it was made from. A caller that went away,
+// or whose own time ran out, is not this.
+func ranOutOfTime(caller, own context.Context) bool {
+	return caller.Err() == nil && errors.Is(own.Err(), context.DeadlineExceeded)
+}
+
+// fetchingErrWhen is fetchingErr, or, where the fetch ended because its own time limit ran
+// out (timedOut) and the error carries no cause of its own, the same words with the cause
+// timedOut, which has no text.
+func fetchingErrWhen(timedOut bool, err error) error {
+	if _, own := causeOfErr(err); timedOut && !own {
+		return because(fmt.Errorf("fetching the release: %w", err), store.TargetCause{Code: store.CauseTimedOut})
+	}
+	return fetchingErr(err)
+}
+
+// readingErrWhen is readingErr, or, where the read ended because the fetch's own time limit
+// ran out (timedOut), the same words with the cause timedOut, which has no text.
+func readingErrWhen(timedOut bool, err error) error {
+	wrapped := fmt.Errorf("reading the release: %w", err)
+	if timedOut {
+		return because(wrapped, store.TargetCause{Code: store.CauseTimedOut})
+	}
+	return because(wrapped, store.TargetCause{Code: store.CauseReleaseUnreadable, Text: err.Error()})
 }
 
 // notReleaseFileErr is a link that returned another kind of file than the release's.

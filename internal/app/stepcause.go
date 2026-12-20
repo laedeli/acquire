@@ -71,11 +71,12 @@ func searchFailedSentence(err error) (string, *store.TargetCause) {
 	return sentence, withCause(sentence, store.TargetCause{Code: store.CauseSearchFailed, Text: err.Error()})
 }
 
-// noReleasesErr is a search that found no release at all for a target: the error
-// of errNoReleases with the cause of its sentence.
-func noReleasesErr(title, target string) error {
+// noReleasesErr is a search that found no release an automatic grab may take for a
+// target: the error of errNoReleases with the cause of its sentence, and how many
+// releases the search found (0 where it found none), which the sentence does not say.
+func noReleasesErr(title, target string, found int) error {
 	return because(fmt.Errorf("%w for %s %s", errNoReleases, title, target),
-		store.TargetCause{Code: store.CauseNothingUsable})
+		store.TargetCause{Code: store.CauseNothingUsable, ReleasesFound: &found})
 }
 
 // onlyPreAiredErr is a search that found releases, found of them, and every one an

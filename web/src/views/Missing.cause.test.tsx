@@ -56,6 +56,19 @@ describe('a missing row’s reason', () => {
       ['reason', 'link invalid'], ['grab', 'release blocked'],
     ])
   })
+  test('a row with a search note shows the count of releases once, as the note; a row with none shows the fact', () => {
+    const cause = { code: 'nothingUsable', releasesFound: 4 }
+    const note = '4 release(s), none an automatic grab takes'
+    expect(detailItems(row({ detail: 's', searchDetail: note, cause })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'nothing usable'], ['search note', note],
+    ])
+    expect(detailItems(row({ detail: 's', cause })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'nothing usable'], ['releases found', '4'],
+    ])
+    expect(detailItems(row({ detail: 's', cause: { code: 'nothingUsable', releasesFound: 0 } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'nothing usable'], ['releases found', '0'],
+    ])
+  })
   test('with no code: the sentence, as it was', () => {
     expect(detailItems(row({ detail: 'TMDB moved its air date' }))).toEqual([{ name: 'reason', value: 'TMDB moved its air date' }])
   })
