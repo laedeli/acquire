@@ -181,9 +181,10 @@ export const hasDetails = (r: MissingRow) => detailItems(r).length > 0
  * did (an aired episode inside its delay): first, beside the air date column. A fact with a `date` is drawn as a moment.
  * The server's reason is the term of its code with each value as a fact of its own — the term not said again where the
  * row's status or its grab says it already —; a reason with no code (or one this list has no term for) is its sentence.
+ * The search note holds the count of releases the last search found: a row with a note shows the count once, as the note.
  */
 export function detailItems(r: MissingRow): { name: string; value: string; date?: string }[] {
-  const cause = causeFacts(r.cause, { id: 'reason', name: W.details.reason }, [statusOf(r).text, grabOf(r)])
+  const cause = causeFacts(r.cause, { id: 'reason', name: W.details.reason }, [statusOf(r).text, grabOf(r)], r.searchDetail ? ['releasesFound'] : [])
   return [
     ...(r.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: r.searchedFrom, date: r.searchedFrom }] : []),
     ...(cause ? cause.map((f) => ({ name: f.name, value: f.value, ...(f.date ? { date: f.date } : {}) })) : r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
