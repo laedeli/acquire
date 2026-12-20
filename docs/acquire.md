@@ -1451,9 +1451,9 @@ dev (every caller is treated as admin).
 | `GET` | `/api/status?tmdbId=` | any signed-in | the newest request for a TMDB id `{status, state, detail, approval, id}`: `status` in the five words of a request before it could follow a title — `pending` (waiting, awaiting approval, following a series with nothing on the way), `downloading` (a series with episodes on the way too), `packaging`, `fulfilled`, `failed` (declined too) — for a client that knows those alone; `state` as it reads now (`following`, `waiting`, `awaiting`, `declined` …). No client of the platform reads it at present |
 | `POST` | `/api/wanted/{id}/grab` | **admin** | hand a magnet/URL to a client (a request that follows its movie: as a grab of the movie's target) |
 | `POST` | `/api/wanted/{id}/autograb` | **admin** | search the sources + grab the best release (a request that follows its movie: its target's typed search and grab; a series request: refused, its episodes are grabbed one by one) |
-| `GET` | `/api/wanted/{id}/releases` | **admin** | the ranked releases for a request `{candidates, incomplete}` (a followed movie: its target's typed search) |
+| `GET` | `/api/wanted/{id}/releases` | **admin** | the ranked releases for a request `{candidates, incomplete, incompleteBy}`, as the manual search (a followed movie: its target's typed search) |
 | `POST` | `/api/wanted/{id}/pick` | **admin** | grab one of them (sends back its `release` reference); a movie request awaiting approval is approved by it |
-| `GET` | `/api/search?q=&indexers=` | **admin** | manual search across the sources `{candidates, incomplete}` |
+| `GET` | `/api/search?q=&indexers=` | **admin** | manual search across the sources `{candidates, incomplete, incompleteBy}`: `incomplete` names the sources that did not answer, `incompleteBy` is `{name, code}` for each, in the same order, `code` one of `backingOff`, `queryLimit`, `cannotRun`, `settingsUnreadable`, `timedOut`, `signInRefused`, `rateLimited`, `unreachable`, `failed` (a name and a code, no sentence) |
 | `POST` | `/api/search/grab` | **admin** | grab a manual search result |
 | `DELETE` | `/api/wanted/{id}` | **admin** | remove a request; the last one that follows a title ends its follow |
 | `GET` | `/api/downloads` | any signed-in | live + recently finished downloads; one bound to a target grab names its tracked title (`titleId`), which opens its page |
@@ -1484,7 +1484,7 @@ authenticated. Clients read it with **fetch-streaming** rather than
 | `GET` | `/api/targets/{id}/search` | **admin** | a target's typed search `{candidates}`, each saying what it holds (`covers`, `pack`) |
 | `POST` | `/api/targets/{id}/pick` | **admin** | grab one of them, bound to every wanted target it covers (sends back its `release` reference); with `"replace": true`, the release replaces the file the library holds of a held target ([replacing a held title's file](#replacing-a-held-titles-file)), `409` saying why when it cannot |
 | `GET` | `/api/targets/{id}` | **admin** | a target `{target, grabs}`: its state and detail, and its newest grabs (ten), each with its state, detail, `via`, the item whose file it replaces (`replacesItemId`) and what became of its file (`files`) |
-| `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped}` |
+| `POST` | `/api/targets/grab` | **admin** | queue a search and grab for each of `{"targetIds": […]}`, at most 200; `202 {queued, skipped, skippedBy}`: `skipped` counts the distinct ids not queued and `skippedBy` says why, always with its four counts, which sum to `skipped` — `inLibrary` (the target is held), `onTheWay` (grabbed, downloaded or waiting), `awaiting` (its title waits for an admin's approval), `notFound` (no target of that id); where two apply, the first of `notFound`, the state, `awaiting` counts |
 | `POST` | `/api/holdings/reconcile` | **admin** | ask the catalog now what the library holds; `202` |
 
 The big list reads (`GET /api/wanted`, `/api/series`, `/api/titles`,
@@ -1805,8 +1805,12 @@ The views, in the navigation's groups.
   streamed episode dated to the day alone, after the hour most services of
   its country put one out. Admin actions: one action menu per row (**pick a release** — the
   target's typed search, a season pack among them — and **grab now**), **grab
-  all** per group, and **grab N selected** for the rows ticked; a toast says
-  how many were queued and how many skipped.
+  all** per group, and **grab N selected** for the rows ticked, sent as a
+  title's page sends a grab (in calls of 200). A grab that sent everything and
+  skipped nothing says one toast (*8 episodes queued*); otherwise the banner of
+  a title's page (below): *queued*, *skipped* and *not sent*, then one fact for
+  each reason a target was left out, with the term *in library*, *on the way*,
+  *awaiting*, *not found* or *other*. There is no second toast.
 - **library** — every tracked title, movies and series, as a worklist, at
   `#/library`; `#/series` opens it on its series tab. Tabs with their totals:
   *all*, *series*, *movies*. A search by title, year or TMDB id; facets
@@ -1880,8 +1884,13 @@ The views, in the navigation's groups.
   more than 200 targets is sent in calls of 200. A grab that sent everything and
   skipped nothing says one fact in a toast (*8 queued*); otherwise a banner,
   titled *grab partly queued* (*grab not queued* where nothing went), gives the
-  counts *queued*, *skipped* and *not sent* (a zero shown as `0`) and, in its
-  details, what a failed call said. After a call that failed the page reads
+  counts *queued*, *skipped* and *not sent* (a zero shown as `0`), then one
+  fact for each reason a target was left out whose count is above zero, in this
+  order: *in library* (`inLibrary`), *on the way* (`onTheWay`), *awaiting*
+  (`awaiting`), *not found* (`notFound`), and *other* for a reason the console
+  does not know (the counts are summed over the calls; an answer without
+  `skippedBy` gives no such fact) and, in its details, what a failed call said.
+  The banner stays until it is dismissed or the next grab starts. After a call that failed the page reads
   the title again and only the targets not sent stay selected, so a repeat
   sends only those. The head has no request badge: **request** is offered only
   where a request is possible (none exists, the account may ask and the library
@@ -1901,7 +1910,13 @@ The views, in the navigation's groups.
 **find**:
 
 - **search** — free-text search across the sources, scoped to some of them if
-  wanted, with every release scored and grabbable.
+  wanted, with every release scored and grabbable. A source that did not answer
+  is one fact: its name, as the server gives it, and the term of why — *backing
+  off*, *query limit*, *cannot run here*, *settings unreadable*, *timed out*,
+  *sign-in refused*, *rate limited*, *unreachable* or *failed* (a code the
+  console does not know reads *failed*) —, in a group labelled *no answer*. The
+  release picker draws the same facts. From a server that sends no reason the
+  console draws one fact, *no answer from*, with the names joined.
 - **discover** — TMDB search + request; in-library titles are marked. The
   search is in the view's address (`#/discover?q=…`). A card opens the
   title's own page — the whole card is its link; its **request** button
