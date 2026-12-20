@@ -535,7 +535,9 @@ describe('the focus after a confirm that removes the row', () => {
       const [wanted, setWanted] = useState<Awaited<ReturnType<typeof a.wanted>>>([])
       const [downloads, setDownloads] = useState<Awaited<ReturnType<typeof a.downloads>>>([])
       const read = () => {
-        void a.wanted().then(setWanted)
+        // not the stand-in's samples of why a target is as it is: they are many, and a list longer than the table draws
+        // does not lose a row from view when one goes (the next one takes its place), which is not what this test is about
+        void a.wanted().then((rows) => setWanted(rows.filter((r) => !r.title.startsWith('Cause sample '))))
         void a.downloads().then(setDownloads)
       }
       useEffect(read, [])
@@ -547,17 +549,29 @@ describe('the focus after a confirm that removes the row', () => {
       )
     }
     await mount(<Live />)
+    // a row is the one its actions button names; a table that caps its rows makes a count of them depend on the stand-in
+    const rowNames = (table: string) => rowsOf(table).flatMap((r) => [...r.querySelectorAll('button[aria-label^="actions "]')].map((b) => (b.getAttribute('aria-label') ?? '').replace(/^actions /, '')))
     const requests = words.requests.tableLabel
-    const was = rowsOf(requests).length
-    await choose('The Copper Lantern', 'remove')
+    const removed = 'The Copper Lantern'
+    const kept = rowNames(requests).find((n) => n !== removed)
+    expect(rowNames(requests)).toContain(removed)
+    expect(kept).toBeDefined()
+    const at = rowNames(requests).indexOf(removed)
+    await choose(removed, 'remove')
     await confirm(D.removeRequest.verb)
-    expect(rowsOf(requests).length).toBe(was - 1)
-    expect(document.activeElement).toBe(rowsOf(requests)[0])
+    expect(rowNames(requests)).not.toContain(removed)
+    expect(rowNames(requests)).toContain(kept)
+    // the row that took its place, or the one before it where it was the last
+    expect(document.activeElement).toBe(rowsOf(requests)[Math.min(at, rowsOf(requests).length - 1)])
     const downloads = words.downloads.title
-    const had = rowsOf(downloads).length
-    await choose('Lunar.Circuit.2019.1080p.WEB', words.downloads.actions.cancel)
+    const cancelled = 'Lunar.Circuit.2019.1080p.WEB'
+    const stays = rowNames(downloads).find((n) => n !== cancelled)
+    expect(rowNames(downloads)).toContain(cancelled)
+    expect(stays).toBeDefined()
+    await choose(cancelled, words.downloads.actions.cancel)
     await confirm(D.cancelDownload.verb)
-    expect(rowsOf(downloads).length).toBe(had - 1)
+    expect(rowNames(downloads)).not.toContain(cancelled)
+    expect(rowNames(downloads)).toContain(stays)
     expect(where()?.isRow).toBe(true)
     expect(tableOf(downloads)?.contains(document.activeElement)).toBe(true)
   })

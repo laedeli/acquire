@@ -1168,19 +1168,20 @@ export const targetCauseWords = {
   noClient: 'no client',
   sourceLimitReached: 'source limit reached',
   sourceRemoved: 'source removed',
-  // acquire's own texts of a grab that was not made: a state a list names is that entry, the others are new
+  // acquire's own texts of a grab that was not made: a state of the grab is that entry; a state of the gateway or a
+  // source is the thing's word and then the entry of its list (a row of a target is not that thing)
   timedOut: noAnswerWords.timedOut,
   fetchFailed: 'fetch failed',
-  sourceBackingOff: sourceHealthWords.backingOff,
-  sourceCannotRun: sourceHealthWords.cannotRun,
+  sourceBackingOff: `source ${sourceHealthWords.backingOff}`,
+  sourceCannotRun: `source ${sourceHealthWords.cannotRun}`,
   releaseUnreadable: 'release unreadable',
   notReleaseFile: 'file invalid',
-  clientRefusedRelease: 'release refused',
+  clientRefusedRelease: 'client refused release',
   gatewayFailing: 'gateway failing',
-  gatewayRefused: gatewayStatusWords.refused,
+  gatewayRefused: `gateway ${gatewayStatusWords.refused}`,
   gatewayBusy: 'gateway busy',
-  gatewayUnreachable: gatewayStatusWords.unreachable,
-  gatewayNotConfigured: gatewayStatusWords.notConfigured,
+  gatewayUnreachable: `gateway ${gatewayStatusWords.unreachable}`,
+  gatewayNotConfigured: `gateway ${gatewayStatusWords.notConfigured}`,
   grabFailed: 'grab failed',
 } as const
 

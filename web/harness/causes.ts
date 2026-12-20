@@ -13,6 +13,8 @@ export interface CauseSample {
   cause?: TargetCause
   /** The tracked title's status of the target. */
   tracked: TargetStatus
+  /** Whether the sample is also a request (a movie of the requests view); true unless it says false. */
+  request?: boolean
 }
 
 const tail = '; the download stays in its client, the release blocked for it'
@@ -103,53 +105,54 @@ export const CAUSE_SAMPLES: CauseSample[] = [
     cause: { code: 'grabFailed', outcome: 'searchedLater', text: 'the client answered with a text no rule knows' }, tracked: 'missing',
   },
 
-  // acquire's own texts of a grab that was not made: the state they say, with the other system's words as the text
+  // acquire's own texts of a grab that was not made: the state they say, with the other system's words as the text; rows of
+  // the missing view and of the title's page, not requests (as requests they would make the list longer than the table draws)
   {
-    name: 'grab-fetch-failed', state: 'wanted', detail: 'not grabbed for now: fetching the release: the source did not answer; searched again later',
+    name: 'grab-fetch-failed', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: the source did not answer; searched again later',
     cause: { code: 'fetchFailed', outcome: 'searchedLater', text: 'the source did not answer' }, tracked: 'missing',
   },
   {
-    name: 'grab-source-backing-off', state: 'wanted', detail: 'not grabbed for now: fetching the release: the source is backing off until 14:30 UTC; searched again later',
+    name: 'grab-source-backing-off', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: the source is backing off until 14:30 UTC; searched again later',
     cause: { code: 'sourceBackingOff', outcome: 'searchedLater', until: '14:30 UTC' }, tracked: 'missing',
   },
   {
-    name: 'grab-source-cannot-run', state: 'wanted', detail: 'not grabbed for now: fetching the release: cannot run here: needs a browser; searched again later',
+    name: 'grab-source-cannot-run', request: false, state: 'wanted', detail: 'not grabbed for now: fetching the release: cannot run here: needs a browser; searched again later',
     cause: { code: 'sourceCannotRun', outcome: 'searchedLater', text: 'needs a browser' }, tracked: 'missing',
   },
   {
-    name: 'grab-release-unreadable', state: 'wanted', detail: 'not grabbed for now: reading the release: unexpected EOF; searched again later',
+    name: 'grab-release-unreadable', request: false, state: 'wanted', detail: 'not grabbed for now: reading the release: unexpected EOF; searched again later',
     cause: { code: 'releaseUnreadable', outcome: 'searchedLater', text: 'unexpected EOF' }, tracked: 'missing',
   },
   {
-    name: 'grab-file-invalid', state: 'wanted', detail: 'not grabbed for now: the release link did not return an NZB; searched again later',
+    name: 'grab-file-invalid', request: false, state: 'wanted', detail: 'not grabbed for now: the release link did not return an NZB; searched again later',
     cause: { code: 'notReleaseFile', outcome: 'searchedLater', protocol: 'usenet' }, tracked: 'missing',
   },
   {
-    name: 'grab-release-refused', state: 'wanted', detail: 'not grabbed: gateway add 502: the client rejected the source; that release is blocked for it',
+    name: 'grab-release-refused', request: false, state: 'wanted', detail: 'not grabbed: gateway add 502: the client rejected the source; that release is blocked for it',
     cause: { code: 'clientRefusedRelease', outcome: 'releaseBlocked', httpStatus: 502, text: 'the client rejected the source' }, tracked: 'missing',
   },
   {
-    name: 'grab-gateway-failing', state: 'wanted', detail: 'not grabbed for now: gateway add 503: the client is down; searched again later',
+    name: 'grab-gateway-failing', request: false, state: 'wanted', detail: 'not grabbed for now: gateway add 503: the client is down; searched again later',
     cause: { code: 'gatewayFailing', outcome: 'searchedLater', httpStatus: 503, text: 'the client is down' }, tracked: 'missing',
   },
   {
-    name: 'grab-gateway-refused', state: 'wanted', detail: 'not grabbed: gateway add 400: malformed add',
+    name: 'grab-gateway-refused', request: false, state: 'wanted', detail: 'not grabbed: gateway add 400: malformed add',
     cause: { code: 'gatewayRefused', httpStatus: 400, text: 'malformed add' }, tracked: 'missing',
   },
   {
-    name: 'grab-gateway-busy', state: 'wanted', detail: 'not grabbed for now: the download gateway is busy with other large adds (retry after 30s); searched again later',
+    name: 'grab-gateway-busy', request: false, state: 'wanted', detail: 'not grabbed for now: the download gateway is busy with other large adds (retry after 30s); searched again later',
     cause: { code: 'gatewayBusy', outcome: 'searchedLater' }, tracked: 'missing',
   },
   {
-    name: 'grab-gateway-unreachable', state: 'wanted', detail: 'not grabbed for now: the download gateway cannot be reached: connection refused; searched again later',
+    name: 'grab-gateway-unreachable', request: false, state: 'wanted', detail: 'not grabbed for now: the download gateway cannot be reached: connection refused; searched again later',
     cause: { code: 'gatewayUnreachable', outcome: 'searchedLater', text: 'connection refused' }, tracked: 'missing',
   },
   {
-    name: 'grab-gateway-not-configured', state: 'wanted', detail: 'not grabbed: download gateway not configured',
+    name: 'grab-gateway-not-configured', request: false, state: 'wanted', detail: 'not grabbed: download gateway not configured',
     cause: { code: 'gatewayNotConfigured' }, tracked: 'missing',
   },
   {
-    name: 'grab-timed-out', state: 'wanted', detail: 'not grabbed for now: context canceled; searched again later',
+    name: 'grab-timed-out', request: false, state: 'wanted', detail: 'not grabbed for now: context canceled; searched again later',
     cause: { code: 'timedOut', outcome: 'searchedLater' }, tracked: 'missing',
   },
 ]
@@ -179,8 +182,5 @@ export function causeTargets(base: TrackedTarget[], causes: boolean, admin = tru
 
 /** The samples as requests (movies): id request-90 and on. */
 export function causeRequests(causes: boolean, make: (i: number, s: CauseSample, cause?: TargetCause) => Wanted, admin = true): Wanted[] {
-  // the samples of acquire's own texts are rows of the missing view and of the title's page; as requests they would
-  // make the list longer than the table draws (100 rows), which the dialogs' tests do not expect
-  const own = CAUSE_SAMPLES.findIndex((s) => s.name === 'grab-fetch-failed')
-  return CAUSE_SAMPLES.slice(0, own).map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))
+  return CAUSE_SAMPLES.filter((s) => s.request !== false).map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))
 }
