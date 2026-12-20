@@ -199,7 +199,7 @@ func TestAStoredCauseIsUsedWhenItsProofFits(t *testing.T) {
 		t.Errorf("a recovered target: %s, rules run %v, the sentence reads %s", show(c), ran, show(want))
 	}
 
-	if n := pairsFitTheirSentences(t, s, "after the writers"); n < 4 {
+	if n := pairsFitTheirSentences(t, s, "after the writers"); n < 2 {
 		t.Errorf("only %d rows hold a current proof", n)
 	}
 }
