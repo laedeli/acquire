@@ -5,17 +5,19 @@
 // bound to every wanted episode the release covers.
 import { fill } from '../lib/fill'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Modal, Table, Text, type TableColumn } from '@nalet/design-system'
+import { Button, DataTable, Modal, Text } from '@nalet/design-system'
 import type { Candidate, SearchResult } from '../lib/api'
-import { bytes } from '../lib/format'
 import { candidateKey } from '../views/Search'
-import { protocolName } from '../lib/connections'
 import { words } from '../lib/words'
 import { NoAnswerFacts } from './NoAnswer'
+import { releaseColumns } from './ReleaseColumns'
 import { Loading } from './States'
 
 const W = words.releasePicker
 const S = words.search
+
+/** The widths (px) at and below which the dialog's list of releases moves its low columns, and then its medium ones, under the row. To be measured. */
+export const PICKER_POPIN = { low: 800, medium: 500 } as const
 
 export function ReleasePicker({
   title,
@@ -66,54 +68,15 @@ export function ReleasePicker({
     }
   }
 
-  const columns: TableColumn<Candidate>[] = [
-    {
-      key: 'title',
-      header: S.columns.release,
-      render: (c) => (
-        <div>
-          <div className="acq__mono">
-            {c.title}{' '}
-            {c.covers && <Badge tone={c.pack ? 'amber' : 'neutral'}>{c.covers}</Badge>}{' '}
-            {c.covers && c.pack && <Badge tone="amber">{W.seasonPack}</Badge>}
-          </div>
-          <div className="acq__sub">{c.reason}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'protocol',
-      header: S.columns.protocol,
-      render: (c) => (
-        <Badge tone={c.protocol === 'usenet' ? 'green' : 'blue'}>
-          {protocolName(c.protocol)}
-        </Badge>
-      ),
-    },
-    { key: 'indexer', header: S.columns.source },
-    { key: 'size', header: S.columns.size, align: 'right', render: (c) => bytes(c.size) },
-    {
-      key: 'seeders',
-      header: S.columns.seeders,
-      align: 'right',
-      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : W.noSeeders),
-    },
-    {
-      key: 'source',
-      header: '',
-      align: 'right',
-      render: (c) => (
-        <Button
-          size="sm"
-          variant={c.best ? 'primary' : 'default'}
-          loading={grabbing === candidateKey(c)}
-          onClick={() => void grab(c)}
-        >
-          {S.grab.button}
-        </Button>
-      ),
-    },
-  ]
+  const columns = releaseColumns({
+    scored: false,
+    holds: true,
+    action: (c) => (
+      <Button size="sm" variant={c.best ? 'primary' : 'default'} loading={grabbing === candidateKey(c)} onClick={() => void grab(c)}>
+        {S.grab.button}
+      </Button>
+    ),
+  })
 
   return (
     <Modal open onClose={onClose} width={900} title={fill(W.title, { title: title })}>
@@ -121,11 +84,14 @@ export function ReleasePicker({
       {!rows && !error && <Loading />}
       {rows && <NoAnswerFacts result={noAnswer} />}
       {rows && (
-        <Table
+        <DataTable<Candidate>
           columns={columns}
           rows={rows}
           rowKey={candidateKey}
+          popinBelow={PICKER_POPIN}
+          stickyHeader={false}
           dense
+          className="acq-list"
           empty={<Text variant="muted">{W.empty}</Text>}
         />
       )}

@@ -5,26 +5,19 @@
 // search answers within its deadline; sources that did not answer are named.
 import { fill } from '../lib/fill'
 import { useState } from 'react'
-import {
-  Badge,
-  Button,
-  Checkbox,
-  Input,
-  Facts,
-  Table,
-  type TableColumn,
-} from '@nalet/design-system'
+import { Button, Checkbox, DataTable, Input, Facts } from '@nalet/design-system'
 import { Search as SearchIcon } from 'lucide-react'
 import type { Api, Candidate, SearchResult, Source, Wanted } from '../lib/api'
-import { Empty } from '../components/Bits'
 import { NoAnswerFacts } from '../components/NoAnswer'
+import { releaseColumns } from '../components/ReleaseColumns'
 import { FailureBanner, Loading, LoadFailed, NothingYet } from '../components/States'
 import { failureOf, type Failure } from '../lib/states'
-import { bytes } from '../lib/format'
-import { protocolName } from '../lib/connections'
 import { words } from '../lib/words'
 
 const W = words.search
+
+/** The widths (px) at and below which the list of releases moves its low columns, and then its medium ones, under the row. To be measured. */
+export const SEARCH_POPIN = { low: 900, medium: 600 } as const
 
 /** What the sources a search asks are, as a fact: all that are enabled, or how many are ticked. */
 export const scopeOf = (selected: number): string => (selected ? fill(W.scope.selected, { n: String(selected) }) : W.scope.all)
@@ -111,58 +104,16 @@ export function Search({
     })
   }
 
-  const columns: TableColumn<Candidate>[] = [
-    {
-      key: 'title',
-      header: W.columns.release,
-      render: (c) => (
-        <div className={c.rejected ? 'acq__dim' : undefined}>
-          <div className="acq__mono">{c.title}</div>
-          <div className="acq__sub">{c.reason}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'protocol',
-      header: W.columns.protocol,
-      render: (c) => (
-        <Badge tone={c.protocol === 'usenet' ? 'green' : 'blue'}>
-          {protocolName(c.protocol)}
-        </Badge>
-      ),
-    },
-    { key: 'indexer', header: W.columns.source },
-    { key: 'size', header: W.columns.size, align: 'right', render: (c) => bytes(c.size) },
-    {
-      key: 'seeders',
-      header: W.columns.seeders,
-      align: 'right',
-      render: (c) => (c.protocol === 'torrent' ? String(c.seeders) : <Empty read={W.noSeeders} />),
-    },
-    {
-      key: 'score',
-      header: W.columns.score,
-      align: 'right',
-      render: (c) =>
-        c.rejected ? <Badge tone="amber">{W.rejected}</Badge> : <span className="acq__sub">{c.score}</span>,
-    },
-    {
-      key: 'source',
-      header: '',
-      align: 'right',
-      render: (c) =>
-        admin ? (
-          <Button
-            size="sm"
-            variant={c.best ? 'primary' : 'default'}
-            loading={busy === candidateKey(c)}
-            onClick={() => void grab(c)}
-          >
-            {W.grab.button}
-          </Button>
-        ) : null,
-    },
-  ]
+  const columns = releaseColumns({
+    scored: true,
+    holds: false,
+    action: (c) =>
+      admin ? (
+        <Button size="sm" variant={c.best ? 'primary' : 'default'} loading={busy === candidateKey(c)} onClick={() => void grab(c)}>
+          {W.grab.button}
+        </Button>
+      ) : null,
+  })
 
   return (
     <>
@@ -199,7 +150,18 @@ export function Search({
       {rows && <NoAnswerFacts result={noAnswer} />}
       {!rows && loading && <Loading />}
       {!rows && searchFailure && <LoadFailed failure={searchFailure} onRetry={() => void run()} />}
-      {rows && <Table columns={columns} rows={rows} rowKey={candidateKey} dense empty={<NothingYet title={W.empty} />} />}
+      {rows && (
+        <DataTable<Candidate>
+          columns={columns}
+          rows={rows}
+          rowKey={candidateKey}
+          popinBelow={SEARCH_POPIN}
+          stickyHeader={false}
+          dense
+          className="acq-list"
+          empty={<NothingYet title={W.empty} />}
+        />
+      )}
     </>
   )
 }

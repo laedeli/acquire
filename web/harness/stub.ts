@@ -411,8 +411,27 @@ const SETUP_READY: SetupStatus = { state: 'ready', sections: SETUP_NEEDS.section
 
 const discover = (q: string) => discoverHits(SERIES.slice(20, 32), q)
 
-function search(q: string): { candidates: Candidate[]; incomplete: string[]; incompleteBy: { name: string; code: string }[] } {
+/**
+ * The releases of a search or of a request's releases. With `wide`, two more rows of the widest values the lists can show:
+ * a torrent whose source has twenty letters, with the largest size the formatter gives in MB, five digits of seeders, the
+ * widest score, a name long enough to wrap and what it holds (a season pack); and a refused release (the rejected badge).
+ */
+function search(q: string, wide = false): { candidates: Candidate[]; incomplete: string[]; incompleteBy: { name: string; code: string }[] } {
   const name = q.trim().replace(/\s+/g, '.') || 'Example'
+  const widest: Candidate[] = wide
+    ? [
+        {
+          title: `${name}.The.Whole.Run.Of.The.Show.Complete.Series.S01-S09.2160p.UHD.BluRay.REMUX.HDR10Plus.DV.TrueHD.Atmos.7.1.HEVC-SPECIMEN`,
+          indexer: 'abcdefghijklmnopqrst', protocol: 'torrent', size: 1023.6 * 1024 ** 2, seeders: 99999, adapter: 'client-2', source: '', reason: 'lower resolution than the profile wants',
+          best: false, score: 9999, rejected: false, resolution: '2160p', codec: 'hevc', sourceType: 'remux', release: 'wide-torrent', covers: 'S01E01-S09E24', pack: true,
+        },
+        {
+          title: `${name}.The.Whole.Run.Of.The.Show.Complete.Series.S01-S09.2160p.UHD.BluRay.REMUX.HDR10Plus.DV.TrueHD.Atmos.7.1.HEVC-SPECIMEN2`,
+          indexer: 'abcdefghijklmnopqrst', protocol: 'usenet', size: 1023.6 * 1024 ** 2, seeders: 0, adapter: 'client-1', source: '', reason: 'larger than the profile allows',
+          best: false, score: 0, rejected: true, resolution: '2160p', codec: 'hevc', sourceType: 'remux', release: 'wide-usenet',
+        },
+      ]
+    : []
   const c = (quality: string, protocol: string, size: number, score: number, more: Partial<Candidate> = {}): Candidate => ({
     title: `${name}.S01E01.${quality}.WEB`, indexer: protocol === 'usenet' ? 'source-a' : 'source-c', protocol, size, seeders: protocol === 'usenet' ? 0 : 31,
     adapter: protocol === 'usenet' ? 'client-1' : 'client-2', source: '', reason: 'ranked by the quality profile', best: false, score, rejected: false,
@@ -424,6 +443,7 @@ function search(q: string): { candidates: Candidate[]; incomplete: string[]; inc
       c('1080p', 'torrent', 2.3e9, 380),
       c('720p', 'usenet', 1.1e9, 220, { reason: 'lower resolution' }),
       c('2160p', 'usenet', 1.4e10, 0, { rejected: true, reason: 'larger than the profile allows' }),
+      ...widest,
     ],
     incomplete: ['Source-B', 'NewsHub-D', 'source-e', 'SourceF'],
     incompleteBy: [
@@ -456,6 +476,8 @@ export type StubOptions = {
   older?: boolean
   /** empty: a target's typed search finds no release, and still names the two sources that did not answer. */
   targetSearch?: 'empty'
+  /** wide: the search view's and the release dialog's lists have two rows more, of the widest values their columns can show (a picture and a measure; no test reads it). */
+  releases?: 'wide'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
@@ -529,7 +551,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     subtitles: (q) => api.subtitles((q.get('tab') ?? '') as SubtitleStatus | '', q.get('language') ?? '').then((items) => ({ items })),
     discover: (q) => discover(q.get('q') ?? ''),
     search: (q) => {
-      const { incompleteBy, ...older } = search(q.get('q') ?? '')
+      const { incompleteBy, ...older } = search(q.get('q') ?? '', options.releases === 'wide')
       return options.older ? older : { ...older, incompleteBy }
     },
   }
@@ -638,11 +660,11 @@ export function stubFetch(base: string, options: StubOptions = {}) {
     // a target's typed search: the same made-up releases as the search view
     // a request's releases: the same made-up releases, one source of them not answering
     const releasesOf = /^wanted\/(.+)\/releases$/.exec(path)
-    if (releasesOf) return json(search(decodeURIComponent(releasesOf[1])))
+    if (releasesOf) return json(search(decodeURIComponent(releasesOf[1]), options.releases === 'wide'))
     const found = /^targets\/(.+)\/search$/.exec(path)
     if (found) {
       // two sources did not answer; an older server (older: true) does not say so
-      const candidates = options.targetSearch === 'empty' ? [] : search(decodeURIComponent(found[1])).candidates
+      const candidates = options.targetSearch === 'empty' ? [] : search(decodeURIComponent(found[1]), options.releases === 'wide').candidates
       if (options.older) return json({ candidates })
       return json({
         candidates,

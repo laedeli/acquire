@@ -235,7 +235,6 @@ export const words = {
     title: 'releases for {title}',
     seasonPack: 'season pack',
     empty: 'no releases found.',
-    noSeeders: '—',
   },
   /** The subtitle picker's dialog (components/SubtitlePicker.tsx); its columns are the subtitles' facts. */
   subtitlePicker: {
