@@ -969,6 +969,8 @@ export type MissingRow = {
   backoffUntil: string | null
   /** A grab asked for in the missing view waits for the grab worker. */
   grabQueued: boolean
+  /** When an automatic grab may take an aired episode that is not searched yet; absent where none would. */
+  searchedFrom?: string
   // False when the title carries no id an indexer will accept. Zero of 70
   // indexers accept a tmdbId, so such a row can only be searched as free text
   // and needs to say so rather than look like an ordinary miss.
@@ -1081,6 +1083,8 @@ export type TrackedTarget = {
   /** TMDB's episode title; "" for none. */
   title: string
   airDate: string | null
+  /** When an automatic grab may take an episode that counts as aired and is not searched yet; absent where none would. */
+  searchedFrom?: string
   status: TargetStatus
   monitored: boolean
   /** The download under way, in whole per cent; null for none. */

@@ -44,6 +44,14 @@ export function DateOrEmpty({ value, read, relative = false, time = false, day =
   return value ? <DateCell value={day ? asDay(value) : value} relative={relative} format={time ? DATE_WITH_TIME : undefined} /> : <Empty read={read} />
 }
 
+/**
+ * A row's details as facts: each one's name and value, and a fact with a `date` (a moment the server sent) drawn as that
+ * moment with its time of day. The console computes and compares nothing of it.
+ */
+export function DatedFacts({ items, read }: { items: { name: string; value: string; date?: string }[]; read: string }) {
+  return <Facts items={items.map((f) => ({ ...f, value: f.date ? <DateOrEmpty value={f.date} read={read} time /> : f.value }))} />
+}
+
 /** A day as the date cell reads it: `YYYY-MM-DD` as it is, midnight UTC (fraction zeros allowed) as its first ten characters; any other value as it is. */
 export function asDay(value: string): string {
   return /^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(value) ? value.slice(0, 10) : value

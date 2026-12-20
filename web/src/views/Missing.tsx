@@ -50,7 +50,7 @@ import {
 } from '@nalet/design-system'
 import { Download, RefreshCw } from 'lucide-react'
 import type { Api, Counts, HoldingsSummary, MissingAnswer, MissingRow, SeriesRow } from '../lib/api'
-import { DateOrEmpty, Empty, TitleLink } from '../components/Bits'
+import { DatedFacts, DateOrEmpty, Empty, TitleLink } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import { keptOf, useKeepView, useRestorePlace } from '../lib/viewstate'
 import { targetStatusWords, titleStatusWords, words } from '../lib/words'
@@ -168,18 +168,22 @@ export function searchOf(r: MissingRow): string | null {
 export const searchAgainAt = (r: MissingRow) => (r.searchOutcome === 'none' || r.searchOutcome === 'error' ? r.backoffUntil : null)
 
 /** Whether a row has more to say than its columns: the worker's reason, the source's own words, a title searched as text only. */
-export const hasDetails = (r: MissingRow) => !!r.detail || !!r.searchDetail || !r.searchable
+export const hasDetails = (r: MissingRow) => !!r.searchedFrom || !!r.detail || !!r.searchDetail || !r.searchable
 
-/** What a row says beyond its columns, each as a fact of its own. */
-export function detailItems(r: MissingRow): { name: string; value: string }[] {
+/**
+ * What a row says beyond its columns, each as a fact of its own. `searched from` is the moment the server sent, where it
+ * did (an aired episode inside its delay): first, beside the air date column. A fact with a `date` is drawn as a moment.
+ */
+export function detailItems(r: MissingRow): { name: string; value: string; date?: string }[] {
   return [
+    ...(r.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: r.searchedFrom, date: r.searchedFrom }] : []),
     ...(r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
     ...(r.searchDetail ? [{ name: W.details.searchNote, value: r.searchDetail }] : []),
     ...(!r.searchable ? [{ name: W.details.searchBy, value: W.searchByText }] : []),
   ]
 }
 
-const detailsOf = (r: MissingRow): ReactNode => <Facts items={detailItems(r)} />
+const detailsOf = (r: MissingRow): ReactNode => <DatedFacts items={detailItems(r)} read={W.noDate} />
 
 /** A group's name alone, the table writes its count beside it: "The Quiet Harbour S04", or the movies. */
 export function groupName(rows: MissingRow[], key: string): string {

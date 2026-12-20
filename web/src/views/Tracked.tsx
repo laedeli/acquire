@@ -32,7 +32,7 @@ import {
 } from '@nalet/design-system'
 import { Download } from 'lucide-react'
 import type { Api, TargetStatus, TrackedGrab, TrackedSeason, TrackedTarget, TrackedTitle } from '../lib/api'
-import { DateOrEmpty, Empty } from '../components/Bits'
+import { DatedFacts, DateOrEmpty, Empty } from '../components/Bits'
 import { ReleasePicker } from '../components/ReleasePicker'
 import {
   detailItems,
@@ -133,7 +133,7 @@ function Details({ t }: { t: TrackedTarget }) {
   const items = detailItems(t)
   return (
     <div className="acq-tracked__details">
-      {items.length > 0 && <Facts items={items} />}
+      {items.length > 0 && <DatedFacts items={items} read={W.noDate} />}
       {t.grabs && t.grabs.length > 0 && <GrabsTable grabs={t.grabs} />}
     </div>
   )

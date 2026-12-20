@@ -239,11 +239,16 @@ export const resultText = (t: Pick<TrackedTarget, 'result'>): string | null => (
 export const numberText = (t: Pick<TrackedTarget, 'episode'>): string | null => (t.episode == null ? null : String(t.episode))
 
 /** Whether a row has more to say than its columns: the server's reason, the best release, the newest grabs. */
-export const hasDetails = (t: TrackedTarget) => !!t.detail || !!t.bestRelease || (t.grabs?.length ?? 0) > 0
+export const hasDetails = (t: TrackedTarget) => !!t.searchedFrom || !!t.detail || !!t.bestRelease || (t.grabs?.length ?? 0) > 0
 
-/** What a row says beyond its columns, each as a fact of its own. */
-export function detailItems(t: TrackedTarget): { name: string; value: string }[] {
+/**
+ * What a row says beyond its columns, each as a fact of its own. `searched from` is the moment the server sent, where it
+ * did (an episode that counts as aired and is inside its delay): first, beside the air date column. A fact with a
+ * `date` is drawn as a moment.
+ */
+export function detailItems(t: TrackedTarget): { name: string; value: string; date?: string }[] {
   return [
+    ...(t.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: t.searchedFrom, date: t.searchedFrom }] : []),
     ...(t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
     ...(t.bestRelease ? [{ name: W.details.bestRelease, value: t.bestRelease }] : []),
   ]
