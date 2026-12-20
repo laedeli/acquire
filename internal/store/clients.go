@@ -18,6 +18,9 @@ var (
 	ErrInFlight = errors.New("downloads are still in flight on this client")
 )
 
+// ClientProtocols are the protocols a download client can handle.
+var ClientProtocols = []string{"usenet", "torrent", "http"}
+
 // DownloadClient is one configured download client. The secret is ciphertext:
 // the store never sees a credential in the clear, and cannot open one.
 type DownloadClient struct {

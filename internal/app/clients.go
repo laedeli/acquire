@@ -711,7 +711,7 @@ func (s *Service) clientRoutes(ctx context.Context) map[string]string {
 	if err != nil {
 		return out
 	}
-	for _, p := range []string{"usenet", "torrent", "http"} {
+	for _, p := range store.ClientProtocols {
 		if c, err := chooseClient(clients, p, ""); err == nil {
 			out[p] = c.ID
 		}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -88,10 +89,10 @@ func notGrabbedOf(text string) (*TargetCause, bool) {
 	return c, true
 }
 
-// withoutPartOf is s without a part of suffix its end was cut in: at least "; "
-// and less than the whole.
+// withoutPartOf is s without a part of suffix its end was cut in: at least the
+// ";" that starts it and less than the whole.
 func withoutPartOf(suffix, s string) string {
-	for k := len(suffix) - 1; k >= 2; k-- {
+	for k := len(suffix) - 1; k >= 1; k-- {
 		if rest, ok := strings.CutSuffix(s, suffix[:k]); ok {
 			return rest
 		}
@@ -109,7 +110,7 @@ func notGrabbedReason(s string) *TargetCause {
 	case "its request awaits an admin's approval: approve it in the requests view first":
 		return &TargetCause{Code: CauseAwaitsApproval}
 	case "acquire no longer watches it: nothing of it is grabbed on its own":
-		return &TargetCause{Code: CauseNotWatched}
+		return &TargetCause{Code: CauseNotMonitored}
 	case "the releases found are over the limits of the rule that approved its request: it waits for an admin":
 		return &TargetCause{Code: CauseOverRuleLimit}
 	case "its search source was removed or changed — the release cannot be fetched; search again":
@@ -152,7 +153,7 @@ func notGrabbedReason(s string) *TargetCause {
 		return &TargetCause{Code: CauseVolumeUnreadable, Volume: VolumeDownloads, Text: m[1]}
 	}
 	if m := libraryUnreadable.FindStringSubmatch(s); m != nil {
-		return &TargetCause{Code: CauseVolumeUnreadable, Volume: VolumeLibrary, Text: m[1]}
+		return &TargetCause{Code: CauseVolumeUnreadable, Text: m[1]}
 	}
 	if m := reserveDownloads.FindStringSubmatch(s); m != nil {
 		return &TargetCause{Code: CauseBelowReserve, Volume: VolumeDownloads, Free: m[2], Reserve: m[1]}
@@ -163,10 +164,10 @@ func notGrabbedReason(s string) *TargetCause {
 		}
 	}
 	if m := reserveLibrary.FindStringSubmatch(s); m != nil {
-		return &TargetCause{Code: CauseBelowReserve, Volume: VolumeLibrary, Free: m[1], Reserve: m[2]}
+		return &TargetCause{Code: CauseBelowReserve, Free: m[1], Reserve: m[2]}
 	}
 	if m := roomLibrary.FindStringSubmatch(s); m != nil {
-		return &TargetCause{Code: CauseNoRoom, Volume: VolumeLibrary, Needed: m[1], Free: m[2]}
+		return &TargetCause{Code: CauseNoRoom, Needed: m[1], Free: m[2]}
 	}
 	// the clients and the sources
 	if m := noClientNamed.FindStringSubmatch(s); m != nil {
@@ -176,7 +177,7 @@ func notGrabbedReason(s string) *TargetCause {
 		}
 		return &TargetCause{Code: CauseNoClient, Client: name}
 	}
-	if m := noClientFor.FindStringSubmatch(s); m != nil {
+	if m := noClientFor.FindStringSubmatch(s); m != nil && slices.Contains(ClientProtocols, m[1]) {
 		return &TargetCause{Code: CauseNoClient, Protocol: m[1]}
 	}
 	if m := sourceLimit.FindStringSubmatch(s); m != nil {

@@ -108,8 +108,8 @@ const (
 	CauseFileTooLarge TargetCode = "fileTooLarge"
 	// CauseAwaitsApproval: the target's request awaits an admin's approval.
 	CauseAwaitsApproval TargetCode = "awaitsApproval"
-	// CauseNotWatched: acquire no longer watches the title.
-	CauseNotWatched TargetCode = "notWatched"
+	// CauseNotMonitored: the title is not monitored (acquire no longer watches it).
+	CauseNotMonitored TargetCode = "notMonitored"
 	// CauseOverRuleLimit: the releases found are over the limits of the rule that approved the request.
 	CauseOverRuleLimit TargetCode = "overRuleLimit"
 	// CauseNoTarget: the title has no target to grab for.
@@ -144,10 +144,11 @@ const (
 	OutcomeReleaseBlocked = "releaseBlocked"
 )
 
-// The volumes a cause names (TargetCause.Volume).
+// The volume a cause names (TargetCause.Volume): only a sentence that says "the
+// downloads volume" in its own words names one. The storage guard's sentences
+// do not say which path they measured, so they name none.
 const (
 	VolumeDownloads = "downloads"
-	VolumeLibrary   = "library"
 )
 
 // TargetCause is why a target is as it is: its code, and what that code shows
@@ -188,8 +189,9 @@ type TargetCause struct {
 	HTTPStatus *int `json:"httpStatus,omitempty"`
 	// SizeLimit is the largest size a release file may have, as the sentence says it (CauseFileTooLarge).
 	SizeLimit string `json:"sizeLimit,omitempty"`
-	// Volume is VolumeDownloads or VolumeLibrary; Needed, Free and Reserve are sizes as the
-	// sentence says them (CauseVolumeUnreadable, CauseNoRoom, CauseBelowReserve).
+	// Volume is VolumeDownloads, where the sentence names the downloads volume; Needed, Free
+	// and Reserve are sizes as the sentence says them (CauseVolumeUnreadable, CauseNoRoom,
+	// CauseBelowReserve).
 	Volume  string `json:"volume,omitempty"`
 	Needed  string `json:"needed,omitempty"`
 	Free    string `json:"free,omitempty"`
