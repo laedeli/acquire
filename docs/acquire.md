@@ -166,7 +166,7 @@ requests at once cannot both pass a weekly limit only one fits under; it is
 made under the rules as they were read — a rule switched off, changed, or a
 person taken off it meanwhile, and the rules are read again —; and only of a
 request that still awaits. What is over a limit waits for an admin, as any
-request does, and says why (`waitReason`, in the request's detail too). A
+request does, and says why (`wait`, a code with its values, [below](#why-a-request-waits-and-why-a-read-failed); the request's detail says it too). A
 request an admin makes, or hands over on someone's behalf (`requestedFor`), is
 an admin's, never a rule's, and counts against no one's week.
 
@@ -1442,7 +1442,7 @@ dev (every caller is treated as admin).
 | `GET` | `/readyz` | public | DB ping (503 when down) |
 | `GET` | `/api/config` | public | what the console reads: the admin role and the `autoGrab` flag — whether **find & grab** has a source and a client to work with, not the sweep's `search.autoGrab` |
 | `GET` | `/api/events` | any signed-in¹ | live stream: change pings + download telemetry |
-| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air with `next.searchedFrom` where an automatic grab would take it, when its air times were read; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too), `decidedBy` (a rule's id for a caller who is not an admin; an admin's account id only for an admin), `ruleName` and `waitReason` (who decided it, the rule that approved it, why it waits for an admin), `requestedBy` (the asker's account id: an admin's on every request, anyone else's on their own alone), and, as typed values for the console's details, `exactAirTimes` (a series: whether exact air times are read and used), `searchedFrom` (a movie: the moment it is searched from) and `searchAhead` (a movie: whether that moment was still ahead when the list was read); `requestedByName` and `requestedVia` for an admin alone ([who asked](#who-asked-for-a-request)) |
+| `GET` | `/api/wanted` | any signed-in | list requests; one that follows its title reads as what acquire does with it now, with `titleId`, `approval` (`awaiting`, `approved`, `declined`), `progress` (a series' episodes held, on the way, missing, not aired yet, the next to air with `next.searchedFrom` where an automatic grab would take it, when its air times were read, and why a read failed: `readError` and `airTimesError`, each a code with its values, with `inventoryRetryAt` and `readDated`; a movie's target), `autoGrab` (whether what it waits for is grabbed on its own) and, of a series, `autoGrabAired` (whether the episodes that aired before it was asked for are too), `decidedBy` (a rule's id for a caller who is not an admin; an admin's account id only for an admin), `ruleName` and `wait` (who decided it, the rule that approved it, why it waits for an admin: a code with its values), `requestedBy` (the asker's account id: an admin's on every request, anyone else's on their own alone), and, as typed values for the console's details, `exactAirTimes` (a series: whether exact air times are read and used), `searchedFrom` (a movie: the moment it is searched from) and `searchAhead` (a movie: whether that moment was still ahead when the list was read); `requestedByName` and `requestedVia` for an admin alone ([who asked](#who-asked-for-a-request)) |
 | `POST` | `/api/wanted` | **user** or admin | create a request `{tmdbId, mediaType, title, year, posterUrl}`, `201`; a series (`series`, `tv`) or a movie with a `tmdbId` follows its title, approved at once for an admin, or with `requests.autoApprove`, else awaiting approval; asking for one again — or at once from elsewhere — answers the request there is, `200` (an admin's asking approves one that awaits approval), who asked for it left as it was. It keeps the token's name; an admin handing it over on someone's behalf sends `requestedFor: {name, via}` (`400` without a name), which is ignored for anyone else ([who asked](#who-asked-for-a-request)); a body of more than 64 KiB answers `413` |
 | `PUT` | `/api/wanted/{id}/requester` | **admin** | set or correct who asked for a request `{name, via}`, the subject staying: `400` for no name, `404` for no such request; answers the request |
 | `POST` | `/api/wanted/{id}/approve` · `/decline` | **admin** | approve a request that follows its title (what it follows is grabbed on its own as the policy allows; one declined before is followed again), or decline it (its follow ends), as it was when the admin decided: `{"from": "awaiting"}` — the default —, `declined` or `approved`; `409` for one that follows nothing, and for one decided otherwise meanwhile, saying what it is now |
@@ -1525,6 +1525,57 @@ replace, `{"clear":true}` to remove; reads say only whether one is set. Every
 write is recorded in `settings_audit` without its values. See
 [Search sources & NZB-first](./indexers-and-nzb.md) and
 [Download gateway & clients](./download-gateway.md).
+
+### Why a request waits, and why a read failed
+
+Three causes are sent as a code of a fixed list, with the values the code shows
+beside it, never as the text acquire stores for them. The code is stored by
+whoever writes the cause (`wanted_items.wait_code`, `titles.inventory_code`,
+`titles.schedule_code`, each with a `jsonb` column of the values), and the
+sentence stored beside it stays what the built `detail` of a request, and the
+status route, say. A cause stored before the codes (code `''`, text not empty)
+is read by the text's fixed parts, one classifier for each place, and a text no
+rule knows is `other` with the text as its value. The console says each code as
+a term of its own lists and each value as a fact of its own.
+
+**`wait`** on a request awaiting an admin's approval where a rule could not
+approve it (and on a title's page's `request`):
+
+| `code` | values |
+|---|---|
+| `seasonsUnknown` | none |
+| `seasonsOverRule` | `seasons`, `seasonsAllowed` |
+| `weeklyLimit` | `weeklyLimit` |
+| `startFailed` | none |
+| `releasesOverRule` | `sizeAllowedMb`, `qualityAllowed`, each where the rule sets one |
+| `other` | `text`, the stored text as it is |
+
+**`progress.readError`** is why the last read of the title's data failed; the
+other system's own error text (`text`) is sent to an admin only, everyone else
+gets the code alone:
+
+| `code` | `text` | a next read |
+|---|---|---|
+| `notConfigured` | none | none |
+| `noAnswer` | the other system's text | none: tried again on the clock |
+| `unknownTitle` | none | dated |
+| `unreadable` | the other system's text | dated |
+| `saveFailed` | acquire's own error text | dated |
+| `other` | the stored text | dated |
+
+`progress.inventoryRetryAt` is sent only beside a code whose next read is
+dated, and `progress.readDated` says, as a boolean, whether a next read is
+dated at all: it is what decides whether a failed read of a title that has
+episodes shows, so the console compares no date.
+
+**`progress.airTimesError`** is why the last read of a series' air times
+failed: `noLookupId`, `unknownSeries`, `seriesGone`, `noAnswer` and
+`unreadable` (each of the last two with the other system's `text`, an admin's
+alone), `otherSeries` (with `matchedSeries`, the other series' name as it is)
+and `other` (with `text`).
+
+The fields `waitReason`, `progress.inventoryError` and `progress.scheduleError`
+are no longer sent: nothing but the console read them.
 
 ### Roles
 
@@ -1619,12 +1670,21 @@ The views, in the navigation's groups.
   off in settings, a movie in cinemas only, or an anime or a daily show whose
   releases are not numbered. Of a request that follows a title the details say
   what the server knows as facts, each from a typed field or a stored text
-  as it is (**wait reason**, **read error**, **air times error** and a
-  movie's **note** or **reason** are that text, not a term): **approved by**, **wait reason** and **until approved** (*not
-  searched*, *tracked as before*), **seasons**, **title data** (*reading*,
-  *read failed*) with **read error** and **read again**, **runs**, **holdings
-  asked**, **air times** (*not read*) with **air times error**, **held for air
-  time**, **cinema release**, **home release**, **release kind** (*digital*,
+  as it is (a movie's **note** or **reason** is that text, not a term):
+  **approved by**, **wait reason** (*seasons unknown*, *too many seasons*,
+  *weekly limit reached*, *start failed*, *releases over limit*, *other*; the
+  code the server sends) with the values it shows (**seasons allowed**,
+  **weekly limit**, **size allowed**, **quality allowed**, **wait reason
+  text**) and **until approved** (*not searched*, *tracked as before*),
+  **seasons** (said once, also where the wait reason brings the series' own
+  number), **title data** (*reading*, *read failed*) with **read error**
+  (*not configured*, *no answer*, *title unknown*, *unreadable*, *save failed*,
+  *other*), **read error text** (an admin's alone) and **read again** (only
+  where the server sent a date), **runs**, **holdings asked**, **air times**
+  (*not read*) with **air times error** (*no lookup id*, *series unknown*,
+  *series gone*, *no answer*, *unreadable*, *other series*, *other*),
+  **matched series** and **air times error text** (an admin's alone), **held
+  for air time**, **cinema release**, **home release**, **release kind** (*digital*,
   *disc*, *tv*), **searched from** and **last search** (*found*, *nothing
   found*, *failed*, *seen in list*, *not searched*); a movie on the way shows
   its own stored text as **note**, a failed one as **reason** where the row
@@ -2363,10 +2423,11 @@ request first followed it and `unfollowed_at` when its last request went
 TMDB's word on it, `origin_country` the countries it comes from, `genres` and
 `tmdb_type` TMDB's genres and kind of show of a series, `tmdb_seasons` how
 many seasons TMDB lists of it, `inventory_at` and `inventory_error` when TMDB
-was last read for it and why that failed, `inventory_retry_at` when one TMDB
-did not know is read again, and `schedule_id`, `schedule_at` and
+was last read for it and why that failed (with `inventory_code` and
+`inventory_data`: the cause as a code and its values), `inventory_retry_at`
+when one TMDB did not know is read again, and `schedule_id`, `schedule_at` and
 `schedule_error` its show id at the schedule source, when its air times were
-read and why that failed, `schedule_kind` whether it is broadcast or streamed,
+read and why that failed (with `schedule_code` and `schedule_data`), `schedule_kind` whether it is broadcast or streamed,
 `schedule_country` the country of its network or service,
 `schedule_version` the version of the rules its air times were read by and
 `schedule_down` whether TVmaze's last answer for it was none. A request's `approval` (`awaiting`, `approved`, `declined`),
