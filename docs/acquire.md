@@ -1642,6 +1642,11 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `belowReserve` | `volume` (the same), `free`, `reserve` |
 | `noClient` | `protocol` (one a download client handles) or `client`, where the sentence names one |
 | `sourceLimitReached` | `source`, `limit` |
+| `timedOut`, `gatewayBusy`, `gatewayNotConfigured` | none |
+| `fetchFailed`, `sourceCannotRun`, `releaseUnreadable`, `gatewayUnreachable` | `text` |
+| `sourceBackingOff` | `until` (the time of day as the sentence says it, `14:30 UTC`) |
+| `notReleaseFile` | `protocol` (`usenet` for an NZB, `torrent` for a .torrent file) |
+| `clientRefusedRelease`, `gatewayFailing`, `gatewayRefused` | `httpStatus` (the gateway's answer to the add), `text` (a client the gateway does not know is `gatewayRefused` with `text` alone) |
 | `grabFailed` | `text` |
 
 A cause that a failure count wraps (the target failed again, or was left for a
@@ -1664,10 +1669,37 @@ state the codes above have already takes that code (`waitingForSlot`,
 say which path they measured, so they carry no `volume`. `needed`, `free`,
 `reserve` and `sizeLimit` are sizes written as the sentence has them, and
 `httpStatus` and `limit` are numbers. A reason no rule above knows (a text of
-the source or the gateway, a failed fetch) is `grabFailed` with the reason as its
-`text`. The text of another system, and a text of acquire's own that can hold an
-address or a path (a refused link, a volume that cannot be read), is the value
-`text`, for an admin alone.
+the download client, say) is `grabFailed` with the reason as its `text`. The text
+of another system, and a text of acquire's own that can hold an address or a path
+(a refused link, a volume that cannot be read), is the value `text`, for an admin
+alone.
+
+acquire's own words about a release that could not be had are read as the state
+they say, each code of the thing whose state it is. The source's:
+`fetching the release: <text>` is `fetchFailed` with the text; the two states
+acquire says there itself, `the source is backing off until <time>` and `cannot
+run here: <text>`, are `sourceBackingOff` and `sourceCannotRun`. The release
+file's: `reading the release: <text>` is `releaseUnreadable`, and `the release
+link did not return an NZB` (or `a .torrent file`) is `notReleaseFile` with the
+`protocol`. The gateway's answer to an add is sorted as the add's error sorts it:
+`gateway add <status>: <body>` is `clientRefusedRelease` where the download client
+refused the release itself (a 502 whose body says `rejected`), `gatewayFailing`
+where the same add may be taken later (a 5xx, 408 or 429), else `gatewayRefused`;
+a client the gateway does not know is `gatewayRefused` as well. `the download
+gateway is busy with other large adds` is `gatewayBusy`, `the download gateway
+cannot be reached` is `gatewayUnreachable`, and `download gateway not configured`
+is `gatewayNotConfigured`. A context that is done, cancelled or out of time, as
+the whole reason, is `timedOut`, as a search's source that ran out of time is.
+The console says each with the word the lists give the state: `timed out`,
+`backing off`, `cannot run`, `unreachable`, `not configured` and `refused` are the
+entries of the search, the sources and the gateway; `fetch failed`, `release
+unreadable`, `file invalid`, `release refused`, `gateway failing` and `gateway
+busy` are the list's own. A reading is as strict as the sentence is: a text of a
+source, a gateway or a client that only begins like one of these words stays
+`grabFailed`; a release's name that begins with them is read by the rule of its
+own sentence first. A 502 the writer's cut shortened before the word that sorts
+it is read only where the sentence's beginning (`not grabbed for now`) says it
+passes, else it stays `grabFailed`.
 
 Sentences with no code, which the console shows as before, include (examples,
 not a complete list): the replacement lines of a held item, the sentences of a
