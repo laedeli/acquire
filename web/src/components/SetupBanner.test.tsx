@@ -119,45 +119,54 @@ describe('the setup banner', () => {
 
   test('a part that is not set up is a fact of its name and `missing`', () => {
     expect(W.partState['needs-setup']).toBe('missing')
-    expect(setupFacts(openSections(status('needs-setup', { sources: 'needs-setup' })), 'needs-setup')).toEqual([{ id: 'sources', name: 'search sources', value: 'missing' }])
+    expect(setupFacts(openSections(status('needs-setup', { sources: 'needs-setup' })))).toEqual([{ id: 'sources', name: 'search sources', value: 'missing' }])
   })
 
   test('a part that works in part is a fact of its name and `degraded`', () => {
     expect(W.partState.degraded).toBe('degraded')
-    expect(setupFacts(openSections(status('needs-setup', { clients: 'degraded' })), 'needs-setup')).toEqual([{ id: 'clients', name: 'clients', value: 'degraded' }])
+    expect(setupFacts(openSections(status('needs-setup', { clients: 'degraded' })))).toEqual([{ id: 'clients', name: 'clients', value: 'degraded' }])
   })
 
   test('there is one fact per open part, never a joined value', () => {
-    expect(setupFacts(openSections(NEEDS), NEEDS.state)).toEqual([
+    expect(setupFacts(openSections(NEEDS))).toEqual([
       { id: 'sources', name: 'search sources', value: 'missing' },
       { id: 'clients', name: 'clients', value: 'missing' },
     ])
-    expect(setupFacts(openSections(READY), READY.state)).toEqual([])
+    expect(setupFacts(openSections(READY))).toEqual([])
     // a missing part and a part that works in part, each with its own state
-    expect(setupFacts(openSections(MIXED), MIXED.state)).toEqual([
+    expect(setupFacts(openSections(MIXED))).toEqual([
       { id: 'sources', name: 'search sources', value: 'missing' },
       { id: 'clients', name: 'clients', value: 'degraded' },
     ])
-    for (const f of setupFacts(openSections(NEEDS), NEEDS.state)) expect(f.value).not.toContain(',')
+    for (const f of setupFacts(openSections(NEEDS))) expect(f.value).not.toContain(',')
   })
 
-  test('where the whole status is degraded, every open part is degraded', () => {
+  test('where the whole status is degraded and every open part is degraded, each part is a fact with `degraded`', () => {
     const all = status('degraded', { sources: 'degraded', clients: 'ready', 'grab-policy': 'degraded' })
-    expect(setupFacts(openSections(all), all.state)).toEqual([
+    expect(setupFacts(openSections(all))).toEqual([
       { id: 'sources', name: 'search sources', value: 'degraded' },
       { id: 'grab-policy', name: 'search and grab', value: 'degraded' },
     ])
-    expect(setupFacts(openSections(DEGRADED), DEGRADED.state)).toEqual([{ id: 'grab-policy', name: 'search and grab', value: 'degraded' }])
+    expect(setupFacts(openSections(DEGRADED))).toEqual([{ id: 'grab-policy', name: 'search and grab', value: 'degraded' }])
+  })
+
+  test('a part shows its own state, not the state of the whole status', () => {
+    // the whole status takes its state from the required parts only: a part that is not set up can stand under a degraded status
+    const whole = status('degraded', { sources: 'degraded', clients: 'ready', subtitles: 'needs-setup' })
+    expect(setupFacts(openSections(whole))).toEqual([
+      { id: 'sources', name: 'search sources', value: 'degraded' },
+      { id: 'subtitles', name: 'subtitles', value: 'missing' },
+    ])
   })
 
   test('the facts keep the order the server lists the parts in', () => {
     const reversed = status('needs-setup', { 'grab-policy': 'degraded', clients: 'needs-setup', sources: 'needs-setup' })
-    expect(setupFacts(openSections(reversed), reversed.state).map((f) => f.id)).toEqual(['grab-policy', 'clients', 'sources'])
+    expect(setupFacts(openSections(reversed)).map((f) => f.id)).toEqual(['grab-policy', 'clients', 'sources'])
   })
 
   test('a part the console has no name for is named by its key', () => {
     const odd = status('needs-setup', { 'new-part': 'needs-setup' })
-    expect(setupFacts(openSections(odd), odd.state)).toEqual([{ id: 'new-part', name: 'new-part', value: 'missing' }])
+    expect(setupFacts(openSections(odd))).toEqual([{ id: 'new-part', name: 'new-part', value: 'missing' }])
   })
 
   test('the notice shows a name and a state for each part of a mixed status', async () => {
