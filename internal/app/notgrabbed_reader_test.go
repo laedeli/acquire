@@ -116,6 +116,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	}
 	_, _, openedErr := (&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Example.Show.2020-GRP")
 
+	_, _, oddNameErr := (&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Odd names no episode or season of Name")
 	// a release a definition source offered, whose source is gone (the real call: no source is read for id 0)
 	_, removedErr := fetchService().fetchFrom(ctx, 0, true, "http://example.invalid/x.nzb", "usenet", "Example")
 
@@ -206,6 +207,8 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		{"over the rule's limits", errOverRule, store.TargetCause{Code: store.CauseOverRuleLimit}, ""},
 		{"a release that names no episode", openedErr,
 			store.TargetCause{Code: store.CauseNamesNoEpisode, Release: "Example.Show.2020-GRP"}, ""},
+		{"a release whose name holds the sentence's own words", oddNameErr,
+			store.TargetCause{Code: store.CauseNamesNoEpisode, Release: "Odd"}, ""},
 		{"the reservation's cap", reservationFull(&store.AtCapacityError{InFlight: 3, Max: 3}),
 			store.TargetCause{Code: store.CauseWaitingForSlot, Downloads: causeInt(3), DownloadLimit: causeInt(3)}, ""},
 		{"no client enabled", errNoClient(""), store.TargetCause{Code: store.CauseNoClient}, ""},
@@ -300,7 +303,12 @@ func (e causeException) apply(t *testing.T, name string, c *store.TargetCause) {
 }
 
 // The exceptions, by case. Each reads: the member, why, what the reader reads of the sentence, what the writer gives.
-var causeExceptions = map[string][]causeException{}
+var causeExceptions = map[string][]causeException{
+	"a release whose name holds the sentence's own words": {{
+		member: "Release", reader: "Odd", writer: "Odd names no episode or season of Name",
+		why: "the reader splits the release's name at the first of the sentence's own words; the writer gives the name whole",
+	}},
+}
 
 // The protocols the code tries a link of unknown kind in are the protocols a
 // download client can handle, which a sentence's protocol is read against.

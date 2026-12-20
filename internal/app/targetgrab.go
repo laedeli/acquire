@@ -84,7 +84,8 @@ func (s *Service) covering(ctx context.Context, title store.Title, anchor store.
 		if anchor.ID == "" {
 			t, err := s.st.TargetAt(ctx, title.ID, nil, nil)
 			if err != nil {
-				return nil, release.Coverage{}, fmt.Errorf("%s has no target to grab for", title.Title)
+				return nil, release.Coverage{}, because(fmt.Errorf("%s has no target to grab for", title.Title),
+					store.TargetCause{Code: store.CauseNoTarget})
 			}
 			anchor = t
 		}
@@ -93,7 +94,8 @@ func (s *Service) covering(ctx context.Context, title store.Title, anchor store.
 	cov := release.ParseCoverage(name)
 	if !cov.Found {
 		if anchor.ID == "" {
-			return nil, cov, fmt.Errorf("%s names no episode or season of %s", name, title.Title)
+			return nil, cov, because(fmt.Errorf("%s names no episode or season of %s", name, title.Title),
+				store.TargetCause{Code: store.CauseNamesNoEpisode, Release: name})
 		}
 		return []store.Target{anchor}, cov, nil
 	}
@@ -118,11 +120,13 @@ func (s *Service) covering(ctx context.Context, title store.Title, anchor store.
 			found = found || t.ID == anchor.ID
 		}
 		if !found {
-			return nil, cov, fmt.Errorf("%s does not hold %s", name, coords(anchor))
+			return nil, cov, because(fmt.Errorf("%s does not hold %s", name, coords(anchor)),
+				store.TargetCause{Code: store.CauseWrongEpisode, Release: name})
 		}
 	}
 	if len(out) == 0 {
-		return nil, cov, fmt.Errorf("%s holds no episode acquire tracks of %s", name, title.Title)
+		return nil, cov, because(fmt.Errorf("%s holds no episode acquire tracks of %s", name, title.Title),
+			store.TargetCause{Code: store.CauseNoTrackedEpisode, Release: name})
 	}
 	return out, cov, nil
 }
@@ -313,7 +317,8 @@ func (s *Service) GrabTarget(ctx context.Context, targetID, via string) (store.T
 
 // errAwaitsApproval: a grab of a title a request awaiting an admin's
 // approval asked for. The admin approves the request first.
-var errAwaitsApproval = errors.New("its request awaits an admin's approval: approve it in the requests view first")
+var errAwaitsApproval = because(errors.New("its request awaits an admin's approval: approve it in the requests view first"),
+	store.TargetCause{Code: store.CauseAwaitsApproval})
 
 // searchFailed is a target's search that could not be done: no source to
 // ask, every source failing. It says nothing about the target.

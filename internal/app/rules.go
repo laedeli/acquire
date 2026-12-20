@@ -387,11 +387,13 @@ func (s *Service) holdRuleApproval(ctx context.Context, w store.Wanted, why stor
 
 // errOverRule: an automatic grab found only releases over the limits of
 // the rule that approved the request: the request waits for an admin.
-var errOverRule = errors.New("the releases found are over the limits of the rule that approved its request: it waits for an admin")
+var errOverRule = because(errors.New("the releases found are over the limits of the rule that approved its request: it waits for an admin"),
+	store.TargetCause{Code: store.CauseOverRuleLimit})
 
 // errNotWantedNow: an automatic grab of a title acquire no longer watches,
 // since its pass began.
-var errNotWantedNow = errors.New("acquire no longer watches it: nothing of it is grabbed on its own")
+var errNotWantedNow = because(errors.New("acquire no longer watches it: nothing of it is grabbed on its own"),
+	store.TargetCause{Code: store.CauseNotMonitored})
 
 // withinRule are the ranked releases an automatic grab may take of a title
 // a rule's approval alone has wanted: none larger than the rule's size, nor

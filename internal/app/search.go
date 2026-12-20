@@ -1402,7 +1402,9 @@ func (s *Service) spendGrab(ctx context.Context, indexerID int64) error {
 		return err
 	}
 	if !ok {
-		return refused{fmt.Errorf("%s has used its %d release downloads for today: %w", ix.Name, *ix.GrabLimitDay, errGrabLimit)}
+		limit := *ix.GrabLimitDay
+		return refused{because(fmt.Errorf("%s has used its %d release downloads for today: %w", ix.Name, limit, errGrabLimit),
+			store.TargetCause{Code: store.CauseSourceLimitReached, Source: ix.Name, Limit: &limit})}
 	}
 	return nil
 }
