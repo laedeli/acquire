@@ -104,7 +104,7 @@ func TestSearchSaysWhyEachSourceDidNotAnswer(t *testing.T) {
 	ctx := context.Background()
 
 	good := newFakeSource(t, "usenet", "K0", "Example.Movie.2020.1080p.BluRay.x265-G")
-	slow := newFakeSource(t, "torrent", "K1", "Example.Movie.2020.1080p.BluRay.x265-G")
+	slow := newFakeSource(t, "torrent", "k.1", "Example.Movie.2020.1080p.BluRay.x265-G")
 	rejected := newFakeSource(t, "usenet", "K2", "Example.Movie.2020.1080p.BluRay.x265-G")
 	limited := newFakeSource(t, "usenet", "K3", "Example.Movie.2020.1080p.BluRay.x265-G")
 	down := newFakeSource(t, "usenet", "K4", "Example.Movie.2020.1080p.BluRay.x265-G")
@@ -141,7 +141,7 @@ func TestSearchSaysWhyEachSourceDidNotAnswer(t *testing.T) {
 		t.Fatalf("second search: %s, want %s", got, want)
 	}
 	out, _ := json.Marshal(res)
-	if body := string(out); strings.Contains(body, "K1") || strings.Contains(body, "backing off until") {
+	if body := string(out); strings.Contains(body, "k.1") || strings.Contains(body, "backing off until") {
 		t.Fatalf("a key or a sentence in the answer: %s", out)
 	}
 }
