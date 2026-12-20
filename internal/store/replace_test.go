@@ -69,7 +69,7 @@ func TestAReplaceGrabLeavesItsTargetHeld(t *testing.T) {
 	refusedFor(t, "a second replacement", err, "another replacement of its file is under way ("+g.ID+")")
 
 	// Bound to its job, it is under way still; given up, it is not.
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: g.ID, Adapter: "nzbget", ClientJobID: "7"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: g.ID, Adapter: "nzbget", ClientJobID: "7"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if st := stateOf(t, s, tid); st.State != TargetHeld || st.GrabID != before.GrabID {

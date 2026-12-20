@@ -1,0 +1,62 @@
+package app
+
+import (
+	"errors"
+
+	"github.com/laedeli/acquire/internal/store"
+)
+
+// The sentences a grab's steps leave on a target (waiting in the queue, a search
+// that failed or found nothing to take, a release handed over) come with the
+// cause the code that makes them knows: each function below gives the sentence
+// as it is written and the cause with it, as notGrabbed does for a grab that was
+// not made. The place that stores the sentence stores that cause beside it.
+//
+// The sentence is given as written; a place clips it to 300 bytes. Where the
+// clip cuts it, no cause is given: its end is gone, and the reader's rules read
+// what is left.
+
+// storedSentenceBytes is how long a sentence a step leaves on a target may be.
+const storedSentenceBytes = 300
+
+// withCause is the cause of a sentence as it is stored: nil where the clip cuts it.
+func withCause(sentence string, cause store.TargetCause) *store.TargetCause {
+	if clip(sentence, storedSentenceBytes) != sentence {
+		return nil
+	}
+	return &cause
+}
+
+// causeOfText is the cause an error along err's chain carries for text: the
+// first carrier, from err downward, whose text is text.
+func causeOfText(err error, text string) (store.TargetCause, bool) {
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if c, ok := e.(*caused); ok && c.Error() == text {
+			return c.cause, true
+		}
+	}
+	return store.TargetCause{}, false
+}
+
+// queuedForSlot is the sentence of a queued grab that waits because no download
+// slot is free, and its cause: the words and the cause of slotsInFlight or
+// slotsUncounted, as slotsHeld gives them.
+func queuedForSlot(why string, cause store.TargetCause) (string, *store.TargetCause) {
+	sentence := "queued: " + why + "; tried again when a slot is free"
+	return sentence, withCause(sentence, cause)
+}
+
+// queuedByRefusal is the sentence of a queued grab whose attempt was refused for
+// the slots (an atCapacity along err), and the cause the refusal carries for its
+// text. ok is false where no such refusal is along err.
+func queuedByRefusal(err error) (sentence string, cause *store.TargetCause, ok bool) {
+	var refusal atCapacity
+	if !errors.As(err, &refusal) {
+		return "", nil, false
+	}
+	sentence = "queued: " + refusal.Error()
+	if c, found := causeOfText(err, refusal.Error()); found {
+		cause = withCause(sentence, c)
+	}
+	return sentence, cause, true
+}

@@ -402,9 +402,11 @@ func (s *Store) ReleaseTargetGrab(ctx context.Context, id string) error {
 // BindTargetGrab records the client job a pending grab was handed to, with
 // where its link came from, and moves the targets reserved for it to grabbed.
 // A grab that is no longer pending — bound already, or failed meanwhile — is
-// returned as it is: binding moves nothing twice.
-func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string) (TargetGrab, error) {
-	causeCode, causeData, causeProof := targetCauseStored(clipText(detail))
+// returned as it is: binding moves nothing twice. why is the cause its writer
+// gives with the sentence, nil where it gives none: the sentence is then read
+// for its code.
+func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string, why *TargetCause) (TargetGrab, error) {
+	detail, causeCode, causeData, causeProof := targetDetailStored(detail, why)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return TargetGrab{}, err
@@ -417,7 +419,7 @@ func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string)
 		       source_ct = COALESCE($6, source_ct), source_kid = CASE WHEN $7::text <> '' THEN $7::text ELSE source_kid END,
 		       state = 'grabbed', detail = $8, updated_at = now()
 		 WHERE id = $1 AND state = 'pending'
-		 RETURNING `+targetGrabCols, g.ID, g.Adapter, g.ClientJobID, g.Protocol, g.Source, g.SourceCT, g.SourceKID, clipText(detail)))
+		 RETURNING `+targetGrabCols, g.ID, g.Adapter, g.ClientJobID, g.Protocol, g.Source, g.SourceCT, g.SourceKID, detail))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.GetTargetGrab(ctx, g.ID)
 	}
@@ -429,7 +431,7 @@ func (s *Store) BindTargetGrab(ctx context.Context, g TargetGrab, detail string)
 		       detail_code = $4, detail_data = $5::jsonb, detail_proof = $6, updated_at = now(),
 		       grab_requested_at = NULL, grab_claimed_until = NULL
 		 WHERE reserved_by = $1 AND id = ANY($2) AND state IN ('wanted','failed')`,
-		bound.ID, bound.TargetIDs, clipText(detail), causeCode, causeData, causeProof); err != nil {
+		bound.ID, bound.TargetIDs, detail, causeCode, causeData, causeProof); err != nil {
 		return TargetGrab{}, err
 	}
 	// A target's row is keyed by its client job: one an earlier grab of the
@@ -849,10 +851,10 @@ func (s *Store) FinishTargetGrabRequest(ctx context.Context, id string) error {
 }
 
 // DeferTargetGrabRequest leaves a requested grab queued and looks at it again
-// after wait, saying why it waits.
-func (s *Store) DeferTargetGrabRequest(ctx context.Context, id string, wait time.Duration, detail string) error {
-	detail = clipText(detail)
-	code, data, proof := targetCauseStored(detail)
+// after wait, saying why it waits. why is the cause its writer gives with the
+// sentence, nil where it gives none: the sentence is then read for its code.
+func (s *Store) DeferTargetGrabRequest(ctx context.Context, id string, wait time.Duration, detail string, why *TargetCause) error {
+	detail, code, data, proof := targetDetailStored(detail, why)
 	_, err := s.pool.Exec(ctx, `
 		UPDATE acquisition_targets SET grab_claimed_until = now() + make_interval(secs => $2),
 		       detail = $3, detail_code = $4, detail_data = $5::jsonb, detail_proof = $6, updated_at = now()

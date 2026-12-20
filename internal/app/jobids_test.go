@@ -35,7 +35,7 @@ func endedGrab(t *testing.T, svc *Service, gid, titleID, targetID, job, release 
 		targetID, []string{targetID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.st.BindTargetGrab(ctx, store.TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: job}, "grabbed"); err != nil {
+	if _, err := svc.st.BindTargetGrab(ctx, store.TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: job}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.st.UpsertDownload(ctx, store.Download{Adapter: "nzbget", ClientJobID: job, WantedID: gid, Title: release,

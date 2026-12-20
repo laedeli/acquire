@@ -174,7 +174,7 @@ func TestAStoredCauseIsUsedWhenItsProofFits(t *testing.T) {
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_p1", TitleID: id, ReleaseTitle: "Show.S01E06"}, eps[5], []string{eps[5]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_p1", Adapter: "nzbget", ClientJobID: "1"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_p1", Adapter: "nzbget", ClientJobID: "1"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.FailGrabTargets(ctx, "tg_p1", []string{eps[5]}, []string{TargetGrabbed}, "download failed: not enough space", true); err != nil || n != 1 {

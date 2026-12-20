@@ -249,7 +249,7 @@ func (s *Service) handOverGrab(ctx context.Context, title store.Title, g store.T
 	if c.Indexer == "" {
 		detail = "grabbed " + what + " via " + out.Client.ID
 	}
-	bound, err := s.st.BindTargetGrab(wctx, g, clip(detail, 300))
+	bound, err := s.st.BindTargetGrab(wctx, g, clip(detail, 300), nil)
 	if err != nil {
 		// The download is on its way and its events carry the grab's id: the
 		// completed event binds it then (onTargetCompleted).
@@ -537,10 +537,11 @@ func (s *Service) targetGrabNext(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	if full, why := s.slotsFull(ctx); full {
+	if full, why, cause := s.slotsHeld(ctx); full {
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		_ = s.st.DeferTargetGrabRequest(wctx, id, slotWait, clip("queued: "+why+"; tried again when a slot is free", 300))
+		sentence, given := queuedForSlot(why, cause)
+		_ = s.st.DeferTargetGrabRequest(wctx, id, slotWait, clip(sentence, 300), given)
 		return true
 	}
 	_, err = s.GrabTarget(ctx, id, "missing")
@@ -548,14 +549,13 @@ func (s *Service) targetGrabNext(ctx context.Context) bool {
 	// may take longer than any wait set before it.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	var capErr atCapacity
-	switch {
-	case errors.As(err, &capErr):
-		_ = s.st.DeferTargetGrabRequest(wctx, id, slotWait, clip("queued: "+capErr.Error(), 300))
+	if sentence, given, refused := queuedByRefusal(err); refused {
+		_ = s.st.DeferTargetGrabRequest(wctx, id, slotWait, clip(sentence, 300), given)
 		return true
-	case err != nil && ctx.Err() != nil:
+	}
+	if err != nil && ctx.Err() != nil {
 		// Cut short by a shutdown: it stays queued, for whoever runs next.
-		_ = s.st.DeferTargetGrabRequest(wctx, id, 0, store.QueuedForGrabText)
+		_ = s.st.DeferTargetGrabRequest(wctx, id, 0, store.QueuedForGrabText, nil)
 		return true
 	}
 	_ = s.st.FinishTargetGrabRequest(wctx, id)
@@ -609,7 +609,7 @@ func (s *Service) inFlightGrab(ctx context.Context, g store.TargetGrab, ev event
 	}
 	if g.State == store.GrabPending {
 		g.Adapter, g.ClientJobID = ev.Adapter, ev.ClientID
-		bound, err := s.st.BindTargetGrab(ctx, g, "grabbed")
+		bound, err := s.st.BindTargetGrab(ctx, g, "grabbed", nil)
 		if err != nil {
 			return g, false, err
 		}

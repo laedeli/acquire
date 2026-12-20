@@ -225,7 +225,7 @@ func TestHowFarOnTheRequestsPageAndTheTitlesPage(t *testing.T) {
 		"t-sintel", []string{"t-sintel"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.st.BindTargetGrab(ctx, store.TargetGrab{ID: "tg_sintel", Adapter: "qbittorrent", ClientJobID: "job-1"}, "grabbed"); err != nil {
+	if _, err := r.st.BindTargetGrab(ctx, store.TargetGrab{ID: "tg_sintel", Adapter: "qbittorrent", ClientJobID: "job-1"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.st.UpsertDownload(ctx, store.Download{Adapter: "qbittorrent", ClientJobID: "job-1", WantedID: "tg_sintel",

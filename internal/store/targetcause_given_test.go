@@ -149,6 +149,50 @@ func TestACauseGivenIsStoredWithItsProof(t *testing.T) {
 	}
 }
 
+// What the writers that take a sentence store beside it (the queue's deferral and
+// the binding of a grab to its job): with no cause given, what the classifier reads
+// of the clipped sentence; with a cause of the list, that cause's code and values
+// and the proof of the clipped sentence; with a code that is not of the list, as
+// with none. Runs without a database.
+func TestASentenceIsStoredWithTheCauseItsWriterGives(t *testing.T) {
+	const text = "grabbed NZB S01E02 from A from B via nzbget"
+	// the reader takes the last " from " for the source's start: the writer's source is whole
+	why := TargetCause{Code: CauseGrabbed, Client: "nzbget", Source: "A from B"}
+
+	stored, code, data, proof := targetDetailStored(text, nil)
+	wantCode, wantData, wantProof := targetCauseStored(text)
+	if stored != text || code != wantCode || data != wantData || proof != wantProof {
+		t.Errorf("no cause: %q %q %s %q, want %q %s %q", stored, code, data, proof, wantCode, wantData, wantProof)
+	}
+	if !strings.Contains(data, `"source":"B"`) {
+		t.Errorf("no cause: the data is the reader's: %s", data)
+	}
+
+	stored, code, data, proof = targetDetailStored(text, &why)
+	if stored != text || code != "grabbed" || data != why.data() || proof != targetProof("grabbed", text) {
+		t.Errorf("a cause of the list: %q %q %s %q", stored, code, data, proof)
+	}
+	if !strings.Contains(data, `"source":"A from B"`) {
+		t.Errorf("a cause of the list: the data is not the writer's: %s", data)
+	}
+
+	for _, c := range []TargetCode{"", "noSuchCode"} {
+		other := TargetCause{Code: c, Client: "x"}
+		stored, code, data, proof = targetDetailStored(text, &other)
+		if stored != text || code != wantCode || data != wantData || proof != wantProof {
+			t.Errorf("code %q: %q %q %s %q, want what no cause stores: %q %s %q", c, stored, code, data, proof, wantCode, wantData, wantProof)
+		}
+	}
+
+	// the sentence is clipped as the text columns are, and the proof is of what is stored
+	long := "queued: " + strings.Repeat("x", 600)
+	queued := TargetCause{Code: CauseSlotsUnknown, Text: "x"}
+	stored, code, _, proof = targetDetailStored(long, &queued)
+	if stored != clipText(long) || len(stored) != 500 || code != "slotsUnknown" || proof != targetProof("slotsUnknown", stored) {
+		t.Errorf("a long sentence: %d bytes, %q, proof %q", len(stored), code, proof)
+	}
+}
+
 // A row whose stored code is not of the list is read from its sentence, though
 // its proof fits that code.
 func TestARowWithACodeNotOfTheListIsRead(t *testing.T) {

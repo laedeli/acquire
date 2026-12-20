@@ -219,7 +219,7 @@ func TestATargetGrabHoldsItsTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	bound, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_6", Adapter: "nzbget", ClientJobID: "101", Protocol: "usenet",
-		Source: "https://idx.test/get/1"}, "grabbed NZB S01 from example via nzbget")
+		Source: "https://idx.test/get/1"}, "grabbed NZB S01 from example via nzbget", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestATargetGrabHoldsItsTargets(t *testing.T) {
 	if _, err := s.FreeTargetGrab(ctx, "tg_6", "cancelled"); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_6", Adapter: "nzbget", ClientJobID: "101"}, "grabbed"); err != nil ||
+	if again, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_6", Adapter: "nzbget", ClientJobID: "101"}, "grabbed", nil); err != nil ||
 		again.State != GrabFailed || stateOf(t, s, eps[0]).State != TargetWanted {
 		t.Errorf("binding a failed grab: %+v %v", again, err)
 	}
@@ -267,7 +267,7 @@ func TestGrabTargetMovesAreConditional(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: g.ID, Adapter: "nzbget", ClientJobID: "1"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: g.ID, Adapter: "nzbget", ClientJobID: "1"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.HoldTarget(ctx, Hold{TargetID: eps[1], ItemID: "x"})
@@ -301,7 +301,7 @@ func TestFailureRecovery(t *testing.T) {
 		if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: gid, TitleID: id}, eps[0], eps); err != nil {
 			t.Fatalf("attempt %d: %v", i+1, err)
 		}
-		if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: gid}, "grabbed"); err != nil {
+		if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: gid}, "grabbed", nil); err != nil {
 			t.Fatal(err)
 		}
 		if n, _ := s.FailGrabTargets(ctx, gid, eps, []string{TargetGrabbed}, "download failed: par repair", true); n != 1 {
@@ -373,7 +373,7 @@ func TestStaleGrabsAndFreeingThem(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i > 0 {
-			if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: gid}, "grabbed"); err != nil {
+			if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: "nzbget", ClientJobID: gid}, "grabbed", nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -562,7 +562,7 @@ func TestRequestedGrabsQueue(t *testing.T) {
 	if _, ok, _ := s.ClaimTargetGrab(ctx, time.Minute); ok {
 		t.Fatal("a claimed request was handed out twice")
 	}
-	if err := s.DeferTargetGrabRequest(ctx, a, 0, "waiting for a free download slot"); err != nil {
+	if err := s.DeferTargetGrabRequest(ctx, a, 0, "waiting for a free download slot", nil); err != nil {
 		t.Fatal(err)
 	}
 	if again, ok, _ := s.ClaimTargetGrab(ctx, time.Minute); !ok || again != a {
@@ -590,7 +590,7 @@ func TestGrabsInFlightUntilTheDownloadShows(t *testing.T) {
 		t.Fatalf("the reservation being admitted counted against itself: %d", n)
 	}
 	g.Adapter, g.ClientJobID = "nzbget", "7"
-	if _, err := s.BindTargetGrab(ctx, g, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, g, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.ActiveDownloads(ctx); n != 1 {
@@ -658,7 +658,7 @@ func TestAReservationKeepsTheSweepAwayUntilItEnds(t *testing.T) {
 	if st := stateOf(t, s, eps[1]); st.State != TargetHeld || st.ReservedBy != "" {
 		t.Fatalf("held, but still reserved: %+v", st)
 	}
-	bound, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_r1", Adapter: "nzbget", ClientJobID: "1"}, "grabbed")
+	bound, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_r1", Adapter: "nzbget", ClientJobID: "1"}, "grabbed", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

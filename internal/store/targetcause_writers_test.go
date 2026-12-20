@@ -137,20 +137,68 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	}
 	leaves(t, s, "RequestTargetGrabs", eps[1], QueuedForGrabText, CauseQueued)
 	const slots = "queued: refusing grab: 3 download(s) already in flight (cap 3)"
-	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, slots); err != nil {
+	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, slots, nil); err != nil {
 		t.Fatal(err)
 	}
 	leaves(t, s, "DeferTargetGrabRequest", eps[1], slots, CauseWaitingForSlot)
+	// the same writer with the cause its writer gives: the cause is what is stored
+	three := 3
+	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, slots, &TargetCause{Code: CauseWaitingForSlot, Downloads: &three, DownloadLimit: &three}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "DeferTargetGrabRequest, a cause given", eps[1], slots, CauseWaitingForSlot)
+	// a text that ends in the words the reader takes off: whole in the cause given, and what the target reads
+	const uncounted = "queued: refusing grab: cannot count active downloads: x; tried again when a slot is free"
+	const uncountedText = "x; tried again when a slot is free"
+	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, uncounted, &TargetCause{Code: CauseSlotsUnknown, Text: uncountedText}); err != nil {
+		t.Fatal(err)
+	}
+	if detail, code, data := storedCause(t, s, eps[1]); detail != uncounted || code != string(CauseSlotsUnknown) || data.Text != uncountedText {
+		t.Errorf("DeferTargetGrabRequest, a whole text: %q %q %+v", detail, code, data)
+	}
+	if c := stateOf(t, s, eps[1]).Cause; c == nil || c.Code != CauseSlotsUnknown || c.Text != uncountedText {
+		t.Errorf("DeferTargetGrabRequest, a whole text: the target reads %s", show(c))
+	}
+	// a code that is not of the list is not stored: the sentence is stored as it is without a cause
+	if err := s.DeferTargetGrabRequest(ctx, eps[1], 0, slots, &TargetCause{Code: "noSuchCode"}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "DeferTargetGrabRequest, a code not of the list", eps[1], slots, CauseWaitingForSlot)
 
 	// a grab: bound, moved, failed, recovered
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w1", TitleID: id, ReleaseTitle: "Show.S01E03"}, eps[2], []string{eps[2], eps[3]}); err != nil {
 		t.Fatal(err)
 	}
 	const grabbed = "grabbed NZB S01E03 from Example Source via nzbget"
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w1", Adapter: "nzbget", ClientJobID: "1"}, grabbed); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w1", Adapter: "nzbget", ClientJobID: "1"}, grabbed, nil); err != nil {
 		t.Fatal(err)
 	}
 	leaves(t, s, "BindTargetGrab", eps[2], grabbed, CauseGrabbed)
+	// the same writer with the cause its writer gives: a source whose name holds the
+	// reader's separator is whole in the cause given, and what the target reads
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w5", TitleID: id, ReleaseTitle: "Show.S01E07"}, eps[6], []string{eps[6]}); err != nil {
+		t.Fatal(err)
+	}
+	const fromTwice = "grabbed NZB S01E07 from A from B via nzbget"
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w5", Adapter: "nzbget", ClientJobID: "5"}, fromTwice,
+		&TargetCause{Code: CauseGrabbed, Client: "nzbget", Source: "A from B"}); err != nil {
+		t.Fatal(err)
+	}
+	if detail, code, data := storedCause(t, s, eps[6]); detail != fromTwice || code != string(CauseGrabbed) || data.Source != "A from B" || data.Client != "nzbget" {
+		t.Errorf("BindTargetGrab, a whole source: %q %q %+v", detail, code, data)
+	}
+	if c := stateOf(t, s, eps[6]).Cause; c == nil || c.Code != CauseGrabbed || c.Source != "A from B" || c.Client != "nzbget" {
+		t.Errorf("BindTargetGrab, a whole source: the target reads %s", show(c))
+	}
+	// a code that is not of the list is not stored: the sentence is stored as it is without a cause
+	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w6", TitleID: id, ReleaseTitle: "Show.S01E08"}, eps[7], []string{eps[7]}); err != nil {
+		t.Fatal(err)
+	}
+	const another = "grabbed NZB S01E08 from Example Source via nzbget"
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w6", Adapter: "nzbget", ClientJobID: "6"}, another, &TargetCause{Code: "noSuchCode"}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "BindTargetGrab, a code not of the list", eps[7], another, CauseGrabbed)
 	const copying = "downloaded; copying into the library"
 	if ok, err := s.MoveGrabTarget(ctx, "tg_w1", eps[2], []string{TargetGrabbed}, TargetDownloaded, copying); err != nil || !ok {
 		t.Fatalf("MoveGrabTarget: %v %v", ok, err)
@@ -179,7 +227,7 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w2", TitleID: id, ReleaseTitle: "Show.S01E05"}, eps[4], []string{eps[4]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w2", Adapter: "nzbget", ClientJobID: "2"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w2", Adapter: "nzbget", ClientJobID: "2"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	const cancelled = "cancelled: its download was removed from the client; wanted again, that release blocked for it"
@@ -193,7 +241,7 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w3", TitleID: id, ReleaseTitle: "Show.S01E06"}, eps[5], []string{eps[5]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w3", Adapter: "nzbget", ClientJobID: "3"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w3", Adapter: "nzbget", ClientJobID: "3"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	const lost = "download failed: not enough space"
@@ -216,7 +264,7 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: "tg_w4", TitleID: id, ReleaseTitle: "Show.S01E06b"}, eps[5], []string{eps[5]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w4", Adapter: "nzbget", ClientJobID: "4"}, "grabbed"); err != nil {
+	if _, err := s.BindTargetGrab(ctx, TargetGrab{ID: "tg_w4", Adapter: "nzbget", ClientJobID: "4"}, "grabbed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET grab_failures = $2 WHERE id = $1`, eps[5], MaxGrabFailures-1); err != nil {

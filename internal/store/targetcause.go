@@ -347,6 +347,21 @@ func targetCauseGiven(text string, why TargetCause) (code, data, proof string) {
 	return string(why.Code), why.data(), targetProof(string(why.Code), text)
 }
 
+// targetDetailStored are the sentence, the code, the data and the proof a
+// writer that takes a sentence stores beside it: the sentence clipped as the
+// text columns are, with what the classifier reads of it where its writer gives
+// no cause (nil), and with the cause the writer gives where it does
+// (targetCauseGiven).
+func targetDetailStored(detail string, why *TargetCause) (text, code, data, proof string) {
+	text = clipText(detail)
+	if why == nil {
+		code, data, proof = targetCauseStored(text)
+		return text, code, data, proof
+	}
+	code, data, proof = targetCauseGiven(text, *why)
+	return text, code, data, proof
+}
+
 // targetProofIfNoCause is the proof of a sentence stored with the empty code:
 // the proof where the rules read it as no cause (the pair stored is then what
 // they give), none where they read a cause (the sentence is read, as it was).

@@ -15,7 +15,7 @@ func grabOn(t *testing.T, s *Store, gid, titleID, target, adapter, job string, a
 	if _, err := s.ReserveTargetGrab(ctx, TargetGrab{ID: gid, TitleID: titleID, ReleaseTitle: gid}, target, []string{target}); err != nil {
 		t.Fatalf("reserve %s: %v", gid, err)
 	}
-	g, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: adapter, ClientJobID: job}, "grabbed")
+	g, err := s.BindTargetGrab(ctx, TargetGrab{ID: gid, Adapter: adapter, ClientJobID: job}, "grabbed", nil)
 	if err != nil {
 		t.Fatalf("bind %s: %v", gid, err)
 	}
