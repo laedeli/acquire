@@ -64,13 +64,19 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		media = 2 * sizeBytes
 	}
 	if err := g.Admit(media); err != nil {
+		var cause *store.TargetCause
 		var refusal *storage.Refusal
 		if errors.As(err, &refusal) {
-			err = because(err, guardCause(refusal))
+			c := guardCause(refusal)
+			cause = &c
 		}
 		if replaces {
-			return fmt.Errorf("%w; a replacement counts twice its %s: its copy and the new package, while the old original is kept "+
+			err = fmt.Errorf("%w; a replacement counts twice its %s: its copy and the new package, while the old original is kept "+
 				"until the new version is verified", err, storage.Human(sizeBytes))
+		}
+		if cause != nil {
+			// the words of a replacement are added around it: the cause is the whole text's
+			err = because(err, *cause)
 		}
 		return err
 	}

@@ -484,8 +484,9 @@ func describeKind(kind string) string {
 // the source backs off, or cannot run here.
 func fetchingErr(err error) error {
 	wrapped := fmt.Errorf("fetching the release: %w", err)
-	if _, ok := causeOfErr(err); ok {
-		return wrapped
+	if cause, ok := causeOfErr(err); ok {
+		// the words of the fetch are added around it: the cause is the whole text's
+		return because(wrapped, cause)
 	}
 	return because(wrapped, store.TargetCause{Code: store.CauseFetchFailed, Text: err.Error()})
 }
