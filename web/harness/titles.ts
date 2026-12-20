@@ -227,7 +227,7 @@ const SAMPLES: Record<number, { kind: 'movie' | 'tv'; title: string; request: Pa
   7211: {
     kind: 'tv', title: 'The Salt Road',
     request: {
-      id: 'request-7211', status: 'awaiting', approval: 'awaiting', requestedAt: day(-1), ...askedBy, waitReason: 'more than 2 requests in 7 days',
+      id: 'request-7211', status: 'awaiting', approval: 'awaiting', requestedAt: day(-1), ...askedBy, wait: { code: 'weeklyLimit', weeklyLimit: 2 },
       detail: 'waiting for an admin’s approval (more than 2 requests in 7 days): until then nothing of it is searched or grabbed · TMDB lists 3 seasons of it',
       progress: {
         kind: 'series', running: true, fromRequest: true, seasons: 3, episodesRead: false, inventoryAt: day(-1), holdingsKnown: false,

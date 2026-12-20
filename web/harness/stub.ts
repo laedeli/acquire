@@ -117,17 +117,17 @@ function wanted(): Wanted[] {
   }
   const sample: Wanted[] = [
     base(40, SERIES[10].title, 'series', 'awaiting', 'waiting for an admin’s approval (over the weekly limit): until then nothing of it is searched or grabbed · TMDB lists 3 seasons of it', {
-      titleId: SERIES[10].titleId, approval: 'awaiting', waitReason: 'more than 2 requests in 7 days', progress: series(0, 0, { ...created, seasons: 3 }),
+      titleId: SERIES[10].titleId, approval: 'awaiting', wait: { code: 'weeklyLimit', weeklyLimit: 2 }, progress: series(0, 0, { ...created, seasons: 3 }),
     }),
     base(41, SERIES[11].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · reading what TMDB says of it', {
       titleId: SERIES[11].titleId, approval: 'awaiting', progress: series(0, 0, { ...created, inventoryAt: null }),
     }),
     base(42, SERIES[12].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · what TMDB says of it could not be read from TMDB: the catalog answered 503; read again on 2026-12-20', {
       titleId: SERIES[12].titleId, approval: 'awaiting',
-      progress: series(0, 0, { ...created, inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 4 * DAY) }),
+      progress: series(0, 0, { ...created, readError: { code: 'unknownTitle' }, readDated: true, inventoryRetryAt: iso(NOW + 4 * DAY) }),
     }),
     base(43, SERIES[13].title, 'series', 'awaiting', 'waiting for an admin’s approval (a season over the limit); until then acquire goes on with it as before the request · 12 of 20 episodes in the library', {
-      titleId: SERIES[13].titleId, approval: 'awaiting', waitReason: 'a season over the limit', progress: series(12, 20),
+      titleId: SERIES[13].titleId, approval: 'awaiting', wait: { code: 'seasonsOverRule', seasons: 5, seasonsAllowed: 4 }, progress: series(12, 20),
     }),
     base(44, MOVIES[4], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed · comes out digitally on 2027-01-08', {
       titleId: 'movie-44', approval: 'awaiting',
@@ -138,7 +138,7 @@ function wanted(): Wanted[] {
     }),
     base(46, SERIES[14].title, 'series', 'following', 'approved by a rule: Trusted friends · 20 episodes: 9 in the library, 3 missing; nothing of it is grabbed on its own until air times of it are read (the schedule did not answer)', {
       titleId: SERIES[14].titleId, approval: 'approved', autoGrab: true, ...rule, exactAirTimes: true,
-      progress: series(9, 20, { running: false, airTimesRead: false, scheduleError: 'the schedule did not answer: HTTP 503', missing: 3, unaired: 0, ...noNext }),
+      progress: series(9, 20, { running: false, airTimesRead: false, airTimesError: { code: 'noAnswer', text: 'HTTP 503' }, missing: 3, unaired: 0, ...noNext }),
     }),
     base(47, SERIES[15].title, 'series', 'following', 'approved by a rule · 20 episodes: 9 in the library, 3 missing; the catalog has not said yet what the library holds of it; 2 episodes held', {
       titleId: SERIES[15].titleId, approval: 'approved', autoGrab: true, decidedBy: 'rule:r-2', exactAirTimes: true,
@@ -149,7 +149,7 @@ function wanted(): Wanted[] {
     }),
     base(49, SERIES[17].title, 'series', 'following', 'its episodes could not be read from TMDB: the catalog answered 503; read again on 2026-12-20', {
       titleId: SERIES[17].titleId, approval: 'approved',
-      progress: series(0, 0, { inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 4 * DAY), missing: 0, unaired: 0, ...noNext }),
+      progress: series(0, 0, { readError: { code: 'unreadable', text: 'invalid character in the answer' }, readDated: true, inventoryRetryAt: iso(NOW + 4 * DAY), missing: 0, unaired: 0, ...noNext }),
     }),
     base(50, MOVIES[6], 'movie', 'waiting', 'in cinemas since 2026-11-20, and TMDB dates no release to watch at home; searched from 2027-02-18 00:00 UTC on', {
       titleId: 'movie-50', approval: 'approved', searchedFrom: iso(NOW + 65 * DAY), searchAhead: true,
@@ -202,12 +202,58 @@ function wanted(): Wanted[] {
     }),
     base(64, MOVIES[19], 'movie', 'pending', 'its release dates could not be read: the catalog answered 503', {
       titleId: 'movie-64', approval: 'approved',
-      progress: { ...movie('wanted'), movie: undefined, inventoryError: 'the catalog answered 503', inventoryRetryAt: iso(NOW + 2 * DAY) },
+      progress: { ...movie('wanted'), movie: undefined, readError: { code: 'saveFailed', text: 'the store was busy' }, readDated: true, inventoryRetryAt: iso(NOW + 2 * DAY) },
     }),
     base(65, SERIES[19].title, 'series', 'following', '20 episodes: 9 in the library; nothing of it is grabbed on its own until air times are read', {
       titleId: SERIES[19].titleId, approval: 'approved', autoGrab: true, exactAirTimes: true,
       progress: series(9, 20, { airTimesRead: false, missing: 3 }),
     }),
+    // one request for each term of the causes the server names by a code, with the values it sends beside it
+    // (the text of another system is what an admin gets)
+    base(70, SERIES[40].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[40].titleId, approval: 'awaiting', wait: { code: 'seasonsUnknown' }, progress: series(0, 0, { ...created, inventoryAt: null }),
+    }),
+    base(71, SERIES[41].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[41].titleId, approval: 'awaiting', wait: { code: 'seasonsOverRule', seasons: 3, seasonsAllowed: 2 }, progress: series(0, 0, { ...created, seasons: 3 }),
+    }),
+    base(72, SERIES[42].title, 'series', 'awaiting', 'waiting for an admin’s approval; until then acquire goes on with it as before the request', {
+      titleId: SERIES[42].titleId, approval: 'awaiting', wait: { code: 'releasesOverRule', sizeAllowedMb: 4000, qualityAllowed: '1080p' }, progress: series(12, 20),
+    }),
+    base(73, MOVIES[20], 'movie', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: 'movie-73', approval: 'awaiting', wait: { code: 'startFailed' }, progress: { ...movieNew('wanted'), fromRequest: true, movie: undefined },
+    }),
+    base(74, MOVIES[21], 'movie', 'awaiting', 'waiting for an admin’s approval; until then acquire goes on with it as before the request', {
+      titleId: 'movie-74', approval: 'awaiting', wait: { code: 'other', text: 'it waits for another reason an older version gave' }, progress: movie('wanted'),
+    }),
+    base(75, SERIES[43].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[43].titleId, approval: 'awaiting', progress: series(0, 0, { ...created, inventoryAt: null, readError: { code: 'notConfigured' } }),
+    }),
+    base(76, SERIES[44].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[44].titleId, approval: 'awaiting', progress: series(0, 0, { ...created, inventoryAt: null, readError: { code: 'noAnswer', text: 'HTTP 503' } }),
+    }),
+    base(77, SERIES[45].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[45].titleId, approval: 'awaiting',
+      progress: series(0, 0, { ...created, readError: { code: 'other', text: 'season 2: unexpected end of input' }, readDated: true, inventoryRetryAt: iso(NOW + 6 * DAY) }),
+    }),
+    // a failed read with no date beside it: the older date of another failure is the server's to keep, and it shows none
+    base(78, SERIES[46].title, 'series', 'awaiting', 'waiting for an admin’s approval: until then nothing of it is searched or grabbed', {
+      titleId: SERIES[46].titleId, approval: 'awaiting', progress: series(0, 0, { ...created, readError: { code: 'noAnswer', text: 'HTTP 503' }, readDated: true }),
+    }),
+    ...(
+      [
+        [79, 47, { code: 'noLookupId' }],
+        [80, 48, { code: 'unknownSeries' }],
+        [81, 49, { code: 'seriesGone' }],
+        [82, 50, { code: 'unreadable', text: 'the answer cannot be read' }],
+        [83, 51, { code: 'otherSeries', matchedSeries: 'The Other Harbour' }],
+        [84, 52, { code: 'other', text: 'an error an older version stored' }],
+      ] as const
+    ).map(([i, n, airTimesError]) =>
+      base(i, SERIES[n].title, 'series', 'following', '20 episodes: 9 in the library; nothing of it is grabbed on its own until air times are read', {
+        titleId: SERIES[n].titleId, approval: 'approved', autoGrab: true, exactAirTimes: true,
+        progress: series(9, 20, { running: false, airTimesRead: false, airTimesError, missing: 3, unaired: 0, ...noNext }),
+      }),
+    ),
   ]
   out.splice(7, 0, ...sample)
   return out
