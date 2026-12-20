@@ -1690,14 +1690,17 @@ gateway is busy with other large adds` is `gatewayBusy`, `the download gateway
 cannot be reached` is `gatewayUnreachable`, and `download gateway not configured`
 is `gatewayNotConfigured`. A context that is done, cancelled or out of time, as
 the whole reason, is `timedOut`, as a search's source that ran out of time is.
-The console says each with the word the lists give the state: `timed out`,
-`backing off`, `cannot run`, `unreachable`, `not configured` and `refused` are the
-entries of the search, the sources and the gateway; `fetch failed`, `release
-unreadable`, `file invalid`, `release refused`, `gateway failing` and `gateway
-busy` are the list's own. A reading is as strict as the sentence is: a text of a
-source, a gateway or a client that only begins like one of these words stays
-`grabFailed`; a release's name that begins with them is read by the rule of its
-own sentence first. A 502 the writer's cut shortened before the word that sorts
+The console says each with the word the lists give the state: `timed out` is the
+search's entry; of the sources' and the gateway's lists, the thing's word and then
+the entry: `source backing off`, `source cannot run`, `gateway unreachable`,
+`gateway not configured` and `gateway refused`; `fetch failed`, `release
+unreadable`, `file invalid`, `client refused release`, `gateway failing` and
+`gateway busy` are the list's own. A reading is as strict as the sentence is: a
+text of a source, a gateway or a client that only begins like one of these words
+stays `grabFailed`; a release's name or a source's name that begins with them is
+read by the rule of its own sentence first (a source's name before the words
+`fetching the release`, `reading the release` or the gateway's, in its daily
+limit's sentence). A 502 the writer's cut shortened before the word that sorts
 it is read only where the sentence's beginning (`not grabbed for now`) says it
 passes, else it stays `grabFailed`.
 
