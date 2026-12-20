@@ -204,6 +204,9 @@ func TestRule32TheWeeklyLimit(t *testing.T) {
 	if third.Approval != store.ApprovalAwaiting || third.WaitReason != "over a rule's limit of 2 a week for one person" {
 		t.Fatalf("the third, over the limit, by either rule: %+v", third)
 	}
+	if third.Wait == nil || third.Wait.Code != store.WaitWeeklyLimit || third.Wait.WeeklyLimit != 2 {
+		t.Errorf("the third, as a code: %+v", third.Wait)
+	}
 	if v := r.view(t, third.ID); !strings.HasPrefix(v.Detail, "waiting for an admin's approval (over a rule's limit of 2 a week for one person): ") {
 		t.Errorf("why it waits, in the list: %q", v.Detail)
 	}
@@ -321,6 +324,8 @@ func TestRule32TheSeasonsOfASeries(t *testing.T) {
 	if w := ask(t, r, 993262, "series", Requester{Sub: "user-1"}); w.Approval != store.ApprovalAwaiting ||
 		w.WaitReason != "it has 2 seasons, more than a rule approves (1)" {
 		t.Errorf("two seasons: %+v", w)
+	} else if w.Wait == nil || *w.Wait != (store.Wait{Code: store.WaitSeasonsOverRule, Seasons: 2, SeasonsAllowed: 1}) {
+		t.Errorf("two seasons, as a code: %+v", w.Wait)
 	}
 	admins := ask(t, r, 993263, "series", Requester{Sub: "user-2"})
 	if !admins.ByRule() {
@@ -348,6 +353,9 @@ func TestRule32TheSeasonsOfASeries(t *testing.T) {
 	grew, _ := r.svc.st.GetWanted(ctx, one.ID)
 	if grew.Approval != store.ApprovalAwaiting || grew.WaitReason != "it has 2 seasons now, more than its rule approves (1)" {
 		t.Errorf("a series grown past its rule: %+v", grew)
+	}
+	if grew.Wait == nil || *grew.Wait != (store.Wait{Code: store.WaitSeasonsOverRule, Seasons: 2, SeasonsAllowed: 1}) {
+		t.Errorf("a series grown past its rule, as a code: %+v", grew.Wait)
 	}
 	if title, _ := r.svc.st.TitleByID(ctx, one.TitleID); title.Followed() || title.Monitored {
 		t.Errorf("a series grown past its rule, its title: %+v", title)
@@ -407,6 +415,9 @@ func TestRule32TheSizeAndPictureQualityOfAGrab(t *testing.T) {
 			if run.Grabbed != 0 || len(r.gw.added()) != 0 || now.Approval != store.ApprovalAwaiting || now.WaitReason != tc.why {
 				t.Errorf("over the rule: %+v %+v", run, now)
 			}
+			if now.Wait == nil || now.Wait.Code != store.WaitReleasesOverRule {
+				t.Errorf("over the rule, as a code: %+v", now.Wait)
+			}
 			// An admin approving it: the rule's limits are no more.
 			if _, err := r.svc.ApproveRequest(ctx, w.ID, "admin"); err != nil {
 				t.Fatal(err)
@@ -449,6 +460,8 @@ func TestRule32NothingMoreIsGrabbedInThePassThatHeldIt(t *testing.T) {
 	if now, _ := r.svc.st.GetWanted(ctx, w.ID); now.Approval != store.ApprovalAwaiting ||
 		now.WaitReason != "the releases found are over what its rule approves (720p at the most)" {
 		t.Errorf("the request: %+v", now)
+	} else if now.Wait == nil || *now.Wait != (store.Wait{Code: store.WaitReleasesOverRule, QualityAllowed: "720p"}) {
+		t.Errorf("the request, as a code: %+v", now.Wait)
 	}
 }
 
@@ -524,6 +537,8 @@ func TestRule32SeasonsTMDBCantSay(t *testing.T) {
 	if w := ask(t, r, 993991, "series", Requester{Sub: "user-1"}); w.Approval != store.ApprovalAwaiting ||
 		w.WaitReason != "TMDB can't say yet how many seasons it has, which a rule limits" {
 		t.Errorf("seasons not known, limited: %+v", w)
+	} else if w.Wait == nil || w.Wait.Code != store.WaitSeasonsUnknown {
+		t.Errorf("seasons not known, as a code: %+v", w.Wait)
 	}
 	putRules(t, r, false, everybodys("any show", "series"))
 	if w := ask(t, r, 993992, "series", Requester{Sub: "user-1"}); !w.ByRule() {
@@ -551,6 +566,9 @@ func TestRule32AFollowThatFailsWaitsForAnAdmin(t *testing.T) {
 	w := ask(t, r, 993995, "movie", Requester{Sub: "user-1"})
 	if w.Approval != store.ApprovalAwaiting || w.ByRule() || w.WaitReason != "acquire could not start looking for it; an admin's approval tries again" {
 		t.Fatalf("a follow that failed: %+v", w)
+	}
+	if w.Wait == nil || w.Wait.Code != store.WaitStartFailed {
+		t.Errorf("a follow that failed, as a code: %+v", w.Wait)
 	}
 	if title, _ := r.svc.st.TitleByID(ctx, w.TitleID); title.Followed() {
 		t.Errorf("its title: %+v", title)

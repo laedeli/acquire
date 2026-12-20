@@ -92,7 +92,7 @@ func (s *Store) ApplySchedule(ctx context.Context, titleID string, show Schedule
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
-		UPDATE titles SET schedule_id = $2, schedule_at = now(), schedule_error = '', schedule_kind = $3, schedule_country = $4,
+		UPDATE titles SET schedule_id = $2, schedule_at = now(), schedule_error = '', schedule_code = '', schedule_data = '{}', schedule_kind = $3, schedule_country = $4,
 		       schedule_version = $5, schedule_down = false, updated_at = now()
 		 WHERE id = $1`,
 		titleID, show.ID, show.Kind, show.Country, ScheduleVersion); err != nil {
@@ -157,10 +157,11 @@ const (
 )
 
 // ScheduleFailed records why a series' air times could not be read, as how
-// says (ScheduleFailure). Of all but ScheduleDown, the series counts as read
-// now, by these rules — told by its air dates, as far as the source gives it
-// none.
-func (s *Store) ScheduleFailed(ctx context.Context, titleID, reason string, how ScheduleFailure) error {
+// says (ScheduleFailure): the cause as a code with its values (why), and the
+// sentence the built detail of a request embeds (text). Of all but
+// ScheduleDown, the series counts as read now, by these rules — told by its
+// air dates, as far as the source gives it none.
+func (s *Store) ScheduleFailed(ctx context.Context, titleID string, why AirTimesError, text string, how ScheduleFailure) error {
 	other := how == ScheduleOtherShow
 	read := how != ScheduleDown
 	tx, err := s.pool.Begin(ctx)
@@ -169,13 +170,13 @@ func (s *Store) ScheduleFailed(ctx context.Context, titleID, reason string, how 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
-		UPDATE titles SET schedule_error = $2,
+		UPDATE titles SET schedule_error = $2, schedule_code = $7, schedule_data = $8::jsonb,
 		       schedule_id = CASE WHEN $4 THEN NULL ELSE schedule_id END,
 		       schedule_kind = CASE WHEN $5 THEN '' ELSE schedule_kind END,
 		       schedule_country = CASE WHEN $5 THEN '' ELSE schedule_country END,
 		       schedule_version = CASE WHEN $3 THEN $6 ELSE schedule_version END,
 		       schedule_at = CASE WHEN $3 THEN now() ELSE schedule_at END, schedule_down = NOT $3, updated_at = now()
-		 WHERE id = $1`, titleID, clipText(reason), read, read, other, ScheduleVersion); err != nil {
+		 WHERE id = $1`, titleID, clipText(text), read, read, other, ScheduleVersion, string(why.Code), why.data()); err != nil {
 		return err
 	}
 	if read {

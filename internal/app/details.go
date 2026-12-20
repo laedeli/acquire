@@ -89,7 +89,7 @@ type PageRequest struct {
 	// with the title, and what the policy says of the grab and the search.
 	DecidedBy     string          `json:"decidedBy,omitempty"`
 	RuleName      string          `json:"ruleName,omitempty"`
-	WaitReason    string          `json:"waitReason,omitempty"`
+	Wait          *store.Wait     `json:"wait,omitempty"`
 	Progress      *store.Progress `json:"progress,omitempty"`
 	AutoGrab      *bool           `json:"autoGrab,omitempty"`
 	ExactAirTimes bool            `json:"exactAirTimes,omitempty"`
@@ -223,7 +223,7 @@ func pageRequestOf(v RequestView, by Requester) *PageRequest {
 	decidedBy := v.IdsSeenBy(by).DecidedBy
 	return &PageRequest{ID: v.ID, Status: v.Status, Detail: v.Detail, Approval: v.Approval, RequestedAt: v.RequestedAt,
 		Mine: by.Sub != "" && v.RequestedBy == by.Sub, RequestedByName: v.RequestedByName, RequestedVia: v.RequestedVia,
-		DecidedBy: decidedBy, RuleName: v.RuleName, WaitReason: v.WaitReason, Progress: v.Progress, AutoGrab: v.AutoGrab,
+		DecidedBy: decidedBy, RuleName: v.RuleName, Wait: v.Wait, Progress: v.Progress, AutoGrab: v.AutoGrab,
 		ExactAirTimes: v.ExactAirTimes, SearchedFrom: v.SearchedFrom, SearchAhead: v.SearchAhead}
 }
 

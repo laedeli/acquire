@@ -787,7 +787,7 @@ func applyTitleRead(ctx context.Context, tx pgx.Tx, titleID string, tvdb int64, 
 		  year = CASE WHEN origin = $9 AND $7::int > 0 THEN $7::int ELSE year END,
 		  status = CASE WHEN origin = $9 THEN $8 ELSE status END,
 		  origin_country = $10,
-		  inventory_at = now(), inventory_error = '', inventory_retry_at = NULL, updated_at = now()
+		  inventory_at = now(), inventory_error = '', inventory_code = '', inventory_data = '{}', inventory_retry_at = NULL, updated_at = now()
 		 WHERE id = $1`,
 		titleID, tvdb, strings.TrimSpace(imdb), tmdbStatus, strings.TrimSpace(name), SortTitle(name), year, status, OriginRequest,
 		nonNil(countries))
@@ -833,16 +833,19 @@ func replaceAliasesTx(ctx context.Context, tx pgx.Tx, titleID string, aliases []
 // it is read again.
 const InventoryUnknownAgain = 7 * 24 * time.Hour
 
-// InventoryFailed records why a read of TMDB for a title failed. read is set
-// when the title itself was the fault — TMDB does not know it, or answers
-// nothing readable —: it counts as read, and is read again only
+// InventoryFailed records why a read of TMDB for a title failed: the cause as
+// a code with the other system's own text where there is one (why), and the
+// sentence the built detail of a request embeds (text). read is set when the
+// title itself was the fault — TMDB does not know it, or answers nothing
+// readable —: it counts as read, and is read again only
 // InventoryUnknownAgain later (inventory_retry_at), whatever its kind.
-func (s *Store) InventoryFailed(ctx context.Context, titleID, reason string, read bool) error {
+func (s *Store) InventoryFailed(ctx context.Context, titleID string, why ReadError, text string, read bool) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE titles SET inventory_error = $2, inventory_at = CASE WHEN $3 THEN now() ELSE inventory_at END,
+		UPDATE titles SET inventory_error = $2, inventory_code = $5, inventory_data = $6::jsonb,
+		       inventory_at = CASE WHEN $3 THEN now() ELSE inventory_at END,
 		       inventory_retry_at = CASE WHEN $3 THEN now() + make_interval(secs => $4::float8) ELSE inventory_retry_at END,
 		       updated_at = now()
-		 WHERE id = $1`, titleID, clipText(reason), read, InventoryUnknownAgain.Seconds())
+		 WHERE id = $1`, titleID, clipText(text), read, InventoryUnknownAgain.Seconds(), string(why.Code), why.data())
 	return err
 }
 
@@ -1051,19 +1054,30 @@ type Progress struct {
 	// while a request awaits approval, nor until its first read after.
 	EpisodesRead bool       `json:"episodesRead,omitempty"`
 	InventoryAt  *time.Time `json:"inventoryAt"`
-	InventoryErr string     `json:"inventoryError,omitempty"`
-	// InventoryRetryAt is when a title TMDB did not know is read again.
-	InventoryRetryAt *time.Time `json:"inventoryRetryAt,omitempty"`
+	// InventoryErr is the sentence stored for why the last read failed, and
+	// InventoryRetryAt when a title TMDB did not know is read again: the
+	// built detail of a request reads them, they are not sent. ReadError is
+	// why the last read failed, as a code (nil: it did not); ReadAgain the
+	// date of the next read where the code names one (ReadCode.Dated), and
+	// ReadDated whether a next read is dated at all, whatever the code: what
+	// a read that failed shows under (the conditions of the details).
+	InventoryErr     string     `json:"-"`
+	InventoryRetryAt *time.Time `json:"-"`
+	ReadError        *ReadError `json:"readError,omitempty"`
+	ReadAgain        *time.Time `json:"inventoryRetryAt,omitempty"`
+	ReadDated        bool       `json:"readDated,omitempty"`
 	// ScheduleAt is when a series' air times were last read at the schedule
-	// source, nil while never; ScheduleErr why the last read failed;
-	// AirTimesRead whether they were read by these rules
+	// source, nil while never; ScheduleErr the sentence stored for why the
+	// last read failed (not sent), AirTimesError the cause as a code (nil: it
+	// did not fail); AirTimesRead whether they were read by these rules
 	// (ScheduleVersion); AirTimeHolds how many of its monitored episodes not
 	// in the library are held for the source (schedule_hold).
-	ScheduleAt    *time.Time `json:"scheduleAt,omitempty"`
-	ScheduleErr   string     `json:"scheduleError,omitempty"`
-	AirTimesRead  bool       `json:"airTimesRead"`
-	AirTimeHolds  int        `json:"airTimeHolds,omitempty"`
-	HoldingsKnown bool       `json:"holdingsKnown"`
+	ScheduleAt    *time.Time     `json:"scheduleAt,omitempty"`
+	ScheduleErr   string         `json:"-"`
+	AirTimesError *AirTimesError `json:"airTimesError,omitempty"`
+	AirTimesRead  bool           `json:"airTimesRead"`
+	AirTimeHolds  int            `json:"airTimeHolds,omitempty"`
+	HoldingsKnown bool           `json:"holdingsKnown"`
 	// Of a series' monitored episodes: all of them, the ones the library
 	// holds (and plays), on their way, missing, whose last grab failed, and
 	// not aired yet.
@@ -1187,7 +1201,8 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.kind, t.tmdb_status, `+runningSQL+`, `+handsOffSQL+`, t.origin = 'request', t.tmdb_seasons,
 		       EXISTS (SELECT 1 FROM seasons s WHERE s.title_id = t.id),
-		       t.inventory_at, t.inventory_error, t.inventory_retry_at, t.schedule_at, t.schedule_error, `+scheduleReadSQL+`,
+		       t.inventory_at, t.inventory_error, t.inventory_code, t.inventory_data, t.inventory_retry_at,
+		       t.schedule_at, t.schedule_error, t.schedule_code, t.schedule_data, `+scheduleReadSQL+`,
 		       count(*) FILTER (WHERE a.monitored AND a.state <> 'held' AND a.schedule_hold <> ''), t.holdings_at IS NOT NULL,
 		       count(a.id) FILTER (WHERE a.monitored AND (a.tmdb_gone_at IS NULL OR a.state = 'held')),
 		       count(*) FILTER (WHERE a.monitored AND a.state = 'held'),
@@ -1205,7 +1220,8 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		     WHERE x.title_id = t.id AND x.kind = 'episode' AND x.monitored AND x.tmdb_gone_at IS NULL AND x.air_window_opens_at > now()
 		     ORDER BY x.air_window_opens_at, x.season_number, x.episode_number LIMIT 1) n ON true
 		 WHERE t.id = ANY($1)
-		 GROUP BY t.id, t.kind, t.tmdb_status, t.status, t.inventory_at, t.inventory_error, t.inventory_retry_at, t.schedule_at, t.schedule_error,
+		 GROUP BY t.id, t.kind, t.tmdb_status, t.status, t.inventory_at, t.inventory_error, t.inventory_code, t.inventory_data, t.inventory_retry_at,
+		          t.schedule_at, t.schedule_error, t.schedule_code, t.schedule_data,
 		          t.schedule_version, t.holdings_at,
 		          n.id, n.season_number, n.episode_number, n.episode_title, n.air_at`, nonNil(ids))
 	if err != nil {
@@ -1217,12 +1233,21 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		var season, episode *int
 		var title, nextID *string
 		var airs *time.Time
+		var readCode, scheduleCode string
+		var readData, scheduleData []byte
 		if err := rows.Scan(&p.TitleID, &p.Kind, &p.TMDBStatus, &p.Running, &p.HandsOff, &p.FromRequest, &p.Seasons, &p.EpisodesRead,
-			&p.InventoryAt, &p.InventoryErr, &p.InventoryRetryAt, &p.ScheduleAt, &p.ScheduleErr, &p.AirTimesRead, &p.AirTimeHolds, &p.HoldingsKnown,
+			&p.InventoryAt, &p.InventoryErr, &readCode, &readData, &p.InventoryRetryAt,
+			&p.ScheduleAt, &p.ScheduleErr, &scheduleCode, &scheduleData, &p.AirTimesRead, &p.AirTimeHolds, &p.HoldingsKnown,
 			&p.Episodes, &p.Held, &p.Playable, &p.OnTheWay, &p.Missing, &p.Failed, &p.Unaired,
 			&nextID, &season, &episode, &title, &airs); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		p.ReadError = readErrorOf(readCode, readData, p.InventoryErr)
+		p.AirTimesError = airTimesErrorOf(scheduleCode, scheduleData, p.ScheduleErr)
+		p.ReadDated = p.InventoryRetryAt != nil
+		if p.ReadError != nil && p.ReadError.Code.Dated() {
+			p.ReadAgain = p.InventoryRetryAt
 		}
 		if p.Next = nextEpisodeOf(season, episode, title, airs); p.Next != nil && nextID != nil {
 			p.Next.id = *nextID

@@ -80,9 +80,12 @@ func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
 		Wanted: store.Wanted{
 			ID: "w1", Status: "awaiting", Detail: "the server's sentence", Approval: "awaiting", RequestedBy: "sub-1",
 			RequestedAt: from.Add(-time.Hour), RequestedByName: "Ada Examplar", RequestedVia: "another request app",
-			DecidedBy: "rule:r-1", RuleName: "Trusted friends", WaitReason: "over the weekly limit",
+			DecidedBy: "rule:r-1", RuleName: "Trusted friends", WaitReason: "over a rule's limit of 2 a week for one person",
+			Wait: &store.Wait{Code: store.WaitWeeklyLimit, WeeklyLimit: 2},
 		},
-		Progress:      &store.Progress{Kind: "series", Running: true, Seasons: 3, FromRequest: true},
+		Progress: &store.Progress{Kind: "series", Running: true, Seasons: 3, FromRequest: true,
+			InventoryErr: "TMDB did not answer: HTTP 503", ReadError: &store.ReadError{Code: store.ReadNoAnswer, Text: "HTTP 503"},
+			ScheduleErr: "TVmaze did not answer: HTTP 503", AirTimesError: &store.AirTimesError{Code: store.AirTimesNoAnswer, Text: "HTTP 503"}},
 		AutoGrab:      &auto,
 		ExactAirTimes: true,
 		SearchedFrom:  &from,
@@ -104,7 +107,7 @@ func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
 	admin := asJSON(Requester{Sub: "sub-2", Admin: true})
 	for k, want := range map[string]any{
 		"id": "w1", "status": "awaiting", "detail": "the server's sentence", "approval": "awaiting", "mine": false,
-		"decidedBy": "rule:r-1", "ruleName": "Trusted friends", "waitReason": "over the weekly limit",
+		"decidedBy": "rule:r-1", "ruleName": "Trusted friends",
 		"autoGrab": true, "exactAirTimes": true, "searchAhead": true, "searchedFrom": "2027-02-18T00:00:00Z",
 		"requestedByName": "Ada Examplar", "requestedVia": "another request app",
 	} {
@@ -116,11 +119,47 @@ func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
 	if p["kind"] != "series" || p["seasons"] != float64(3) || p["fromRequest"] != true {
 		t.Errorf("admin: progress = %v", admin["progress"])
 	}
+	// the causes are codes, typed; the other system's own text is sent to an admin
+	if w, _ := admin["wait"].(map[string]any); w["code"] != "weeklyLimit" || w["weeklyLimit"] != float64(2) {
+		t.Errorf("admin: wait = %v", admin["wait"])
+	}
+	if e, _ := p["readError"].(map[string]any); e["code"] != "noAnswer" || e["text"] != "HTTP 503" {
+		t.Errorf("admin: readError = %v", p["readError"])
+	}
+	if e, _ := p["airTimesError"].(map[string]any); e["code"] != "noAnswer" || e["text"] != "HTTP 503" {
+		t.Errorf("admin: airTimesError = %v", p["airTimesError"])
+	}
 
 	// someone who is not an admin reads the same typed fields, and not who asked nor where it came from
 	user := asJSON(Requester{Sub: "sub-1"})
-	if user["mine"] != true || user["ruleName"] != "Trusted friends" || user["waitReason"] != "over the weekly limit" || user["progress"] == nil {
+	if user["mine"] != true || user["ruleName"] != "Trusted friends" || user["progress"] == nil {
 		t.Errorf("user: %v", user)
+	}
+	if w, _ := user["wait"].(map[string]any); w["code"] != "weeklyLimit" || w["weeklyLimit"] != float64(2) {
+		t.Errorf("user: wait = %v", user["wait"])
+	}
+	// the code alone: not the other system's own text, and no stored sentence anywhere
+	up, _ := user["progress"].(map[string]any)
+	if e, _ := up["readError"].(map[string]any); e["code"] != "noAnswer" || e["text"] != nil {
+		t.Errorf("user: readError = %v", up["readError"])
+	}
+	if e, _ := up["airTimesError"].(map[string]any); e["code"] != "noAnswer" || e["text"] != nil {
+		t.Errorf("user: airTimesError = %v", up["airTimesError"])
+	}
+	for _, m := range []map[string]any{admin, user} {
+		if _, ok := m["waitReason"]; ok {
+			t.Error("the stored text of a wait reason is sent")
+		}
+		pm, _ := m["progress"].(map[string]any)
+		for _, k := range []string{"inventoryError", "scheduleError"} {
+			if _, ok := pm[k]; ok {
+				t.Errorf("the stored text %s is sent", k)
+			}
+		}
+	}
+	// the view's own error is not changed by what one person sees of it
+	if v.Progress.ReadError.Text != "HTTP 503" || v.Progress.AirTimesError.Text != "HTTP 503" {
+		t.Error("SeenBy changed the request it was called on")
 	}
 	for _, k := range []string{"requestedByName", "requestedVia"} {
 		if _, ok := user[k]; ok {
@@ -163,7 +202,7 @@ func TestPageRequestCarriesTheListsTypedFields(t *testing.T) {
 	b, _ := json.Marshal(pageRequestOf(bare, Requester{Admin: true}))
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
-	for _, k := range []string{"progress", "autoGrab", "decidedBy", "ruleName", "waitReason", "exactAirTimes", "searchedFrom", "searchAhead"} {
+	for _, k := range []string{"progress", "autoGrab", "decidedBy", "ruleName", "wait", "exactAirTimes", "searchedFrom", "searchAhead"} {
 		if _, ok := m[k]; ok {
 			t.Errorf("a bare request carries %s", k)
 		}

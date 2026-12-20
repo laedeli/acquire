@@ -564,9 +564,26 @@ func requestPolicy(p store.Progress, now time.Time, pol SearchSettings) (exactAi
 // where it came from are an admin's to see alone. Not even the subject that
 // made a request sees them: an admin may name another person on it — the one
 // it was handed over for (SetRequester) —, whose name is not theirs to see.
+//
+// Another system's own error text — of a read of the title's data or of its
+// air times — is an admin's to see alone: anyone else gets the code.
 func (v RequestView) SeenBy(by Requester) RequestView {
 	if !by.Admin {
 		v.RequestedByName, v.RequestedVia = "", ""
+		if p := v.Progress; p != nil && (p.ReadError != nil || p.AirTimesError != nil) {
+			c := *p
+			if c.ReadError != nil {
+				e := *c.ReadError
+				e.Text = ""
+				c.ReadError = &e
+			}
+			if c.AirTimesError != nil {
+				e := *c.AirTimesError
+				e.Text = ""
+				c.AirTimesError = &e
+			}
+			v.Progress = &c
+		}
 	}
 	return v
 }

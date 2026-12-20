@@ -171,7 +171,7 @@ func TestASeriesTheSourceDoesNotKnow(t *testing.T) {
 		}
 	}
 	apply()
-	if err := s.ScheduleFailed(ctx, ti.ID, "TVmaze does not know it", ScheduleUnknown); err != nil {
+	if err := s.ScheduleFailed(ctx, ti.ID, AirTimesError{Code: AirTimesUnknownSeries}, "TVmaze does not know it", ScheduleUnknown); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := s.GetTarget(ctx, one)
@@ -181,14 +181,14 @@ func TestASeriesTheSourceDoesNotKnow(t *testing.T) {
 		t.Errorf("unknown: E01 %+v, E02 %+v, %+v", a, b, got)
 	}
 	apply()
-	if err := s.ScheduleFailed(ctx, ti.ID, "another show", ScheduleOtherShow); err != nil {
+	if err := s.ScheduleFailed(ctx, ti.ID, AirTimesError{Code: AirTimesOtherSeries, MatchedSeries: "Another Show"}, "another show", ScheduleOtherShow); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := s.GetTarget(ctx, one); a.AirStamp != nil || a.ScheduleEpisodeID != 0 {
 		t.Errorf("another show: %+v", a)
 	}
 	// TVmaze down: nothing changes, and a series never read stays so.
-	if err := s.ScheduleFailed(ctx, ti.ID, "TVmaze did not answer", ScheduleDown); err != nil {
+	if err := s.ScheduleFailed(ctx, ti.ID, AirTimesError{Code: AirTimesNoAnswer, Text: "HTTP 503"}, "TVmaze did not answer", ScheduleDown); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.TitleByID(ctx, ti.ID); got.ScheduleError != "TVmaze did not answer" || got.ScheduleAt == nil {

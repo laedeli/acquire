@@ -92,7 +92,7 @@ const (
 var scheduleEveryOf = store.ScheduleEvery{Running: runningEvery, Unknown: scheduleUnknownAgain, Other: scheduleEvery}
 
 // noTMDB is why nothing can be read without a TMDB key.
-const noTMDB = "TMDB is not configured (TMDB_API_KEY): a followed title's episodes and release dates cannot be read"
+const noTMDB = store.ReadNotConfiguredText
 
 // InventoryRun is what one run read and changed.
 type InventoryRun struct {
@@ -267,6 +267,33 @@ type tmdbDown struct{ error }
 
 func (e tmdbDown) Unwrap() error { return e.error }
 
+// titleUnknown is a read of TMDB that failed because TMDB does not know the
+// title (a 404); saveFailed one that failed because acquire could not store
+// what it read. Any other error of a read that is no tmdbDown is an answer
+// that could not be read. readErrorOf tells them apart by the type, never by
+// the text.
+type titleUnknown struct{ error }
+
+func (e titleUnknown) Unwrap() error { return e.error }
+
+type saveFailed struct{ error }
+
+func (e saveFailed) Unwrap() error { return e.error }
+
+// readErrorOf is the cause, as a code, of a failed read of a title that was
+// not TMDB's not answering (tmdbDown).
+func readErrorOf(err error) store.ReadError {
+	var unknown titleUnknown
+	var save saveFailed
+	switch {
+	case errors.As(err, &unknown):
+		return store.ReadError{Code: store.ReadUnknownTitle}
+	case errors.As(err, &save):
+		return store.ReadError{Code: store.ReadSaveFailed, Text: err.Error()}
+	}
+	return store.ReadError{Code: store.ReadUnreadable, Text: err.Error()}
+}
+
 // RefreshInventory reads TMDB for the titles requests follow that were asked
 // for (RequestInventory), each whole, and — scheduled — for what is due,
 // within the run's budget. A title TMDB does not know is recorded as failed
@@ -277,7 +304,7 @@ func (s *Service) RefreshInventory(ctx context.Context, scheduled bool) (Invento
 	if !s.tm.Enabled() {
 		follows := s.takeFollows()
 		for _, id := range follows {
-			_ = s.st.InventoryFailed(ctx, id, noTMDB, false)
+			_ = s.st.InventoryFailed(ctx, id, store.ReadError{Code: store.ReadNotConfigured}, noTMDB, false)
 		}
 		if len(follows) > 0 {
 			s.notify()
@@ -338,11 +365,11 @@ func (s *Service) RefreshInventory(ctx context.Context, scheduled bool) (Invento
 			return false
 		case errors.As(err, &down):
 			run.Error = err.Error()
-			_ = s.st.InventoryFailed(ctx, t.ID, "TMDB did not answer: "+err.Error(), false)
+			_ = s.st.InventoryFailed(ctx, t.ID, store.ReadError{Code: store.ReadNoAnswer, Text: err.Error()}, "TMDB did not answer: "+err.Error(), false)
 			return false
 		case err != nil:
 			run.Failed++
-			_ = s.st.InventoryFailed(ctx, t.ID, err.Error(), true)
+			_ = s.st.InventoryFailed(ctx, t.ID, readErrorOf(err), err.Error(), true)
 			log.Printf("acquire inventory-refresh: %s: %v", t.Title, err)
 			return true
 		}
@@ -378,7 +405,7 @@ func (s *Service) RefreshInventory(ctx context.Context, scheduled bool) (Invento
 			if !read(t, true) {
 				for _, rest := range ids[i+1:] {
 					if run.Error != "" {
-						_ = s.st.InventoryFailed(ctx, rest, "TMDB did not answer: "+run.Error, false)
+						_ = s.st.InventoryFailed(ctx, rest, store.ReadError{Code: store.ReadNoAnswer, Text: run.Error}, "TMDB did not answer: "+run.Error, false)
 					}
 				}
 				return false
@@ -480,7 +507,7 @@ func (s *Service) readTitle(ctx context.Context, t store.Title, full bool, spend
 			Window: window, Released: released, Kind: kind, Country: country,
 		})
 		if err != nil {
-			return ch, false, err
+			return ch, false, saveFailed{err}
 		}
 		unknown = t.InventoryAt == nil ||
 			(target.AddedAt != nil && (!t.HoldingsKnown() || target.AddedAt.After(*t.HoldingsAt)))
@@ -498,11 +525,11 @@ func (s *Service) readTitle(ctx context.Context, t store.Title, full bool, spend
 	if headOnly(t) {
 		// A request awaiting approval reads what TMDB says of the series,
 		// and makes nothing of its seasons or episodes.
-		return ch, false, s.st.ApplySeriesHead(ctx, t.ID, store.SeriesRead{
+		return ch, false, saved(s.st.ApplySeriesHead(ctx, t.ID, store.SeriesRead{
 			TVDBID: head.TVDBID, IMDBID: head.IMDBID, Name: head.Name, Year: head.Year(),
 			Status: head.Status, Running: tmdb.Running(head.Status), Aliases: head.Aliases, Countries: head.Countries,
 			Genres: head.Genres, Type: head.Type, Seasons: listed,
-		})
+		}))
 	}
 	var numbers []int
 	for n := range listed {
@@ -511,15 +538,15 @@ func (s *Service) readTitle(ctx context.Context, t store.Title, full bool, spend
 	if s.outgrewRule(ctx, t, seasonsOf(numbers, 0)) {
 		// More seasons than the rule that approved its request: it waits
 		// for an admin, and is read as one that awaits approval is.
-		return ch, false, s.st.ApplySeriesHead(ctx, t.ID, store.SeriesRead{
+		return ch, false, saved(s.st.ApplySeriesHead(ctx, t.ID, store.SeriesRead{
 			TVDBID: head.TVDBID, IMDBID: head.IMDBID, Name: head.Name, Year: head.Year(),
 			Status: head.Status, Running: tmdb.Running(head.Status), Aliases: head.Aliases, Countries: head.Countries,
 			Genres: head.Genres, Type: head.Type, Seasons: listed,
-		})
+		}))
 	}
 	toRead, err := s.st.SeasonsToRead(ctx, t.ID, listed, full || t.InventoryAt == nil)
 	if err != nil {
-		return ch, false, err
+		return ch, false, saveFailed{err}
 	}
 	r := store.SeriesRead{
 		TVDBID: head.TVDBID, IMDBID: head.IMDBID, Name: head.Name, Year: head.Year(),
@@ -540,7 +567,15 @@ func (s *Service) readTitle(ctx context.Context, t store.Title, full bool, spend
 		}
 	}
 	ch, err = s.st.ApplySeriesInventory(ctx, t.ID, r)
-	return ch, err == nil && (ch.Added > 0 || t.InventoryAt == nil), err
+	return ch, err == nil && (ch.Added > 0 || t.InventoryAt == nil), saved(err)
+}
+
+// saved marks an error of storing what a read found (nil stays nil).
+func saved(err error) error {
+	if err == nil {
+		return nil
+	}
+	return saveFailed{err}
 }
 
 // readSchedule reads a series' air times at the schedule source when they
@@ -569,22 +604,32 @@ func (s *Service) readSchedule(ctx context.Context, titleID string, run *Invento
 // from being read. Nothing fails of the series either way.
 func (s *Service) readScheduleOf(ctx context.Context, t store.Title, run *InventoryRun) bool {
 	if t.TVDBID == 0 && t.IMDBID == "" {
-		_ = s.st.ScheduleFailed(ctx, t.ID, "no TVDB or IMDb id to look it up at TVmaze by; looked up again in a week", store.ScheduleUnknown)
+		_ = s.st.ScheduleFailed(ctx, t.ID, store.AirTimesError{Code: store.AirTimesNoLookupID},
+			"no TVDB or IMDb id to look it up at TVmaze by; looked up again in a week", store.ScheduleUnknown)
 		return true
 	}
-	fail := func(err error, what string) bool {
+	// fail records a failed call: of one the source does not know (gone: it
+	// knew the show before), as unknown; else as its not answering as it
+	// should or answering what cannot be read.
+	fail := func(err error, gone bool, what string) bool {
 		if errors.Is(err, tvmaze.ErrNotFound) {
-			_ = s.st.ScheduleFailed(ctx, t.ID, "TVmaze does not know "+what+"; looked up again in a week", store.ScheduleUnknown)
+			code := store.AirTimesUnknownSeries
+			if gone {
+				code = store.AirTimesSeriesGone
+			}
+			_ = s.st.ScheduleFailed(ctx, t.ID, store.AirTimesError{Code: code}, "TVmaze does not know "+what+"; looked up again in a week", store.ScheduleUnknown)
 			return answered(run)
 		}
 		// TVmaze not answering as it should (tvmaze.Unavailable) — out of
 		// reach, failing, limiting, refusing —, or answering what cannot be
 		// read: the series stays unread, to be read again.
+		why := store.AirTimesError{Code: store.AirTimesNoAnswer, Text: err.Error()}
 		reason := "TVmaze did not answer: " + err.Error()
 		if errors.Is(err, tvmaze.ErrUnreadable) {
+			why.Code = store.AirTimesUnreadable
 			reason = err.Error() + "; read again on the next refresh"
 		}
-		_ = s.st.ScheduleFailed(ctx, t.ID, reason, store.ScheduleDown)
+		_ = s.st.ScheduleFailed(ctx, t.ID, why, reason, store.ScheduleDown)
 		run.ScheduleFailures++
 		run.ScheduleError = err.Error()
 		if run.misses++; run.misses >= scheduleMisses {
@@ -598,19 +643,20 @@ func (s *Service) readScheduleOf(ctx context.Context, t store.Title, run *Invent
 		run.ScheduleCalls++
 		var err error
 		if id, err = s.sched.LookupShow(ctx, t.TVDBID, t.IMDBID); err != nil {
-			return fail(err, "it by its TVDB or IMDb id")
+			return fail(err, false, "it by its TVDB or IMDb id")
 		}
 	}
 	run.ScheduleCalls++
 	show, err := s.sched.Show(ctx, id)
 	if err != nil {
-		return fail(err, fmt.Sprintf("its show %d any more", id))
+		return fail(err, true, fmt.Sprintf("its show %d any more", id))
 	}
 	if aliases, err := s.st.AliasesFor(ctx, t.ID); err == nil && !sameShow(show.Name, t.Title, aliases) {
 		log.Printf("acquire inventory-refresh: %s: TVmaze's show %d by its TVDB or IMDb id is %q, another show — its air times are not taken",
 			t.Title, id, show.Name)
-		_ = s.st.ScheduleFailed(ctx, t.ID, fmt.Sprintf("TVmaze's show %d by its TVDB or IMDb id is %q, not this series: its air times are not taken; "+
-			"looked up again in a week", id, show.Name), store.ScheduleOtherShow)
+		_ = s.st.ScheduleFailed(ctx, t.ID, store.AirTimesError{Code: store.AirTimesOtherSeries, MatchedSeries: show.Name},
+			fmt.Sprintf("TVmaze's show %d by its TVDB or IMDb id is %q, not this series: its air times are not taken; "+
+				"looked up again in a week", id, show.Name), store.ScheduleOtherShow)
 		return answered(run)
 	}
 	targets, err := s.st.TitleTargets(ctx, t.ID)
@@ -706,7 +752,7 @@ func tmdbError(err error) error {
 	var ue *url.Error
 	switch {
 	case errors.As(err, &he) && he.NotFound():
-		return fmt.Errorf("TMDB does not know it (%s)", strings.TrimSpace(he.Path))
+		return titleUnknown{fmt.Errorf("TMDB does not know it (%s)", strings.TrimSpace(he.Path))}
 	case errors.As(err, &he) && (he.Status == 401 || he.Status == 429 || he.Status >= 500):
 		return tmdbDown{err}
 	case errors.As(err, &ue), errors.Is(err, context.DeadlineExceeded):

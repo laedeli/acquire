@@ -87,7 +87,7 @@ func (s *Store) ApproveByRule(ctx context.Context, a RuleApproval) error {
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE wanted_items SET approval = 'approved', decided_by = $2, decided_at = now(), updated_at = now(),
-		       rule_name = $3, rule_max_seasons = $4, rule_max_size_mb = $5, rule_max_resolution = $6, wait_reason = ''
+		       rule_name = $3, rule_max_seasons = $4, rule_max_size_mb = $5, rule_max_resolution = $6, wait_reason = '', wait_code = '', wait_data = '{}'
 		 WHERE id = $1 AND approval = 'awaiting'`,
 		a.WantedID, RuleDecider+a.RuleID, a.RuleName, a.Limits.MaxSeasons, a.Limits.MaxSizeMb, a.Limits.MaxResolution)
 	if err != nil {
@@ -117,22 +117,27 @@ func (s *Store) RuleApprovalsOf(ctx context.Context, sub string) (int, error) {
 	return n, err
 }
 
-// WaitsFor records why a request awaiting approval waits for an admin
-// ("" for nothing more than that); nothing of one that does not await.
-func (s *Store) WaitsFor(ctx context.Context, id, reason string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE wanted_items SET wait_reason = $2 WHERE id = $1 AND approval = 'awaiting' AND wait_reason <> $2`,
-		id, clipText(reason))
+// WaitsFor records why a request awaiting approval waits for an admin: the
+// cause as a code with its values, and the sentence the built detail of the
+// request embeds; nothing of one that does not await, nor of one that waits
+// for it already.
+func (s *Store) WaitsFor(ctx context.Context, id string, why Wait, text string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE wanted_items SET wait_reason = $2, wait_code = $3, wait_data = $4::jsonb
+		 WHERE id = $1 AND approval = 'awaiting' AND (wait_reason <> $2 OR wait_code <> $3 OR wait_data <> $4::jsonb)`,
+		id, clipText(text), string(why.Code), why.data())
 	return err
 }
 
 // HoldRuleApproval takes back a rule's approval of a request — it awaits an
-// admin's approval again, saying why — and reports whether it did: never of a
-// request an admin approved, nor of one not approved.
-func (s *Store) HoldRuleApproval(ctx context.Context, id, reason string) (bool, error) {
+// admin's approval again, saying why (as WaitsFor does) — and reports whether
+// it did: never of a request an admin approved, nor of one not approved.
+func (s *Store) HoldRuleApproval(ctx context.Context, id string, why Wait, text string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE wanted_items SET approval = 'awaiting', decided_by = '', decided_at = NULL, wait_reason = $2, updated_at = now()
+		UPDATE wanted_items SET approval = 'awaiting', decided_by = '', decided_at = NULL, wait_reason = $2, wait_code = $4,
+		       wait_data = $5::jsonb, updated_at = now()
 		 WHERE id = $1 AND approval = 'approved' AND starts_with(decided_by, $3)`,
-		id, clipText(reason), RuleDecider)
+		id, clipText(text), RuleDecider, string(why.Code), why.data())
 	if err != nil {
 		return false, err
 	}

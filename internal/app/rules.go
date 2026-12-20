@@ -279,7 +279,8 @@ func (s *Service) approveByRule(ctx context.Context, w store.Wanted, by Requeste
 attempts:
 	for attempt := 0; attempt < ruleAttempts; attempt++ {
 		set := s.RequestSettings(ctx)
-		why := ""
+		var why store.Wait
+		text := ""
 		for _, rule := range set.Rules {
 			if !rule.covers(by.Sub, kind) {
 				continue
@@ -292,11 +293,16 @@ attempts:
 					}
 				}
 				if seasons < 0 {
-					why = firstOf(why, "TMDB can't say yet how many seasons it has, which a rule limits")
+					if text == "" {
+						why, text = store.Wait{Code: store.WaitSeasonsUnknown}, "TMDB can't say yet how many seasons it has, which a rule limits"
+					}
 					continue
 				}
 				if seasons > rule.MaxSeasons {
-					why = firstOf(why, fmt.Sprintf("it has %s, more than a rule approves (%d)", count(seasons, "season", "seasons"), rule.MaxSeasons))
+					if text == "" {
+						why = store.Wait{Code: store.WaitSeasonsOverRule, Seasons: seasons, SeasonsAllowed: rule.MaxSeasons}
+						text = fmt.Sprintf("it has %s, more than a rule approves (%d)", count(seasons, "season", "seasons"), rule.MaxSeasons)
+					}
 					continue
 				}
 			}
@@ -307,7 +313,9 @@ attempts:
 			case err == nil:
 				return s.ruleApproved(ctx, w, rule)
 			case errors.As(err, &over):
-				why = firstOf(why, fmt.Sprintf("over a rule's limit of %d a week for one person", over.Limit))
+				if text == "" {
+					why, text = store.Wait{Code: store.WaitWeeklyLimit, WeeklyLimit: over.Limit}, fmt.Sprintf("over a rule's limit of %d a week for one person", over.Limit)
+				}
 				continue
 			case errors.Is(err, store.ErrRulesChanged):
 				continue attempts
@@ -318,8 +326,8 @@ attempts:
 				break attempts
 			}
 		}
-		if why != "" {
-			if err := s.st.WaitsFor(ctx, w.ID, why); err != nil {
+		if text != "" {
+			if err := s.st.WaitsFor(ctx, w.ID, why, text); err != nil {
 				log.Printf("acquire: why request %s waits: %v", w.ID, err)
 			}
 		}
@@ -340,7 +348,7 @@ attempts:
 func (s *Service) ruleApproved(ctx context.Context, w store.Wanted, rule RequestRule) store.Wanted {
 	if err := s.followApproved(ctx, w.TitleID); err != nil {
 		log.Printf("acquire: follow request %s, approved by the rule %s: %v", w.ID, rule.ID, err)
-		s.holdRuleApproval(ctx, w, "acquire could not start looking for it; an admin's approval tries again")
+		s.holdRuleApproval(ctx, w, store.Wait{Code: store.WaitStartFailed}, "acquire could not start looking for it; an admin's approval tries again")
 		if out, err := s.st.GetWanted(ctx, w.ID); err == nil {
 			return out
 		}
@@ -357,10 +365,11 @@ func (s *Service) ruleApproved(ctx context.Context, w store.Wanted, rule Request
 }
 
 // holdRuleApproval takes back a rule's approval of request w: it awaits an
-// admin again, saying why, and what it asked for is followed no more, as
-// when it is declined. Nothing of a request an admin approved.
-func (s *Service) holdRuleApproval(ctx context.Context, w store.Wanted, why string) {
-	held, err := s.st.HoldRuleApproval(ctx, w.ID, why)
+// admin again, saying why (the cause as a code, and its sentence), and what
+// it asked for is followed no more, as when it is declined. Nothing of a
+// request an admin approved.
+func (s *Service) holdRuleApproval(ctx context.Context, w store.Wanted, why store.Wait, text string) {
+	held, err := s.st.HoldRuleApproval(ctx, w.ID, why, text)
 	if err != nil || !held {
 		if err != nil {
 			log.Printf("acquire: request %s back to an admin: %v", w.ID, err)
@@ -371,8 +380,8 @@ func (s *Service) holdRuleApproval(ctx context.Context, w store.Wanted, why stri
 		log.Printf("acquire: request %s back to an admin, its follow: %v", w.ID, err)
 	}
 	title, _ := titleWords(w)
-	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "waits for an admin", Subject: w.ID, Title: title, Reason: clip(why, 300)})
-	log.Printf("acquire: request %s, approved by a rule, waits for an admin: %s", w.ID, why)
+	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "waits for an admin", Subject: w.ID, Title: title, Reason: clip(text, 300)})
+	log.Printf("acquire: request %s, approved by a rule, waits for an admin: %s", w.ID, text)
 	s.notify()
 }
 
@@ -437,7 +446,8 @@ func (s *Service) withinRule(ctx context.Context, title store.Title, ranked []Ca
 	if err != nil {
 		return nil, err
 	}
-	s.holdRuleApproval(ctx, w, "the releases found are over what its rule approves ("+limitWords(l)+")")
+	s.holdRuleApproval(ctx, w, store.Wait{Code: store.WaitReleasesOverRule, SizeAllowedMb: max(l.MaxSizeMb, 0), QualityAllowed: l.MaxResolution},
+		"the releases found are over what its rule approves ("+limitWords(l)+")")
 	return nil, errOverRule
 }
 
@@ -464,7 +474,8 @@ func (s *Service) outgrewRule(ctx context.Context, t store.Title, seasons int) b
 	if err != nil || !ok || w.RuleLimits.MaxSeasons <= 0 || seasons <= w.RuleLimits.MaxSeasons {
 		return false
 	}
-	s.holdRuleApproval(ctx, w, fmt.Sprintf("it has %s now, more than its rule approves (%d)", count(seasons, "season", "seasons"), w.RuleLimits.MaxSeasons))
+	s.holdRuleApproval(ctx, w, store.Wait{Code: store.WaitSeasonsOverRule, Seasons: seasons, SeasonsAllowed: w.RuleLimits.MaxSeasons},
+		fmt.Sprintf("it has %s now, more than its rule approves (%d)", count(seasons, "season", "seasons"), w.RuleLimits.MaxSeasons))
 	return true
 }
 
