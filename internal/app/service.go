@@ -48,6 +48,9 @@ type Service struct {
 	kc  *katalog.Client
 	tm  *tmdb.Client
 	bus Bus
+	// detailTo is where a target's reason is stored when it is not the store
+	// (a test's).
+	detailTo targetDetailWriter
 	// sched is the schedule source the moment an episode airs is read from
 	// (search.airTimes).
 	sched *tvmaze.Client

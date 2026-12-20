@@ -396,26 +396,11 @@ func (s *Service) targetGrabFailed(ctx context.Context, t store.Target, err erro
 		_ = s.st.SetTargetDetail(ctx, t.ID, clip("searched: "+err.Error(), 300))
 	case errors.As(err, &un):
 		s.foundButWaiting(ctx, t, un.Error())
-		_ = s.st.SetTargetDetail(ctx, t.ID, notGrabbedDetail(err))
+		s.setNotGrabbed(ctx, t.ID, err)
 	default:
-		_ = s.st.SetTargetDetail(ctx, t.ID, notGrabbedDetail(err))
+		s.setNotGrabbed(ctx, t.ID, err)
 	}
 	s.notify()
-}
-
-// notGrabbedDetail is the sentence of a grab that was not made: around the
-// reason, the source or gateway that cannot be had for now, the release that
-// cannot be had, or neither.
-func notGrabbedDetail(err error) string {
-	var un unavailable
-	var bad badRelease
-	switch {
-	case errors.As(err, &un):
-		return clip("not grabbed for now: "+un.Error()+"; searched again later", 300)
-	case errors.As(err, &bad):
-		return clip("not grabbed: "+bad.Error()+"; that release is blocked for it", 300)
-	}
-	return clip("not grabbed: "+err.Error(), 300)
 }
 
 // gatewayDown reports whether a grab's error is the gateway not taking adds

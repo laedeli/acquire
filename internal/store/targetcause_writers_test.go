@@ -104,6 +104,28 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	if _, _, data := storedCause(t, s, eps[0]); data.Outcome != OutcomeSearchedLater || data.HTTPStatus == nil || *data.HTTPStatus != 503 {
 		t.Errorf("the data of a grab not made: %+v", data)
 	}
+	// a grab not made, with the cause its writer gives: the pair is the writer's, with its proof
+	const given = "not grabbed for now: fetching the release: the source is backing off until 14:30 UTC; searched again later"
+	if err := s.SetTargetCause(ctx, eps[0], given, TargetCause{Code: CauseSourceBackingOff, Until: "14:30 UTC", Outcome: OutcomeSearchedLater}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "SetTargetCause", eps[0], given, CauseSourceBackingOff)
+	// a name the sentence splits at its own separator is whole in the cause given, and what the target reads
+	const twice = "not grabbed: A names no episode or season of B names no episode or season of C"
+	if err := s.SetTargetCause(ctx, eps[0], twice, TargetCause{Code: CauseNamesNoEpisode, Release: "A names no episode or season of B"}); err != nil {
+		t.Fatal(err)
+	}
+	if detail, code, data := storedCause(t, s, eps[0]); detail != twice || code != string(CauseNamesNoEpisode) || data.Release != "A names no episode or season of B" {
+		t.Errorf("SetTargetCause, a whole name: %q %q %+v", detail, code, data)
+	}
+	if c := stateOf(t, s, eps[0]).Cause; c == nil || c.Code != CauseNamesNoEpisode || c.Release != "A names no episode or season of B" {
+		t.Errorf("SetTargetCause, a whole name: the target reads %s", show(c))
+	}
+	// a code that is not of the list is not stored: the sentence is stored as SetTargetDetail stores it
+	if err := s.SetTargetCause(ctx, eps[0], notMade, TargetCause{Code: "noSuchCode"}); err != nil {
+		t.Fatal(err)
+	}
+	leaves(t, s, "SetTargetCause, a code not of the list", eps[0], notMade, CauseSourceRefusedFile)
 	if ok, err := s.SetTargetState(ctx, eps[0], nil, TargetWanted, "queued: 2 download(s) already in flight (cap 2); tried again when a slot is free"); err != nil || !ok {
 		t.Fatalf("SetTargetState: %v %v", ok, err)
 	}

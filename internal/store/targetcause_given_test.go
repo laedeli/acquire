@@ -1,0 +1,111 @@
+package store
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"reflect"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+// The list of the codes is the constants of the type: read from the source, so a
+// constant added without the list (or a name left in it) fails here.
+func TestTheListOfTargetCodesIsTheConstants(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "targetcause.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	ast.Inspect(f, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if typ, ok := spec.Type.(*ast.Ident); !ok || typ.Name != "TargetCode" {
+			return true
+		}
+		for _, v := range spec.Values {
+			if lit, ok := v.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if s, err := strconv.Unquote(lit.Value); err == nil {
+					declared = append(declared, s)
+				}
+			}
+		}
+		return true
+	})
+	if len(declared) < 40 {
+		t.Fatalf("only %d constants of the type were found: the scan reads nothing", len(declared))
+	}
+	var listed []string
+	for _, c := range targetCodes {
+		listed = append(listed, string(c))
+	}
+	for _, s := range declared {
+		if !slices.Contains(listed, s) {
+			t.Errorf("the constant %q is not in the list of codes", s)
+		}
+	}
+	for _, s := range listed {
+		if !slices.Contains(declared, s) {
+			t.Errorf("the list holds %q, which is no constant of the type", s)
+		}
+	}
+	seen := map[string]bool{}
+	for _, s := range listed {
+		if seen[s] {
+			t.Errorf("the list holds %q twice", s)
+		}
+		seen[s] = true
+	}
+}
+
+// What a sentence that comes with its cause stores: the cause's code, its
+// values without the code, and the proof of that code and the sentence; for a
+// code that is not of the list, what a sentence with no cause stores.
+func TestACauseGivenIsStoredWithItsProof(t *testing.T) {
+	const text = "not grabbed for now: the source is backing off until 14:30 UTC; searched again later"
+	why := TargetCause{Code: CauseSourceBackingOff, Until: "14:30 UTC", Outcome: OutcomeSearchedLater}
+	code, data, proof := targetCauseGiven(text, why)
+	if code != "sourceBackingOff" || data != why.data() || proof != targetProof("sourceBackingOff", text) {
+		t.Errorf("a code of the list: %q %s %q", code, data, proof)
+	}
+	if data != `{"outcome":"searchedLater","until":"14:30 UTC"}` {
+		t.Errorf("the data: %s", data)
+	}
+
+	for _, c := range []string{"", "noSuchCode"} {
+		code, data, proof = targetCauseGiven(text, TargetCause{Code: TargetCode(c), Until: "1"})
+		wantCode, wantData, wantProof := targetCauseStored(text)
+		if code != wantCode || data != wantData || proof != wantProof {
+			t.Errorf("code %q: %q %s %q, want what the sentence alone stores: %q %s %q", c, code, data, proof, wantCode, wantData, wantProof)
+		}
+	}
+
+	// the text of another system is clipped in the data as the text columns are
+	long := make([]byte, 900)
+	for i := range long {
+		long[i] = 'e'
+	}
+	_, data, _ = targetCauseGiven("x", TargetCause{Code: CauseFetchFailed, Text: string(long)})
+	if want := (TargetCause{Text: clipText(string(long))}).data(); data != want {
+		t.Errorf("a long text: %d bytes of data, want %d", len(data), len(want))
+	}
+}
+
+// A row whose stored code is not of the list is read from its sentence, though
+// its proof fits that code.
+func TestARowWithACodeNotOfTheListIsRead(t *testing.T) {
+	const text = "queued: 2 download(s) already in flight (cap 3)"
+	data := []byte(`{"downloads":9,"downloadLimit":9}`)
+	got := targetCauseRead(text, "noSuchCode", data, targetProof("noSuchCode", text))
+	if want := ClassifyTarget(text); !reflect.DeepEqual(got, want) {
+		t.Errorf("read %s, want the sentence's %s", show(got), show(want))
+	}
+	// the same row with a code of the list is used as stored
+	got = targetCauseRead(text, "waitingForSlot", data, targetProof("waitingForSlot", text))
+	if got == nil || got.Code != CauseWaitingForSlot || got.Downloads == nil || *got.Downloads != 9 {
+		t.Errorf("a code of the list: %s", show(got))
+	}
+}

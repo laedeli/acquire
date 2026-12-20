@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -169,6 +170,31 @@ const (
 	CauseGrabFailed TargetCode = "grabFailed"
 )
 
+// targetCodes is the list of every code of a target: a code stored beside a
+// sentence is used only while it is one of these (targetCauseRead, SetTargetCause).
+// A test reads the constants above and fails where this list misses one or holds
+// what is none.
+var targetCodes = []TargetCode{
+	CauseQueued, CauseWaitingForSlot, CauseSlotsUnknown, CauseGrabbed, CauseAnswerLost,
+	CauseSearchFailed, CauseNothingUsable, CauseReleasesTooEarly, CauseStartedAgain,
+	CauseImportWaits, CauseHandingOver, CauseCopying, CauseRecordsUnreadable, CauseFolderMissing,
+	CauseCopyFailed, CauseHandOverFailed, CauseCopyStopped, CauseHandOverStopped,
+	CauseCatalogNotReady, CauseFileRefused, CauseTooManyEpisodes, CauseNoMatchingFile,
+	CauseNoVideoFile, CauseDownloadCancelled, CauseDownloadLost, CauseDownloadFailed,
+	CausePackaging, CauseInLibrary, CauseNotInPack, CauseFileNotTakenIn,
+	CauseLinkRefused, CauseLinkInvalid, CauseSourceRefusedFile, CauseFileTooLarge,
+	CauseAwaitsApproval, CauseNotMonitored, CauseOverRuleLimit, CauseNoTarget,
+	CauseNamesNoEpisode, CauseWrongEpisode, CauseNoTrackedEpisode, CauseVolumeUnreadable,
+	CauseNoRoom, CauseBelowReserve, CauseNoClient, CauseSourceLimitReached, CauseSourceRemoved,
+	CauseTimedOut, CauseFetchFailed, CauseSourceBackingOff, CauseSourceCannotRun,
+	CauseReleaseUnreadable, CauseNotReleaseFile, CauseClientRefusedRelease, CauseGatewayFailing,
+	CauseGatewayRefused, CauseGatewayBusy, CauseGatewayUnreachable, CauseGatewayNotConfigured,
+	CauseGrabFailed,
+}
+
+// knownTargetCode is whether a code is one of the list.
+func knownTargetCode(code TargetCode) bool { return slices.Contains(targetCodes, code) }
+
 // What the sentence around the reason of a grab not made says (TargetCause.Outcome).
 const (
 	// OutcomeSearchedLater: "not grabbed for now: …; searched again later".
@@ -309,6 +335,18 @@ func targetCauseStored(text string) (code, data, proof string) {
 	return string(c.Code), c.data(), targetProof(string(c.Code), text)
 }
 
+// targetCauseGiven are the code, the data and the proof to store beside a
+// sentence whose cause its writer gives: the cause's code, its data, and the
+// proof of that code and the sentence. A code that is not of the list is not
+// stored: the sentence is then stored as one that comes with no cause
+// (targetCauseStored). The text is the sentence as it is stored (clipped).
+func targetCauseGiven(text string, why TargetCause) (code, data, proof string) {
+	if !knownTargetCode(why.Code) {
+		return targetCauseStored(text)
+	}
+	return string(why.Code), why.data(), targetProof(string(why.Code), text)
+}
+
 // targetProofIfNoCause is the proof of a sentence stored with the empty code:
 // the proof where the rules read it as no cause (the pair stored is then what
 // they give), none where they read a cause (the sentence is read, as it was).
@@ -350,7 +388,8 @@ func targetCauseRead(text, code string, data []byte, proof string) *TargetCause 
 		}
 		var c TargetCause
 		// JSON null unmarshals into the struct without an error: only an object is data
-		if json.Unmarshal(data, &c) == nil && !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		// a code that is not of the list is not used: the sentence is read
+		if knownTargetCode(TargetCode(code)) && json.Unmarshal(data, &c) == nil && !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 			c.Code = TargetCode(code)
 			return &c
 		}

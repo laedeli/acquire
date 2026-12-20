@@ -882,11 +882,11 @@ func (s *Service) definitionSite(ctx context.Context, indexerID int64) (*sitedef
 	}
 	src := indexer.Source{ID: ix.ID, Name: ix.Name}
 	if why := s.cannotRun(ix); why != "" {
-		return nil, src, errors.New(cannotRunHereText(why))
+		return nil, src, cannotRunHereErr(why)
 	}
 	if ix.BackoffUntil != nil && ix.BackoffUntil.After(time.Now()) {
 		// Not asked, not logged in to, while it backs off: the grab waits.
-		return nil, src, errors.New(backingOffText(*ix.BackoffUntil))
+		return nil, src, backingOffErr(*ix.BackoffUntil)
 	}
 	if err := s.openDefinitionSource(ix, &src); err != nil {
 		return nil, src, err
@@ -899,7 +899,21 @@ func (s *Service) definitionSite(ctx context.Context, indexerID int64) (*sitedef
 func cannotRunHereText(why string) string { return "cannot run here: " + why }
 
 func backingOffText(until time.Time) string {
-	return "the source is backing off until " + until.UTC().Format("15:04 UTC")
+	return "the source is backing off until " + until.UTC().Format(backingOffClock)
+}
+
+// backingOffClock is the time of day a source backs off until, as the sentence says it.
+const backingOffClock = "15:04 UTC"
+
+// cannotRunHereErr is a definition source that cannot run here, with its cause.
+func cannotRunHereErr(why string) error {
+	return because(errors.New(cannotRunHereText(why)), store.TargetCause{Code: store.CauseSourceCannotRun, Text: why})
+}
+
+// backingOffErr is a definition source that backs off until a time, with its cause.
+func backingOffErr(until time.Time) error {
+	return because(errors.New(backingOffText(until)),
+		store.TargetCause{Code: store.CauseSourceBackingOff, Until: until.UTC().Format(backingOffClock)})
 }
 
 // fetchDefinitionRelease fetches a release file with its source's session:
@@ -926,7 +940,8 @@ func (s *Service) fetchDefinitionRelease(ctx context.Context, site *sitedef.Site
 	switch kind {
 	case "torrent":
 		if len(p.Body) > maxTorrentBytes {
-			return fetched{}, badRelease{fmt.Errorf("the .torrent file is larger than %d MiB", maxTorrentBytes>>20)}
+			return fetched{}, badRelease{because(fmt.Errorf("the .torrent file is larger than %d MiB", maxTorrentBytes>>20),
+				store.TargetCause{Code: store.CauseFileTooLarge, SizeLimit: fmt.Sprintf("%d MiB", maxTorrentBytes>>20)})}
 		}
 	case "usenet":
 	default:

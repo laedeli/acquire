@@ -259,6 +259,20 @@ func (s *Store) SetTargetDetail(ctx context.Context, id, detail string) error {
 	return err
 }
 
+// SetTargetCause records why a target is as it is without moving it, with the
+// cause its writer gives: the clipped sentence, the cause's code and values and
+// the proof of that code and the sentence are stored in one statement. A cause
+// whose code is not of the list is not stored: the sentence is then stored as
+// SetTargetDetail stores it.
+func (s *Store) SetTargetCause(ctx context.Context, id, detail string, why TargetCause) error {
+	detail = clipText(detail)
+	code, data, proof := targetCauseGiven(detail, why)
+	_, err := s.pool.Exec(ctx,
+		`UPDATE acquisition_targets SET detail = $2, detail_code = $3, detail_data = $4::jsonb, detail_proof = $5, updated_at = now() WHERE id = $1`,
+		id, detail, code, data, proof)
+	return err
+}
+
 // Hold is the library holding a target's episode or movie.
 type Hold struct {
 	TargetID string

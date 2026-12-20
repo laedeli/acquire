@@ -55,6 +55,9 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		case "/huge-torrent":
 			_, _ = w.Write([]byte("d8:announce"))
 			_, _ = w.Write(make([]byte, maxTorrentBytes))
+		case "/huge-nzb":
+			_, _ = w.Write([]byte("<nzb>"))
+			_, _ = w.Write(make([]byte, maxNZBBytes))
 		case "/gone":
 			http.NotFound(w, r)
 		case "/short":
@@ -106,11 +109,14 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	guardUnreadable := admit(missing, 1, false)
 	low := &Service{freeSpace: free(12*gb, nil)}
 	low.cfg.ArrivalsRoot, low.cfg.DownloadsReserveBytes = "/arrivals", 30*gb
-	_, noClientErr :=chooseClient(nil, "usenet", "")
+	_, noClientErr := chooseClient(nil, "usenet", "")
 	volumeErr := func(s *Service, size int64, protocol string) error {
 		return s.admitDownloadsVolume(managed, size, protocol)
 	}
-	_, _, openedErr :=(&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Example.Show.2020-GRP")
+	_, _, openedErr := (&Service{}).covering(ctx, store.Title{Kind: "series", Title: "Example Show"}, store.Target{}, "Example.Show.2020-GRP")
+
+	// a release a definition source offered, whose source is gone (the real call: no source is read for id 0)
+	_, removedErr := fetchService().fetchFrom(ctx, 0, true, "http://example.invalid/x.nzb", "usenet", "Example")
 
 	// a server that is gone: nothing answers there
 	goneSrv := httptest.NewServer(http.NotFoundHandler())
@@ -151,9 +157,9 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseFetchFailed, Text: tail(fetchGone, "fetching the release: ")}, store.OutcomeSearchedLater},
 		{"the definition source's fetch refused", badRelease{fetchingErr(errors.New("not found"))},
 			store.TargetCause{Code: store.CauseFetchFailed, Text: "not found"}, store.OutcomeReleaseBlocked},
-		{"the definition source backs off", unavailable{error: fetchingErr(errors.New(backingOffText(backOff)))},
+		{"the definition source backs off", unavailable{error: fetchingErr(backingOffErr(backOff))},
 			store.TargetCause{Code: store.CauseSourceBackingOff, Until: "14:30 UTC"}, store.OutcomeSearchedLater},
-		{"the definition source cannot run here", unavailable{error: fetchingErr(errors.New(cannotRunHereText("needs a browser")))},
+		{"the definition source cannot run here", unavailable{error: fetchingErr(cannotRunHereErr("needs a browser"))},
 			store.TargetCause{Code: store.CauseSourceCannotRun, Text: "needs a browser"}, store.OutcomeSearchedLater},
 		{"the release could not be read", readShort,
 			store.TargetCause{Code: store.CauseReleaseUnreadable, Text: tail(readShort, "reading the release: ")}, store.OutcomeSearchedLater},
@@ -190,6 +196,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseSourceRefusedFile, HTTPStatus: causeInt(503)}, store.OutcomeSearchedLater},
 		{"a .torrent file too large", fetch(srv.URL+"/huge-torrent", "torrent"),
 			store.TargetCause{Code: store.CauseFileTooLarge, SizeLimit: fmt.Sprintf("%d MiB", maxTorrentBytes>>20)}, store.OutcomeReleaseBlocked},
+		{"an NZB too large", fetch(srv.URL+"/huge-nzb", "usenet"),
+			store.TargetCause{Code: store.CauseFileTooLarge, SizeLimit: fmt.Sprintf("%d MiB", maxNZBBytes>>20)}, store.OutcomeReleaseBlocked},
+		{"the source was removed", removedErr,
+			store.TargetCause{Code: store.CauseSourceRemoved}, ""},
 		{"the request awaits approval", errAwaitsApproval, store.TargetCause{Code: store.CauseAwaitsApproval}, ""},
 		{"the title is not monitored", errNotWantedNow, store.TargetCause{Code: store.CauseNotMonitored}, ""},
 		{"over the rule's limits", errOverRule, store.TargetCause{Code: store.CauseOverRuleLimit}, ""},
@@ -232,8 +242,62 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 		if !reflect.DeepEqual(got, &want) {
 			t.Errorf("%s: %q reads as %+v, want %+v", c.name, text, got, &want)
 		}
+		// the cause the writer gives, taken off the real error as targetGrabFailed takes it:
+		// the reader's, member by member, but for the exceptions
+		sentence, given := notGrabbed(c.err)
+		if sentence != text {
+			t.Errorf("%s: the sentence is %q, then %q", c.name, text, sentence)
+		}
+		if given == nil {
+			if requireCauses {
+				t.Errorf("%s: the writer gives no cause", c.name)
+			} else {
+				t.Logf("%s: the writer gives no cause yet", c.name)
+			}
+			continue
+		}
+		wantGiven := want
+		for _, e := range causeExceptions[c.name] {
+			e.apply(t, c.name, &wantGiven)
+		}
+		if !reflect.DeepEqual(given, &wantGiven) {
+			t.Errorf("%s: the writer gives %+v, the reader reads %+v (but for %v)", c.name, given, &want, causeExceptions[c.name])
+		}
 	}
 }
+
+// requireCauses: every case of the table has its writer give a cause. A reason whose writer
+// does not give one yet is stored as its sentence, and the reader's rules read it.
+const requireCauses = false
+
+// causeException is a member where the cause a writer gives is not what the reader reads of
+// the sentence it stores: a name, or another system's text, that the sentence cut, clipped or
+// split at one of its own separators is whole in the writer's cause. The test holds both values.
+type causeException struct {
+	member string // the member of store.TargetCause
+	why    string
+	reader string // what the reader reads of the sentence
+	writer string // what the writer gives
+}
+
+func (e causeException) String() string { return e.member + ": " + e.why }
+
+// apply puts the writer's value where the reader's is, after it checked the reader's is the one the exception names.
+func (e causeException) apply(t *testing.T, name string, c *store.TargetCause) {
+	t.Helper()
+	f := reflect.ValueOf(c).Elem().FieldByName(e.member)
+	if !f.IsValid() || f.Kind() != reflect.String {
+		t.Errorf("%s: %s is no text member of the cause", name, e.member)
+		return
+	}
+	if f.String() != e.reader {
+		t.Errorf("%s: the reader reads %s %q, the exception says %q", name, e.member, f.String(), e.reader)
+	}
+	f.SetString(e.writer)
+}
+
+// The exceptions, by case. Each reads: the member, why, what the reader reads of the sentence, what the writer gives.
+var causeExceptions = map[string][]causeException{}
 
 // The protocols the code tries a link of unknown kind in are the protocols a
 // download client can handle, which a sentence's protocol is read against.

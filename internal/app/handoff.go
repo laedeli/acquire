@@ -344,11 +344,12 @@ func (s *Service) fetchFrom(ctx context.Context, indexerID int64, definition boo
 		return fetched{}, unavailable{error: fetchingErr(err)}
 	}
 	if site == nil && definition {
-		return fetched{}, refused{errors.New("its search source was removed or changed — the release cannot be fetched; search again")}
+		return fetched{}, refused{because(errors.New("its search source was removed or changed — the release cannot be fetched; search again"),
+			store.TargetCause{Code: store.CauseSourceRemoved})}
 	}
 	if site != nil {
 		if err := s.sitePolicy.Check(link); err != nil {
-			return fetched{}, badRelease{fmt.Errorf("release link refused: %w", err)}
+			return fetched{}, badRelease{linkRefusedErr(err)}
 		}
 		return s.fetchDefinitionRelease(ctx, site, src, link, title)
 	}
@@ -367,13 +368,13 @@ func (s *Service) fetchFrom(ctx context.Context, indexerID int64, definition boo
 // page where the file should be).
 func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string) (fetched, error) {
 	if _, err := s.policy.Check(link); err != nil {
-		return fetched{}, badRelease{fmt.Errorf("release link refused: %w", err)}
+		return fetched{}, badRelease{linkRefusedErr(err)}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
-		return fetched{}, badRelease{errors.New("release link is not a valid URL")}
+		return fetched{}, badRelease{because(errors.New("release link is not a valid URL"), store.TargetCause{Code: store.CauseLinkInvalid})}
 	}
 	req.Header.Set("User-Agent", "acquire")
 	resp, err := s.fetch.Do(req)
@@ -386,7 +387,9 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		err := fmt.Errorf("the source answered HTTP %d for the release file", resp.StatusCode)
+		status := resp.StatusCode
+		err := because(fmt.Errorf("the source answered HTTP %d for the release file", status),
+			store.TargetCause{Code: store.CauseSourceRefusedFile, HTTPStatus: &status})
 		switch c := resp.StatusCode; {
 		case c == http.StatusTooManyRequests, c == http.StatusRequestTimeout, c >= 500,
 			c == http.StatusUnauthorized, c == http.StatusForbidden:
@@ -418,7 +421,8 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 	}
 	rest, err := endpoint.ReadCapped(resp.Body, limit-int64(len(head)))
 	if errors.Is(err, endpoint.ErrTooLarge) {
-		return fetched{}, badRelease{fmt.Errorf("the %s is larger than %d MiB", describeKind(want), limit>>20)}
+		return fetched{}, badRelease{because(fmt.Errorf("the %s is larger than %d MiB", describeKind(want), limit>>20),
+			store.TargetCause{Code: store.CauseFileTooLarge, SizeLimit: fmt.Sprintf("%d MiB", limit>>20)})}
 	}
 	if err != nil {
 		return fetched{}, unavailable{error: readingErr(endpoint.RedactError(err))}
@@ -453,15 +457,37 @@ func describeKind(kind string) string {
 
 // fetchingErr is a release file that could not be fetched, with what went wrong: the
 // sentence the reader of a grab not made (store.ClassifyTarget) reads by its fixed words.
-func fetchingErr(err error) error { return fmt.Errorf("fetching the release: %w", err) }
+// What went wrong is the source's own text (fetchFailed) unless it carries its own cause:
+// the source backs off, or cannot run here.
+func fetchingErr(err error) error {
+	wrapped := fmt.Errorf("fetching the release: %w", err)
+	if _, ok := causeOfErr(err); ok {
+		return wrapped
+	}
+	return because(wrapped, store.TargetCause{Code: store.CauseFetchFailed, Text: err.Error()})
+}
 
 // readingErr is a release file whose body could not be read to its end, with what went
 // wrong: the fixed words of both reads of fetchRelease (the first bytes and the rest).
-func readingErr(err error) error { return fmt.Errorf("reading the release: %w", err) }
+func readingErr(err error) error {
+	return because(fmt.Errorf("reading the release: %w", err),
+		store.TargetCause{Code: store.CauseReleaseUnreadable, Text: err.Error()})
+}
 
 // notReleaseFileErr is a link that returned another kind of file than the release's.
 func notReleaseFileErr(kind string) error {
-	return fmt.Errorf("the release link did not return %s", describeKind(kind))
+	protocol := "usenet"
+	if kind == "torrent" {
+		protocol = "torrent"
+	}
+	return because(fmt.Errorf("the release link did not return %s", describeKind(kind)),
+		store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: protocol})
+}
+
+// linkRefusedErr is a release link acquire's own rule for addresses refused.
+func linkRefusedErr(err error) error {
+	return because(fmt.Errorf("release link refused: %w", err),
+		store.TargetCause{Code: store.CauseLinkRefused, Text: err.Error()})
 }
 
 // payloadName is the file name the client sees: the server's, else the link's,
