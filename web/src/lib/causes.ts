@@ -4,8 +4,8 @@ import { formatCount } from '@nalet/design-system'
 import type { TargetCause } from './api'
 import { causeVolumeWords, grabOutcomeWords, targetCauseFactWords as F, targetCauseWords } from './words'
 
-/** One fact of a cause: its id, its name and its value as text. */
-export type CauseFact = { id: string; name: string; value: string }
+/** One fact of a cause: its id, its name and its value as text; a moment the server sent is also its `date`, drawn with its time of day. */
+export type CauseFact = { id: string; name: string; value: string; date?: string; time?: true }
 
 /** The term of a cause's code; null for a code the list has no term for (and for no cause). */
 export function causeTerm(cause: TargetCause | null | undefined): string | null {
@@ -20,7 +20,7 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   grabbed: ['client', 'source'],
   answerLost: ['text'],
   searchFailed: ['text'],
-  nothingUsable: [],
+  nothingUsable: ['releasesFound'],
   releasesTooEarly: ['releasesFound', 'tooEarly'],
   startedAgain: [],
   importWaits: ['client'],
@@ -74,6 +74,8 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   gatewayUnreachable: ['text'],
   gatewayNotConfigured: [],
   grabFailed: ['text'],
+  clientDisabled: ['client'],
+  clientNotHandling: ['client', 'protocol'],
 }
 
 const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
@@ -92,6 +94,7 @@ const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
   outcome: F.grab,
   httpStatus: F.httpStatus,
   until: F.until,
+  untilAt: F.until,
   sizeLimit: F.sizeLimit,
   volume: F.volume,
   needed: F.needed,
@@ -129,6 +132,11 @@ export function causeFacts(
   const values = [...VALUES[cause.code as keyof typeof targetCauseWords], 'outcome' as const, 'failures' as const]
   for (const key of values) {
     if (shown.includes(key)) continue
+    // one fact `until`: the moment where the server sent it, else the time of day
+    if (key === 'until' && cause.untilAt) {
+      items.push({ id: key, name: NAMES[key], value: cause.untilAt, date: cause.untilAt, time: true })
+      continue
+    }
     const v = cause[key]
     if (v === undefined || v === null || v === '') continue
     const value = valueText(key, v)

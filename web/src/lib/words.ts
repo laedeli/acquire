@@ -1185,13 +1185,20 @@ export const targetCauseWords = {
   gatewayUnreachable: `gateway ${gatewayStatusWords.unreachable}`,
   gatewayNotConfigured: `gateway ${gatewayStatusWords.notConfigured}`,
   grabFailed: 'grab failed',
+  // a client named for a grab: the thing's word, then the state it is in
+  clientDisabled: `client ${clientStateWords.disabled}`,
+  clientNotHandling: 'client not handling',
 } as const
 
 /** What the sentence around the reason of a grab that was not made says, by the code the server sends (`cause.outcome`): the status of the fact `grab`. */
 export const grabOutcomeWords = { searchedLater: 'searched again later', releaseBlocked: 'release blocked' } as const
 
-/** The volume a cause is about, by the code the server sends (`cause.volume`). */
-export const causeVolumeWords = { downloads: 'downloads' } as const
+/**
+ * The place a cause is about, by the code the server sends (`cause.volume`): the downloads volume of the clients the
+ * deployment runs, the library's storage a finished download is copied into, and the folder a client writes to as acquire
+ * sees it (the clients view's `acquire folder`).
+ */
+export const causeVolumeWords = { downloads: 'downloads', library: words.navigation.views.library, clientFolder: words.clients.columns.acquireFolder } as const
 
 /** The names of the values a target's cause shows beside its term, where the server sent them. */
 export const targetCauseFactWords = {

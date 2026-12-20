@@ -287,7 +287,7 @@ export function detailItems(t: TrackedTarget): { name: string; value: string; da
   const cause = causeFacts(t.cause, { id: 'reason', name: W.details.reason }, [targetStatusText(t.status)], t.releases != null ? ['releasesFound'] : [])
   return [
     ...(t.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: t.searchedFrom, date: t.searchedFrom }] : []),
-    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value })) : t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
+    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value, ...(f.date ? { date: f.date } : {}) })) : t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
     ...(t.bestRelease ? [{ name: W.details.bestRelease, value: t.bestRelease }] : []),
   ]
 }

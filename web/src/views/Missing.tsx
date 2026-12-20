@@ -186,7 +186,7 @@ export function detailItems(r: MissingRow): { name: string; value: string; date?
   const cause = causeFacts(r.cause, { id: 'reason', name: W.details.reason }, [statusOf(r).text, grabOf(r)])
   return [
     ...(r.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: r.searchedFrom, date: r.searchedFrom }] : []),
-    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value })) : r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
+    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value, ...(f.date ? { date: f.date } : {}) })) : r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
     ...(r.searchDetail ? [{ name: W.details.searchNote, value: r.searchDetail }] : []),
     ...(!r.searchable ? [{ name: W.details.searchBy, value: W.searchByText }] : []),
   ]
