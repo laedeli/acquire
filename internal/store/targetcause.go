@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Why a target is in its state, as a code of a fixed list with the values the
@@ -168,6 +169,12 @@ const (
 	CauseGatewayNotConfigured TargetCode = "gatewayNotConfigured"
 	// CauseGrabFailed: a grab that was not made for a reason no rule above knows.
 	CauseGrabFailed TargetCode = "grabFailed"
+	// CauseClientDisabled: the download client named for the grab is turned off. Only its writer
+	// gives it: the sentence is read as CauseGrabFailed.
+	CauseClientDisabled TargetCode = "clientDisabled"
+	// CauseClientNotHandling: the download client named for the grab does not take the release's
+	// protocol. Only its writer gives it: the sentence is read as CauseGrabFailed.
+	CauseClientNotHandling TargetCode = "clientNotHandling"
 )
 
 // targetCodes is the list of every code of a target: a code stored beside a
@@ -189,7 +196,7 @@ var targetCodes = []TargetCode{
 	CauseTimedOut, CauseFetchFailed, CauseSourceBackingOff, CauseSourceCannotRun,
 	CauseReleaseUnreadable, CauseNotReleaseFile, CauseClientRefusedRelease, CauseGatewayFailing,
 	CauseGatewayRefused, CauseGatewayBusy, CauseGatewayUnreachable, CauseGatewayNotConfigured,
-	CauseGrabFailed,
+	CauseGrabFailed, CauseClientDisabled, CauseClientNotHandling,
 }
 
 // knownTargetCode is whether a code is one of the list.
@@ -203,11 +210,17 @@ const (
 	OutcomeReleaseBlocked = "releaseBlocked"
 )
 
-// The volume a cause names (TargetCause.Volume): only a sentence that says "the
-// downloads volume" in its own words names one. The storage guard's sentences
-// do not say which path they measured, so they name none.
+// The place a cause names (TargetCause.Volume), one value for each kind of place the
+// storage checks measure. A sentence that says "the downloads volume" in its own words
+// is read as VolumeDownloads; the storage guard's sentences do not say which path they
+// measured, so the reader names none of them: only their writer gives the other two.
 const (
+	// VolumeDownloads is the volume a download client the deployment runs works on.
 	VolumeDownloads = "downloads"
+	// VolumeLibrary is the library's storage a finished download is copied into.
+	VolumeLibrary = "library"
+	// VolumeClientFolder is the folder a download client writes to, as acquire sees it.
+	VolumeClientFolder = "clientFolder"
 )
 
 // TargetCause is why a target is as it is: its code, and what that code shows
@@ -247,11 +260,14 @@ type TargetCause struct {
 	// HTTPStatus is the status the source answered the release file with (CauseSourceRefusedFile),
 	// or the gateway answered an add with (CauseClientRefusedRelease, CauseGatewayFailing, CauseGatewayRefused).
 	HTTPStatus *int `json:"httpStatus,omitempty"`
-	// Until is the time of day a source backs off until, as the sentence says it (CauseSourceBackingOff).
-	Until string `json:"until,omitempty"`
+	// Until is the time of day a source backs off until, as the sentence says it, and UntilAt the
+	// moment itself, where its writer has it (CauseSourceBackingOff).
+	Until   string     `json:"until,omitempty"`
+	UntilAt *time.Time `json:"untilAt,omitempty"`
 	// SizeLimit is the largest size a release file may have, as the sentence says it (CauseFileTooLarge).
 	SizeLimit string `json:"sizeLimit,omitempty"`
-	// Volume is VolumeDownloads, where the sentence names the downloads volume; Needed, Free
+	// Volume is the place measured: VolumeDownloads, where the sentence names the downloads volume,
+	// or the place the storage guard measured, where its writer gives it; Needed, Free
 	// and Reserve are sizes as the sentence says them (CauseVolumeUnreadable, CauseNoRoom,
 	// CauseBelowReserve).
 	Volume  string `json:"volume,omitempty"`
@@ -259,7 +275,8 @@ type TargetCause struct {
 	Free    string `json:"free,omitempty"`
 	Reserve string `json:"reserve,omitempty"`
 	// Protocol is the kind of release no client handles (CauseNoClient), or the kind of file
-	// the link did not return (CauseNotReleaseFile); Client above names the client the grab
+	// the link did not return (CauseNotReleaseFile), or the kind the client named for the grab
+	// does not take (CauseClientNotHandling); Client above names the client the grab
 	// asked for, where it named one.
 	Protocol string `json:"protocol,omitempty"`
 	// Limit is how many release downloads the source allows a day (CauseSourceLimitReached).

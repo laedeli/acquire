@@ -51,8 +51,13 @@ func TestAutomaticGrabsTakeOneEpisodeOrOneShortRunOfMissing(t *testing.T) {
 			r := newTargetRig(t, "Show.Name.S01E01E02.720p.WEB-DL-G")
 			_, eps := track(t, r.svc, 4712, "Show Name", 2, true)
 			prepare(r, eps)
-			if _, err := r.svc.GrabTarget(ctx, eps[0].ID, "sweep"); !errors.Is(err, errNoReleases) {
+			_, err := r.svc.GrabTarget(ctx, eps[0].ID, "sweep")
+			if !errors.Is(err, errNoReleases) {
 				t.Fatalf("a run with an episode %s: %v", name, err)
+			}
+			// the search found the one release and took none: the cause says so
+			if cause, ok := causeOfErr(err); !ok || cause.Code != store.CauseNothingUsable || cause.ReleasesFound == nil || *cause.ReleasesFound != 1 {
+				t.Errorf("a run with an episode %s: the cause is %s", name, showCause(&cause))
 			}
 			if st := target(t, r.svc, eps[0].ID); !strings.Contains(st.SearchDetail, "none an automatic grab takes") {
 				t.Errorf("the search's outcome: %+v", st)

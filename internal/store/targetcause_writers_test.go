@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // storedCause is what a target's row holds: its sentence, its code and the
@@ -110,6 +111,30 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaves(t, s, "SetTargetCause", eps[0], given, CauseSourceBackingOff)
+	// what a writer says that its sentence cannot is stored and read back: the moment of a back-off,
+	// and how many releases a search that took nothing found (none, and some)
+	at := time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC)
+	if err := s.SetTargetCause(ctx, eps[0], given, TargetCause{Code: CauseSourceBackingOff, Until: "14:30 UTC", UntilAt: &at, Outcome: OutcomeSearchedLater}); err != nil {
+		t.Fatal(err)
+	}
+	if _, code, data := storedCause(t, s, eps[0]); code != string(CauseSourceBackingOff) || data.UntilAt == nil || !data.UntilAt.Equal(at) || data.Until != "14:30 UTC" {
+		t.Errorf("SetTargetCause, a moment: %q %+v", code, data)
+	}
+	if c := stateOf(t, s, eps[0]).Cause; c == nil || c.Code != CauseSourceBackingOff || c.UntilAt == nil || !c.UntilAt.Equal(at) || c.Until != "14:30 UTC" {
+		t.Errorf("SetTargetCause, a moment: the target reads %s", show(c))
+	}
+	const nothing = "searched: no releases found for Example Show S01E02"
+	for _, found := range []int{0, 4} {
+		if err := s.SetTargetCause(ctx, eps[0], nothing, TargetCause{Code: CauseNothingUsable, ReleasesFound: n(found)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, code, data := storedCause(t, s, eps[0]); code != string(CauseNothingUsable) || data.ReleasesFound == nil || *data.ReleasesFound != found {
+			t.Errorf("SetTargetCause, %d releases found: %q %+v", found, code, data)
+		}
+		if c := stateOf(t, s, eps[0]).Cause; c == nil || c.Code != CauseNothingUsable || c.ReleasesFound == nil || *c.ReleasesFound != found {
+			t.Errorf("SetTargetCause, %d releases found: the target reads %s", found, show(c))
+		}
+	}
 	// a name the sentence splits at its own separator is whole in the cause given, and what the target reads
 	const twice = "not grabbed: A names no episode or season of B names no episode or season of C"
 	if err := s.SetTargetCause(ctx, eps[0], twice, TargetCause{Code: CauseNamesNoEpisode, Release: "A names no episode or season of B"}); err != nil {

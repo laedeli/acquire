@@ -46,6 +46,11 @@ import (
 // noClient for a kind the reader does not know, and a release whose name holds the
 // sentence's own words.
 //
+// Also tied: a fetch of a release file, and the read of its body, that ended because the fetch's
+// own time limit ran out (timedOut, set short for the call), and the same fetch cut short by the
+// caller's time (fetchFailed, as before); the storage guard's refusals for the client's folder and
+// for the library's storage (the kind of place is the writer's alone).
+//
 // Tied through the one small function the place calls (the place needs a database or a
 // source to run, the function makes the error and its cause together): linkInvalid
 // (linkInvalidErr), noTarget, wrongEpisode, noTrackedEpisode (noTargetErr, wrongEpisodeErr,
@@ -91,6 +96,21 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			w.Header().Set("Content-Length", fmt.Sprint(sniffBytes+1000))
 			_, _ = w.Write([]byte("d8:announce"))
 			_, _ = w.Write(make([]byte, sniffBytes))
+		case "/slow":
+			// no answer before the fetch's time limit
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+		case "/slow-body":
+			// the answer starts and does not end before the fetch's time limit
+			w.Header().Set("Content-Length", "1000")
+			_, _ = w.Write([]byte("d8:announce"))
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
 		case "/page":
 			_, _ = w.Write([]byte("<html>not a release</html>"))
 		default:
@@ -128,6 +148,20 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	admit := func(s *Service, size int64, replaces bool) error {
 		return s.admitGrab(ctx, store.DownloadClient{ID: "client-a"}, size, "usenet", replaces)
 	}
+	// a client the deployment runs: the downloads volume has room, the library's storage (the arrivals folder) is the guard's place
+	library := func(freeBytes int64) *Service {
+		s := &Service{freeSpace: func(path string) (int64, error) {
+			if path == "/arrivals" {
+				return freeBytes, nil
+			}
+			return 5000 * gb, nil
+		}}
+		s.cfg.ArrivalsRoot = "/arrivals"
+		return s
+	}
+	admitLibrary := func(s *Service, size int64, replaces bool) error {
+		return s.admitGrab(ctx, managed, size, "usenet", replaces)
+	}
 	// the real read of a path that is not there, as the deployment's own reader says it
 	missing := &Service{freeSpace: freeSpaceAt}
 	missing.cfg.DownloadsRoot = "/no-such-folder-for-the-test"
@@ -156,6 +190,35 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	fetchGone := fetch(goneURL+"/x", "usenet")
 	readShort := fetch(srv.URL+"/short", "usenet")
 	readShortLate := fetch(srv.URL+"/short-late", "torrent")
+	tail := func(err error, prefix string) string { return strings.TrimPrefix(err.Error(), prefix) }
+	// a fetch cut short by its own time limit (set short for the call alone), and by the caller's
+	fetchWithin := func(limit time.Duration, caller context.Context, link, protocol string) error {
+		old := releaseFetchLimit
+		releaseFetchLimit = limit
+		defer func() { releaseFetchLimit = old }()
+		_, err := fetchService().fetchRelease(caller, link, protocol, "Example")
+		return err
+	}
+	slowRequest := fetchWithin(100*time.Millisecond, ctx, srv.URL+"/slow", "usenet")
+	slowBody := fetchWithin(100*time.Millisecond, ctx, srv.URL+"/slow-body", "torrent")
+	callerLimit, stopCallerLimit := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stopCallerLimit()
+	callerOut := fetchWithin(time.Minute, callerLimit, srv.URL+"/slow", "usenet")
+	// the texts the reader reads there are the transport's own, and hold the address of the test's server
+	dynamic := map[string][]causeException{
+		"the release fetch ran out of its time": {
+			{member: "Code", reader: string(store.CauseFetchFailed), writer: string(store.CauseTimedOut),
+				why: "the sentence says the transport's text; the writer knows the fetch's own time limit ran out"},
+			{member: "Text", reader: tail(slowRequest, "fetching the release: "), writer: "",
+				why: "a time limit that ran out has no text of another system's"},
+		},
+		"the release's body ran out of its time": {
+			{member: "Code", reader: string(store.CauseReleaseUnreadable), writer: string(store.CauseTimedOut),
+				why: "the sentence says the transport's text; the writer knows the fetch's own time limit ran out"},
+			{member: "Text", reader: tail(slowBody, "reading the release: "), writer: "",
+				why: "a time limit that ran out has no text of another system's"},
+		},
+	}
 	// the real gateway client against a gateway that answers, or that is not there
 	gwAdd := func(status int, body, retryAfter string) error {
 		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +239,6 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	// (fetchFrom in handoff.go, fetchDefinitionRelease in sitedefs.go) read the source and
 	// its site, and never run in this test
 	backOff := time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC)
-	tail := func(err error, prefix string) string { return strings.TrimPrefix(err.Error(), prefix) }
 
 	for _, c := range []struct {
 		name string
@@ -186,6 +248,12 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	}{
 		{"the release could not be fetched", fetchGone,
 			store.TargetCause{Code: store.CauseFetchFailed, Text: tail(fetchGone, "fetching the release: ")}, store.OutcomeSearchedLater},
+		{"the release fetch ran out of its time", slowRequest,
+			store.TargetCause{Code: store.CauseFetchFailed, Text: tail(slowRequest, "fetching the release: ")}, store.OutcomeSearchedLater},
+		{"the release's body ran out of its time", slowBody,
+			store.TargetCause{Code: store.CauseReleaseUnreadable, Text: tail(slowBody, "reading the release: ")}, store.OutcomeSearchedLater},
+		{"the caller's own time ran out during the fetch", callerOut,
+			store.TargetCause{Code: store.CauseFetchFailed, Text: tail(callerOut, "fetching the release: ")}, store.OutcomeSearchedLater},
 		{"the definition source's fetch refused", badRelease{fetchingErr(errors.New("not found"))},
 			store.TargetCause{Code: store.CauseFetchFailed, Text: "not found"}, store.OutcomeReleaseBlocked},
 		{"the definition source backs off", unavailable{error: fetchingErr(backingOffErr(backOff))},
@@ -264,6 +332,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "650.0 GB", Free: "600.0 GB"}, ""},
 		{"the guard: no room, a replacement", admit(guard(600*gb, "/media"), 600*gb, true),
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "1.2 TB", Free: "600.0 GB"}, ""},
+		{"the guard: below the floor, the library's storage", admitLibrary(library(100*gb), 1, false),
+			store.TargetCause{Code: store.CauseBelowReserve, Free: "100.0 GB", Reserve: "500.0 GB"}, ""},
+		{"the guard: no room, the library's storage", admitLibrary(library(600*gb), 600*gb, false),
+			store.TargetCause{Code: store.CauseNoRoom, Needed: "650.0 GB", Free: "600.0 GB"}, ""},
 		{"an error nothing says", io.ErrUnexpectedEOF, store.TargetCause{Code: store.CauseGrabFailed, Text: "unexpected EOF"}, ""},
 
 		// the reasons whose writer needs a database or a source to run: the error and its cause are
@@ -339,11 +411,12 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			continue
 		}
 		wantGiven := want
-		for _, e := range causeExceptions[c.name] {
+		exceptions := append(slices.Clone(causeExceptions[c.name]), dynamic[c.name]...)
+		for _, e := range exceptions {
 			e.apply(t, c.name, &wantGiven)
 		}
 		if !reflect.DeepEqual(given, &wantGiven) {
-			t.Errorf("%s: the writer gives %+v, the reader reads %+v (but for %v)", c.name, given, &want, causeExceptions[c.name])
+			t.Errorf("%s: the writer gives %+v, the reader reads %+v (but for %v)", c.name, given, &want, exceptions)
 		}
 	}
 }
@@ -362,7 +435,7 @@ var writtenAsSentence = map[string]string{
 // the sentence it stores: another system's text or a name holds the sentence's own words or
 // marks (the cut mark, a rule's words, a line break), so the reader's reading is the wrong one
 // and the writer's cause is right. The test holds both values: a text member as the text, a
-// number as its digits or "nil".
+// number as its digits, a moment as RFC 3339 in UTC, or "nil".
 type causeException struct {
 	member string // the member of store.TargetCause
 	why    string
@@ -382,6 +455,11 @@ func (e causeException) value(f reflect.Value) (string, bool) {
 			return "nil", true
 		}
 		return fmt.Sprint(f.Elem().Int()), true
+	case f.Type() == reflect.TypeOf((*time.Time)(nil)):
+		if f.IsNil() {
+			return "nil", true
+		}
+		return f.Interface().(*time.Time).UTC().Format(time.RFC3339), true
 	}
 	return "", false
 }
@@ -407,6 +485,13 @@ func (e causeException) apply(t *testing.T, name string, c *store.TargetCause) {
 		f.SetString(e.writer)
 	case e.writer == "nil":
 		f.SetZero()
+	case f.Type() == reflect.TypeOf((*time.Time)(nil)):
+		at, err := time.Parse(time.RFC3339, e.writer)
+		if err != nil {
+			t.Errorf("%s: %q is no moment", name, e.writer)
+			return
+		}
+		f.Set(reflect.ValueOf(&at))
 	default:
 		n, err := strconv.Atoi(e.writer)
 		if err != nil {
@@ -419,6 +504,33 @@ func (e causeException) apply(t *testing.T, name string, c *store.TargetCause) {
 
 // The exceptions, by case. Each reads: the member, why, what the reader reads of the sentence, what the writer gives.
 var causeExceptions = map[string][]causeException{
+	"the definition source backs off": {{
+		member: "UntilAt", reader: "nil", writer: "2026-12-20T14:30:00Z",
+		why: "the sentence says the time of day only; the writer gives the moment",
+	}},
+	"the guard: no path":                                {guardPlace(store.VolumeClientFolder)},
+	"the guard: unreadable":                             {guardPlace(store.VolumeClientFolder)},
+	"the guard: below the floor":                        {guardPlace(store.VolumeClientFolder)},
+	"the guard: below the floor, a replacement":         {guardPlace(store.VolumeClientFolder)},
+	"the guard: no room":                                {guardPlace(store.VolumeClientFolder)},
+	"the guard: no room, a replacement":                 {guardPlace(store.VolumeClientFolder)},
+	"the guard: below the floor, the library's storage": {guardPlace(store.VolumeLibrary)},
+	"the guard: no room, the library's storage":         {guardPlace(store.VolumeLibrary)},
+	"a named client that is turned off": {
+		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseClientDisabled),
+			why: "the sentence of a client turned off has no rule of its own in the reader; the writer knows the reason"},
+		{member: "Text", reader: "download client client-a is disabled", writer: "",
+			why: "the writer gives the client's name as its own value, not the sentence as text"},
+		{member: "Client", reader: "", writer: "client-a", why: "the client the writer knows"},
+	},
+	"a named client that does not take the protocol": {
+		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseClientNotHandling),
+			why: "the sentence of a client that does not take the protocol has no rule of its own in the reader; the writer knows the reason"},
+		{member: "Text", reader: "download client client-a does not handle torrent", writer: "",
+			why: "the writer gives the client's name and the protocol as values, not the sentence as text"},
+		{member: "Client", reader: "", writer: "client-a", why: "the client the writer knows"},
+		{member: "Protocol", reader: "", writer: "torrent", why: "the protocol the writer knows"},
+	},
 	"a release whose name holds the sentence's own words": {{
 		member: "Release", reader: "Odd", writer: "Odd names no episode or season of Name",
 		why: "the reader splits the release's name at the first of the sentence's own words; the writer gives the name whole",
@@ -473,6 +585,12 @@ var causeExceptions = map[string][]causeException{
 		{member: "Source", reader: "", writer: "S\nrc", why: "the name the writer knows"},
 		{member: "Limit", reader: "nil", writer: "3", why: "the limit the writer knows"},
 	},
+}
+
+// guardPlace is the exception of a storage guard's refusal: its sentence does not say which kind of place was measured.
+func guardPlace(writer string) causeException {
+	return causeException{member: "Volume", reader: "", writer: writer,
+		why: "the sentence of the storage guard does not say which place it measured; the writer gives the kind of place"}
 }
 
 // The protocols the code tries a link of unknown kind in are the protocols a
