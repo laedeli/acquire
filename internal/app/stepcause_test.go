@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,5 +190,132 @@ func TestAQueuedGrabGivesTheCauseOfItsSentence(t *testing.T) {
 		}
 		seen[c.name] = true
 		checkStep(t, c)
+	}
+}
+
+// A search that failed, or found nothing to take, gives the cause its sentence says:
+// the other system's text, or the counts its error carries.
+func TestASearchGivesTheCauseOfItsSentence(t *testing.T) {
+	failed := func(name, text string) stepCase {
+		sentence, given := searchFailedSentence(errors.New(text))
+		return stepCase{name: name, sentence: sentence, given: given,
+			reader: &store.TargetCause{Code: store.CauseSearchFailed, Text: text}}
+	}
+	searched := func(name string, err error, reader *store.TargetCause) stepCase {
+		sentence, given := searchedSentence(err)
+		return stepCase{name: name, sentence: sentence, given: given, reader: reader}
+	}
+	nothing := &store.TargetCause{Code: store.CauseNothingUsable}
+	tooEarly := func(found, early int) *store.TargetCause {
+		return &store.TargetCause{Code: store.CauseReleasesTooEarly, ReleasesFound: &found, TooEarly: &early}
+	}
+	const ownWords = ", 9 of them published before it aired — most likely fakes, not taken on their own; pick one under pick a release if you are sure"
+
+	cases := []stepCase{
+		failed("search failed: a text", "no source answered"),
+		failed("search failed: a text with a line break", "a\nb"),
+		failed("search failed: a text with a closing bracket", "x) y"),
+		failed("search failed: a text that ends in the cut mark", "x…"),
+		failed("search failed: a text with the words of another sentence", "searched: no releases found for A"),
+		failed("search failed: an empty text", ""),
+		searched("nothing found", noReleasesErr("Example Show", "S01E02"), nothing),
+		searched("nothing found: a movie", noReleasesErr("Example Film", "movie"), nothing),
+		searched("nothing found: a title with a line break", noReleasesErr("A\nB", "S01E02"), nothing),
+		searched("nothing found: a title with a closing bracket", noReleasesErr("A (B) C)", "S01E02"), nothing),
+		searched("nothing found: a title that ends in the cut mark", noReleasesErr("A…", "S01E02"), nothing),
+		searched("nothing found: a title with the words of the other sentence", noReleasesErr(ownWords, "S01E02"), nothing),
+		searched("found, all published before it aired", onlyPreAiredErr(5, 2, "Example Show S01E02"), tooEarly(5, 2)),
+		searched("found, all published before it aired: every one", onlyPreAiredErr(3, 3, "Example Film movie"), tooEarly(3, 3)),
+		searched("found, all published before it aired: a title with a line break", onlyPreAiredErr(5, 2, "A\nB S01E02"), tooEarly(5, 2)),
+		searched("found, all published before it aired: a title with the sentence's own words", onlyPreAiredErr(5, 2, ownWords), tooEarly(5, 2)),
+		searched("found, all published before it aired: a title that ends in the cut mark", onlyPreAiredErr(5, 2, "A… S01E02"), tooEarly(5, 2)),
+	}
+
+	// the error of no release that no code made carries no cause: stored as its sentence, and read
+	// (the sentence has no " for ", so the reader reads none either)
+	if sentence, given := searchedSentence(errNoReleases); given != nil || sentence != "searched: no releases found" || store.ClassifyTarget(sentence) != nil {
+		t.Errorf("errNoReleases as it is: %q %s", sentence, showCause(given))
+	}
+	// words added around the error: its cause is not the cause of the text
+	if sentence, given := searchedSentence(fmt.Errorf("around: %w", noReleasesErr("A", "S01E02"))); given != nil {
+		t.Errorf("a no-release error with words around it: %q %s", sentence, showCause(given))
+	}
+
+	// a sentence the clip cuts gives no cause
+	long := strings.Repeat("x", 400)
+	for _, c := range []stepCase{
+		func() stepCase {
+			s, g := searchFailedSentence(errors.New(long))
+			return stepCase{name: "search failed: a sentence the clip cuts", sentence: s, given: g}
+		}(),
+		func() stepCase {
+			s, g := searchedSentence(noReleasesErr(long, "S01E02"))
+			return stepCase{name: "nothing found: a sentence the clip cuts", sentence: s, given: g}
+		}(),
+		func() stepCase {
+			s, g := searchedSentence(onlyPreAiredErr(5, 2, long))
+			return stepCase{name: "found, all published before it aired: a sentence the clip cuts", sentence: s, given: g}
+		}(),
+	} {
+		c.cut = true
+		switch {
+		case strings.HasPrefix(c.sentence, "search failed: "):
+			c.reader = &store.TargetCause{Code: store.CauseSearchFailed, Text: strings.TrimPrefix(clip(c.sentence, 300), "search failed: ")}
+		case strings.HasPrefix(c.sentence, "searched: no releases"):
+			c.reader = nothing
+		}
+		cases = append(cases, c)
+	}
+
+	seen := map[string]bool{}
+	for _, c := range cases {
+		if seen[c.name] {
+			t.Errorf("%s: a case twice", c.name)
+		}
+		seen[c.name] = true
+		checkStep(t, c)
+	}
+}
+
+// The search's sentence is stored with its cause by targetGrabFailed: the cause its error
+// carries, none for an error that carries none or that has words around it.
+func TestASearchThatFoundNothingIsStoredWithItsCause(t *testing.T) {
+	ctx := context.Background()
+	found, early := 5, 2
+	for _, c := range []struct {
+		name  string
+		err   error
+		text  string
+		cause *store.TargetCause
+	}{
+		{"a search that failed", searchFailed{errors.New("no source answered")}, "search failed: no source answered",
+			&store.TargetCause{Code: store.CauseSearchFailed, Text: "no source answered"}},
+		{"nothing found", noReleasesErr("Example Show", "S01E02"), "searched: no releases found for Example Show S01E02",
+			&store.TargetCause{Code: store.CauseNothingUsable}},
+		{"found, all published before it aired", onlyPreAiredErr(found, early, "Example Show S01E02"),
+			"searched: 5 release(s) found for Example Show S01E02, 2 of them published before it aired — most likely fakes, not taken on their own; pick one under pick a release if you are sure",
+			&store.TargetCause{Code: store.CauseReleasesTooEarly, ReleasesFound: &found, TooEarly: &early}},
+		{"an error of no release that carries no cause", errNoReleases, "searched: no releases found", nil},
+		{"an error of no release with words around it", fmt.Errorf("around: %w", noReleasesErr("A", "S01E02")),
+			"searched: around: no releases found for A S01E02", nil},
+		{"a sentence the clip cuts", noReleasesErr(strings.Repeat("x", 400), "S01E02"),
+			clip("searched: no releases found for "+strings.Repeat("x", 400)+" S01E02", 300), nil},
+	} {
+		rec := &detailRecorder{}
+		s := &Service{detailTo: rec}
+		s.targetGrabFailed(ctx, store.Target{ID: "t1"}, c.err)
+		if len(rec.got) != 1 {
+			t.Errorf("%s: %d writes", c.name, len(rec.got))
+			continue
+		}
+		if w := rec.got[0]; w.id != "t1" || w.text != c.text || !reflect.DeepEqual(w.cause, c.cause) {
+			t.Errorf("%s: stored %q with %s, want %q with %s", c.name, w.text, showCause(w.cause), c.text, showCause(c.cause))
+		}
+	}
+	// an error of no release stays one, whatever carries it
+	for _, err := range []error{noReleasesErr("A", "movie"), onlyPreAiredErr(1, 1, "A movie")} {
+		if !errors.Is(err, errNoReleases) {
+			t.Errorf("%q is no error of no release", err)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/laedeli/acquire/internal/store"
 )
@@ -59,4 +60,39 @@ func queuedByRefusal(err error) (sentence string, cause *store.TargetCause, ok b
 		cause = withCause(sentence, c)
 	}
 	return sentence, cause, true
+}
+
+// searchFailedSentence is the sentence of a search that could not be done, and its
+// cause: the text of the error that stopped it, which is another system's own.
+func searchFailedSentence(err error) (string, *store.TargetCause) {
+	sentence := "search failed: " + err.Error()
+	return sentence, withCause(sentence, store.TargetCause{Code: store.CauseSearchFailed, Text: err.Error()})
+}
+
+// noReleasesErr is a search that found no release at all for a target: the error
+// of errNoReleases with the cause of its sentence.
+func noReleasesErr(title, target string) error {
+	return because(fmt.Errorf("%w for %s %s", errNoReleases, title, target),
+		store.TargetCause{Code: store.CauseNothingUsable})
+}
+
+// onlyPreAiredErr is a search that found releases, found of them, and every one an
+// automatic grab takes published before the target aired (preAired of them), with
+// the cause of its sentence: the counts.
+func onlyPreAiredErr(found, preAired int, what string) error {
+	return because(onlyPreAired{found: found, preAired: preAired, what: what},
+		store.TargetCause{Code: store.CauseReleasesTooEarly, ReleasesFound: &found, TooEarly: &preAired})
+}
+
+// searchedSentence is the sentence of a search that found nothing to take (an
+// error that is errNoReleases), and the cause its error carries for its text: none
+// where the error carries none, as the plain errNoReleases does, or where other
+// code added words around it.
+func searchedSentence(err error) (string, *store.TargetCause) {
+	sentence := "searched: " + err.Error()
+	cause, ok := causeOfErr(err)
+	if !ok {
+		return sentence, nil
+	}
+	return sentence, withCause(sentence, cause)
 }

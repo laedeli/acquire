@@ -327,9 +327,9 @@ func (s *Service) GrabTarget(ctx context.Context, targetID, via string) (store.T
 	}
 	if len(usable) == 0 {
 		if n := preAiredCount(cands); n > 0 {
-			return store.TargetGrab{}, onlyPreAired{found: len(cands), preAired: n, what: title.Title + " " + coords(t)}
+			return store.TargetGrab{}, onlyPreAiredErr(len(cands), n, title.Title+" "+coords(t))
 		}
-		return store.TargetGrab{}, fmt.Errorf("%w for %s %s", errNoReleases, title.Title, coords(t))
+		return store.TargetGrab{}, noReleasesErr(title.Title, coords(t))
 	}
 	return s.grabBest(ctx, title, t, usable, via)
 }
@@ -415,9 +415,11 @@ func (s *Service) targetGrabFailed(ctx context.Context, t store.Target, err erro
 	case err == nil, errors.As(err, &ng), errors.Is(err, errStaleRelease), errors.As(err, &lost):
 		return
 	case errors.As(err, &sf):
-		_ = s.st.SetTargetDetail(ctx, t.ID, clip("search failed: "+sf.Error(), 300))
+		sentence, why := searchFailedSentence(sf)
+		s.setTargetText(ctx, t.ID, clip(sentence, 300), why)
 	case errors.Is(err, errNoReleases):
-		_ = s.st.SetTargetDetail(ctx, t.ID, clip("searched: "+err.Error(), 300))
+		sentence, why := searchedSentence(err)
+		s.setTargetText(ctx, t.ID, clip(sentence, 300), why)
 	case errors.As(err, &un):
 		s.foundButWaiting(ctx, t, un.Error())
 		s.setNotGrabbed(ctx, t.ID, err)

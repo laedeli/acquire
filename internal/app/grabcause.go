@@ -117,6 +117,12 @@ func (s *Service) targetDetails() targetDetailWriter {
 // reason gave where it gave one.
 func (s *Service) setNotGrabbed(ctx context.Context, id string, err error) {
 	text, why := notGrabbed(err)
+	s.setTargetText(ctx, id, text, why)
+}
+
+// setTargetText stores a sentence a step leaves on a target, with the cause its
+// writer gives, or as its sentence alone where it gives none (nil).
+func (s *Service) setTargetText(ctx context.Context, id, text string, why *store.TargetCause) {
 	if why == nil {
 		_ = s.targetDetails().SetTargetDetail(ctx, id, text)
 		return
