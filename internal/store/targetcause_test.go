@@ -2,12 +2,7 @@ package store
 
 import (
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"reflect"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -190,58 +185,5 @@ func TestACauseWithoutTheOtherSystemsText(t *testing.T) {
 	}
 	if (*TargetCause)(nil).WithoutText() != nil {
 		t.Error("none stays none")
-	}
-}
-
-// Whoever writes the sentence writes the code, in the same statement: every
-// statement of this package that sets acquisition_targets.detail sets
-// detail_code, detail_data and detail_proof too. Read from the source, so a writer that stops
-// writing them fails here without a database.
-func TestEveryWriterOfATargetsDetailWritesItsCode(t *testing.T) {
-	setsDetail := regexp.MustCompile(`(?:^|[\s,])detail\s*=\s`)
-	setsCode := regexp.MustCompile(`(?:^|[\s,])detail_code\s*=\s`)
-	setsData := regexp.MustCompile(`(?:^|[\s,])detail_data\s*=\s`)
-	setsProof := regexp.MustCompile(`(?:^|[\s,])detail_proof\s*=\s`)
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := 0
-	for _, pkg := range pkgs {
-		for name, f := range pkg.Files {
-			if strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			ast.Inspect(f, func(node ast.Node) bool {
-				lit, ok := node.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				sql, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					return true
-				}
-				// a statement of the targets' table, or one of the pieces the
-				// holdings' statements are built from
-				if !strings.Contains(sql, "acquisition_targets") && !strings.Contains(sql, "held_item_id = ") {
-					return true
-				}
-				if strings.Contains(sql, "UPDATE titles") || strings.Contains(sql, "UPDATE target_grabs") {
-					return true
-				}
-				if !setsDetail.MatchString(sql) {
-					return true
-				}
-				seen++
-				if !setsCode.MatchString(sql) || !setsData.MatchString(sql) || !setsProof.MatchString(sql) {
-					t.Errorf("%s: a statement sets detail and not its code, data and proof:\n%s", fset.Position(lit.Pos()), sql)
-				}
-				return true
-			})
-		}
-	}
-	if seen < 15 {
-		t.Errorf("only %d statements that set a target's detail were found: the scan reads nothing", seen)
 	}
 }

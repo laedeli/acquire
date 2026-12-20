@@ -443,18 +443,27 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 	defer rows.Close()
 	out := []MissingRow{}
 	for rows.Next() {
-		var r MissingRow
-		var code, proof string
-		var data []byte
-		if err := rows.Scan(&r.TargetID, &r.TitleID, &r.Title, &r.Kind, &r.Season, &r.Episode, &r.AirDate,
-			&r.State, &r.Detail, &r.SearchOutcome, &r.SearchDetail, &r.LastSearchAt,
-			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt, &code, &data, &proof); err != nil {
+		r, err := scanMissingRow(rows)
+		if err != nil {
 			return nil, err
 		}
-		r.Cause = targetCauseRead(r.Detail, code, data, proof)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// scanMissingRow reads one row of Missing's query, in the order of its columns.
+func scanMissingRow(row interface{ Scan(...any) error }) (MissingRow, error) {
+	var r MissingRow
+	var code, proof string
+	var data []byte
+	if err := row.Scan(&r.TargetID, &r.TitleID, &r.Title, &r.Kind, &r.Season, &r.Episode, &r.AirDate,
+		&r.State, &r.Detail, &r.SearchOutcome, &r.SearchDetail, &r.LastSearchAt,
+		&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt, &code, &data, &proof); err != nil {
+		return r, err
+	}
+	r.Cause = targetCauseRead(r.Detail, code, data, proof)
+	return r, nil
 }
 
 // Counts is the headline summary the console and /metrics both want.

@@ -1,9 +1,10 @@
 package store
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,12 +22,13 @@ import (
 // a code never outlives its text. The sentence is the truth where it and the
 // code disagree: an older version of the service, running beside this one,
 // writes the text and leaves the code as it was. So the stored code and data
-// are used for an answer exactly when they were written for the sentence now
-// stored, under the rules now in force: the same statement stores the proof
-// (detail_proof, targetProof: a hash of the rules' version and of the
-// sentence), and a row whose proof is not the hash of its sentence now has its
-// sentence read (targetCauseRead). A statement that sets the sentence and
-// cannot give the proof clears it. A sentence
+// are used for an answer when they fit the sentence now stored, under the
+// rules now in force: the same statement stores the proof (detail_proof,
+// targetProof: a fingerprint of the rules' version, the stored code and the
+// sentence), and a row whose proof is not the fingerprint of its stored code
+// and its sentence now has its sentence read (targetCauseRead). A statement
+// that sets the sentence stores the proof of the code it leaves, or none
+// where the sentence is to be read. A sentence
 // no rule of the classifier knows has no code. The sentences of what is not
 // said as a code here — a replacement, the air times' holds, the library's own
 // words — read as no code too. The sentences of a grab not made are read by
@@ -267,12 +269,23 @@ func (c TargetCause) data() string {
 const targetRulesVersion = "1"
 
 // targetProof is the proof stored beside a sentence's code and data
-// (acquisition_targets.detail_proof): a hash of the rules' version and of the
-// sentence. It is made where the sentence is a parameter, so the same function
-// serves a writer that classifies it and one that clears the code.
-func targetProof(text string) string {
-	sum := sha256.Sum256([]byte(targetRulesVersion + ":" + text))
-	return hex.EncodeToString(sum[:])
+// (acquisition_targets.detail_proof): a fingerprint of the rules' version, the
+// code and the sentence, FNV-1a of 64 bits as 16 lowercase hex characters. The
+// version and the code hold letters and digits only, so the NUL between the
+// three parts keeps them from running into each other; the sentence comes last
+// and needs no end. It is made where the sentence is a parameter, so the same
+// function serves a writer that classifies it and one that clears the code.
+// It is a fingerprint, not a cryptographic hash: nothing here needs to hold
+// against someone who wants two sentences to give one proof. It does not cover
+// the values: a version from before the proof that sets the same sentence and
+// the same code again leaves the proof fitting.
+func targetProof(code, text string) string { return proofUnder(targetRulesVersion, code, text) }
+
+// proofUnder is targetProof under a given version of the rules.
+func proofUnder(version, code, text string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(version + "\x00" + code + "\x00" + text))
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 // targetClassifications counts the runs of the reader's rules (ClassifyTarget,
@@ -282,42 +295,38 @@ var targetClassifications atomic.Int64
 
 // targetCauseStored are the code, the data and the proof to store beside a
 // sentence: what the classifier reads of it, "" and "{}" for a sentence it has
-// no rule for, and the sentence's proof — none where the data would not say
-// what the sentence says (the other system's text is clipped in it).
+// no rule for, and the proof of the sentence with that code — none where the
+// data would not say what the sentence says (the other system's text is
+// clipped in it).
 func targetCauseStored(text string) (code, data, proof string) {
 	c := ClassifyTarget(text)
 	if c == nil {
-		return "", "{}", targetProof(text)
+		return "", "{}", targetProof("", text)
 	}
 	if c.Text != clipText(c.Text) {
 		return string(c.Code), c.data(), ""
 	}
-	return string(c.Code), c.data(), targetProof(text)
+	return string(c.Code), c.data(), targetProof(string(c.Code), text)
 }
 
-// targetCauseColumns are the code and the data to store beside a sentence.
-func targetCauseColumns(text string) (code, data string) {
-	code, data, _ = targetCauseStored(text)
-	return code, data
-}
-
-// targetProofIfNoCause is the proof of a sentence stored with no code: the
-// proof where the rules read it as no cause (the pair stored is then what they
-// give), none where they read a cause (the sentence is read, as it was).
+// targetProofIfNoCause is the proof of a sentence stored with the empty code:
+// the proof where the rules read it as no cause (the pair stored is then what
+// they give), none where they read a cause (the sentence is read, as it was).
 func targetProofIfNoCause(text string) string {
 	if ClassifyTarget(text) != nil {
 		return ""
 	}
-	return targetProof(text)
+	return targetProof("", text)
 }
 
 // sqlProof is a proof as a literal of a statement that stores a fixed
 // sentence in SQL (hex digits only).
 func sqlProof(proof string) string { return "'" + proof + "'" }
 
-// emptyProof is the proof of no sentence, as the literal of a statement that
-// clears a sentence (the pair it leaves, "" and "{}", is what the rules give).
-var emptyProof = sqlProof(targetProof(""))
+// emptyProof is the proof of no sentence with no code, as the literal of a
+// statement that clears a sentence and its code (the pair it leaves, "" and
+// "{}", is what the rules give).
+var emptyProof = sqlProof(targetProof("", ""))
 
 // targetCauseOf is the cause of a sentence: what it says, values included. Nil
 // for a sentence no rule knows.
@@ -326,20 +335,22 @@ func targetCauseOf(text string) *TargetCause {
 }
 
 // targetCauseRead is the cause of a row: the code and values stored beside its
-// sentence when they were written for the sentence now stored under the rules
-// now in force (the proof is the hash of this sentence), the sentence read
+// sentence when the stored proof is the fingerprint of the stored code and the
+// sentence now stored, under the rules now in force; the sentence read
 // otherwise — a writer that set the sentence alone, a row stored before the
-// proof, other rules. No sentence is no cause. Deciding runs no rule.
+// proof, other rules, data that is not an object. No sentence is no cause.
+// Deciding runs no rule.
 func targetCauseRead(text, code string, data []byte, proof string) *TargetCause {
 	if text == "" {
 		return nil
 	}
-	if proof != "" && proof == targetProof(text) {
+	if proof != "" && proof == targetProof(code, text) {
 		if code == "" {
 			return nil
 		}
 		var c TargetCause
-		if json.Unmarshal(data, &c) == nil {
+		// JSON null unmarshals into the struct without an error: only an object is data
+		if json.Unmarshal(data, &c) == nil && !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 			c.Code = TargetCode(code)
 			return &c
 		}

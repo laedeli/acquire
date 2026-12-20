@@ -68,8 +68,8 @@ func leaves(t *testing.T, s *Store, who, id, text string, code TargetCode) {
 		}
 		return
 	}
-	if proof != targetProof(detail) || ran {
-		t.Errorf("%s: proof %q (want %q), rules run %v: want the pair used as it is", who, proof, targetProof(detail), ran)
+	if proof != targetProof(stored, detail) || ran {
+		t.Errorf("%s: proof %q (want %q), rules run %v: want the pair used as it is", who, proof, targetProof(stored, detail), ran)
 	}
 }
 

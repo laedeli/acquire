@@ -434,8 +434,8 @@ var releaseHeldSQL = `
 		       detail = CASE WHEN a.monitored AND t.monitored THEN 'no longer in the library; wanted again'
 		                     ELSE 'no longer in the library; not monitored, so not hunted' END,
 		       detail_code = '', detail_data = '{}'::jsonb,
-		       detail_proof = CASE WHEN a.monitored AND t.monitored THEN ` + sqlProof(targetProof(noLongerHeldHunted)) + `
-		                           ELSE ` + sqlProof(targetProof(noLongerHeldNotHunted)) + ` END,
+		       detail_proof = CASE WHEN a.monitored AND t.monitored THEN ` + sqlProof(targetProof("", noLongerHeldHunted)) + `
+		                           ELSE ` + sqlProof(targetProof("", noLongerHeldNotHunted)) + ` END,
 		       updated_at = now()`
 
 // The two sentences releaseHeldSQL stores with no code, as the SQL says them:
@@ -1001,7 +1001,7 @@ func holdSet(profileParam string) string {
 			       detail = CASE WHEN a.state = 'held' THEN a.detail ELSE 'in the library' END,
 			       detail_code = CASE WHEN a.state = 'held' THEN a.detail_code ELSE '' END,
 			       detail_data = CASE WHEN a.state = 'held' THEN a.detail_data ELSE '{}'::jsonb END,
-			       detail_proof = CASE WHEN a.state = 'held' THEN a.detail_proof ELSE ` + sqlProof(targetProof(inTheLibraryText)) + ` END,
+			       detail_proof = CASE WHEN a.state = 'held' THEN a.detail_proof ELSE ` + sqlProof(targetProof("", inTheLibraryText)) + ` END,
 			       state = 'held', ever_held = true, grab_requested_at = NULL, grab_claimed_until = NULL,
 			       grab_failures = 0, retry_at = NULL, reserved_by = '',
 			       updated_at = now()`

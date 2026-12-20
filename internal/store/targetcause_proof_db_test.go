@@ -2,17 +2,15 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
 )
 
-// pairsFitTheirSentences checks every row whose proof is the hash of its
-// sentence: what is stored beside it is what the rules give for it (the proof
-// is a claim, and this is where it is held to). It returns how many rows hold
+// pairsFitTheirSentences checks every row whose proof is the fingerprint of its
+// code and its sentence: what is stored beside it is what the rules give for it
+// (the proof is a claim, and this is where it is held to). It returns how many rows hold
 // a current proof.
 func pairsFitTheirSentences(t *testing.T, s *Store, when string) int {
 	t.Helper()
@@ -28,7 +26,7 @@ func pairsFitTheirSentences(t *testing.T, s *Store, when string) int {
 		if err := rows.Scan(&id, &detail, &code, &data, &proof); err != nil {
 			t.Fatal(err)
 		}
-		if proof == "" || proof != targetProof(detail) {
+		if proof == "" || proof != targetProof(code, detail) {
 			continue
 		}
 		current++
@@ -116,9 +114,8 @@ func TestAStoredCauseIsUsedWhenItsProofFits(t *testing.T) {
 	if err := s.SetTargetDetail(ctx, eps[1], slots); err != nil {
 		t.Fatal(err)
 	}
-	old := sha256.Sum256([]byte("0:" + slots))
 	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets SET detail_data = '{"downloads":9,"downloadLimit":9}', detail_proof = $2 WHERE id = $1`,
-		eps[1], hex.EncodeToString(old[:])); err != nil {
+		eps[1], proofUnder("0", string(CauseWaitingForSlot), slots)); err != nil {
 		t.Fatal(err)
 	}
 	if c, ran := reads(t, s, eps[1]); !ran || c == nil || *c.Downloads != 2 {
