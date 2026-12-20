@@ -148,6 +148,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	admit := func(s *Service, size int64, replaces bool) error {
 		return s.admitGrab(ctx, store.DownloadClient{ID: "client-a"}, size, "usenet", replaces)
 	}
+	// a client with a folder of its own: the guard measures that folder, whatever the downloads root is
+	admitFolder := func(s *Service, size int64) error {
+		return s.admitGrab(ctx, store.DownloadClient{ID: "client-b", LocalPath: "/clients/b"}, size, "usenet", false)
+	}
 	// a client the deployment runs: the downloads volume has room, the library's storage (the arrivals folder) is the guard's place
 	library := func(freeBytes int64) *Service {
 		s := &Service{freeSpace: func(path string) (int64, error) {
@@ -332,6 +336,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "650.0 GB", Free: "600.0 GB"}, ""},
 		{"the guard: no room, a replacement", admit(guard(600*gb, "/media"), 600*gb, true),
 			store.TargetCause{Code: store.CauseNoRoom, Needed: "1.2 TB", Free: "600.0 GB"}, ""},
+		{"the guard: below the floor, the client's own folder", admitFolder(guard(100*gb, "/media"), 1),
+			store.TargetCause{Code: store.CauseBelowReserve, Free: "100.0 GB", Reserve: "500.0 GB"}, ""},
+		{"the guard: no room, the client's own folder", admitFolder(guard(600*gb, "/media"), 600*gb),
+			store.TargetCause{Code: store.CauseNoRoom, Needed: "650.0 GB", Free: "600.0 GB"}, ""},
 		{"the guard: below the floor, the library's storage", admitLibrary(library(100*gb), 1, false),
 			store.TargetCause{Code: store.CauseBelowReserve, Free: "100.0 GB", Reserve: "500.0 GB"}, ""},
 		{"the guard: no room, the library's storage", admitLibrary(library(600*gb), 600*gb, false),
@@ -508,14 +516,16 @@ var causeExceptions = map[string][]causeException{
 		member: "UntilAt", reader: "nil", writer: "2026-12-20T14:30:00Z",
 		why: "the sentence says the time of day only; the writer gives the moment",
 	}},
-	"the guard: no path":                                {guardPlace(store.VolumeClientFolder)},
-	"the guard: unreadable":                             {guardPlace(store.VolumeClientFolder)},
-	"the guard: below the floor":                        {guardPlace(store.VolumeClientFolder)},
-	"the guard: below the floor, a replacement":         {guardPlace(store.VolumeClientFolder)},
-	"the guard: no room":                                {guardPlace(store.VolumeClientFolder)},
-	"the guard: no room, a replacement":                 {guardPlace(store.VolumeClientFolder)},
-	"the guard: below the floor, the library's storage": {guardPlace(store.VolumeLibrary)},
-	"the guard: no room, the library's storage":         {guardPlace(store.VolumeLibrary)},
+	// the guard where no path is set measured nothing: it names no place, as the reader does not
+	"the guard: unreadable":                               {guardPlace(store.VolumeDownloads)},
+	"the guard: below the floor":                          {guardPlace(store.VolumeDownloads)},
+	"the guard: below the floor, a replacement":           {guardPlace(store.VolumeDownloads)},
+	"the guard: no room":                                  {guardPlace(store.VolumeDownloads)},
+	"the guard: no room, a replacement":                   {guardPlace(store.VolumeDownloads)},
+	"the guard: below the floor, the client's own folder": {guardPlace(store.VolumeClientFolder)},
+	"the guard: no room, the client's own folder":         {guardPlace(store.VolumeClientFolder)},
+	"the guard: below the floor, the library's storage":   {guardPlace(store.VolumeLibrary)},
+	"the guard: no room, the library's storage":           {guardPlace(store.VolumeLibrary)},
 	"a named client that is turned off": {
 		{member: "Code", reader: string(store.CauseGrabFailed), writer: string(store.CauseClientDisabled),
 			why: "the sentence of a client turned off has no rule of its own in the reader; the writer knows the reason"},

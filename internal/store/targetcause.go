@@ -143,7 +143,8 @@ const (
 	CauseSourceLimitReached TargetCode = "sourceLimitReached"
 	// CauseSourceRemoved: the release's search source was removed or changed.
 	CauseSourceRemoved TargetCode = "sourceRemoved"
-	// CauseTimedOut: the grab's context was done, cancelled or out of time (the search's word for it).
+	// CauseTimedOut: the grab's context was done, cancelled or out of time (the search's word for it), or a
+	// fetch of a release file ran out of its own time limit.
 	CauseTimedOut TargetCode = "timedOut"
 	// CauseFetchFailed: the release file could not be fetched from its source.
 	CauseFetchFailed TargetCode = "fetchFailed"
@@ -215,7 +216,8 @@ const (
 // is read as VolumeDownloads; the storage guard's sentences do not say which path they
 // measured, so the reader names none of them: only their writer gives the other two.
 const (
-	// VolumeDownloads is the volume a download client the deployment runs works on.
+	// VolumeDownloads is the volume a download client the deployment runs works on, and the
+	// deployment's downloads root where the storage guard measures it for a client with no folder of its own.
 	VolumeDownloads = "downloads"
 	// VolumeLibrary is the library's storage a finished download is copied into.
 	VolumeLibrary = "library"

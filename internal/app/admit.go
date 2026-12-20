@@ -53,9 +53,16 @@ func (s *Service) admitGrab(ctx context.Context, c store.DownloadClient, sizeByt
 		HeadroomBytes: 50 << 30, // never let a grab be the thing that fills it
 		FreeAt:        s.freeSpace,
 	}
-	// the place the guard measures: the folder the client writes to, or for a client the
-	// deployment runs the library's storage its finished files are copied into
-	measured := store.VolumeClientFolder
+	// the place the guard measures: the client's own folder where it has one, else the
+	// deployment's downloads root, and for a client the deployment runs the library's
+	// storage its finished files are copied into; none where no path is set
+	measured := ""
+	switch {
+	case c.LocalPath != "":
+		measured = store.VolumeClientFolder
+	case s.cfg.DownloadsRoot != "":
+		measured = store.VolumeDownloads
+	}
 	if s.onDownloadsVolume(c) {
 		if err := s.admitDownloadsVolume(c, sizeBytes, protocol); err != nil {
 			return err
@@ -99,8 +106,8 @@ func reservationFull(full *store.AtCapacityError) error {
 
 // guardCause is the cause of a download the storage guard refused: the sizes as
 // the sentence says them, and the kind of place the guard measured (a volume of
-// the store's list: the client's folder or the library's storage), which the
-// sentence does not say.
+// the store's list: the client's folder, the downloads root or the library's
+// storage; none where no path was set), which the sentence does not say.
 func guardCause(r *storage.Refusal, volume string) store.TargetCause {
 	switch r.Kind {
 	case storage.BelowFloor:
