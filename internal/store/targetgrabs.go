@@ -764,8 +764,9 @@ func (b SkippedBy) Total() int { return b.InLibrary + b.OnTheWay + b.Awaiting + 
 // kept) and the queued ones come back in that order. The reason is read in the
 // statement that queues, on its snapshot: where two apply, the first of
 // not found, the state (held, or in flight), awaiting approval counts. A
-// target that changed under the statement (another grab took it between the
-// snapshot and the update) counts as on the way.
+// target whose title is gone cannot be queued and counts as not found. A target
+// that changed under the statement (it was wanted on the snapshot and was
+// moved before the update) counts as on the way.
 func (s *Store) RequestTargetGrabsWhy(ctx context.Context, ids []string) ([]string, SkippedBy, error) {
 	code, data := targetCauseColumns(QueuedForGrabText)
 	rows, err := s.pool.Query(ctx, `
@@ -779,7 +780,7 @@ func (s *Store) RequestTargetGrabsWhy(ctx context.Context, ids []string) ([]stri
 		   WHERE t.id = a.title_id AND a.id IN (SELECT id FROM asked) AND a.state IN ('wanted','failed')
 		     AND NOT `+heldForApprovalSQL+`
 		   RETURNING a.id)
-		SELECT k.id, q.id IS NOT NULL, a0.id IS NOT NULL, COALESCE(a0.state, ''), COALESCE(`+heldForApprovalSQL+`, false)
+		SELECT k.id, q.id IS NOT NULL, a0.id IS NOT NULL AND t.id IS NOT NULL, COALESCE(a0.state, ''), COALESCE(`+heldForApprovalSQL+`, false)
 		  FROM asked k
 		  LEFT JOIN queued q ON q.id = k.id
 		  LEFT JOIN acquisition_targets a0 ON a0.id = k.id
@@ -808,7 +809,7 @@ func (s *Store) RequestTargetGrabsWhy(ctx context.Context, ids []string) ([]stri
 			if awaiting {
 				by.Awaiting++
 			} else {
-				by.OnTheWay++ // it changed under the statement
+				by.OnTheWay++ // a target that changed under the statement
 			}
 		default: // grabbed, downloaded, waiting
 			by.OnTheWay++

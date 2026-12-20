@@ -91,6 +91,28 @@ func TestRequestTargetGrabsReasonOrder(t *testing.T) {
 	}
 }
 
+// A target whose title is gone cannot be queued: it counts as not found, and a
+// wanted target of a title that is there is queued beside it.
+func TestRequestTargetGrabsTitleGoneIsNotFound(t *testing.T) {
+	s := migrated(t)
+	ctx := context.Background()
+	gone, goneEps := series(t, s, 35, 2)
+	_, kept := series(t, s, 36, 1)
+	if _, err := s.pool.Exec(ctx, `DELETE FROM titles WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	queued, by, err := s.RequestTargetGrabsWhy(ctx, append(append([]string{}, goneEps...), kept...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(queued, kept) || by != (SkippedBy{NotFound: 2}) {
+		t.Errorf("queued %v, skipped by %+v, want only %v queued and 2 not found", queued, by, kept)
+	}
+	if by.Total() != 2 {
+		t.Errorf("the four counts sum to %d, want 2", by.Total())
+	}
+}
+
 // An id sent twice is one target: queued once, or skipped once, and the old
 // call keeps what it returns.
 func TestRequestTargetGrabsDistinct(t *testing.T) {
