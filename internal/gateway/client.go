@@ -166,6 +166,22 @@ var ErrUnreachable = errors.New("the download gateway cannot be reached")
 // whose answer was lost must not be undone, nor sent again.
 var ErrAnswerLost = errors.New("the download gateway's answer to the add was lost")
 
+// ErrNotConfigured means an add was asked of a client that has no gateway to
+// add to.
+var ErrNotConfigured = errors.New("download gateway not configured")
+
+// ReasonError is one of the client's own errors (its Kind: ErrUnreachable,
+// ErrUnknownClient) with the other side's own text after it. Its text is the
+// kind's, a colon and the text; errors.Is finds the kind.
+type ReasonError struct {
+	Kind   error
+	Reason string
+}
+
+func (e *ReasonError) Error() string { return e.Kind.Error() + ": " + e.Reason }
+
+func (e *ReasonError) Unwrap() error { return e.Kind }
+
 // AddError is an add the gateway answered without taking it.
 type AddError struct {
 	Status int
@@ -218,7 +234,7 @@ type AddResult struct {
 // took nothing), or ErrAnswerLost (the gateway may have taken it).
 func (c *Client) Add(ctx context.Context, req AddRequest) (AddResult, error) {
 	if !c.Enabled() {
-		return AddResult{}, fmt.Errorf("download gateway not configured")
+		return AddResult{}, ErrNotConfigured
 	}
 	body, _ := json.Marshal(req)
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/downloads", bytes.NewReader(body))
@@ -234,14 +250,14 @@ func (c *Client) Add(ctx context.Context, req AddRequest) (AddResult, error) {
 	resp, err := c.addHTTP(len(body)).Do(hreq)
 	if err != nil {
 		if notSent(err) {
-			return AddResult{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
+			return AddResult{}, &ReasonError{Kind: ErrUnreachable, Reason: err.Error()}
 		}
 		return AddResult{}, fmt.Errorf("%w: %v", ErrAnswerLost, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return AddResult{}, fmt.Errorf("%w: %s", ErrUnknownClient, strings.TrimSpace(string(b)))
+		return AddResult{}, &ReasonError{Kind: ErrUnknownClient, Reason: strings.TrimSpace(string(b))}
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return AddResult{}, fmt.Errorf("%w (retry after %ss)", ErrGatewayBusy, resp.Header.Get("Retry-After"))

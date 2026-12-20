@@ -248,20 +248,42 @@ func (e gatewayRefused) Unwrap() error { return e.error }
 // once begun: longer than the gateway client's own wait for a large payload.
 const addTimeout = 5 * time.Minute
 
-// addFailed says what an add the gateway did not take means.
+// addFailed says what an add the gateway did not take means, and why: the
+// cause of each reason is made here from the gateway client's typed errors
+// (the package does not know the store).
 func addFailed(err error) error {
 	var ae *gateway.AddError
+	var re *gateway.ReasonError
+	reason := ""
+	if errors.As(err, &re) {
+		reason = re.Reason
+	}
 	switch {
 	case errors.Is(err, gateway.ErrAnswerLost):
 		return answerLost{err}
-	case errors.Is(err, gateway.ErrUnreachable), errors.Is(err, gateway.ErrGatewayBusy):
-		return unavailable{error: err, gateway: true}
+	case errors.Is(err, gateway.ErrUnreachable):
+		return unavailable{error: because(err, store.TargetCause{Code: store.CauseGatewayUnreachable, Text: reason}), gateway: true}
+	case errors.Is(err, gateway.ErrGatewayBusy):
+		return unavailable{error: because(err, store.TargetCause{Code: store.CauseGatewayBusy}), gateway: true}
 	case errors.As(err, &ae) && ae.Rejected():
-		return badRelease{err}
+		return badRelease{because(err, addAnswered(ae, store.CauseClientRefusedRelease))}
 	case errors.As(err, &ae) && ae.Temporary():
-		return unavailable{error: err, gateway: true}
+		return unavailable{error: because(err, addAnswered(ae, store.CauseGatewayFailing)), gateway: true}
+	case errors.As(err, &ae):
+		return gatewayRefused{because(err, addAnswered(ae, store.CauseGatewayRefused))}
+	case errors.Is(err, gateway.ErrUnknownClient):
+		return gatewayRefused{because(err, store.TargetCause{Code: store.CauseGatewayRefused, Text: reason})}
+	case errors.Is(err, gateway.ErrNotConfigured):
+		return gatewayRefused{because(err, store.TargetCause{Code: store.CauseGatewayNotConfigured})}
 	}
 	return gatewayRefused{err}
+}
+
+// addAnswered is the cause of an add the gateway answered without taking it: its status
+// and its body as it says it.
+func addAnswered(ae *gateway.AddError, code store.TargetCode) store.TargetCause {
+	status := ae.Status
+	return store.TargetCause{Code: code, HTTPStatus: &status, Text: strings.TrimSpace(ae.Body)}
 }
 
 // failGrab records a failed grab on the request, unless the grab was merely
