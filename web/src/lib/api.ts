@@ -38,9 +38,10 @@ export interface Wanted {
   decidedAt?: string
   /** Who decided it: "rule:" and the rule's id where a rule approved it. */
   decidedBy?: string
-  /** The name of the rule that approved it, as it was named then; why a request awaiting approval waits for an admin where a rule could not approve it. */
+  /** The name of the rule that approved it, as it was named then. */
   ruleName?: string
-  waitReason?: string
+  /** Why a request awaiting approval waits for an admin where a rule could not approve it: a code and its values. */
+  wait?: WaitReason
   progress?: RequestProgress
   /** Of a series: whether exact air times are read and used (the policy in force). */
   exactAirTimes?: boolean
@@ -52,6 +53,37 @@ export interface Wanted {
   autoGrab?: boolean
   /** Of a series: whether the episodes that aired before it was asked for are grabbed on their own too, not only new ones. */
   autoGrabAired?: boolean
+}
+
+/**
+ * Why a request awaiting approval waits for an admin: a code of a fixed list (seasonsUnknown, seasonsOverRule,
+ * weeklyLimit, startFailed, releasesOverRule, other) with the values it shows beside it, each where the server has it.
+ */
+export interface WaitReason {
+  code: string
+  /** The series' own number of seasons, and the number the rule approves (seasonsOverRule). */
+  seasons?: number
+  seasonsAllowed?: number
+  /** The rule's approvals a week for one person (weeklyLimit). */
+  weeklyLimit?: number
+  /** The largest release in MB, and the highest picture quality the rule allows (releasesOverRule), each where it sets one. */
+  sizeAllowedMb?: number
+  qualityAllowed?: string
+  /** The stored text as it is (other). */
+  text?: string
+}
+
+/** Why the last read of a title's data failed: a code (notConfigured, noAnswer, unknownTitle, unreadable, saveFailed, other); the other system's own error text for an admin alone. */
+export interface ReadError {
+  code: string
+  text?: string
+}
+
+/** Why the last read of a series' air times failed: a code (noLookupId, unknownSeries, seriesGone, noAnswer, unreadable, otherSeries, other); the other series' name, and the other system's own error text for an admin alone. */
+export interface AirTimesError {
+  code: string
+  matchedSeries?: string
+  text?: string
 }
 
 /** How far acquire is with the title a request follows. */
@@ -67,12 +99,15 @@ export interface RequestProgress {
   seasons?: number
   episodesRead?: boolean
   inventoryAt: string | null
-  inventoryError?: string
-  /** When a title TMDB did not know is read again. */
+  /** Why the last read of the title's data failed, as a code (none: it did not). */
+  readError?: ReadError
+  /** When the title's data is read again: sent only beside a code whose next read is dated. */
   inventoryRetryAt?: string
-  /** When a series' air times were last read from TVmaze (none: never), and why the last read failed; whether they were read by the rules of this version; how many of its episodes wait for TVmaze. */
+  /** Whether a next read of the title's data is dated at all: what a read that failed shows under. */
+  readDated?: boolean
+  /** When a series' air times were last read (none: never), and why the last read failed, as a code; whether they were read by the rules of this version; how many of its episodes wait for the schedule source. */
   scheduleAt?: string
-  scheduleError?: string
+  airTimesError?: AirTimesError
   airTimesRead?: boolean
   airTimeHolds?: number
   holdingsKnown: boolean
@@ -290,7 +325,7 @@ export interface PageRequest {
   /** The typed fields of a request that follows a title, as the requests view has them (Wanted): what its details read. */
   decidedBy?: string
   ruleName?: string
-  waitReason?: string
+  wait?: WaitReason
   progress?: RequestProgress
   autoGrab?: boolean
   exactAirTimes?: boolean

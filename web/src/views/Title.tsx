@@ -173,7 +173,7 @@ export function Title({
         requestedVia: w.requestedVia,
         decidedBy: w.decidedBy,
         ruleName: w.ruleName,
-        waitReason: w.waitReason,
+        wait: w.wait,
         progress: w.progress,
         autoGrab: w.autoGrab,
         exactAirTimes: w.exactAirTimes,

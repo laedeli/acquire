@@ -528,14 +528,24 @@ export const words = {
       note: 'note',
       approvedBy: 'approved by',
       waitingWhy: 'wait reason',
+      /** The values a wait reason shows beside its term, where the server sent them. */
+      seasonsAllowed: 'seasons allowed',
+      weeklyLimit: 'weekly limit',
+      sizeAllowed: 'size allowed',
+      qualityAllowed: 'quality allowed',
+      waitReasonText: 'wait reason text',
       untilApproved: 'until approved',
       titleData: 'title data',
       readError: 'read error',
+      /** Another system's own error text: only an admin gets it. */
+      readErrorText: 'read error text',
       readAgain: 'read again',
       via: 'via',
       heldBack: 'held back',
       airTimes: 'air times',
       airTimesError: 'air times error',
+      airTimesErrorText: 'air times error text',
+      matchedSeries: 'matched series',
       heldForAirTime: 'held for air time',
       cinemaRelease: 'cinema release',
       releaseKind: 'release kind',
@@ -1054,6 +1064,42 @@ export const titleDataWords = { reading: 'reading', failed: 'read failed' } as c
 
 /** Where the air times of a series stand while they are not read. */
 export const airTimesWords = { notRead: 'not read' } as const
+
+/*
+ * The causes the server names by a code (the code is the API's value, the term the console's word). A code this list
+ * has no term for reads as `other`.
+ */
+
+/** Why a request awaiting approval waits for an admin, by the code the server sends (`wait.code`). */
+export const waitReasonWords = {
+  seasonsUnknown: 'seasons unknown',
+  seasonsOverRule: 'too many seasons',
+  weeklyLimit: 'weekly limit reached',
+  startFailed: 'start failed',
+  releasesOverRule: 'releases over limit',
+  other: 'other',
+} as const
+
+/** Why the last read of a title's data failed, by the code the server sends (`progress.readError.code`). */
+export const readErrorWords = {
+  notConfigured: 'not configured',
+  noAnswer: 'no answer',
+  unknownTitle: 'title unknown',
+  unreadable: 'unreadable',
+  saveFailed: 'save failed',
+  other: 'other',
+} as const
+
+/** Why the last read of a series' air times failed, by the code the server sends (`progress.airTimesError.code`). */
+export const airTimesErrorWords = {
+  noLookupId: 'no lookup id',
+  unknownSeries: 'series unknown',
+  seriesGone: 'series gone',
+  noAnswer: 'no answer',
+  unreadable: 'unreadable',
+  otherSeries: 'other series',
+  other: 'other',
+} as const
 
 /** How a movie comes out to watch at home, by the kind the server gives. */
 export const releaseKindWords = { digital: 'digital', physical: 'disc', tv: 'tv' } as const

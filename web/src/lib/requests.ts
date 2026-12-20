@@ -4,16 +4,19 @@ import type { Download, Wanted } from './api'
 import { bytes, eta, health, speed } from './format'
 import { formatCount } from '@nalet/design-system'
 import {
+  airTimesErrorWords,
   airTimesWords,
   approvedByWords,
   grabbedWords,
   grabbedFromWords,
   heldBackWords,
   lastSearchWords,
+  readErrorWords,
   releaseKindWords,
   requestStatusWords,
   titleDataWords,
   untilApprovedWords,
+  waitReasonWords,
   words,
 } from './words'
 
@@ -103,7 +106,7 @@ export const requestsNeedingAdmin = (rows: Wanted[], admin: boolean): number | u
  */
 export type RequestLike = Pick<
   Wanted,
-  'status' | 'detail' | 'approval' | 'decidedBy' | 'ruleName' | 'waitReason' | 'progress' | 'exactAirTimes' | 'searchedFrom' | 'searchAhead' | 'autoGrab' | 'requestedVia'
+  'status' | 'detail' | 'approval' | 'decidedBy' | 'ruleName' | 'wait' | 'progress' | 'exactAirTimes' | 'searchedFrom' | 'searchAhead' | 'autoGrab' | 'requestedVia'
 >
 
 /** A request that follows a series: grabbed episode by episode, never as a whole. */
@@ -178,14 +181,52 @@ const RULE_DECIDER = 'rule:'
  */
 const dateFact = (id: string, name: string, at: string, kind?: 'time' | 'day'): Fact => ({ id, name, value: at, date: at, ...(kind === 'time' ? { time: true } : kind === 'day' ? { day: true } : {}) })
 
-/** The facts of a title's data that is not read: being read, or the last read failed with its stored text and the day of the next read, if dated (notRead). */
+/** The term of a code in a fixed list: the list's word, `other` for a code it has none for. */
+const termOf = <T extends Record<string, string>>(list: T, code: string): string => (Object.hasOwn(list, code) ? list[code] : list.other)
+
+/**
+ * The facts of a title's data that is not read: being read, or the last read failed with its cause (a term of the
+ * list; the other system's own text where the server sent it, which is an admin's alone) and the day of the next read,
+ * where the cause names a dated one (notRead).
+ */
 function titleDataFacts(p: Progress, failed: boolean): Fact[] {
   const F = W.facts
   if (!failed) return [{ id: 'titleData', name: F.titleData, value: titleDataWords.reading }]
+  const e = p.readError
   return [
     { id: 'titleData', name: F.titleData, value: titleDataWords.failed },
-    { id: 'readError', name: F.readError, value: p.inventoryError ?? '' },
+    ...(e ? [{ id: 'readError', name: F.readError, value: termOf(readErrorWords, e.code) }] : []),
+    ...(e?.text ? [{ id: 'readErrorText', name: F.readErrorText, value: e.text }] : []),
     ...(p.inventoryRetryAt ? [dateFact('readAgain', F.readAgain, p.inventoryRetryAt)] : []),
+  ]
+}
+
+/**
+ * Why a request waits for an admin: the term of its code, then the values the code shows, each only where the server
+ * sent it. A series' own number of seasons is the fact `seasons`, which the row says itself where it knows it
+ * (requestFacts adds it where it does not).
+ */
+function waitFacts(wait: NonNullable<RequestLike['wait']>): Fact[] {
+  const F = W.facts
+  const out: Fact[] = [{ id: 'waitReason', name: F.waitingWhy, value: termOf(waitReasonWords, wait.code) }]
+  if (wait.code === 'seasonsOverRule' && wait.seasonsAllowed) out.push({ id: 'seasonsAllowed', name: F.seasonsAllowed, value: formatCount(wait.seasonsAllowed) })
+  if (wait.code === 'weeklyLimit' && wait.weeklyLimit) out.push({ id: 'weeklyLimit', name: F.weeklyLimit, value: formatCount(wait.weeklyLimit) })
+  if (wait.code === 'releasesOverRule') {
+    // the rule's size is in MB, as the server compares it: the console's size form of the bytes it stands for
+    if (wait.sizeAllowedMb) out.push({ id: 'sizeAllowed', name: F.sizeAllowed, value: bytes(wait.sizeAllowedMb * 1_000_000) })
+    if (wait.qualityAllowed) out.push({ id: 'qualityAllowed', name: F.qualityAllowed, value: wait.qualityAllowed })
+  }
+  if ((wait.code === 'other' || !Object.hasOwn(waitReasonWords, wait.code)) && wait.text) out.push({ id: 'waitReasonText', name: F.waitReasonText, value: wait.text })
+  return out
+}
+
+/** Why the last read of a series' air times failed: the term of its code, the other series' name where the cause is that, and the other system's own text where the server sent it (an admin's alone). */
+function airTimesErrorFacts(e: NonNullable<Progress['airTimesError']>): Fact[] {
+  const F = W.facts
+  return [
+    { id: 'airTimesError', name: F.airTimesError, value: termOf(airTimesErrorWords, e.code) },
+    ...(e.matchedSeries ? [{ id: 'matchedSeries', name: F.matchedSeries, value: e.matchedSeries }] : []),
+    ...(e.text ? [{ id: 'airTimesErrorText', name: F.airTimesErrorText, value: e.text }] : []),
   ]
 }
 
@@ -249,20 +290,24 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
     approval.push({ id: 'approvedBy', name: F.approvedBy, value: w.ruleName || approvedByWords.rule })
   }
   if (waiting) {
-    if (w.waitReason) approval.push({ id: 'waitReason', name: F.waitingWhy, value: w.waitReason })
+    if (w.wait) approval.push(...waitFacts(w.wait))
     approval.push({ id: 'untilApproved', name: F.untilApproved, value: p.fromRequest ? untilApprovedWords.notSearched : untilApprovedWords.trackedBefore })
     if (p.fromRequest) {
       // approvalState, what is known of the title: its data not read, being read, a series' seasons, a movie's release
-      if (p.inventoryError && (!p.inventoryAt || p.inventoryRetryAt)) data.push(...titleDataFacts(p, true))
+      if (p.readError && (!p.inventoryAt || p.readDated)) data.push(...titleDataFacts(p, true))
       else if (!p.inventoryAt) data.push(...titleDataFacts(p, false))
       else if (p.kind === 'series') approval.push({ id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(p.seasons ?? 0) })
       else if (t?.airDate) movieFacts.push(...releaseFacts(t))
+    }
+    // too many seasons: the series' own number, once, where the row does not say it already
+    if (w.wait?.code === 'seasonsOverRule' && w.wait.seasons != null && !approval.some((f) => f.id === 'seasons')) {
+      approval.splice(1, 0, { id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(w.wait.seasons) })
     }
   }
 
   if (stateSpeaks && p.kind === 'series') {
     // requestState, a series
-    if (p.inventoryError && (p.episodes === 0 || p.inventoryRetryAt)) data.push(...titleDataFacts(p, true))
+    if (p.readError && (p.episodes === 0 || p.readDated)) data.push(...titleDataFacts(p, true))
     else if (!p.inventoryAt || (p.episodes === 0 && (p.seasons ?? 0) > 0 && !p.episodesRead)) data.push(...titleDataFacts(p, false))
     else {
       runs = { id: 'runs', name: words.titlePage.facts.runs, value: p.running ? words.titlePage.runs.running : words.titlePage.runs.ended }
@@ -271,7 +316,7 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
         if (!p.holdingsKnown) holdings.push(unknownHoldings)
         if (!p.handsOff && w.exactAirTimes && !p.airTimesRead && p.missing + p.unaired > 0) {
           series.push({ id: 'airTimes', name: F.airTimes, value: airTimesWords.notRead })
-          if (p.scheduleError) series.push({ id: 'airTimesError', name: F.airTimesError, value: p.scheduleError })
+          if (p.airTimesError) series.push(...airTimesErrorFacts(p.airTimesError))
         } else if (!p.handsOff && w.exactAirTimes && (p.airTimeHolds ?? 0) > 0) {
           series.push({ id: 'heldForAirTime', name: F.heldForAirTime, value: formatCount(p.airTimeHolds ?? 0) })
         }
@@ -281,7 +326,7 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
 
   if (stateSpeaks && p.kind === 'movie') {
     // movieState
-    if (!t) data.push(...titleDataFacts(p, !!p.inventoryError))
+    if (!t) data.push(...titleDataFacts(p, !!p.readError))
     else if (t.state === 'held') {
       // in the library: the status says it
     } else if (t.state === 'grabbed' || t.state === 'downloaded' || t.state === 'waiting') {
