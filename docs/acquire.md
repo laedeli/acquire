@@ -1597,18 +1597,25 @@ or an older service writing the text alone, changes nothing). Whoever writes
 the text writes the code in the same statement: a writer of the text that is
 out of the list writes the empty code. The stored text is the truth: the
 answers carry what the sentence says, values included, and a text no rule
-knows has no code. The stored code and data are used for an answer exactly
-when they were written for the sentence now stored, under the rules of the
-reader now in force; in every other case the sentence is read, and the answer
-is the same either way. A third column, `detail_proof` (migration `047`), says
-which: a hash of the rules' version and of the sentence, written in the same
-statement as the text by every statement that sets it (a statement that cannot
-give it, one that builds the text in SQL, clears it). A text written alone, as
-an older version of the service writes it, no longer fits its proof, and so
-does a row written before the proof, or one stored under other rules: their
-sentences are read until their next write. A change of what the rules give for
-a sentence changes the rules' version, which makes what older rules stored
-unused.
+knows has no code. The stored code and data are used for an answer when they
+fit the sentence now stored, under the rules of the reader now in force; in
+every other case the sentence is read, and the answer is the same either way.
+A third column, `detail_proof` (migration `047`), says which: a fingerprint of
+the rules' version, the stored code and the sentence, written in the same
+statement as the text by every statement that sets it. A statement that gives a
+sentence stores the proof of the code it stores beside it. A statement that
+stores a fixed sentence with the empty code (a holding cleared, the library's
+own words, a hold of the air times) stores the proof of the empty code and that
+sentence; where the rules read that sentence as a cause, it stores no proof, so
+that the sentence is read. A sentence cleared stores the proof of the empty
+code and the empty sentence. The statement that builds the text in SQL (a
+target recovered after a failure) stores no proof, and the sentence is read; so
+does a sentence whose other-system text the data would clip. A text written
+alone, as an older version of the service writes it, no longer fits its proof,
+and so does a row written before the proof, one stored under other rules, or
+data that is not an object: their sentences are read until their next write. A
+change of what the rules give for a sentence changes the rules' version, which
+makes what older rules stored unused.
 
 The answers carry a typed member **`cause`** (`code`, and the values of the
 code, each beside its name; a number is sent as the number, `0` included).
