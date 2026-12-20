@@ -212,8 +212,8 @@ function waitFacts(wait: NonNullable<RequestLike['wait']>): Fact[] {
   if (wait.code === 'seasonsOverRule' && wait.seasonsAllowed) out.push({ id: 'seasonsAllowed', name: F.seasonsAllowed, value: formatCount(wait.seasonsAllowed) })
   if (wait.code === 'weeklyLimit' && wait.weeklyLimit) out.push({ id: 'weeklyLimit', name: F.weeklyLimit, value: formatCount(wait.weeklyLimit) })
   if (wait.code === 'releasesOverRule') {
-    // the rule's size is in MB, as the server compares it: the console's size form of the bytes it stands for
-    if (wait.sizeAllowedMb) out.push({ id: 'sizeAllowed', name: F.sizeAllowed, value: bytes(wait.sizeAllowedMb * 1_000_000) })
+    // the rule's number of MB, as the settings take it: the count, then the unit
+    if (wait.sizeAllowedMb) out.push({ id: 'sizeAllowed', name: F.sizeAllowed, value: `${formatCount(wait.sizeAllowedMb)} ${W.units.megabytes}` })
     if (wait.qualityAllowed) out.push({ id: 'qualityAllowed', name: F.qualityAllowed, value: wait.qualityAllowed })
   }
   if ((wait.code === 'other' || !Object.hasOwn(waitReasonWords, wait.code)) && wait.text) out.push({ id: 'waitReasonText', name: F.waitReasonText, value: wait.text })
@@ -299,9 +299,19 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
       else if (p.kind === 'series') approval.push({ id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(p.seasons ?? 0) })
       else if (t?.airDate) movieFacts.push(...releaseFacts(t))
     }
-    // too many seasons: the series' own number, once, where the row does not say it already
-    if (w.wait?.code === 'seasonsOverRule' && w.wait.seasons != null && !approval.some((f) => f.id === 'seasons')) {
-      approval.splice(1, 0, { id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(w.wait.seasons) })
+    // too many seasons: `seasons` stands directly before `seasons allowed`, once. The row's own fact moves there; where the
+    // row says none, the wait's number is it
+    if (w.wait?.code === 'seasonsOverRule') {
+      const at = approval.findIndex((f) => f.id === 'seasonsAllowed')
+      const own = approval.findIndex((f) => f.id === 'seasons')
+      if (at >= 0 && own >= 0) {
+        const [moved] = approval.splice(own, 1)
+        approval.splice(approval.findIndex((f) => f.id === 'seasonsAllowed'), 0, moved)
+      } else if (at >= 0 && w.wait.seasons != null) {
+        approval.splice(at, 0, { id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(w.wait.seasons) })
+      } else if (at < 0 && w.wait.seasons != null && own < 0) {
+        approval.splice(1, 0, { id: 'seasons', name: words.titlePage.page.seasons, value: formatCount(w.wait.seasons) })
+      }
     }
   }
 

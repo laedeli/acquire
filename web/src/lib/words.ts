@@ -522,6 +522,8 @@ export const words = {
     /** The status filter: its name, and the choice that keeps every status. */
     facets: { status: 'status', any: 'all' },
     actions: { approve: 'approve', decline: 'decline', findGrab: 'find & grab', releases: 'releases', magnet: 'magnet', remove: 'remove' },
+    /** The unit of a number the rule has in megabytes (size allowed): the number as the settings take it, then this. */
+    units: { megabytes: 'MB' },
     /** The names of the facts in a row's details. */
     facts: {
       reason: 'reason',
