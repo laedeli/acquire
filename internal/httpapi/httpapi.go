@@ -257,6 +257,10 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{
 			"adminRole": s.cfg.AdminRole,
 			"autoGrab":  s.svc.AutoGrabEnabled(rq.Context()),
+			// Where the docs are and which commit runs: the console links a
+			// section to its part of the docs of that commit.
+			"docsUrl": s.cfg.Docs(),
+			"commit":  s.cfg.Commit,
 		})
 	})
 	r.Get("/readyz", func(w http.ResponseWriter, rq *http.Request) {

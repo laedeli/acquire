@@ -122,6 +122,58 @@ type Config struct {
 	// Version (ACQUIRE_VERSION) is acquire's version, as the User-Agent of its
 	// requests to a subtitle source names it.
 	Version string
+
+	// DocsURL (ACQUIRE_DOCS_URL) is the address of the repository whose docs
+	// the console links to: http or https, no query. Empty or malformed takes
+	// DefaultDocsURL. Commit is the commit the binary was built from (set by
+	// the image build, see Commit), "" where unknown; the console links to
+	// the docs of that commit, and to the default branch without one.
+	DocsURL string
+	Commit  string
+}
+
+// DefaultDocsURL is the public repository the console's docs links lead to.
+const DefaultDocsURL = "https://github.com/laedeli/acquire"
+
+// Commit is the full hash of the commit the binary was built from. The image
+// build sets it: -ldflags "-X github.com/laedeli/acquire/internal/config.Commit=<hash>".
+// A build that does not (go run, go build, a test) leaves it empty.
+var Commit string
+
+// Docs is the repository address of the docs, the default where a Config was
+// not made by Load and names none.
+func (c Config) Docs() string {
+	if c.DocsURL == "" {
+		return DefaultDocsURL
+	}
+	return c.DocsURL
+}
+
+// commitOf is the build's commit where it is a hexadecimal hash, else "": it
+// goes into an address, so nothing else is taken.
+func commitOf(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) < 7 || len(v) > 64 {
+		return ""
+	}
+	for _, c := range v {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return ""
+		}
+	}
+	return v
+}
+
+// docsURL is the repository address of the docs: scheme, host and path of an
+// http or https address, without a trailing slash, query or fragment; the
+// default for an empty value, a malformed one, or any other scheme.
+func docsURL(v string) string {
+	v = strings.TrimSpace(v)
+	u, err := url.Parse(v)
+	if v == "" || err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return DefaultDocsURL
+	}
+	return u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/")
 }
 
 // DefaultSubtitleDailyBudget is the automatic downloads a day: a free
@@ -200,6 +252,8 @@ func Load() Config {
 		OpenSubtitlesPassword: os.Getenv("OPENSUBTITLES_PASSWORD"),
 		OpenSubtitlesAPIKey:   env("OPENSUBTITLES_API_KEY"),
 		Version:               def("dev", "ACQUIRE_VERSION"),
+		DocsURL:               docsURL(os.Getenv("ACQUIRE_DOCS_URL")),
+		Commit:                commitOf(Commit),
 	}
 }
 

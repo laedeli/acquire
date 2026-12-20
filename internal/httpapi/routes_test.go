@@ -195,7 +195,22 @@ func TestConfigCarriesWhatTheConsoleReads(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /api/config -> %d %q (%v)", w.Code, w.Body.String(), err)
 	}
-	if len(got) != 2 || got["adminRole"] != "zaentrum-admin" || got["autoGrab"] != false {
-		t.Errorf("GET /api/config = %v, want only adminRole zaentrum-admin and autoGrab false", got)
+	if len(got) != 4 || got["adminRole"] != "zaentrum-admin" || got["autoGrab"] != false ||
+		got["docsUrl"] != config.DefaultDocsURL || got["commit"] != "" {
+		t.Errorf("GET /api/config = %v, want adminRole zaentrum-admin, autoGrab false, the default docsUrl and no commit", got)
+	}
+}
+
+// The docs address and the commit the server runs are sent as configured.
+func TestConfigCarriesTheDocsAndTheCommit(t *testing.T) {
+	cfg := config.Config{AdminRole: "zaentrum-admin", DocsURL: "https://docs.example.org/acquire", Commit: "0123456789abcdef0123456789abcdef01234567"}
+	h := (&Server{cfg: cfg, svc: app.New(cfg, nil, nil, nil, nil, nil, nil)}).Handler()
+	w := request(h, http.MethodGet, "/api/config")
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET /api/config -> %d %q (%v)", w.Code, w.Body.String(), err)
+	}
+	if got["docsUrl"] != "https://docs.example.org/acquire" || got["commit"] != cfg.Commit {
+		t.Errorf("GET /api/config = %v, want the configured docsUrl and commit", got)
 	}
 }

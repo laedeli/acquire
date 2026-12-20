@@ -112,6 +112,54 @@ func TestPlatformURL(t *testing.T) {
 	}
 }
 
+// ACQUIRE_DOCS_URL is the docs' repository: unset, empty, malformed or not
+// http(s) take the public one.
+func TestDocsURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                               DefaultDocsURL,
+		"   ":                            DefaultDocsURL,
+		"https://docs.example.org/a/b":   "https://docs.example.org/a/b",
+		"https://docs.example.org/a/b/":  "https://docs.example.org/a/b",
+		"http://docs.localhost:8080":     "http://docs.localhost:8080",
+		"https://docs.example.org/a?q=1": "https://docs.example.org/a",
+		"docs.example.org":               DefaultDocsURL,
+		"ftp://docs.example.org/a":       DefaultDocsURL,
+		"javascript:alert(1)":            DefaultDocsURL,
+		"https://":                       DefaultDocsURL,
+		"https://user:pw@example.org/a":  DefaultDocsURL,
+		"https://exa mple.org/a":         DefaultDocsURL,
+	} {
+		t.Setenv("ACQUIRE_DOCS_URL", in)
+		if got := Load().DocsURL; got != want {
+			t.Errorf("ACQUIRE_DOCS_URL=%q: DocsURL = %q, want %q", in, got, want)
+		}
+	}
+	if got := (Config{}).Docs(); got != DefaultDocsURL {
+		t.Errorf("a Config with no address: Docs() = %q, want the default", got)
+	}
+}
+
+// The commit the image build names is taken when it is a hash, and is empty
+// where the build names none.
+func TestCommit(t *testing.T) {
+	old := Commit
+	t.Cleanup(func() { Commit = old })
+	for in, want := range map[string]string{
+		"": "",
+		"0123456789abcdef0123456789abcdef01234567": "0123456789abcdef0123456789abcdef01234567",
+		" abcdef1 ":  "abcdef1",
+		"main":       "",
+		"abc":        "",
+		"../../x":    "",
+		"ABCDEF1234": "",
+	} {
+		Commit = in
+		if got := Load().Commit; got != want {
+			t.Errorf("Commit=%q: Config.Commit = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The "ready" notices are posted with a client of their own where one is
 // set, and with the service client otherwise.
 func TestNoticeClient(t *testing.T) {

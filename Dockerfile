@@ -23,7 +23,11 @@ COPY . .
 # vite writes to ../internal/httpapi/web/embed, i.e. under /internal/httpapi/web
 # in the web stage. Overwrite the committed copy before go:embed reads it.
 COPY --from=web /internal/httpapi/web ./internal/httpapi/web
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /acquire ./cmd/server
+# COMMIT is the full hash of the commit the image is built from (the image
+# workflow sets it); the console's docs links lead to the docs of that commit.
+# Unset, the server does not know its version and they lead to the default branch.
+ARG COMMIT=""
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w -X github.com/laedeli/acquire/internal/config.Commit=${COMMIT}" -o /acquire ./cmd/server
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /acquire /acquire
