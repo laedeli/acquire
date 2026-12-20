@@ -251,6 +251,28 @@ func TestTheRulesOfAGrabNotMadeGoInOrder(t *testing.T) {
 			"fetching the release: the source is backing off until 09:05 UTC", TargetCause{Code: CauseSourceBackingOff, Until: "09:05 UTC"}},
 		{"cannot run before the source's text",
 			"fetching the release: cannot run here: fetching the release: x", TargetCause{Code: CauseSourceCannotRun, Text: "fetching the release: x"}},
+		// a source's name is set by an admin and may begin with any fixed beginning of the rules above: its limit stays its limit
+		{"a source's limit before a gateway add",
+			"gateway add 500: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "gateway add 500: x", Limit: n(5)}},
+		{"a source's limit before fetching the release",
+			"fetching the release: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "fetching the release: x", Limit: n(5)}},
+		{"a source's limit before the source cannot run here",
+			"fetching the release: cannot run here: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "fetching the release: cannot run here: x", Limit: n(5)}},
+		{"a source's limit before the source backing off",
+			"fetching the release: the source is backing off until 09:05 UTC has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "fetching the release: the source is backing off until 09:05 UTC", Limit: n(5)}},
+		{"a source's limit before reading the release",
+			"reading the release: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "reading the release: x", Limit: n(5)}},
+		{"a source's limit before the gateway cannot be reached",
+			"the download gateway cannot be reached: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "the download gateway cannot be reached: x", Limit: n(5)}},
+		{"a source's limit before the gateway does not know the client",
+			"the download gateway does not know this client: x has used its 5 release downloads for today: daily release download limit reached",
+			TargetCause{Code: CauseSourceLimitReached, Source: "the download gateway does not know this client: x", Limit: n(5)}},
 	} {
 		_, _, plain := around(c.inner)
 		if got := ClassifyTarget(plain); !reflect.DeepEqual(got, &c.want) {

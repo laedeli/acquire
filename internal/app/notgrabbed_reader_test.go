@@ -28,7 +28,8 @@ import (
 // volumeUnreadable, noRoom, belowReserve (the downloads volume's forms and the
 // storage guard's, with and without a replacement), grabFailed (an error of the
 // standard library), and from the part for acquire's own texts: fetchFailed (the
-// real fetch, and the definition source's wrapper), reading (releaseUnreadable),
+// real fetch, and the definition source's wrapper), reading (releaseUnreadable: both
+// reads of fetchRelease, the first bytes and the rest, through readingErr),
 // notReleaseFile (both kinds, and the definition source's .torrent form),
 // sourceBackingOff and sourceCannotRun (the sentence builders the definition
 // source's fetch uses, in the wrapper it uses), clientRefusedRelease,
@@ -44,8 +45,9 @@ import (
 // named client (resolveClient reads the client), sourceLimitReached (spendGrab reads the
 // source), sourceRemoved (fetchFrom reads the source's definition), the fileTooLarge
 // form of an NZB, and the definition source's own fetch (definitionSite reads the
-// source, fetchDefinitionRelease needs its site): there the sentence builders and the
-// wrapper are the writer's, the call that reads the source is not.
+// source, fetchDefinitionRelease needs its site): there the rows build the wrapped error
+// by hand (fetchingErr around the sentence builders), so the call sites that wrap it,
+// fetchFrom (handoff.go) and fetchDefinitionRelease (sitedefs.go), are NOT tied.
 func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +61,11 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			// the answer says it is longer than what comes: the read of it fails
 			w.Header().Set("Content-Length", "1000")
 			_, _ = w.Write([]byte("d8:announce"))
+		case "/short-late":
+			// longer than the first read: it ends early in the read after it
+			w.Header().Set("Content-Length", fmt.Sprint(sniffBytes+1000))
+			_, _ = w.Write([]byte("d8:announce"))
+			_, _ = w.Write(make([]byte, sniffBytes))
 		case "/page":
 			_, _ = w.Write([]byte("<html>not a release</html>"))
 		default:
@@ -111,6 +118,7 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	goneSrv.Close()
 	fetchGone := fetch(goneURL+"/x", "usenet")
 	readShort := fetch(srv.URL+"/short", "usenet")
+	readShortLate := fetch(srv.URL+"/short-late", "torrent")
 	// the real gateway client against a gateway that answers, or that is not there
 	gwAdd := func(status int, body, retryAfter string) error {
 		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +134,10 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 	}
 	_, gwGoneErr := gateway.New(goneURL, nil).Add(ctx, gateway.AddRequest{Client: "client-a"})
 	_, gwOffErr := (&gateway.Client{}).Add(ctx, gateway.AddRequest{Client: "client-a"})
-	// what a definition source's fetch says: the writer's sentence builders in the writer's wrapper
+	// what a definition source's fetch says: the writer's sentence builders and the writer's
+	// wrapper (fetchingErr), but the wrapping is COPIED BY HAND here: the calls that wrap
+	// (fetchFrom in handoff.go, fetchDefinitionRelease in sitedefs.go) read the source and
+	// its site, and never run in this test
 	backOff := time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC)
 	tail := func(err error, prefix string) string { return strings.TrimPrefix(err.Error(), prefix) }
 
@@ -146,6 +157,8 @@ func TestTheReaderOfAGrabNotMadeReadsItsWriters(t *testing.T) {
 			store.TargetCause{Code: store.CauseSourceCannotRun, Text: "needs a browser"}, store.OutcomeSearchedLater},
 		{"the release could not be read", readShort,
 			store.TargetCause{Code: store.CauseReleaseUnreadable, Text: tail(readShort, "reading the release: ")}, store.OutcomeSearchedLater},
+		{"the release could not be read to its end", readShortLate,
+			store.TargetCause{Code: store.CauseReleaseUnreadable, Text: tail(readShortLate, "reading the release: ")}, store.OutcomeSearchedLater},
 		{"the link returned no NZB", fetch(srv.URL+"/page", "usenet"),
 			store.TargetCause{Code: store.CauseNotReleaseFile, Protocol: "usenet"}, store.OutcomeSearchedLater},
 		{"the link returned no .torrent file", fetch(srv.URL+"/page", "torrent"),

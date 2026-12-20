@@ -397,7 +397,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 
 	head, err := endpoint.ReadCapped(io.LimitReader(resp.Body, sniffBytes), sniffBytes)
 	if err != nil {
-		return fetched{}, unavailable{error: fmt.Errorf("reading the release: %w", endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: readingErr(endpoint.RedactError(err))}
 	}
 	kind := sniffRelease(head)
 	if protocol == "" && kind == "" {
@@ -421,7 +421,7 @@ func (s *Service) fetchRelease(ctx context.Context, link, protocol, title string
 		return fetched{}, badRelease{fmt.Errorf("the %s is larger than %d MiB", describeKind(want), limit>>20)}
 	}
 	if err != nil {
-		return fetched{}, unavailable{error: fmt.Errorf("reading the release: %w", endpoint.RedactError(err))}
+		return fetched{}, unavailable{error: readingErr(endpoint.RedactError(err))}
 	}
 	body := append(head, rest...)
 	return fetched{Kind: want, Body: body, Name: payloadName(resp, link, title, want)}, nil
@@ -454,6 +454,10 @@ func describeKind(kind string) string {
 // fetchingErr is a release file that could not be fetched, with what went wrong: the
 // sentence the reader of a grab not made (store.ClassifyTarget) reads by its fixed words.
 func fetchingErr(err error) error { return fmt.Errorf("fetching the release: %w", err) }
+
+// readingErr is a release file whose body could not be read to its end, with what went
+// wrong: the fixed words of both reads of fetchRelease (the first bytes and the rest).
+func readingErr(err error) error { return fmt.Errorf("reading the release: %w", err) }
 
 // notReleaseFileErr is a link that returned another kind of file than the release's.
 func notReleaseFileErr(kind string) error {

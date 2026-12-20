@@ -151,8 +151,7 @@ func withoutPartOf(suffix, s string) string {
 
 // notGrabbedReason is the cause of the reason inside the sentence (cut: the writer's clip
 // cut the sentence; outcome: what its beginning told). The order of the rules is the order
-// they are tried in: a rule whose text another rule's values may hold comes after it.
-func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
+// they are tried in: a rule whose text another rule's values may hold comes after it.func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
 	switch s {
 	case "context canceled", "context deadline exceeded":
 		// a context that is done, cancelled or out of time alike: the search's word for it
@@ -201,6 +200,11 @@ func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
 	}
 	if noTargetText.MatchString(s) {
 		return &TargetCause{Code: CauseNoTarget}
+	}
+	// a source's limit begins with the source's name, which an admin sets and may hold
+	// anything: it goes before every rule below, whose fixed beginnings a name may copy
+	if m := sourceLimit.FindStringSubmatch(s); m != nil {
+		return &TargetCause{Code: CauseSourceLimitReached, Source: m[1], Limit: countOf(m[2])}
 	}
 	// the release file and the gateway: acquire's fixed words, then another system's text
 	if c := fetchReason(s); c != nil {
@@ -258,9 +262,6 @@ func notGrabbedReason(s string, cut bool, outcome string) *TargetCause {
 	}
 	if m := noClientFor.FindStringSubmatch(s); m != nil && slices.Contains(ClientProtocols, m[1]) {
 		return &TargetCause{Code: CauseNoClient, Protocol: m[1]}
-	}
-	if m := sourceLimit.FindStringSubmatch(s); m != nil {
-		return &TargetCause{Code: CauseSourceLimitReached, Source: m[1], Limit: countOf(m[2])}
 	}
 	return &TargetCause{Code: CauseGrabFailed, Text: s}
 }
