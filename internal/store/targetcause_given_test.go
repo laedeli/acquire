@@ -4,37 +4,92 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
-// The list of the codes is the constants of the type: read from the source, so a
-// constant added without the list (or a name left in it) fails here.
-func TestTheListOfTargetCodesIsTheConstants(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), "targetcause.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+// codesDeclaredIn are the values of the constants of the type TargetCode a file
+// declares, whether the type is written at the constant (`C TargetCode = "x"`) or
+// through a conversion (`C = TargetCode("x")`).
+func codesDeclaredIn(f *ast.File) []string {
 	var declared []string
 	ast.Inspect(f, func(node ast.Node) bool {
-		spec, ok := node.(*ast.ValueSpec)
-		if !ok {
+		decl, ok := node.(*ast.GenDecl)
+		if !ok || decl.Tok != token.CONST {
 			return true
 		}
-		if typ, ok := spec.Type.(*ast.Ident); !ok || typ.Name != "TargetCode" {
-			return true
-		}
-		for _, v := range spec.Values {
-			if lit, ok := v.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if s, err := strconv.Unquote(lit.Value); err == nil {
-					declared = append(declared, s)
+		for _, s := range decl.Specs {
+			spec := s.(*ast.ValueSpec)
+			specTyped := false
+			if typ, ok := spec.Type.(*ast.Ident); ok && typ.Name == "TargetCode" {
+				specTyped = true
+			}
+			for _, v := range spec.Values {
+				expr, typed := v, specTyped
+				if call, ok := v.(*ast.CallExpr); ok && len(call.Args) == 1 {
+					if fn, ok := call.Fun.(*ast.Ident); ok && fn.Name == "TargetCode" {
+						expr, typed = call.Args[0], true
+					}
+				}
+				if lit, ok := expr.(*ast.BasicLit); ok && typed && lit.Kind == token.STRING {
+					if s, err := strconv.Unquote(lit.Value); err == nil {
+						declared = append(declared, s)
+					}
 				}
 			}
 		}
 		return true
 	})
+	return declared
+}
+
+// The scan of the constants sees both ways to write the type, whichever file they are in.
+func TestTheScanOfTheCodeConstantsSeesBothWaysToWriteTheType(t *testing.T) {
+	const src = `package store
+
+const (
+	CauseA TargetCode = "a"
+	CauseB            = TargetCode("b")
+	notACode          = "c"
+	NotEither  string = "d"
+)
+
+const CauseE = TargetCode("e")
+var   causeF TargetCode = "f"
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "other.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := codesDeclaredIn(f), []string{"a", "b", "e"}; !slices.Equal(got, want) {
+		t.Errorf("found %v, want %v", got, want)
+	}
+}
+
+// The list of the codes is the constants of the type: read from the source of every
+// non-test file of the package, so a constant added without the list (or a name left
+// in it) fails here, wherever it is declared and however its type is written.
+func TestTheListOfTargetCodesIsTheConstants(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared = append(declared, codesDeclaredIn(f)...)
+	}
 	if len(declared) < 40 {
 		t.Fatalf("only %d constants of the type were found: the scan reads nothing", len(declared))
 	}
