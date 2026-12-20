@@ -3,8 +3,9 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DataTable } from '@nalet/design-system'
-import { anchorOn, holdPlace, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
+import { anchorOf, anchorOn, holdPlace, initialRows, keepView, keptOf, restorePlace, rowsShown, scrollBoxOf, useKeepView, useRestorePlace } from './viewstate'
 import { useRef } from 'react'
+import { until } from '../../harness/until'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -70,7 +71,19 @@ describe('the place of a list, kept in its history entry', () => {
     scrollBoxOf(view)!.scrollTop = 4200
     keepView('#/library/r149')
     const kept = keptOf(window.history.state, 'demo')
-    expect(kept).toEqual({ view: 'demo', state: { tab: 'way', q: 'harbour' }, shown: 250, top: 4200, opened: '#/library/r149', offset: 0, which: 0 })
+    expect(kept).toEqual({
+      view: 'demo',
+      state: { tab: 'way', q: 'harbour' },
+      shown: 250,
+      top: 4200,
+      opened: '#/library/r149',
+      offset: 0,
+      which: 0,
+      near: [
+        { opened: '#/library/r150', which: 0, offset: 0 },
+        { opened: '#/library/r148', which: 0, offset: 0 },
+      ],
+    })
   })
 
   test('is read back by its view alone, and nothing else is believed', () => {
@@ -352,5 +365,217 @@ describe('keepView and the pressed link', () => {
     // a later open that is not a press (a middle click gives no click) finds no stale link
     keepView('#/library/r3')
     expect(keptOf(window.history.state, 'demo')?.which).toBe(0)
+  })
+})
+
+/** A plain list: one row per title name (the same name twice is two rows of one title), each row 40 px tall; `shift` moves them all. */
+function Plain({ titles, kept }: { titles: string[]; kept: ReturnType<typeof keptOf> }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useKeepView('plain', ref, () => ({}))
+  useRestorePlace(ref, kept, true, 100)
+  return (
+    <div className="acq__view" ref={ref}>
+      <table>
+        <tbody>
+          {titles.map((t, i) => (
+            <tr key={i} data-kind="row" data-i={i}>
+              <td>
+                <a href={`/app#/library/${t}`} onClick={(e) => e.preventDefault()}>
+                  {t}
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+describe('the neighbours of the opened row', () => {
+  // where the first row starts below the top of the box (the rows move with the box's scrolling, as they do on a page)
+  let lift = 0
+  beforeEach(() => {
+    lift = 0
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const tr = this.closest('tr')
+      const scrolled = this.closest<HTMLElement>('.box')?.scrollTop ?? 0
+      const top = tr ? lift + Number(tr.getAttribute('data-i')) * 40 - scrolled : 0
+      return { top, bottom: top + 20 } as DOMRect
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function drawPlain(titles: string[], kept: ReturnType<typeof keptOf> = null) {
+    act(() => root?.unmount())
+    host?.remove()
+    host = document.createElement('div')
+    host.innerHTML = '<div class="box"><div class="acq__main"></div></div>'
+    document.body.append(host)
+    root = createRoot(host.querySelector('.acq__main')!)
+    await act(async () => root!.render(<Plain titles={titles} kept={kept} />))
+    return host.querySelector<HTMLElement>('.acq__view')!
+  }
+
+  const press = (view: HTMLElement, row: number) =>
+    view.querySelectorAll('a')[row].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  const keptNow = () => keptOf(window.history.state, 'plain')
+  const at = (opened: string, which: number, offset: number) => ({ opened: `#/library/${opened}`, which, offset })
+
+  test('the nearest row after and before are kept, each with its own distance below the top of the box', async () => {
+    await drawPlain(['a', 'b', 'c', 'd', 'e'])
+    keepView('#/library/c')
+    expect(keptNow()?.near).toEqual([at('d', 0, 120), at('b', 0, 40)])
+  })
+
+  test('a title with several rows: the rows of it beside the pressed one, and the nearest of another title on each side', async () => {
+    const view = await drawPlain(['a', 'b', 'b', 'b', 'c'])
+    press(view, 2)
+    keepView('#/library/b')
+    expect(keptNow()).toMatchObject({ which: 1, offset: 80 })
+    // after, before, another title after, another title before
+    expect(keptNow()?.near).toEqual([at('b', 2, 120), at('b', 0, 40), at('c', 0, 160), at('a', 0, 0)])
+  })
+
+  test('the first row of a list has no row before it, and the last none after it', async () => {
+    await drawPlain(['a', 'b', 'c'])
+    keepView('#/library/a')
+    expect(keptNow()?.near).toEqual([at('b', 0, 40)])
+    keepView('#/library/c')
+    expect(keptNow()?.near).toEqual([at('b', 0, 40)])
+  })
+
+  test('a list of one title keeps its other rows, and a list of one row keeps none', async () => {
+    await drawPlain(['b', 'b', 'b'])
+    keepView('#/library/b')
+    expect(keptNow()?.near).toEqual([at('b', 1, 40)])
+    await drawPlain(['b'])
+    keepView('#/library/b')
+    expect(keptNow()?.near).toBeUndefined()
+  })
+
+  test('four at the most, and where the nearest rows are of another title they are the only ones', async () => {
+    const view = await drawPlain(['a', 'c', 'c', 'c', 'd'])
+    press(view, 2)
+    keepView('#/library/c')
+    expect(keptNow()?.near).toEqual([at('c', 2, 120), at('c', 0, 40), at('d', 0, 160), at('a', 0, 0)])
+    await drawPlain(['a', 'b', 'c', 'd', 'e', 'f'])
+    keepView('#/library/c')
+    expect(keptNow()?.near).toEqual([at('d', 0, 120), at('b', 0, 40)])
+  })
+
+  test('an entry kept before neighbours existed is read as it was, and a malformed list of them is read as far as it is whole', () => {
+    const old = { view: 'plain', state: {}, shown: 100, top: 40, opened: '#/library/b', offset: 80, which: 0 }
+    expect(keptOf({ acquireView: old }, 'plain')).toEqual(old)
+    const read = (near: unknown) => keptOf({ acquireView: { ...old, near } }, 'plain')?.near
+    expect(read('x')).toBeUndefined()
+    expect(read({ opened: '#/library/c', offset: 1 })).toBeUndefined()
+    expect(read([null, 5, 'x', [], {}, { opened: 3, offset: 1 }, { opened: '', offset: 1 }, { opened: '#/library/c' }, { opened: '#/library/c', offset: 'far' }, { opened: '#/library/c', offset: NaN }])).toBeUndefined()
+    expect(read([{ opened: '#/library/c', which: -2, offset: 10.6 }, { opened: '#/library/d', which: 'x', offset: Infinity }, { opened: '#/library/e', which: 3, offset: -40 }])).toEqual([
+      at('c', 0, 11),
+      at('e', 3, -40),
+    ])
+    // a bounded list: nothing past the fourth is read
+    const ok = (n: string) => ({ opened: `#/library/${n}`, which: 0, offset: 1 })
+    expect(read(['a', 'b', 'c', 'd', 'e', 'f'].map(ok))?.map((n) => n.opened)).toEqual(['#/library/a', '#/library/b', '#/library/c', '#/library/d'])
+  })
+
+  /** Come back to a list with `titles`, left at scroll top 500; what the box is scrolled to once the place is held. */
+  async function comeBack(titles: string[], rest: Partial<NonNullable<ReturnType<typeof keptOf>>>) {
+    lift = 200
+    const view = await drawPlain(titles, { view: 'plain', state: {}, shown: 100, top: 500, opened: '#/library/b', offset: 80, which: 0, ...rest })
+    await until(() => view.style.visibility === '', 'the place held and the list shown')
+    return scrollBoxOf(view)!.scrollTop
+  }
+  const NEAR = [at('c', 0, 120), at('a', 0, 40), at('e', 0, 200), at('z', 0, 0)]
+
+  test('the opened row, where it is in the list, is the anchor', async () => {
+    // the box ends scrolled so that the row's top (200 + 40 × its place in the list) is its kept distance below the box's top
+    expect(await comeBack(['b', 'c'], { near: NEAR })).toBe(200 + 0 - 80)
+  })
+
+  test('the opened row has left: the row after it is the anchor, brought to its own distance', async () => {
+    expect(await comeBack(['a', 'c'], { near: NEAR })).toBe(200 + 40 - 120)
+  })
+
+  test('without the row after it, the row before', async () => {
+    expect(await comeBack(['a', 'd'], { near: NEAR })).toBe(200 + 0 - 40)
+  })
+
+  test('without either, the nearest row of another title after, then the one before', async () => {
+    expect(await comeBack(['z', 'e'], { near: NEAR })).toBe(200 + 40 - 200)
+    expect(await comeBack(['q', 'z'], { near: NEAR })).toBe(200 + 40 - 0)
+  })
+
+  test('with none of them in the list, the old scroll top stands', async () => {
+    expect(await comeBack(['q', 'r'], { near: NEAR })).toBe(500)
+  })
+
+  test('an entry with no neighbours comes back as it did: the opened row, or the old scroll top, or a row of the title that is left', async () => {
+    expect(await comeBack(['a', 'c'], {})).toBe(500)
+    expect(await comeBack(['b', 'c'], {})).toBe(200 + 0 - 80)
+    // the second row of the title was opened and one row of it is left: without neighbours it is the stand-in, as before
+    expect(await comeBack(['q', 'b'], { which: 1 })).toBe(200 + 40 - 80)
+  })
+
+  test('with neighbours kept, a row of the opened title that is not the opened one is no stand-in', async () => {
+    expect(await comeBack(['q', 'b', 'c'], { which: 1, near: NEAR })).toBe(200 + 80 - 120)
+  })
+
+  test('anchorOf names one choice for restorePlace, anchorOn and holdPlace', async () => {
+    const view = await drawPlain(['a', 'c'])
+    const kept = { view: 'plain', state: {}, shown: 100, top: 0, opened: '#/library/b', offset: 80, which: 0, near: NEAR }
+    expect(anchorOf(view, kept)).toMatchObject({ offset: 120 })
+    expect(anchorOf(view, kept)?.link.textContent).toBe('c')
+    expect(anchorOf(view, { ...kept, near: undefined })).toBeNull()
+  })
+})
+
+describe('holdPlace on a neighbour', () => {
+  test('the row that is held is the neighbour, as long as the opened row is not in the list', async () => {
+    let frames: FrameRequestCallback[] = []
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => void frames.push(cb))
+    let watch = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          watch = cb
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const box = document.createElement('div')
+    box.innerHTML = '<div class="acq__main"><div class="acq__view"><a href="#/library/r9">r9</a></div></div>'
+    document.body.append(box)
+    const view = box.querySelector('.acq__view') as HTMLElement
+    let rowTop = 300
+    box.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect
+    view.querySelector('a')!.getBoundingClientRect = () => ({ top: rowTop, bottom: rowTop + 20 }) as DOMRect
+    box.scrollTop = 5000
+    const kept = { view: 'demo', state: {}, shown: 100, top: 5000, opened: '#/library/r3', offset: 999, which: 0, near: [{ opened: '#/library/r9', which: 0, offset: 200 }] }
+    holdPlace(view, kept)
+    const frame = () => {
+      const now = frames
+      frames = []
+      for (const cb of now) cb(0)
+    }
+    frame()
+    frame()
+    frame()
+    expect(box.scrollTop).toBe(5100)
+    expect(view.style.visibility).toBe('')
+    // a later change of size is held on the neighbour too, not on the opened row's distance
+    rowTop = 450
+    watch()
+    expect(box.scrollTop).toBe(5350)
+    box.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 })
