@@ -321,7 +321,7 @@ export function mockApi(scenario: Scenario): Api {
         200,
       ),
     grabTargets: async (ids: string[]) => {
-      // the made-up reasons a row is left out: every 11th row is held by the library by now, every 7th title waits for approval
+      // the made-up reasons a row is left out: every 11th row is held by the library by now, every 7th waits for approval, every 13th is taken by another grab
       const at = (id: string) => rows.findIndex((r) => r.targetId === id)
       const by = { inLibrary: 0, onTheWay: 0, awaiting: 0, notFound: 0 }
       const can = new Set<string>()
@@ -332,6 +332,7 @@ export function mockApi(scenario: Scenario): Api {
         else if (i % 11 === 5) by.inLibrary++
         else if (r.state !== 'wanted' && r.state !== 'failed') by.onTheWay++
         else if (r.grabQueued) by.onTheWay++
+        else if (i % 13 === 1) by.onTheWay++ // taken by another grab meanwhile
         else if (i % 7 === 3) by.awaiting++
         else can.add(id)
       }
