@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { makeApi, type Api, type TargetStatus, type TrackedTarget, type TrackedTitle } from '../lib/api'
 import { stubFetch, stubToken } from '../../harness/stub'
+import { until } from '../../harness/until'
 import { Missing } from './Missing'
 import { Subtitles } from './Subtitles'
 import { Tracked } from './Tracked'
@@ -37,12 +38,17 @@ afterEach(() => {
 })
 
 const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
-async function mount(el: React.ReactElement, settle = 1500) {
+const lockedRow = () => [...host!.querySelectorAll<HTMLElement>('tr[data-nc-item]')].find((r) => r.querySelector('input[type=checkbox]:disabled'))
+/** Mounts the view; waits `settle` ms, or, where the view reads its rows, until a row that is locked is on screen. */
+async function mount(el: React.ReactElement, settle: number | 'locked-row' = 'locked-row') {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   await act(async () => root!.render(el))
-  await wait(settle)
+  if (settle === 'locked-row') {
+    await until(lockedRow, 'a locked row')
+    await wait(50)
+  } else await wait(settle)
 }
 function stubApi(): Api {
   stubFetch('/stub/', {})
@@ -51,7 +57,7 @@ function stubApi(): Api {
 
 /** The first row whose checkbox is disabled, its name as the checkbox says it ("select <name>"), and the live regions' text after space on it. */
 async function spaceOnLockedRow() {
-  const row = [...host!.querySelectorAll<HTMLElement>('tr[data-nc-item]')].find((r) => r.querySelector('input[type=checkbox]:disabled'))
+  const row = lockedRow()
   if (!row) throw new Error('no locked row')
   const name = (row.querySelector('input[type=checkbox]')!.getAttribute('aria-label') ?? '').replace(/^select /, '')
   await act(async () => void row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })))

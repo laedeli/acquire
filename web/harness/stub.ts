@@ -387,6 +387,10 @@ export type StubOptions = {
   setup?: 'needs' | 'ready'
   /** Every write waits this many ms before it is answered. */
   delay?: number
+  /** Every write waits until this settles before it is answered: a test that looks at what a send shows while it runs settles it when it has looked, and so does not race a timer. */
+  gate?: Promise<unknown>
+  /** With `gate`: the n-th write is the first that waits (default 1), as the second request of a two-step save is. */
+  gateFrom?: number
   /** fail: every write answers 500; confirm: saving the search settings answers 409 with a token until it is sent back. */
   writes?: 'fail' | 'confirm' | 'confirmfail' | 'confirm422' | 'enabled422'
   /** A removed request, client or source, and a cancelled download, stay gone in the reads that follow (the default: the lists do not change). */
@@ -410,6 +414,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
   const library = options.library === 'statuses' ? makeLibraryStatuses() : makeLibrary()
   const real = window.fetch.bind(window)
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  let writeNumber = 0
   // what a write removed (with `removes`), by its kind and id; the reads leave it out
   const removed = new Set<string>()
   const reads: Record<string, (q: URLSearchParams) => unknown> = {
@@ -506,6 +511,7 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       // every write the page made, for the harness's scripts to compare
       ;((window as unknown as { __calls?: unknown[] }).__calls ??= []).push({ method, path: path + url.search, body: String(init?.body ?? '') })
       if (options.delay) await pause(options.delay)
+      if (options.gate && ++writeNumber >= (options.gateFrom ?? 1)) await options.gate
       if (options.writes === 'fail') return new Response('the invented server refused it\n', { status: 500 })
       if (options.writes === 'enabled422' && method === 'PUT' && /^indexers\//.test(path)) {
         return new Response(JSON.stringify({ fieldErrors: [{ field: 'enabled', message: 'the definition cannot run here' }] }), { status: 422, headers: { 'Content-Type': 'application/json' } })

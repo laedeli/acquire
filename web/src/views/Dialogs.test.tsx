@@ -10,6 +10,7 @@ import { makeApi, type Download, type Wanted } from '../lib/api'
 import { words } from '../lib/words'
 import { READ } from '../lib/states'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
+import { until } from '../../harness/until'
 import { Clients } from './Clients'
 import { Downloads } from './Downloads'
 import { Indexers } from './Indexers'
@@ -68,6 +69,13 @@ const text = (el: Element | null) => {
 const button = (name: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => text(b).replace(/^loading /, '') === name) ?? null
 const calls = () => ((window as unknown as { __calls?: { method: string; path: string; body: string }[] }).__calls ?? []).map((c) => `${c.method} ${c.path}${c.body ? ' ' + c.body : ''}`)
 
+/** A send that stays under way until the test lets it end, so what the dialog shows while it runs is looked at without a timer to race. */
+function held() {
+  let release = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  return { gate, release: () => act(async () => release()) }
+}
+
 function api(options: StubOptions = {}) {
   stubFetch('/stub/', options)
   return makeApi('/stub/', stubToken(true), () => undefined)
@@ -75,11 +83,16 @@ function api(options: StubOptions = {}) {
 
 /** Open a row's menu and press one of its items. */
 async function choose(row: string, item: string) {
-  const trigger = document.querySelector<HTMLElement>(`button[aria-label="actions ${row}"]`)
+  const menuButton = () => document.querySelector<HTMLElement>(`button[aria-label="actions ${row}"]`)
+  const entry = () => [...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === item) ?? null
+  await until(menuButton, `the menu button of ${row}`)
+  const trigger = menuButton()
   trigger?.focus()
   await click(trigger)
-  await click([...document.querySelectorAll('[role="menuitem"]')].find((i) => text(i) === item) ?? null)
-  await wait(120)
+  await until(entry, `the menu item ${item}`)
+  await click(entry())
+  await until(dialog, `the dialog of ${item}`)
+  await wait(30)
   return trigger
 }
 
@@ -176,33 +189,37 @@ describe.each(CASES)('$name', (c) => {
   })
 
   test('confirm sends the request once however often it is pressed, shows it busy, and closes when it is done', async () => {
-    await c.show({ delay: 150 })
-    const send = button(c.verb)
-    await click(send)
-    await click(send)
+    const send = held()
+    await c.show({ gate: send.gate })
+    const verb = button(c.verb)
+    await click(verb)
+    await click(verb)
     await click(button(c.verb))
     expect(dialog()?.querySelector('button[aria-busy="true"]')).not.toBeNull()
     expect(button(D.cancel)?.disabled).toBe(true)
-    await wait(400)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(calls()).toEqual([c.request])
     expect(dialog()).toBeNull()
   })
 
   test('Enter on the button counts as one confirm', async () => {
-    await c.show({ delay: 150 })
+    const send = held()
+    await c.show({ gate: send.gate })
     const form = dialog()?.querySelector('form')
     await act(async () => {
       form?.requestSubmit()
       form?.requestSubmit()
     })
-    await wait(400)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(calls()).toEqual([c.request])
   })
 
   test('a failure keeps it open, says failed, shows the server’s text under details only, and a second try is sent', async () => {
     await c.show({ writes: 'fail' })
     await click(button(c.verb))
-    await wait(120)
+    await until(() => text(dialog()).includes(D.failed), 'the failure shown')
     expect(dialog()).not.toBeNull()
     expect(text(dialog())).toContain(D.failed)
     expect(text(dialog())).toContain('details')
@@ -211,7 +228,7 @@ describe.each(CASES)('$name', (c) => {
     expect(text(document.body).split('the invented server refused it').length - 1).toBe(1)
     expect(button(c.verb)?.disabled).toBe(false)
     await click(button(c.verb))
-    await wait(120)
+    await until(() => calls().length === 2, 'the second try sent')
     expect(calls()).toEqual([c.request, c.request])
   })
 })
@@ -252,25 +269,29 @@ describe('the magnet link', () => {
   })
 
   test('sends what was typed once, the field off while it runs, and closes; cancel and Esc send nothing', async () => {
-    const trigger = await open({ delay: 150 })
+    const send = held()
+    const trigger = await open({ gate: send.gate })
     await type('magnet:?xt=urn:btih:0000')
     await click(button(D.magnet.verb))
     await click(button(D.magnet.verb))
     expect(field()?.disabled).toBe(true)
-    await wait(400)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(calls()).toEqual(['POST wanted/request-4/grab {"source":"magnet:?xt=urn:btih:0000"}'])
     expect(dialog()).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
 
   test('Enter in the field is one confirm', async () => {
-    await open({ delay: 150 })
+    const send = held()
+    await open({ gate: send.gate })
     await type('magnet:?xt=urn:btih:0000')
     await act(async () => {
       dialog()?.querySelector('form')?.requestSubmit()
       dialog()?.querySelector('form')?.requestSubmit()
     })
-    await wait(400)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(calls()).toEqual(['POST wanted/request-4/grab {"source":"magnet:?xt=urn:btih:0000"}'])
   })
 
@@ -278,7 +299,7 @@ describe('the magnet link', () => {
     await open({ writes: 'fail' })
     await type('magnet:?xt=urn:btih:0000')
     await click(button(D.magnet.verb))
-    await wait(120)
+    await until(() => text(dialog()).includes(D.failed), 'the failure shown')
     expect(text(dialog())).toContain(D.failed)
     expect(field()?.value).toBe('magnet:?xt=urn:btih:0000')
     expect(field()?.disabled).toBe(false)
@@ -297,13 +318,15 @@ describe('the server’s second question when the search settings are saved', ()
   const FIRST = 'PUT settings/search '
   const open = async (o: StubOptions) => {
     await mount(<Settings api={api({ writes: 'confirm', ...o })} admin />)
-    await wait(300)
+    const saveButton = () => [...document.querySelectorAll('button')].find((b) => text(b) === words.settings.saveChanges) ?? null
+    await until(() => document.querySelector('input[type="checkbox"]') && saveButton(), 'the settings form')
     // a form without changes sends nothing: change a value first
     await click(document.querySelector('input[type="checkbox"]'))
-    const save = [...document.querySelectorAll('button')].find((b) => text(b) === words.settings.saveChanges) ?? null
+    const save = saveButton()
     save?.focus()
     await click(save)
-    await wait(150)
+    await until(dialog, 'the server’s second question')
+    await wait(30)
     return save
   }
   const sent = () => calls().map((c) => c.replace(/ \{.*$/, ' '))
@@ -320,10 +343,12 @@ describe('the server’s second question when the search settings are saved', ()
   })
 
   test('the second request is the first with the server’s token, sent once; the dialog closes', async () => {
-    await open({ delay: 100 })
+    const send = held()
+    await open({ writes: 'confirm', gate: send.gate, gateFrom: 2 })
     await click(button(D.saveSettings.verb))
     await click(button(D.saveSettings.verb))
-    await wait(400)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(sent()).toEqual([FIRST, 'PUT settings/search?confirm=token-1 '])
     const [a, b] = (window as unknown as { __calls: { body: string }[] }).__calls
     expect(b.body).toBe(a.body)
@@ -342,18 +367,18 @@ describe('the server’s second question when the search settings are saved', ()
   test('a failed second request keeps it open with the server’s text, and a second try is sent', async () => {
     await open({ writes: 'confirmfail' })
     await click(button(D.saveSettings.verb))
-    await wait(120)
+    await until(() => text(dialog()).includes(D.failed), 'the failure shown')
     expect(text(dialog())).toContain(D.failed)
     expect(text(dialog())).toContain('the invented server refused it')
     await click(button(D.saveSettings.verb))
-    await wait(120)
+    await until(() => sent().length === 3, 'the second try sent')
     expect(sent()).toEqual([FIRST, 'PUT settings/search?confirm=token-1 ', 'PUT settings/search?confirm=token-1 '])
   })
 
   test('a failed second request with errors per field closes it, marks every field the answer names and shows that failure, not the first reason', async () => {
     const save = await open({ writes: 'confirm422' })
     await click(button(D.saveSettings.verb))
-    await wait(150)
+    await until(() => dialog() === null, 'the dialog closed')
     expect(dialog()).toBeNull()
     expect(sent()).toEqual([FIRST, 'PUT settings/search?confirm=token-1 '])
     const marked = [...document.querySelectorAll('[aria-invalid="true"]')].map((e) => e.closest('.nc-field')?.querySelector('label')?.textContent)
@@ -367,7 +392,7 @@ describe('the server’s second question when the search settings are saved', ()
   test('another failure of the second request (a 500) keeps it open with failed, the form untouched', async () => {
     await open({ writes: 'confirmfail' })
     await click(button(D.saveSettings.verb))
-    await wait(120)
+    await until(() => text(dialog()).includes(D.failed), 'the failure shown')
     expect(dialog()).not.toBeNull()
     expect(text(dialog())).toContain(D.failed)
     expect(document.querySelectorAll('[aria-invalid="true"]').length).toBe(0)
@@ -382,7 +407,7 @@ describe('a switch under a field with an error', () => {
     const sw = () => dialog()?.querySelector('[role="switch"]') ?? null
     expect(sw()?.getAttribute('aria-invalid')).not.toBe('true')
     await click(button('save'))
-    await wait(150)
+    await until(() => text(dialog()).includes('the definition cannot run here'), 'the refusal shown')
     expect(text(dialog())).toContain('the definition cannot run here')
     expect(sw()?.getAttribute('aria-invalid')).toBe('true')
     expect(text(sw()?.closest('.nc-field') ?? null)).toContain('the definition cannot run here')
@@ -405,14 +430,15 @@ describe('a text link outside a table', () => {
 })
 
 describe('a dialog while its send runs', () => {
-  const start = async () => {
-    await CASES[2].show({ delay: 400 })
+  const start = async (send: ReturnType<typeof held>) => {
+    await CASES[2].show({ gate: send.gate })
     await click(button(CASES[2].verb))
   }
   const blur = () => act(async () => void (document.activeElement as HTMLElement | null)?.blur())
 
   test('is not left by Esc, the backdrop or the close button, and the focus stays inside it', async () => {
-    await start()
+    const send = held()
+    await start(send)
     expect(dialog()?.querySelector('button[aria-busy="true"]')).not.toBeNull()
     // a click on the backdrop drops the focus to the page, as the browser does
     await act(async () => {
@@ -431,7 +457,8 @@ describe('a dialog while its send runs', () => {
     expect(dialog()).not.toBeNull()
     expect(dialog()?.contains(document.activeElement)).toBe(true)
     expect(calls()).toEqual([CASES[2].request])
-    await wait(500)
+    await send.release()
+    await until(() => dialog() === null, 'the dialog closed')
     expect(dialog()).toBeNull()
   })
 })
@@ -446,7 +473,8 @@ describe('the focus after a confirm that removes the row', () => {
   }
   const confirm = async (verb: string) => {
     await click(button(verb))
-    await wait(500)
+    await until(() => dialog() === null, 'the dialog closed')
+    await wait(200)
   }
 
   async function sources() {

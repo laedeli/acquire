@@ -191,15 +191,16 @@ describe('coming back from a title’s page', () => {
   })
 
   test('the rows that were shown are there without a press, and a fresh opening draws a page', async () => {
-    const many = Array.from({ length: 260 }, (_, i) => item({ itemId: `m${i}`, kind: 'movie', title: `Movie ${i}`, titleId: `m-${i}`, season: 0, episode: 0 }))
+    // 150 rows: more than a page (100) and than the rows kept (130), so the count is not what the test is about
+    const many = Array.from({ length: 150 }, (_, i) => item({ itemId: `m${i}`, kind: 'movie', title: `Movie ${i}`, titleId: `m-${i}`, season: 0, episode: 0 }))
     await draw(stub(many).api)
     expect(rowsShown()).toBe(100)
     act(() => root!.unmount())
     host!.remove()
-    keep({ tab: 'attention', language: '', q: '' }, 230)
+    keep({ tab: 'attention', language: '', q: '' }, 130)
     await draw(stub(many).api)
-    expect(rowsShown()).toBe(230)
-  })
+    expect(rowsShown()).toBe(130)
+  }, 20000) // draws a page, then 130 rows with the view's whole table twice: about 3 s alone
 
   test('a start from another view still works where nothing is kept', async () => {
     const s = stub()

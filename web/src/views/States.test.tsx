@@ -5,13 +5,14 @@
 // failed over data on screen (the data stays, a banner says why), and an action that failed (a banner, never muted text).
 import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { makeApi } from '../lib/api'
 import { failureOf, READ, LOADING, LOADING_DELAY_MS, afterRead } from '../lib/states'
 import { lastSearch } from '../lib/discover'
 import { words } from '../lib/words'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
 import { ApiError } from '../lib/api'
+import { until } from '../../harness/until'
 import { Console } from '../Console'
 import { Clients } from './Clients'
 import { Discover } from './Discover'
@@ -408,29 +409,32 @@ describe('library', () => {
 })
 
 describe('the console reads the requests and the downloads for their views', () => {
-  const at = async (view: string, o: StubOptions) => {
+  /** Opens the console on a view and waits until `ready` holds (the state the test then looks at), not for a time. */
+  const at = async (view: string, o: StubOptions, ready: () => unknown) => {
     stubFetch('/stub/', o)
     window.location.hash = '#/' + view
     await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
-    await wait(300)
+    await until(ready, `the ${view} view in its state`)
+    await wait(100)
   }
+  const tabAll = () => [...host!.querySelectorAll('[role="tab"]')].some((t) => /^all\b/.test(text(t)))
   afterEach(() => {
     window.location.hash = ''
   })
   test('requests: loading, failed load, empty, data', async () => {
-    await at('requests', { hold: ['wanted'] })
+    await at('requests', { hold: ['wanted'] }, busyTable)
     expect(busyTable()).not.toBeNull()
     await act(async () => root!.unmount())
     host!.remove()
-    await at('requests', { fail: ['wanted'] })
+    await at('requests', { fail: ['wanted'] }, () => heading() === SERVER)
     expectLoadFailed()
     await act(async () => root!.unmount())
     host!.remove()
-    await at('requests', { empty: ['wanted'] })
+    await at('requests', { empty: ['wanted'] }, () => heading() === words.requests.empty)
     expect(heading()).toBe(words.requests.empty)
     await act(async () => root!.unmount())
     host!.remove()
-    await at('requests', {})
+    await at('requests', {}, tabAll)
     await showAll()
     expect(rowCount()).toBeGreaterThan(3)
   })
@@ -463,38 +467,48 @@ describe('the console reads the requests and the downloads for their views', () 
   describe('the settings read fails, so the role stays unknown', () => {
     const chosen = () => [...host!.querySelectorAll('[role="tab"][aria-selected="true"]')].map((t) => text(t).replace(/\d+$/, '').trim())
     /** The lists are read and the settings read fails: the view does not wait for the role any longer; the settings then arrive with the admin's role. */
+    // The console takes its retry from the environment's setTimeout, so the 5 s are passed on a fake clock, not waited for.
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
     const run = async (view: string) => {
-      stubFetch('/stub/', { config: 'fail' })
-      window.location.hash = '#/' + view
-      await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />)
-      await wait(300)
-      expect(busyTable()).toBeNull()
-      expect(chosen()).toEqual(['all'])
-      expect(rowCount()).toBeGreaterThan(3)
-      const shownRows = rowCount()
-      // the settings arrive on the next try (every 5 s): the tab stays
-      stubFetch('/stub/', {})
-      await wait(5300)
-      expect(chosen()).toEqual(['all'])
-      expect(rowCount()).toBe(shownRows)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        stubFetch('/stub/', { config: 'fail' })
+        window.location.hash = '#/' + view
+        host = document.createElement('div')
+        document.body.append(host)
+        root = createRoot(host)
+        await act(async () => root!.render(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={NOTHING} />))
+        await pass(450)
+        expect(busyTable()).toBeNull()
+        expect(chosen()).toEqual(['all'])
+        expect(rowCount()).toBeGreaterThan(3)
+        const shownRows = rowCount()
+        // the settings arrive on the next try (every 5 s): the tab stays
+        stubFetch('/stub/', {})
+        await pass(5300)
+        expect(chosen()).toEqual(['all'])
+        expect(rowCount()).toBe(shownRows)
+      } finally {
+        vi.useRealTimers()
+      }
     }
-    test('requests: the tab all is chosen with its rows, and stays when the settings arrive', () => run('requests'), 15000)
-    test('downloads: the tab all is chosen with its rows, and stays when the settings arrive', () => run('downloads'), 15000)
+    test('requests: the tab all is chosen with its rows, and stays when the settings arrive', () => run('requests'))
+    test('downloads: the tab all is chosen with its rows, and stays when the settings arrive', () => run('downloads'))
   })
   test('downloads: loading, failed load, empty, data', async () => {
-    await at('downloads', { hold: ['downloads'] })
+    await at('downloads', { hold: ['downloads'] }, busyTable)
     expect(busyTable()).not.toBeNull()
     await act(async () => root!.unmount())
     host!.remove()
-    await at('downloads', { fail: ['downloads'] })
+    await at('downloads', { fail: ['downloads'] }, () => heading() === SERVER)
     expectLoadFailed()
     await act(async () => root!.unmount())
     host!.remove()
-    await at('downloads', { empty: ['downloads'] })
+    await at('downloads', { empty: ['downloads'] }, () => heading() === words.downloads.empty)
     expect(heading()).toBe(words.downloads.empty)
     await act(async () => root!.unmount())
     host!.remove()
-    await at('downloads', {})
+    await at('downloads', {}, tabAll)
     await showAll()
     expect(rowCount()).toBeGreaterThan(3)
   })
@@ -569,3 +583,6 @@ describe('the subtitles view when it is not in use', () => {
     expect(heading()).toBe('subtitles are disabled')
   })
 })
+
+// Every test here draws a whole view or the whole console in jsdom: 1 to 3 s alone for the first of a group, more on a busy machine. As in Dialogs.test.tsx.
+vi.setConfig({ testTimeout: 15000 })

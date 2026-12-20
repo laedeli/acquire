@@ -158,7 +158,7 @@ describe('a grab', () => {
     expect(api.grabTargets.mock.calls.map((c) => c[0].length)).toEqual([200, 200, 50])
     expect(host!.querySelector('.nc-strip')).toBeNull() // all sent: a toast, no banner
     expect(onChanged).toHaveBeenCalledTimes(1)
-  })
+  }, 30000) // 450 targets are the point (three calls of 200): the page draws and redraws a page of them per step, about 4 s alone
 
   test('clears the selection when it all went', async () => {
     const api = fakeApi()
@@ -229,7 +229,7 @@ describe('a grab of 450 whose second call fails', () => {
     expect(api.grabTargets.mock.calls.flatMap((c) => c[0])).toEqual(Array.from({ length: 250 }, (_, i) => `t${i + 201}`))
     expect(host!.querySelector('.nc-strip')).toBeNull()
     expect(checked()).toBe(0)
-  })
+  }, 30000) // 450 targets are the point (a second call fails, the repeat goes in two calls): two grabs of a page redrawn per step, about 5 s alone
 
   test('a first call that fails changes nothing and says none was queued', async () => {
     const api = fakeApi(async () => {

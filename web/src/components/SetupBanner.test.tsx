@@ -9,6 +9,7 @@ import type { SetupStatus } from '../lib/api'
 import { words } from '../lib/words'
 import { Console } from '../Console'
 import { stubFetch, stubToken, type StubOptions } from '../../harness/stub'
+import { until } from '../../harness/until'
 import { SetupBanner, openSections, setupFacts, viewsNeedingSetup } from './SetupBanner'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -51,6 +52,19 @@ const text = (el: Element | null | undefined) => {
   const parts: string[] = []
   for (let n = walk.nextNode(); n; n = walk.nextNode()) parts.push(n.textContent ?? '')
   return parts.join(' ').replace(/\s+/g, ' ').trim()
+}
+
+/** Counts the reads of the setup checklist that were answered, from this call on (the fetch must be stubbed before). */
+function answered() {
+  let n = 0
+  const inner = window.fetch
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const response = await inner(input, init)
+    if (url.endsWith('/api/setup')) n++
+    return response
+  }
+  return () => n
 }
 
 const status = (state: SetupStatus['state'], sections: Record<string, SetupStatus['state']>): SetupStatus => ({
@@ -134,9 +148,12 @@ describe('the setup views the navigation marks', () => {
 
   async function nav(o: StubOptions, admin = true) {
     stubFetch('/stub/', { admin, ...o })
+    const read = answered()
     window.location.hash = '#/requests'
     await mount(<Console apiBase="/stub/" token={stubToken(admin)} onUnauthorized={() => undefined} />)
-    await wait(400)
+    // the navigation is drawn from the setup checklist: wait for its answer, not for a time
+    await until(() => read() > 0, 'the setup checklist read')
+    await wait(60)
     return [...document.querySelectorAll('nav a')].map((a) => ({ label: a.getAttribute('aria-label') ?? text(a), text: text(a) }))
   }
 
@@ -181,7 +198,9 @@ describe('who reads the setup status, and when', () => {
     const reads = watch({}, false)
     window.location.hash = '#/requests'
     await mount(<Console apiBase="/stub/" token={stubToken(false)} onUnauthorized={() => undefined} />)
-    await wait(400)
+    await until(() => document.querySelector('nav a'), 'the navigation')
+    // nothing is read: the time given is the time a read would have had
+    await wait(300)
     // the progress bars' own end line is a status region too, empty until a bar ends
     expect(host!.querySelector('[role="status"]:not(.nc-progress__end)')).toBeNull()
     expect(text(host)).not.toContain(W.needs)
@@ -194,7 +213,8 @@ describe('who reads the setup status, and when', () => {
     const reads = watch({}, true)
     window.location.hash = '#/requests'
     await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={() => undefined} />)
-    await wait(400)
+    await until(() => reads() > 0, 'the first read')
+    await wait(100)
     expect(reads()).toBe(1)
     for (const view of ['downloads', 'missing', 'library', 'clients', 'settings']) {
       await go(view)
@@ -203,22 +223,27 @@ describe('who reads the setup status, and when', () => {
     // five changes to views that show no banner, and no action in a setup view: still the one read
     expect(reads()).toBe(1)
     await go('search')
-    await wait(200)
+    await until(() => reads() > 1, 'the read on entering search')
     // the sixth change enters a view with the banner
     expect(reads()).toBe(2)
-  })
+  }, 20000) // five waits of a read that must NOT happen (150 ms each) and six renders of the whole console: about 3 s alone
 
   test('it is read again after a save in a setup view succeeded', async () => {
     const reads = watch({}, true)
     window.location.hash = '#/settings'
     await mount(<Console apiBase="/stub/" token={stubToken(true)} onUnauthorized={() => undefined} />)
-    await wait(500)
+    const saveButton = () => [...document.querySelectorAll('button')].find((b) => text(b) === 'save changes')
+    await until(() => document.querySelector('input[type="checkbox"]') && saveButton(), 'the settings form')
+    // nothing is read by opening settings: the time given is the time a read would have had
+    await wait(300)
     expect(reads()).toBe(0)
     // a form without changes sends nothing: change a value first
     await act(async () => void document.querySelector('input[type="checkbox"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
-    const save = [...document.querySelectorAll('button')].find((b) => text(b) === 'save changes')
-    await act(async () => void save?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
-    await wait(300)
+    await act(async () => void saveButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    await until(() => reads() > 0, 'the read after the save')
     expect(reads()).toBe(1)
   })
 })
+
+// The tests that mount the whole console take 1 to 4 s alone and more on a busy machine. As in Dialogs.test.tsx.
+vi.setConfig({ testTimeout: 15000 })
