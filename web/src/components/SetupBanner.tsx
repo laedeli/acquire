@@ -5,7 +5,7 @@
 // admins see it — they are the ones who can act on it.
 //
 // It is the design system's warning Banner: a status ("setup incomplete"), its
-// facts (missing: the parts that are not set up), and `configure`, which opens
+// facts (a name and a state per open part), and `configure`, which opens
 // the first part that has a view. What the platform says of each part is the
 // server's own text, so it stands under details.
 import { useEffect, useRef, useState } from 'react'
@@ -33,20 +33,18 @@ export const viewsNeedingSetup = (setup: SetupStatus | null): Map<string, SetupS
   new Map(openSections(setup).flatMap((s): [string, SetupSection['state']][] => (SETUP_TARGET[s.key] ? [[SETUP_TARGET[s.key], s.state]] : [])))
 
 /** What a screen reader says after the name of a setup view the navigation marks: the state's own word. */
-export const markWord = (state: SetupSection['state']): string => (state === 'degraded' ? W.names.degraded : W.needsSetup)
+export const markWord = (state: SetupSection['state']): string => (state === 'degraded' ? W.partState.degraded : W.needsSetup)
 
 /**
- * The facts of the banner. Where every open part works only in part, the status says it already, and the one fact
- * names the parts; where a part is missing, the parts are told apart by what is the matter with them. A name with no
- * part is left out.
+ * The facts of the banner: one per open part, in the order the server lists them, the part's name and its state. Where
+ * the whole status is degraded, every open part is degraded.
  */
 export function setupFacts(open: SetupSection[], status: SetupStatus['state'] = 'needs-setup'): { id: string; name: string; value: string }[] {
-  const by = (state: SetupSection['state']) => open.filter((s) => s.state === state).map((s) => partName(s.key)).join(', ')
-  if (status === 'degraded') return [{ id: 'parts', name: W.names.parts, value: by('degraded') }].filter((f) => f.value)
-  return [
-    { id: 'missing', name: W.names.missing, value: by('needs-setup') },
-    { id: 'degraded', name: W.names.degraded, value: by('degraded') },
-  ].filter((f) => f.value)
+  return open.map((s) => ({
+    id: s.key,
+    name: partName(s.key),
+    value: status === 'degraded' || s.state === 'degraded' ? W.partState.degraded : W.partState['needs-setup'],
+  }))
 }
 
 /**

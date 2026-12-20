@@ -492,12 +492,13 @@ export const words = {
   setup: {
     needs: 'setup incomplete',
     degraded: 'setup degraded',
-    names: { missing: 'missing', degraded: 'degraded', parts: 'parts' },
+    /** A part's state, the value of its fact: the fixed list of what can be open. A degraded part is also what the side navigation's screen-reader word says for one. */
+    partState: { 'needs-setup': 'missing', degraded: 'degraded' },
     /** The name of the group of the platform's own summaries under details. */
     summary: 'summary',
     configure: 'configure',
     parts: { sources: 'search sources', clients: 'clients', 'grab-policy': 'search and grab' },
-    /** The side navigation's word, for a screen reader, for a setup view whose part is missing; a degraded part is announced `names.degraded`. */
+    /** The side navigation's word, for a screen reader, for a setup view whose part is missing; a degraded part is announced `partState.degraded`. */
     needsSetup: 'needs setup',
   },
   requests: {
