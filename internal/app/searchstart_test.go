@@ -141,7 +141,7 @@ func TestTheMissingListSaysWhenAnAiredEpisodeIsSearchedFrom(t *testing.T) {
 	r.svc.now = func() time.Time { return now }
 	// episode 7 aired yesterday (its search opens today 06:00); episode 8 two days ago (opened yesterday 06:00)
 	for ep, d := range map[int]time.Time{7: today.AddDate(0, 0, -1), 8: today.AddDate(0, 0, -2)} {
-		sqlExec(t, `UPDATE acquisition_targets SET air_date = $2, air_window_opens_at = $2 WHERE title_id = 'series:990001' AND season_number = 1 AND episode_number = $1`, ep, d)
+		sqlExec(t, `UPDATE acquisition_targets SET air_date = $2::timestamptz::date, air_window_opens_at = $2::timestamptz WHERE title_id = 'series:990001' AND season_number = 1 AND episode_number = $1`, ep, d)
 	}
 
 	rows, err := r.svc.Missing(ctx, 100)
@@ -163,11 +163,12 @@ func TestTheMissingListSaysWhenAnAiredEpisodeIsSearchedFrom(t *testing.T) {
 		}
 	}
 	targets, _ := searchWaiters(rows, now, r.svc.grabPolicy(ctx))
-	if len(targets) != 2 {
-		t.Errorf("rows read for their start: %d, want 2 (episodes 7 and 8), however many rows the list has (%d)", len(targets), len(rows))
+	// episodes 4 to 9 aired within the reach (240 hours); episodes 1 to 3 and the special did not
+	if len(targets) != 6 || len(targets) >= len(rows) {
+		t.Errorf("rows read for their start: %d, want 6 of the list's %d", len(targets), len(rows))
 	}
 	byID, titles, err := r.svc.st.TargetsAndTitles(ctx, targets, []string{"series:990001"})
-	if err != nil || len(byID) != 2 || len(titles) != 1 {
+	if err != nil || len(byID) != 6 || len(titles) != 1 {
 		t.Errorf("the batch: %d targets, %d titles, %v", len(byID), len(titles), err)
 	}
 }
