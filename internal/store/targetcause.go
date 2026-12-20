@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,7 +16,10 @@ import (
 // (targetCauseColumns for a sentence given; the fixed ones by their constants):
 // a code never outlives its text. The sentence is the truth where it and the
 // code disagree (targetCauseOf): an older version of the service, running
-// beside this one, writes the text and leaves the code as it was. A sentence
+// beside this one, writes the text and leaves the code as it was. The stored
+// code and data are written by every writer but not read back in this part:
+// the answers carry what the sentence says (they are for queries and for the
+// next part). A sentence
 // no rule of the classifier knows has no code. The sentences of what is not
 // said as a code here — a release, a link or a request refused, a replacement,
 // the air times' holds, the library's own words — read as no code too.
@@ -42,8 +44,14 @@ const (
 	CauseAnswerLost TargetCode = "answerLost"
 	// CauseSearchFailed: the search could not be done.
 	CauseSearchFailed TargetCode = "searchFailed"
-	// CauseReleasesTooEarly: releases were found, every one published before the target aired.
+	// CauseNothingUsable: the search is done and no release found is usable (the same sentence
+	// is written when none was found and when those found were refused).
+	CauseNothingUsable TargetCode = "nothingUsable"
+	// CauseReleasesTooEarly: at least one release found was published before the target aired,
+	// and none is usable.
 	CauseReleasesTooEarly TargetCode = "releasesTooEarly"
+	// CauseStartedAgain: an admin started the download's import again.
+	CauseStartedAgain TargetCode = "startedAgain"
 	// CauseImportWaits: the download finished while its client job held another download's import.
 	CauseImportWaits TargetCode = "importWaits"
 	// CauseHandingOver: the download's files are handed over to the library.
@@ -151,24 +159,11 @@ func targetCauseColumns(text string) (code, data string) {
 	return "", "{}"
 }
 
-// targetCauseOf is the cause of a row: the stored text is the truth. No rule
-// for the text is no cause, whatever the code column holds; a text the
-// classifier reads as another code reads as that. Else the stored code and its
-// data. A row with no code is its text read by the classifier. Nil for none.
-func targetCauseOf(code string, data []byte, text string) *TargetCause {
-	read := ClassifyTarget(text)
-	if read == nil {
-		return nil
-	}
-	if code == "" || read.Code != TargetCode(code) {
-		return read
-	}
-	c := TargetCause{}
-	if err := json.Unmarshal(data, &c); err != nil {
-		return read
-	}
-	c.Code = read.Code
-	return &c
+// targetCauseOf is the cause of a row: what its stored sentence says, values
+// included, whatever code and data are stored beside it. Nil for a sentence no
+// rule knows.
+func targetCauseOf(text string) *TargetCause {
+	return ClassifyTarget(text)
 }
 
 const (
@@ -186,27 +181,28 @@ var (
 	searchFailedText = regexp.MustCompile(`(?s)^search failed: (.*)$`)
 	tooEarlyText     = regexp.MustCompile(`(?s)^searched: (\d+) release\(s\) found for .*, (\d+) of them published before it aired — most likely fakes, not taken on their own; ` +
 		`pick one under pick a release if you are sure` + clipped + `$`)
-	importWaitsText  = regexp.MustCompile(`^downloaded; not copied into the library yet: (.+?) gave its job id .* to an earlier download, whose import is not done \(.*\); queued once it is` + clipped + `$`)
-	unreadableText   = regexp.MustCompile(`(?s)^downloaded; the (?:grab|title|targets|download client) could not be read, trying again in \S+: (.*)$`)
-	folderMissText   = regexp.MustCompile(`^downloaded; the download's folder is not there, trying again in \S+(?:: .*)?$`)
-	copyFailedText   = regexp.MustCompile(`(?s)^downloaded; copying into the library failed, trying again in \S+: (.*)$`)
-	handOverFailText = regexp.MustCompile(`(?s)^downloaded; the hand-over to the catalog failed, trying again in \S+: (.*)$`)
-	copyStoppedText  = regexp.MustCompile(`(?s)^downloaded, not in the library: copying into the library failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
-	handOverStopText = regexp.MustCompile(`(?s)^downloaded, not in the library: the hand-over to the catalog failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
-	catalogWaitText  = regexp.MustCompile(`(?s)^waiting for the catalog: it does not take episodes by identity yet \((.*?)\)?` + clipped + `$`)
-	fileRefusedText  = regexp.MustCompile(`(?s)^the catalog refused (.+?): (.*?)` + keptInClient + clipped + `$`)
-	tooManyText      = regexp.MustCompile(`^.+ covers (\d+) episodes in a row \(.*\); the catalog takes at most (\d+) in one file` + keptInClient + clipped + `$`)
-	noFileText       = regexp.MustCompile(`^the download holds no file for (?:movie|S\d+E\d+)` + keptInClient + clipped + `$`)
-	noVideoText      = regexp.MustCompile(`^no video file in the completed download` + keptInClient + clipped + `$`)
-	cancelledText    = regexp.MustCompile(`^cancelled: its download was removed from the client; (?:wanted again|the library keeps the file it holds), that release blocked for it$`)
-	lostText         = regexp.MustCompile(`^nothing was heard of its download for two days and the gateway does not know it: given up, (?:wanted again|the library keeps the file it holds)$`)
-	downloadFailText = regexp.MustCompile(`(?s)^download failed: (.*)$`)
-	packagingText    = regexp.MustCompile(`^in the library as item \S+; pipeline running$`)
-	inLibraryText    = regexp.MustCompile(`^the library holds it already, as item \S+$`)
-	notInPackText    = regexp.MustCompile(`^the pack (.+) held no file for it; wanted again, the pack blocked for it$`)
-	notTakenInText   = regexp.MustCompile(`(?s)^(.+?) was not taken in \((.*?)\)?(?:; (?:S\d+E\d+|movie) is not in the library by it: wanted again, the release blocked for it)?` + clipped + `$`)
-	leftForHumanText = regexp.MustCompile(`(?s)^failed (\d+) times, not tried again on its own: (.*)$`)
-	wantedAgainText  = regexp.MustCompile(`(?s)^failed (\d+) times?; wanted again, its failed releases blocked — (.*)$`)
+	nothingUsableText = regexp.MustCompile(`(?s)^searched: no releases found for .*$`)
+	importWaitsText   = regexp.MustCompile(`^downloaded; not copied into the library yet: (.+?) gave its job id .* to an earlier download, whose import is not done \(.*\); queued once it is` + clipped + `$`)
+	unreadableText    = regexp.MustCompile(`(?s)^downloaded; the (?:grab|title|targets|download client) could not be read, trying again in \S+: (.*)$`)
+	folderMissText    = regexp.MustCompile(`^downloaded; the download's folder is not there, trying again in \S+(?:: .*)?$`)
+	copyFailedText    = regexp.MustCompile(`(?s)^downloaded; copying into the library failed, trying again in \S+: (.*)$`)
+	handOverFailText  = regexp.MustCompile(`(?s)^downloaded; the hand-over to the catalog failed, trying again in \S+: (.*)$`)
+	copyStoppedText   = regexp.MustCompile(`(?s)^downloaded, not in the library: copying into the library failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
+	handOverStopText  = regexp.MustCompile(`(?s)^downloaded, not in the library: the hand-over to the catalog failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
+	catalogWaitText   = regexp.MustCompile(`(?s)^waiting for the catalog: it does not take episodes by identity yet \((.*?)\)?` + clipped + `$`)
+	fileRefusedText   = regexp.MustCompile(`(?s)^the catalog refused (.+?): (.*?)` + keptInClient + clipped + `$`)
+	tooManyText       = regexp.MustCompile(`^.+ covers (\d+) episodes in a row \(.*\); the catalog takes at most (\d+) in one file` + keptInClient + clipped + `$`)
+	noFileText        = regexp.MustCompile(`^the download holds no file for (?:movie|S\d+E\d+)` + keptInClient + clipped + `$`)
+	noVideoText       = regexp.MustCompile(`^no video file in the completed download` + keptInClient + clipped + `$`)
+	cancelledText     = regexp.MustCompile(`^cancelled: its download was removed from the client; (?:wanted again|the library keeps the file it holds), that release blocked for it$`)
+	lostText          = regexp.MustCompile(`^nothing was heard of its download for two days and the gateway does not know it: given up, (?:wanted again|the library keeps the file it holds)$`)
+	downloadFailText  = regexp.MustCompile(`(?s)^download failed: (.*)$`)
+	packagingText     = regexp.MustCompile(`^in the library as item \S+; pipeline running$`)
+	inLibraryText     = regexp.MustCompile(`^the library holds it already, as item \S+$`)
+	notInPackText     = regexp.MustCompile(`^the pack (.+) held no file for it; wanted again, the pack blocked for it$`)
+	notTakenInText    = regexp.MustCompile(`(?s)^(.+?) was not taken in \((.*?)\)?(?:; (?:S\d+E\d+|movie) is not in the library by it: wanted again, the release blocked for it)?` + clipped + `$`)
+	leftForHumanText  = regexp.MustCompile(`(?s)^failed (\d+) times, not tried again on its own: (.*)$`)
+	wantedAgainText   = regexp.MustCompile(`(?s)^failed (\d+) times?; wanted again, its failed releases blocked — (.*)$`)
 )
 
 func countOf(s string) *int {
@@ -240,6 +236,11 @@ func ClassifyTarget(text string) *TargetCause {
 		return &TargetCause{Code: CauseHandingOver}
 	case "downloaded; copying into the library":
 		return &TargetCause{Code: CauseCopying}
+	case "downloaded; started again by an admin":
+		return &TargetCause{Code: CauseStartedAgain}
+	}
+	if nothingUsableText.MatchString(text) {
+		return &TargetCause{Code: CauseNothingUsable}
 	}
 	if m := slotsFullText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseWaitingForSlot, Downloads: countOf(m[1]), DownloadLimit: countOf(m[2])}

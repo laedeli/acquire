@@ -129,21 +129,19 @@ const targetCols = `a.id, a.title_id, a.kind, a.season_number, a.episode_number,
 	a.held_item_id, a.held_via, a.held_playable, a.held_release, a.held_score, a.held_source,
 	a.added_at, a.episode_title, a.air_window_opens_at, a.release_pending, a.release_kind, a.ever_held, a.tmdb_gone_at,
 	a.air_stamp, a.air_runtime, a.release_country, a.air_stamp_estimated, COALESCE(a.schedule_episode_id, 0), a.schedule_day,
-	a.schedule_hold, a.detail_code, a.detail_data`
+	a.schedule_hold`
 
 func scanTarget(r interface{ Scan(...any) error }) (Target, error) {
 	var t Target
-	var causeCode string
-	var causeData []byte
 	err := r.Scan(&t.ID, &t.TitleID, &t.Kind, &t.SeasonNumber, &t.EpisodeNumber, &t.AirDate, &t.Monitored, &t.State,
 		&t.Detail, &t.GrabID, &t.ReservedBy, &t.GrabFailures, &t.RetryAt, &t.HandedOverAt,
 		&t.SearchOutcome, &t.SearchDetail, &t.LastSearchAt, &t.NextSearchAt, &t.SearchFailures,
 		&t.HeldItemID, &t.HeldVia, &t.HeldPlayable, &t.HeldRelease, &t.HeldScore, &t.HeldSource,
 		&t.AddedAt, &t.EpisodeTitle, &t.WindowAt, &t.ReleasePending, &t.ReleaseKind, &t.EverHeld, &t.TMDBGoneAt,
 		&t.AirStamp, &t.AirRuntime, &t.ReleaseCountry, &t.AirStampEstimated, &t.ScheduleEpisodeID, &t.ScheduleDay,
-		&t.ScheduleHold, &causeCode, &causeData)
+		&t.ScheduleHold)
 	if err == nil {
-		t.Cause = targetCauseOf(causeCode, causeData, t.Detail)
+		t.Cause = targetCauseOf(t.Detail)
 	}
 	return t, err
 }

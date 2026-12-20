@@ -48,6 +48,12 @@ func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
 		{"search failed: no source answered", &TargetCause{Code: CauseSearchFailed, Text: "no source answered"}},
 		{"searched: 3 release(s) found for Example Show S01E02, 3 of them published before it aired — most likely fakes, not taken on their own; " +
 			"pick one under pick a release if you are sure", &TargetCause{Code: CauseReleasesTooEarly, ReleasesFound: n(3), TooEarly: n(3)}},
+		// some of the releases found published before it aired, none usable
+		{"searched: 5 release(s) found for Example Show S01E02, 2 of them published before it aired — most likely fakes, not taken on their own; " +
+			"pick one under pick a release if you are sure", &TargetCause{Code: CauseReleasesTooEarly, ReleasesFound: n(5), TooEarly: n(2)}},
+		{"searched: no releases found for Example Show S01E02", &TargetCause{Code: CauseNothingUsable}},
+		{"searched: no releases found for Example Show S01E0…", &TargetCause{Code: CauseNothingUsable}},
+		{"downloaded; started again by an admin", &TargetCause{Code: CauseStartedAgain}},
 		// the download, its import
 		{"downloaded; not copied into the library yet: client-1 gave its job id j9 to an earlier download, whose import is not done (pending); queued once it is",
 			&TargetCause{Code: CauseImportWaits, Client: "client-1"}},
@@ -108,10 +114,8 @@ func TestTheSentencesOfTargetsReadAsTheirCodes(t *testing.T) {
 		{"TMDB moved its air date: no automatic grab takes it until TVmaze's air times of it are read again", nil},
 		{"no longer in the library; wanted again", nil},
 		{"in the library", nil},
-		{"downloaded; started again by an admin", nil},
 		// no code: the older form of the 404 form, and what no rule knows
 		{"grab failed: the gateway is down", nil},
-		{"searched: no releases found for Example Show S01E02", nil},
 		{"the download failed: 412 blocks missing", nil},
 		{"", nil},
 		{LeftForAHuman + "not grabbed: x", nil},
@@ -129,27 +133,23 @@ func show(c *TargetCause) string {
 	return string(b)
 }
 
-// The stored text is the truth where it and the code disagree: a code stored
-// beside a text another version rewrote without it loses, and so does a code
-// beside a text no rule knows. The stored data is the code's, where the two agree.
-func TestTheStoredTextIsTheTruthOverTheStoredCode(t *testing.T) {
+// The reader gives what the stored sentence says, values included, whatever
+// code and data are stored beside it (the database test over the stale columns:
+// TestEveryWriterOfATargetsDetailLeavesItsCode).
+func TestTheCauseOfARowIsWhatItsSentenceSays(t *testing.T) {
 	queued := TargetCause{Code: CauseQueued}
 	for _, c := range []struct {
-		name, code, data, text string
-		want                   *TargetCause
+		name, text string
+		want       *TargetCause
 	}{
-		{"no code stored: the text read", "", "{}", "search failed: x", &TargetCause{Code: CauseSearchFailed, Text: "x"}},
-		{"the code agrees with the text", "queued", queued.data(), QueuedForGrabText, &queued},
-		{"the text was rewritten without the code", "queued", queued.data(), "search failed: x", &TargetCause{Code: CauseSearchFailed, Text: "x"}},
-		{"the text is one no rule knows", "queued", queued.data(), "TMDB numbers this episode S01E02 now", nil},
-		{"no text, a code left", "queued", queued.data(), "", nil},
-		{"an agreeing code keeps its stored values", "waitingForSlot", `{"downloads":2,"downloadLimit":3}`, "queued: 2 download(s) already in flight (cap 3)",
-			&TargetCause{Code: CauseWaitingForSlot, Downloads: n(2), DownloadLimit: n(3)}},
-		{"a stored zero is a zero", "waitingForSlot", `{"downloads":0,"downloadLimit":1}`, "queued: 0 download(s) already in flight (cap 1)",
-			&TargetCause{Code: CauseWaitingForSlot, Downloads: n(0), DownloadLimit: n(1)}},
-		{"data that cannot be read: the text read", "downloadFailed", `[1]`, "download failed: x", &TargetCause{Code: CauseDownloadFailed, Text: "x"}},
+		{"a sentence", QueuedForGrabText, &queued},
+		{"another sentence", "search failed: x", &TargetCause{Code: CauseSearchFailed, Text: "x"}},
+		{"a sentence no rule knows", "TMDB numbers this episode S01E02 now", nil},
+		{"no sentence", "", nil},
+		{"its values", "queued: 2 download(s) already in flight (cap 3)", &TargetCause{Code: CauseWaitingForSlot, Downloads: n(2), DownloadLimit: n(3)}},
+		{"a zero is a zero", "queued: 0 download(s) already in flight (cap 1)", &TargetCause{Code: CauseWaitingForSlot, Downloads: n(0), DownloadLimit: n(1)}},
 	} {
-		if got := targetCauseOf(c.code, []byte(c.data), c.text); !reflect.DeepEqual(got, c.want) {
+		if got := targetCauseOf(c.text); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %s, want %s", c.name, show(got), show(c.want))
 		}
 	}

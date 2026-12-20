@@ -189,4 +189,13 @@ func TestEveryWriterOfATargetsDetailLeavesItsCode(t *testing.T) {
 	if c := stateOf(t, s, eps[1]).Cause; c != nil {
 		t.Errorf("a code outlived its text: %+v", c)
 	}
+	// the same code with other values stored beside it: the sentence's values are what is read
+	if _, err := s.pool.Exec(ctx, `UPDATE acquisition_targets
+		SET detail = 'queued: 2 download(s) already in flight (cap 3)', detail_code = 'waitingForSlot',
+		    detail_data = '{"downloads":3,"downloadLimit":3}' WHERE id = $1`, eps[1]); err != nil {
+		t.Fatal(err)
+	}
+	if c := stateOf(t, s, eps[1]).Cause; c == nil || c.Code != CauseWaitingForSlot || c.Downloads == nil || *c.Downloads != 2 {
+		t.Errorf("a stored value won over the sentence's: %+v", c)
+	}
 }
