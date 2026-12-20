@@ -1112,6 +1112,42 @@ func nextEpisodeOf(season, episode *int, title *string, airs *time.Time) *NextEp
 	return n
 }
 
+// TargetsAndTitles reads the targets and the titles named, each by id, in two
+// queries however many there are: what openAt needs of a target and its title.
+// Ids that name none are left out.
+func (s *Store) TargetsAndTitles(ctx context.Context, targetIDs, titleIDs []string) (map[string]Target, map[string]Title, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM acquisition_targets a WHERE a.id = ANY($1)`, nonNil(targetIDs))
+	if err != nil {
+		return nil, nil, err
+	}
+	targets, err := scanTargets(rows)
+	rows.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := map[string]Target{}
+	for _, t := range targets {
+		byID[t.ID] = t
+	}
+	rows, err = s.pool.Query(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ANY($1)`, nonNil(titleIDs))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	titles := map[string]Title{}
+	for rows.Next() {
+		t, err := scanTitle(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		titles[t.ID] = t
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return byID, titles, nil
+}
+
 // readNextEpisodes gives the next episodes of the progress read their own
 // target and their title, in two queries however many there are.
 func (s *Store) readNextEpisodes(ctx context.Context, out map[string]Progress) error {
@@ -1124,33 +1160,8 @@ func (s *Store) readNextEpisodes(ctx context.Context, out map[string]Progress) e
 	if len(targetIDs) == 0 {
 		return nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM acquisition_targets a WHERE a.id = ANY($1)`, targetIDs)
+	byID, titles, err := s.TargetsAndTitles(ctx, targetIDs, titleIDs)
 	if err != nil {
-		return err
-	}
-	targets, err := scanTargets(rows)
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	byID := map[string]Target{}
-	for _, t := range targets {
-		byID[t.ID] = t
-	}
-	rows, err = s.pool.Query(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ANY($1)`, titleIDs)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	titles := map[string]Title{}
-	for rows.Next() {
-		t, err := scanTitle(rows)
-		if err != nil {
-			return err
-		}
-		titles[t.ID] = t
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for id, p := range out {

@@ -698,7 +698,7 @@ func (s *Service) views(ctx context.Context, rows []store.Wanted) ([]RequestView
 			v.Status, v.Detail = approvalState(w, p, status, detail)
 			auto := requestAuto(grabs, w, p)
 			v.AutoGrab = &auto
-			v.Progress.Next = withSearchedFrom(p.Next, auto, pol)
+			v.Progress.Next = withSearchedFrom(p.Next, auto, pol, now)
 			if p.Kind == "series" {
 				aired := auto && (pol.AutoGrab || p.FromRequest)
 				v.AutoGrabAired = &aired
@@ -722,19 +722,42 @@ func requestAuto(grabs bool, w store.Wanted, p store.Progress) bool {
 // for its series' air times to be read. Else it is the episode as it is, with
 // no such moment. It is the one place both a request and a title's page tell
 // it by.
-func withSearchedFrom(n *store.NextEpisode, auto bool, pol SearchSettings) *store.NextEpisode {
+func withSearchedFrom(n *store.NextEpisode, auto bool, pol SearchSettings, now time.Time) *store.NextEpisode {
 	if n == nil {
 		return nil
 	}
 	out := *n
 	out.SearchedFrom = nil
-	t, title := n.Target, n.Series
-	if !auto || t == nil || title == nil || t.WindowAt == nil || scheduleHeld(*t, pol) || schedulePending(*title, *t, pol) {
+	if n.Target == nil || n.Series == nil {
 		return &out
 	}
-	at := openAt(*title, *t, pol)
-	out.SearchedFrom = &at
+	out.SearchedFrom = grabOpensAt(*n.Series, *n.Target, auto, pol, now)
 	return &out
+}
+
+// autoGrabsFor reports whether automatic grabs are on for a title no request
+// speaks for: the policy grabs anything, the title does not await approval and
+// a grab takes something of it. One condition for a title's page, a series'
+// page and the missing view.
+func autoGrabsFor(title store.Title, pol SearchSettings) bool {
+	return pol.GrabsAnything() && !title.HeldForApproval() && !title.HandsOff()
+}
+
+// grabOpensAt is the one function that tells when an automatic grab may take a
+// target: the moment openAt gives, where one would — automatic grabs are on for
+// it (auto), it has a window, and it is neither held for the schedule source
+// nor waiting for its series' air times to be read. Of a target that counts as
+// aired already (its window is not after now) nothing once that moment has
+// passed: it is searched, not waiting for a start. Else nil.
+func grabOpensAt(title store.Title, t store.Target, auto bool, pol SearchSettings, now time.Time) *time.Time {
+	if !auto || t.WindowAt == nil || scheduleHeld(t, pol) || schedulePending(title, t, pol) {
+		return nil
+	}
+	at := openAt(title, t, pol)
+	if !t.WindowAt.After(now) && !at.After(now) {
+		return nil
+	}
+	return &at
 }
 
 // approvalState is a request's status and detail as an admin's word on it

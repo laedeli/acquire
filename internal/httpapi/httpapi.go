@@ -1269,7 +1269,7 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 // country's streaming services put it out, where that hour is known;
 // airDelayHours after its air date when not.
 func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
-	out, err := s.st.Missing(r.Context(), intParam(r, "limit", 500, 1, 5000))
+	out, err := s.svc.Missing(r.Context(), intParam(r, "limit", 500, 1, 5000))
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the missing targets", err)
 		return

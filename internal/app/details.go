@@ -288,7 +288,7 @@ func (s *Service) titleState(ctx context.Context, kind string, tmdbID int64) (Ti
 	}
 	if p, ok := progress[title.ID]; ok {
 		pol := s.grabPolicy(ctx)
-		st.Next = withSearchedFrom(p.Next, pol.GrabsAnything() && !title.HeldForApproval() && !title.HandsOff(), pol)
+		st.Next = withSearchedFrom(p.Next, autoGrabsFor(title, pol), pol, s.now())
 		if t := p.Movie; t != nil {
 			st.Movie = &MovieState{State: t.State, Playable: t.HeldPlayable, ReleasePending: t.ReleasePending,
 				ReleaseKind: t.ReleaseKind, AirDate: t.AirDate}

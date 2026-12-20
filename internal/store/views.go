@@ -385,6 +385,12 @@ type MissingRow struct {
 	Season   *int       `json:"season"`
 	Episode  *int       `json:"episode"`
 	AirDate  *time.Time `json:"airDate"`
+	// WindowAt is when the target counts as aired (air_window_opens_at); it
+	// is read for the app layer and not sent. SearchedFrom is when an
+	// automatic grab may take an aired episode that is not searched yet; the
+	// app layer sets it, and it is absent where none would.
+	WindowAt     *time.Time `json:"-"`
+	SearchedFrom *time.Time `json:"searchedFrom,omitempty"`
 	// State is wanted or failed, or grabbed, downloaded or waiting while a
 	// grab for it is under way; Detail says why.
 	State  string `json:"state"`
@@ -421,7 +427,8 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 		       CASE WHEN a.search_failures > 0 THEN a.search_backoff_until END,
 		       a.grab_requested_at IS NOT NULL,
 		       CASE WHEN t.kind = 'series' THEN t.tvdb_id IS NOT NULL
-		            ELSE t.imdb_id <> '' OR t.tmdb_id > 0 END
+		            ELSE t.imdb_id <> '' OR t.tmdb_id > 0 END,
+		       a.air_window_opens_at
 		  FROM acquisition_targets a
 		  JOIN titles t ON t.id = a.title_id
 		 WHERE `+missingSQL+`
@@ -436,7 +443,7 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 		var r MissingRow
 		if err := rows.Scan(&r.TargetID, &r.TitleID, &r.Title, &r.Kind, &r.Season, &r.Episode, &r.AirDate,
 			&r.State, &r.Detail, &r.SearchOutcome, &r.SearchDetail, &r.LastSearchAt,
-			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable); err != nil {
+			&r.Failures, &r.BackoffTil, &r.GrabQueued, &r.Searchable, &r.WindowAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

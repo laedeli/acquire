@@ -88,11 +88,15 @@ type TrackedSeason struct {
 // BestRelease the best release the search found, and Grabs — an admin's — its
 // newest grabs.
 type TrackedTarget struct {
-	ID           string        `json:"id"`
-	Season       *int          `json:"season"`
-	Episode      *int          `json:"episode"`
-	Title        string        `json:"title"`
-	AirDate      *time.Time    `json:"airDate"`
+	ID      string     `json:"id"`
+	Season  *int       `json:"season"`
+	Episode *int       `json:"episode"`
+	Title   string     `json:"title"`
+	AirDate *time.Time `json:"airDate"`
+	// SearchedFrom is when an automatic grab may take an episode that counts as
+	// aired and is not searched yet; absent where none would, and once it has
+	// opened.
+	SearchedFrom *time.Time    `json:"searchedFrom,omitempty"`
 	Status       string        `json:"status"`
 	Monitored    bool          `json:"monitored"`
 	Progress     *int          `json:"progress"`
@@ -148,7 +152,7 @@ func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester,
 		}
 		grabs = grabsByTarget(all, recentGrabs)
 	}
-	out.Targets = trackedTargets(targets, progress, grabs)
+	out.Targets = trackedTargets(targets, progress, grabs, s.searchStarts(ctx, id))
 
 	var listed []tmdb.SeasonInfo
 	switch {
@@ -237,7 +241,23 @@ func grabsByTarget(grabs []store.TargetGrab, n int) map[string][]store.TargetGra
 	return out
 }
 
-func trackedTargets(rows []store.TargetRow, progress map[string]float64, grabs map[string][]store.TargetGrab) []TrackedTarget {
+// searchStarts is, of a title, what tells when a target of it is searched from
+// (grabOpensAt), by one read of the title. Where the title cannot be read it
+// tells none: the page is drawn without the fact, never failed for it.
+func (s *Service) searchStarts(ctx context.Context, titleID string) func(store.Target) *time.Time {
+	title, err := s.st.TitleByID(ctx, titleID)
+	if err != nil {
+		log.Printf("acquire: the title of its page, for when its episodes are searched from: %v", err)
+		return nil
+	}
+	pol, now := s.grabPolicy(ctx), s.now()
+	auto := autoGrabsFor(title, pol)
+	return func(t store.Target) *time.Time { return grabOpensAt(title, t, auto, pol, now) }
+}
+
+// trackedTargets are the rows of the page. searchStart, where there is one,
+// says when an episode that is missing is searched from.
+func trackedTargets(rows []store.TargetRow, progress map[string]float64, grabs map[string][]store.TargetGrab, searchStart func(store.Target) *time.Time) []TrackedTarget {
 	out := make([]TrackedTarget, 0, len(rows))
 	for _, r := range rows {
 		t := r.Target
@@ -249,6 +269,9 @@ func trackedTargets(rows []store.TargetRow, progress map[string]float64, grabs m
 			Status: r.Status, Monitored: t.Monitored, Progress: downloadPercent(t.State, progress[t.ID], hasKey(progress, t.ID)),
 			LastSearchAt: t.LastSearchAt, Result: searchResult(t.SearchOutcome), Detail: t.Detail, HeldPlayable: t.HeldPlayable}
 		tt.Releases, tt.BestRelease = searchFacts(t.SearchOutcome, t.SearchDetail)
+		if searchStart != nil && t.Kind == "episode" && r.Status == store.TargetStatusMissing && t.State == store.TargetWanted {
+			tt.SearchedFrom = searchStart(t)
+		}
 		for _, g := range grabs[t.ID] {
 			tt.Grabs = append(tt.Grabs, TrackedGrab{ID: g.ID, State: g.State, Detail: g.Detail, ReleaseTitle: g.ReleaseTitle,
 				Via: g.Via, Replaces: g.ReplacesItemID != "", CreatedAt: g.CreatedAt})
