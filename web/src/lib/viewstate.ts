@@ -23,7 +23,18 @@ export type Kept = {
   offset?: number
   /** Which of the rows that link to that title was opened (a title can have many rows: its episodes), counted from the first. */
   which?: number
+  /**
+   * A few rows next to the opened one, for when the opened row has left the list: the nearest row after and before it, and,
+   * where those link the same title, the nearest row on each side that links another title. At most `NEAR`.
+   */
+  near?: Neighbour[]
 }
+
+/** A row kept beside the opened one: what identifies it, as for the opened row, and how far it was below the top of the box. */
+export type Neighbour = { opened: string; which: number; offset: number }
+
+/** How many neighbours at most a history entry keeps. */
+const NEAR = 4
 
 type Keeper = { view: string; root: () => HTMLElement | null; state: () => Record<string, unknown> }
 let keeper: Keeper | null = null
@@ -67,8 +78,41 @@ export function keepView(opened: string) {
   pressedLink = null
   const link = openedLink(root, opened, which)
   const offset = box && link ? Math.round(link.getBoundingClientRect().top - box.getBoundingClientRect().top) : undefined
+  const near = box && link ? neighboursOf(root, box, link, opened) : []
   const kept: Kept = { view: k.view, state: k.state(), shown: rowsShown(root), top: box?.scrollTop ?? 0, opened, offset, which }
+  if (near.length) kept.near = near
   remember(KEY, kept)
+}
+
+/** The address a link opens: the part of its `href` from the `#`. */
+const addressOf = (a: Element) => {
+  const href = a.getAttribute('href') ?? ''
+  const at = href.indexOf('#')
+  return at >= 0 ? href.slice(at) : href
+}
+
+/** The neighbours of the opened row (see `Kept.near`), in the order they are tried coming back: after, before, another title after, another title before. */
+function neighboursOf(root: HTMLElement, box: HTMLElement, link: Element, opened: string): Neighbour[] {
+  const mine = link.closest('tr')
+  if (!mine) return []
+  const rows = [...root.querySelectorAll('tr[data-kind="row"], tr[data-kind="group"]')]
+    .map((tr) => ({ tr, a: tr.querySelector<HTMLAnchorElement>('a[href]') }))
+    .filter((r): r is { tr: Element; a: HTMLAnchorElement } => !!r.a && addressOf(r.a) !== '')
+  const at = rows.findIndex((r) => r.tr === mine)
+  if (at < 0) return []
+  const top = box.getBoundingClientRect().top
+  const keep = (r: { a: HTMLAnchorElement }): Neighbour => {
+    const address = addressOf(r.a)
+    return { opened: address, which: Math.max(0, linksTo(root, address).indexOf(r.a)), offset: Math.round(r.a.getBoundingClientRect().top - top) }
+  }
+  const other = (step: number) => {
+    for (let i = at + step; i >= 0 && i < rows.length; i += step) if (addressOf(rows[i].a) !== opened) return rows[i]
+    return undefined
+  }
+  const picked = [rows[at + 1], rows[at - 1], other(1), other(-1)]
+  const out: Neighbour[] = []
+  for (const r of picked) if (r && !out.some((n) => n.opened === addressOf(r.a) && n.which === keep(r).which)) out.push(keep(r))
+  return out.slice(0, NEAR)
 }
 
 /** The links of the rows that open the title's page. */
@@ -89,7 +133,7 @@ export function keptOf(state: unknown, view: string): Kept | null {
   if (!k || typeof k !== 'object') return null
   const o = k as Record<string, unknown>
   if (o.view !== view) return null
-  return {
+  const out: Kept = {
     view,
     state: o.state && typeof o.state === 'object' && !Array.isArray(o.state) ? (o.state as Record<string, unknown>) : {},
     shown: num(o.shown),
@@ -98,6 +142,23 @@ export function keptOf(state: unknown, view: string): Kept | null {
     offset: typeof o.offset === 'number' && Number.isFinite(o.offset) ? Math.round(o.offset) : undefined,
     which: num(o.which),
   }
+  const near = neighboursKept(o.near)
+  if (near.length) out.near = near
+  return out
+}
+
+/** The neighbours a history entry kept: those that are whole (an address, a count, a finite distance), at most `NEAR`. */
+function neighboursKept(value: unknown): Neighbour[] {
+  if (!Array.isArray(value)) return []
+  const out: Neighbour[] = []
+  for (const n of value.slice(0, NEAR)) {
+    if (!n || typeof n !== 'object') continue
+    const v = n as Record<string, unknown>
+    if (typeof v.opened !== 'string' || v.opened === '') continue
+    if (typeof v.offset !== 'number' || !Number.isFinite(v.offset)) continue
+    out.push({ opened: v.opened, which: num(v.which), offset: Math.round(v.offset) })
+  }
+  return out
 }
 
 /** How many rows a list draws the first time, coming back: the rows it showed when it was left, and never fewer than a page. */
@@ -111,29 +172,51 @@ export function restorePlace(root: HTMLElement, kept: Kept) {
   const box = scrollBoxOf(root)
   if (!box) return
   box.scrollTop = kept.top
-  const link = openedLink(root, kept.opened, kept.which)
-  if (!link) return
-  if (kept.offset !== undefined) {
+  const anchor = anchorOf(root, kept)
+  if (!anchor) return
+  if (anchor.offset !== undefined) {
     anchorOn(root, kept)
     return
   }
-  const at = link.getBoundingClientRect()
+  const at = anchor.link.getBoundingClientRect()
   const within = box.getBoundingClientRect()
-  if (at.top < within.top || at.bottom > within.bottom) link.scrollIntoView({ block: 'center' })
+  if (at.top < within.top || at.bottom > within.bottom) anchor.link.scrollIntoView({ block: 'center' })
 }
 
 /**
- * Scroll so that the opened title's row is as far below the top of the box as when the list was left. The row, not the
- * scroll top, is what is kept: a table lays its rows out again once it knows its width (on a narrow box its columns
- * fold under the row), and the same scroll top is then another row.
+ * The row a list is anchored on coming back, the one choice `restorePlace`, `anchorOn` and `holdPlace` all go by: the
+ * opened row where it is in the list; else the first neighbour kept that is (after, before, another title after, another
+ * title before), with its own kept distance; else none, and the old scroll top stands.
+ */
+export function anchorOf(root: HTMLElement, kept: Kept): { link: Element; offset: number | undefined } | null {
+  const near = kept.near ?? []
+  const all = linksTo(root, kept.opened)
+  // with neighbours kept, a row of the same title that is not the opened one's place is no stand-in for it
+  const link = near.length ? all[kept.which ?? 0] : openedLink(root, kept.opened, kept.which)
+  if (link) return { link, offset: kept.offset }
+  for (const n of near) {
+    const found = openedLink(root, n.opened, n.which)
+    if (found) return { link: found, offset: n.offset }
+  }
+  return null
+}
+
+/**
+ * Scroll so that the anchor row (`anchorOf`: the opened title's row, or a neighbour's where that has left) is as far
+ * below the top of the box as when the list was left. The row, not the scroll top, is what is kept: a table lays its rows
+ * out again once it knows its width (on a narrow box its columns fold under the row), and the same scroll top is then
+ * another row.
  */
 export function anchorOn(root: HTMLElement, kept: Kept) {
   const box = scrollBoxOf(root)
-  const link = openedLink(root, kept.opened, kept.which)
-  if (!box || !link || kept.offset === undefined) return
-  const now = link.getBoundingClientRect().top - box.getBoundingClientRect().top
-  if (Math.abs(now - kept.offset) >= 1) box.scrollTop += now - kept.offset
+  const anchor = anchorOf(root, kept)
+  if (!box || !anchor || anchor.offset === undefined) return
+  const now = anchor.link.getBoundingClientRect().top - box.getBoundingClientRect().top
+  if (Math.abs(now - anchor.offset) >= 1) box.scrollTop += now - anchor.offset
 }
+
+/** Whether a kept place has a row to hold on: the opened row's distance, or a neighbour's. */
+export const holdsRow = (kept: Kept) => kept.offset !== undefined || (kept.near?.length ?? 0) > 0
 
 /** How long the place is held on its row after coming back, at most, and the frames the table gets to lay itself out. */
 const HOLD_MS = 1500
@@ -204,7 +287,7 @@ export function useRestorePlace(
     if (done.current || !kept || !ready || !root.current) return
     done.current = true
     restorePlace(root.current, kept)
-    if (kept.offset !== undefined) holdPlace(root.current, kept)
+    if (holdsRow(kept)) holdPlace(root.current, kept)
   }, [root, kept, ready])
   return { growing: page, growingStart: initialRows(kept, page) }
 }
