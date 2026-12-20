@@ -4,6 +4,7 @@
 // cell. Pure functions, so each is tested on its own. The statuses are the
 // server's (GET /api/titles/{id}): nothing here decides one.
 import { fill } from '../lib/fill'
+import { causeFacts } from './causes'
 import { formatCount } from '@nalet/design-system'
 import type { LibraryStatus, TargetStatus, TitlePage, TrackedSeason, TrackedTarget, TrackedTitle } from './api'
 import type { TitleRef } from './discover'
@@ -239,17 +240,20 @@ export const resultText = (t: Pick<TrackedTarget, 'result'>): string | null => (
 export const numberText = (t: Pick<TrackedTarget, 'episode'>): string | null => (t.episode == null ? null : String(t.episode))
 
 /** Whether a row has more to say than its columns: the server's reason, the best release, the newest grabs. */
-export const hasDetails = (t: TrackedTarget) => !!t.searchedFrom || !!t.detail || !!t.bestRelease || (t.grabs?.length ?? 0) > 0
+export const hasDetails = (t: TrackedTarget) => detailItems(t).length > 0 || (t.grabs?.length ?? 0) > 0
 
 /**
  * What a row says beyond its columns, each as a fact of its own. `searched from` is the moment the server sent, where it
  * did (an episode that counts as aired and is inside its delay): first, beside the air date column. A fact with a
- * `date` is drawn as a moment.
+ * `date` is drawn as a moment. The server's reason is the term of its code with each value as a fact of its own — the
+ * term not said again where the row's status says it, nor the number of releases found where the column has it —; a
+ * reason with no code (or one this list has no term for) is its sentence.
  */
 export function detailItems(t: TrackedTarget): { name: string; value: string; date?: string }[] {
+  const cause = causeFacts(t.cause, { id: 'reason', name: W.details.reason }, [targetStatusText(t.status)], t.releases != null ? ['releasesFound'] : [])
   return [
     ...(t.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: t.searchedFrom, date: t.searchedFrom }] : []),
-    ...(t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
+    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value })) : t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
     ...(t.bestRelease ? [{ name: W.details.bestRelease, value: t.bestRelease }] : []),
   ]
 }

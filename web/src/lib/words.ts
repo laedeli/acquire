@@ -1082,6 +1082,60 @@ export const waitReasonWords = {
   other: 'other',
 } as const
 
+/**
+ * Why a target is as it is, by the code the server sends (`cause.code` of a missing row, a tracked target, a request's
+ * movie). A word that stands elsewhere is that entry. A code this list has no term for is not read: the server's sentence
+ * (`detail`) is shown as it is.
+ */
+export const targetCauseWords = {
+  queued: words.missing.grab.queued,
+  waitingForSlot: 'waiting for slot',
+  slotsUnknown: 'slots unknown',
+  grabbed: words.missing.grab.grabbed,
+  answerLost: 'answer lost',
+  searchFailed: 'search failed',
+  releasesTooEarly: 'releases too early',
+  importWaits: 'import waits',
+  handingOver: 'handing over',
+  copying: 'copying',
+  recordsUnreadable: 'records unreadable',
+  folderMissing: 'folder missing',
+  copyFailed: 'copy failed',
+  handOverFailed: 'hand-over failed',
+  copyStopped: 'copy stopped',
+  handOverStopped: 'hand-over stopped',
+  catalogNotReady: 'catalog not ready',
+  fileRefused: 'file refused',
+  tooManyEpisodes: 'too many episodes',
+  noMatchingFile: 'no matching file',
+  noVideoFile: 'no video file',
+  downloadCancelled: 'download cancelled',
+  downloadLost: 'download lost',
+  downloadFailed: 'download failed',
+  packaging: titleStatusWords.packaging,
+  inLibrary: 'in the library',
+  notInPack: 'not in the pack',
+  fileNotTakenIn: 'file not taken in',
+} as const
+
+/** The names of the values a target's cause shows beside its term, where the server sent them. */
+export const targetCauseFactWords = {
+  downloads: 'downloads',
+  downloadLimit: 'download limit',
+  client: 'client',
+  source: 'source',
+  releasesFound: 'releases found',
+  tooEarly: 'too early',
+  tries: 'tries',
+  file: 'file',
+  episodesCovered: 'episodes covered',
+  episodesAllowed: 'episodes allowed',
+  release: 'release',
+  failures: 'failures',
+  /** Another system's own error text: only an admin gets it. */
+  reasonText: 'reason text',
+} as const
+
 /** Why the last read of a title's data failed, by the code the server sends (`progress.readError.code`). */
 export const readErrorWords = {
   notConfigured: 'not configured',

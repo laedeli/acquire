@@ -73,6 +73,29 @@ export interface WaitReason {
   text?: string
 }
 
+/**
+ * Why a target is as it is, as a code and the values it shows: the server's detail sentence as a fixed list (see
+ * targetCauseWords), beside the sentence, which is sent as it was. A number is sent where the code has one, 0 included;
+ * `text` is the other system's own error text, an admin's alone. A sentence the server has no code for has no cause.
+ */
+export interface TargetCause {
+  code: string
+  downloads?: number
+  downloadLimit?: number
+  client?: string
+  source?: string
+  releasesFound?: number
+  tooEarly?: number
+  tries?: number
+  file?: string
+  episodesCovered?: number
+  episodesAllowed?: number
+  release?: string
+  /** How many times the target's release failed it in a row, of a cause told with its failures. */
+  failures?: number
+  text?: string
+}
+
 /** Why the last read of a title's data failed: a code (notConfigured, noAnswer, unknownTitle, unreadable, saveFailed, other); the other system's own error text for an admin alone. */
 export interface ReadError {
   code: string
@@ -129,6 +152,8 @@ export interface RequestProgress {
     state: string
     /** Why the target is in its state: the grab, the reason it failed. */
     detail?: string
+    /** The same as a code with its values, where the server knows the sentence. */
+    cause?: TargetCause
     grabId?: string
     windowAt?: string
     airDate?: string
@@ -995,6 +1020,8 @@ export type MissingRow = {
   /** wanted | failed, or grabbed | downloaded | waiting while a grab is under way. */
   state: string
   detail: string
+  /** The detail as a code with its values, where the server knows the sentence. */
+  cause?: TargetCause
   /** The last search: found | none | error, and what it said. */
   searchOutcome: string
   searchDetail: string
@@ -1131,6 +1158,8 @@ export type TrackedTarget = {
   bestRelease: string
   /** The server's reason for the target's state. */
   detail: string
+  /** The reason as a code with its values, where the server knows the sentence. */
+  cause?: TargetCause
   heldPlayable: boolean
   grabs?: TrackedGrab[]
 }

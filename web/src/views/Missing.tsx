@@ -25,6 +25,7 @@
 // one emphasized action, "grab 8 selected". Grabs are queued and done one at a
 // time; a toast says what was queued, the rows follow.
 import { fill } from '../lib/fill'
+import { causeFacts } from '../lib/causes'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu,
@@ -169,16 +170,19 @@ export function searchOf(r: MissingRow): string | null {
 export const searchAgainAt = (r: MissingRow) => (r.searchOutcome === 'none' || r.searchOutcome === 'error' ? r.backoffUntil : null)
 
 /** Whether a row has more to say than its columns: the worker's reason, the source's own words, a title searched as text only. */
-export const hasDetails = (r: MissingRow) => !!r.searchedFrom || !!r.detail || !!r.searchDetail || !r.searchable
+export const hasDetails = (r: MissingRow) => detailItems(r).length > 0
 
 /**
  * What a row says beyond its columns, each as a fact of its own. `searched from` is the moment the server sent, where it
  * did (an aired episode inside its delay): first, beside the air date column. A fact with a `date` is drawn as a moment.
+ * The server's reason is the term of its code with each value as a fact of its own — the term not said again where the
+ * row's status or its grab says it already —; a reason with no code (or one this list has no term for) is its sentence.
  */
 export function detailItems(r: MissingRow): { name: string; value: string; date?: string }[] {
+  const cause = causeFacts(r.cause, { id: 'reason', name: W.details.reason }, [statusOf(r).text, grabOf(r)])
   return [
     ...(r.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: r.searchedFrom, date: r.searchedFrom }] : []),
-    ...(r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
+    ...(cause ? cause.map((f) => ({ name: f.name, value: f.value })) : r.detail ? [{ name: W.details.reason, value: r.detail }] : []),
     ...(r.searchDetail ? [{ name: W.details.searchNote, value: r.searchDetail }] : []),
     ...(!r.searchable ? [{ name: W.details.searchBy, value: W.searchByText }] : []),
   ]

@@ -1,0 +1,59 @@
+import { describe, expect, test } from 'vitest'
+import type { MissingRow } from '../lib/api'
+import { detailItems, hasDetails } from './Missing'
+
+function row(more: Partial<MissingRow> = {}): MissingRow {
+  return {
+    targetId: 't1', titleId: 'x1', title: 'The Quiet Harbour', kind: 'series', season: 4, episode: 7, airDate: '2026-12-01T00:00:00Z',
+    state: 'wanted', detail: '', searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null,
+    grabQueued: false, searchable: true, ...more,
+  }
+}
+
+const SENTENCE = 'search failed: no source answered'
+
+describe('a missing row’s reason', () => {
+  test('with a known code: the term, each value a fact of its own, never the sentence', () => {
+    const items = detailItems(row({ detail: SENTENCE, cause: { code: 'searchFailed', text: 'no source answered' } }))
+    expect(items).toEqual([
+      { name: 'reason', value: 'search failed' },
+      { name: 'reason text', value: 'no source answered' },
+    ])
+    expect(items.map((i) => i.value)).not.toContain(SENTENCE)
+  })
+  test('where the server sent no text of the other system’s (not an admin), the term alone', () => {
+    expect(detailItems(row({ detail: SENTENCE, cause: { code: 'searchFailed' } }))).toEqual([{ name: 'reason', value: 'search failed' }])
+  })
+  test('each code with values shows them: the slots, the releases, the file', () => {
+    expect(detailItems(row({ state: 'wanted', detail: 'q', cause: { code: 'waitingForSlot', downloads: 0, downloadLimit: 3 } }))).toEqual([
+      { name: 'reason', value: 'waiting for slot' },
+      { name: 'downloads', value: '0' },
+      { name: 'download limit', value: '3' },
+    ])
+    expect(detailItems(row({ detail: 's', cause: { code: 'releasesTooEarly', releasesFound: 3, tooEarly: 2 } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'releases too early'], ['releases found', '3'], ['too early', '2'],
+    ])
+    expect(detailItems(row({ state: 'failed', detail: 's', cause: { code: 'fileRefused', file: 'Example.S01E02.mkv', text: 'not a video' } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'file refused'], ['file', 'Example.S01E02.mkv'], ['reason text', 'not a video'],
+    ])
+    expect(detailItems(row({ state: 'failed', detail: 's', cause: { code: 'copyStopped', tries: 5, text: 'no space left' } })).map((i) => [i.name, i.value])).toEqual([
+      ['reason', 'copy stopped'], ['tries', '5'], ['reason text', 'no space left'],
+    ])
+  })
+  test('with no code: the sentence, as it was', () => {
+    expect(detailItems(row({ detail: 'TMDB moved its air date' }))).toEqual([{ name: 'reason', value: 'TMDB moved its air date' }])
+  })
+  test('with a code the list does not know: the sentence, as it was', () => {
+    expect(detailItems(row({ detail: SENTENCE, cause: { code: 'a code of a later version', text: 'x' } }))).toEqual([{ name: 'reason', value: SENTENCE }])
+  })
+  test('the term the row’s grab says already is not said twice: queued, grabbed; its values still are', () => {
+    expect(detailItems(row({ grabQueued: true, detail: 'queued for a search and grab', cause: { code: 'queued' } }))).toEqual([])
+    expect(hasDetails(row({ grabQueued: true, detail: 'queued for a search and grab', cause: { code: 'queued' } }))).toBe(false)
+    expect(detailItems(row({ state: 'grabbed', detail: 'g', cause: { code: 'grabbed', client: 'client-1', source: 'Example Source' } }))).toEqual([
+      { name: 'client', value: 'client-1' },
+      { name: 'source', value: 'Example Source' },
+    ])
+    // a term the row does not say is drawn: queued by the worker, not asked here
+    expect(detailItems(row({ detail: 'queued for a search and grab', cause: { code: 'queued' } }))).toEqual([{ name: 'reason', value: 'queued' }])
+  })
+})

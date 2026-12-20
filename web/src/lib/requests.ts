@@ -3,6 +3,7 @@
 import type { Download, Wanted } from './api'
 import { bytes, eta, health, speed } from './format'
 import { formatCount } from '@nalet/design-system'
+import { causeFacts } from './causes'
 import {
   airTimesErrorWords,
   airTimesWords,
@@ -251,6 +252,17 @@ const lastSearchOf = (t: Target): keyof typeof lastSearchWords =>
   t.searchOutcome === 'found' || t.searchOutcome === 'none' || t.searchOutcome === 'error' || t.searchOutcome === 'seen' ? t.searchOutcome : 'notSearched'
 
 /**
+ * What a movie's target says of why it is as it is, as facts: the term of its code (not said again where the row's status
+ * says it) with each value as a fact of its own; the server's sentence where the target has no code, or one this list has
+ * no term for. `id` and `name` are the place's own for the reason.
+ */
+function targetReasonFacts(t: Target, w: RequestLike, id: string, name: string): Fact[] {
+  const facts = causeFacts(t.cause, { id, name }, [requestStatusWords[requestStatusOf(w.status)]])
+  if (facts) return facts
+  return t.detail ? [{ id, name, value: t.detail }] : []
+}
+
+/**
  * What a request row says beyond its columns, each as a fact. A request that follows a title says what the server
  * knows of it as typed fields, in the order: why or by whom (the reason of a failure, the note of a movie on the way,
  * the rule that approved it), why it waits, what is known of the title's data, where an admin's request came from and
@@ -340,10 +352,10 @@ export function requestFacts(w: RequestLike, admin: boolean, d?: Download): Fact
     else if (t.state === 'held') {
       // in the library: the status says it
     } else if (t.state === 'grabbed' || t.state === 'downloaded' || t.state === 'waiting') {
-      if (t.detail) lead.push({ id: 'note', name: F.note, value: t.detail })
+      lead.push(...targetReasonFacts(t, w, 'note', F.note))
     } else if (t.state === 'failed') {
       // the target's own text is the row's reason only where the row failed; on any other row it is a note
-      if (t.detail) lead.push({ id: w.status === 'failed' ? 'reason' : 'note', name: w.status === 'failed' ? F.reason : F.note, value: t.detail })
+      lead.push(...targetReasonFacts(t, w, w.status === 'failed' ? 'reason' : 'note', w.status === 'failed' ? F.reason : F.note))
     } else if (t.releasePending) {
       movieFacts.push(...releaseFacts({ ...t, airDate: undefined }))
     } else {
