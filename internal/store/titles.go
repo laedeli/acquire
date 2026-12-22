@@ -275,7 +275,8 @@ func (s *Store) TitlesOfKind(ctx context.Context, kind string, monitoredOnly boo
 
 // TitleByID reads one title, or ErrNotFound.
 func (s *Store) TitleByID(ctx context.Context, id string) (Title, error) {
-	t, err := scanTitle(s.pool.QueryRow(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = $1`, id))
+	titles, args := titlesOf(ctx, []any{id})
+	t, err := scanTitle(s.pool.QueryRow(ctx, `SELECT `+titleCols+` FROM `+titles+` t WHERE t.id = $1`, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}
@@ -286,12 +287,13 @@ func (s *Store) TitleByID(ctx context.Context, id string) (Title, error) {
 // of the identities names: tmdb first, then tvdb, then imdb. ErrNotFound when
 // none does.
 func (s *Store) TitleByIdentity(ctx context.Context, kind string, tmdb, tvdb int64, imdb string) (Title, error) {
+	titles, args := titlesOf(ctx, []any{kind, tmdb, tvdb, imdb})
 	t, err := scanTitle(s.pool.QueryRow(ctx, `
-		SELECT `+titleCols+` FROM titles t
+		SELECT `+titleCols+` FROM `+titles+` t
 		 WHERE t.kind = $1 AND (($2::bigint > 0 AND t.tmdb_id = $2) OR ($3::bigint > 0 AND t.tvdb_id = $3)
 		                        OR ($4::text <> '' AND t.imdb_id = $4))
 		 ORDER BY t.tmdb_id = $2 DESC, COALESCE(t.tvdb_id = $3, false) DESC, t.id
-		 LIMIT 1`, kind, tmdb, tvdb, imdb))
+		 LIMIT 1`, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}

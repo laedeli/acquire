@@ -1137,7 +1137,8 @@ func nextEpisodeOf(season, episode *int, title *string, airs *time.Time) *NextEp
 // queries however many there are: what openAt needs of a target and its title.
 // Ids that name none are left out.
 func (s *Store) TargetsAndTitles(ctx context.Context, targetIDs, titleIDs []string) (map[string]Target, map[string]Title, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM acquisition_targets a WHERE a.id = ANY($1)`, nonNil(targetIDs))
+	targetRows, args := targetsOf(ctx, []any{nonNil(targetIDs)})
+	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM `+targetRows+` a WHERE a.id = ANY($1)`, args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1150,7 +1151,8 @@ func (s *Store) TargetsAndTitles(ctx context.Context, targetIDs, titleIDs []stri
 	for _, t := range targets {
 		byID[t.ID] = t
 	}
-	rows, err = s.pool.Query(ctx, `SELECT `+titleCols+` FROM titles t WHERE t.id = ANY($1)`, nonNil(titleIDs))
+	titlesFrom, args := titlesOf(ctx, []any{nonNil(titleIDs)})
+	rows, err = s.pool.Query(ctx, `SELECT `+titleCols+` FROM `+titlesFrom+` t WHERE t.id = ANY($1)`, args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1205,6 +1207,8 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 	if len(ids) == 0 {
 		return out, nil
 	}
+	titles, args := titlesOf(ctx, []any{nonNil(ids)})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.kind, t.tmdb_status, `+runningSQL+`, `+handsOffSQL+`, t.origin = 'request', t.tmdb_seasons,
 		       EXISTS (SELECT 1 FROM seasons s WHERE s.title_id = t.id),
@@ -1219,18 +1223,18 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE a.monitored AND a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`),
 		       n.id, n.season_number, n.episode_number, n.episode_title, n.air_at
-		  FROM titles t
-		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
+		  FROM `+titles+` t
+		  LEFT JOIN `+targetRows+` a ON a.title_id = t.id
 		  LEFT JOIN LATERAL (
 		    SELECT x.id, x.season_number, x.episode_number, x.episode_title, x.air_window_opens_at,
-		           COALESCE(x.air_stamp, x.air_date::timestamp AT TIME ZONE 'UTC') AS air_at FROM acquisition_targets x
+		           COALESCE(x.air_stamp, x.air_date::timestamp AT TIME ZONE 'UTC') AS air_at FROM `+targetRows+` x
 		     WHERE x.title_id = t.id AND x.kind = 'episode' AND x.monitored AND x.tmdb_gone_at IS NULL AND x.air_window_opens_at > now()
 		     ORDER BY x.air_window_opens_at, x.season_number, x.episode_number LIMIT 1) n ON true
 		 WHERE t.id = ANY($1)
 		 GROUP BY t.id, t.kind, t.tmdb_status, t.status, t.inventory_at, t.inventory_error, t.inventory_code, t.inventory_data, t.inventory_retry_at,
 		          t.schedule_at, t.schedule_error, t.schedule_code, t.schedule_data,
-		          t.schedule_version, t.holdings_at,
-		          n.id, n.season_number, n.episode_number, n.episode_title, n.air_at`, nonNil(ids))
+		          t.schedule_version, t.holdings_at, t.origin, t.tmdb_seasons, t.series_type, t.tmdb_type, t.genres, t.origin_country,
+		          n.id, n.season_number, n.episode_number, n.episode_title, n.air_at`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1272,8 +1276,9 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 		return nil, err
 	}
 	if len(movies) > 0 {
-		rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM acquisition_targets a
-			 WHERE a.title_id = ANY($1) AND a.season_number IS NULL AND a.episode_number IS NULL`, movies)
+		targetRows, args := targetsOf(ctx, []any{movies})
+		rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM `+targetRows+` a
+			 WHERE a.title_id = ANY($1) AND a.season_number IS NULL AND a.episode_number IS NULL`, args...)
 		if err != nil {
 			return nil, err
 		}

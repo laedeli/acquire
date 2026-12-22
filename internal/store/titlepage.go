@@ -31,6 +31,8 @@ type SeasonRow struct {
 // TitleSeasons reads a title's seasons, the newest first (a series' specials,
 // season 0, last), in one query. None for a title without episodes.
 func (s *Store) TitleSeasons(ctx context.Context, titleID string) ([]SeasonRow, error) {
+	titles, args := titlesOf(ctx, []any{titleID})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.season_number, t.monitored, t.holdings_at, `+heldForApprovalSQL+`,
 		       count(a.id),
@@ -43,11 +45,11 @@ func (s *Store) TitleSeasons(ctx context.Context, titleID string) ([]SeasonRow, 
 		       count(*) FILTER (WHERE `+unreadSQL+`),
 		       min(a.air_date),
 		       count(*) FILTER (WHERE a.monitored AND (a.tmdb_gone_at IS NULL OR a.state = 'held'))
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id
 		 WHERE a.title_id = $1 AND a.season_number IS NOT NULL
-		 GROUP BY a.season_number, t.id
-		 ORDER BY a.season_number DESC`, titleID)
+		 GROUP BY a.season_number, t.id, t.monitored, t.holdings_at, t.origin
+		 ORDER BY a.season_number DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +126,14 @@ type TargetRow struct {
 // them — with their statuses, a movie's one or a series' by season and
 // episode, in one query.
 func (s *Store) TitleTargetRows(ctx context.Context, titleID string) ([]TargetRow, error) {
+	titles, args := titlesOf(ctx, []any{titleID})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+targetCols+`, a.monitored AND t.monitored, `+missingSQL+`, `+upcomingSQL+`
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id
 		 WHERE a.title_id = $1 AND (a.tmdb_gone_at IS NULL OR a.state = 'held')
-		 ORDER BY a.season_number NULLS FIRST, a.episode_number NULLS FIRST, a.id`, titleID)
+		 ORDER BY a.season_number NULLS FIRST, a.episode_number NULLS FIRST, a.id`, args...)
 	if err != nil {
 		return nil, err
 	}

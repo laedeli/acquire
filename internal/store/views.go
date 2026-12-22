@@ -37,6 +37,8 @@ type SeriesRow struct {
 // Doing this per series in Go would be an N+1 across 402 rows; the counts are
 // what the view is for, so they are computed where the data is.
 func (s *Store) SeriesOverview(ctx context.Context) ([]SeriesRow, error) {
+	titles, args := titlesOf(ctx, nil)
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.tmdb_id, COALESCE(t.tvdb_id,0), t.title, COALESCE(t.year,0),
 		       t.status, t.series_type, t.monitored,
@@ -46,12 +48,12 @@ func (s *Store) SeriesOverview(ctx context.Context) ([]SeriesRow, error) {
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('grabbed','downloaded','waiting')),
 		       count(*) FILTER (WHERE a.id IS NOT NULL AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`),
 		       t.holdings_at, t.holdings_error, `+followedSQL+`
-		  FROM titles t
-		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
+		  FROM `+titles+` t
+		  LEFT JOIN `+targetRows+` a ON a.title_id = t.id
 		 WHERE t.kind = 'series'
-		 GROUP BY t.id, t.tmdb_id, t.tvdb_id, t.title, t.year, t.status, t.series_type, t.monitored,
+		 GROUP BY t.id, t.tmdb_id, t.tvdb_id, t.title, t.sort_title, t.year, t.status, t.series_type, t.monitored,
 		          t.holdings_at, t.holdings_error, t.followed_at, t.unfollowed_at
-		 ORDER BY t.sort_title, t.title`)
+		 ORDER BY t.sort_title, t.title`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +204,11 @@ const upcomingSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmd
 const unreadSQL = `a.state <> 'held' AND a.monitored AND t.monitored AND a.tmdb_gone_at IS NULL AND NOT (` + knownSQL + `) AND ` + airedSQL
 
 // titleRowsSQL is the one query of TitlesOverview and TitleRowByID: every
-// title the where clause keeps, with what acquire tracks of it.
-func titleRowsSQL(where string) string {
+// title the where clause keeps, with what acquire tracks of it, as a reader
+// of ctx may be told it (notheld.go).
+func titleRowsSQL(ctx context.Context, where string, args []any) (string, []any) {
+	titles, args := titlesOf(ctx, args)
+	targetRows, args := targetsOf(ctx, args)
 	return `
 		SELECT t.id, t.kind, t.tmdb_id, COALESCE(t.tvdb_id,0), t.title, COALESCE(t.year,0),
 		       t.tmdb_status, t.status, t.monitored, ` + followedSQL + `,
@@ -221,11 +226,12 @@ func titleRowsSQL(where string) string {
 		       min(COALESCE(a.air_stamp, a.air_date::timestamp AT TIME ZONE 'UTC')) FILTER (WHERE ` + upcomingSQL + `),
 		       COALESCE(array_agg(DISTINCT a.season_number ORDER BY a.season_number)
 		                FILTER (WHERE a.season_number IS NOT NULL AND ` + missingSQL + ` AND a.state IN ('wanted','failed')), '{}')
-		  FROM titles t
-		  LEFT JOIN acquisition_targets a ON a.title_id = t.id
+		  FROM ` + titles + ` t
+		  LEFT JOIN ` + targetRows + ` a ON a.title_id = t.id
 		 ` + where + `
-		 GROUP BY t.id
-		 ORDER BY t.sort_title, t.title`
+		 GROUP BY t.id, t.kind, t.tmdb_id, t.tvdb_id, t.title, t.sort_title, t.year, t.tmdb_status, t.status, t.monitored,
+		          t.followed_at, t.unfollowed_at, t.origin, t.holdings_at
+		 ORDER BY t.sort_title, t.title`, args
 }
 
 // scanTitleRow reads a row of titleRowsSQL and tells its status.
@@ -253,7 +259,8 @@ func scanTitleRow(rows pgx.Rows) (TitleRow, error) {
 // acquire tracks of each, in ONE query, ordered by sort title: what the
 // library view shows. A query per title would be 2,500 of them.
 func (s *Store) TitlesOverview(ctx context.Context) ([]TitleRow, error) {
-	rows, err := s.pool.Query(ctx, titleRowsSQL(""))
+	query, args := titleRowsSQL(ctx, "", nil)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +279,8 @@ func (s *Store) TitlesOverview(ctx context.Context) ([]TitleRow, error) {
 // TitleRowByID is one tracked title as the library lists it: ErrNotFound for
 // one acquire does not track.
 func (s *Store) TitleRowByID(ctx context.Context, id string) (TitleRow, error) {
-	rows, err := s.pool.Query(ctx, titleRowsSQL("WHERE t.id = $1"), id)
+	query, args := titleRowsSQL(ctx, "WHERE t.id = $1", []any{id})
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return TitleRow{}, err
 	}
@@ -308,6 +316,8 @@ type TitlePart struct {
 // movie: its one target), in one query: what the title's page shows of it.
 // None for a title without targets.
 func (s *Store) TitleParts(ctx context.Context, titleID string) ([]TitlePart, error) {
+	titles, args := titlesOf(ctx, []any{titleID})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.season_number,
 		       count(a.id) FILTER (WHERE a.tmdb_gone_at IS NULL OR a.state = 'held'),
@@ -317,11 +327,11 @@ func (s *Store) TitleParts(ctx context.Context, titleID string) ([]TitlePart, er
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('wanted','failed')),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE a.state <> 'held' AND a.tmdb_gone_at IS NULL AND NOT `+airedSQL+`)
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id
 		 WHERE a.title_id = $1
 		 GROUP BY a.season_number
-		 ORDER BY a.season_number NULLS FIRST`, titleID)
+		 ORDER BY a.season_number NULLS FIRST`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -352,14 +362,16 @@ type CalendarRow struct {
 // is a capability the current system has none of — nothing anywhere persists an
 // air date today.
 func (s *Store) Calendar(ctx context.Context, from, to time.Time) ([]CalendarRow, error) {
+	titles, args := titlesOf(ctx, []any{from, to})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, t.title, a.season_number, a.episode_number, a.air_date,
 		       a.state, a.held_item_id <> ''
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id
 		 WHERE a.air_date BETWEEN $1::date AND $2::date
 		 ORDER BY a.air_date, t.sort_title, a.season_number, a.episode_number`,
-		from, to)
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +435,8 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 	if limit <= 0 {
 		limit = 500
 	}
+	titles, args := titlesOf(ctx, []any{limit})
+	targetRows, args := targetsOf(ctx, args)
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, a.title_id, t.title, a.kind, a.season_number, a.episode_number, a.air_date,
 		       a.state, a.detail, a.search_outcome, a.search_detail, a.last_search_at,
@@ -432,11 +446,11 @@ func (s *Store) Missing(ctx context.Context, limit int) ([]MissingRow, error) {
 		       CASE WHEN t.kind = 'series' THEN t.tvdb_id IS NOT NULL
 		            ELSE t.imdb_id <> '' OR t.tmdb_id > 0 END,
 		       a.air_window_opens_at, a.detail_code, a.detail_data, a.detail_proof
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id
 		 WHERE `+missingSQL+`
 		 ORDER BY a.air_date DESC NULLS LAST, t.sort_title, a.season_number, a.episode_number
-		 LIMIT $1`, limit)
+		 LIMIT $1`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -490,23 +504,25 @@ type Counts struct {
 
 func (s *Store) Counts(ctx context.Context) (Counts, error) {
 	var c Counts
+	titles, args := titlesOf(ctx, nil)
+	targetRows, args := targetsOf(ctx, args)
 	err := s.pool.QueryRow(ctx, `
-		SELECT (SELECT count(*) FROM titles),
-		       (SELECT count(*) FROM titles WHERE kind='series'),
-		       (SELECT count(*) FROM titles WHERE kind='movie'),
-		       (SELECT count(*) FROM acquisition_targets),
-		       (SELECT count(*) FROM acquisition_targets WHERE state='held'),
+		SELECT (SELECT count(*) FROM `+titles+` n),
+		       (SELECT count(*) FROM `+titles+` n WHERE kind='series'),
+		       (SELECT count(*) FROM `+titles+` n WHERE kind='movie'),
+		       (SELECT count(*) FROM `+targetRows+` n),
+		       (SELECT count(*) FROM `+targetRows+` n WHERE state='held'),
 		       count(*) FILTER (WHERE `+missingSQL+`),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state IN ('grabbed','downloaded','waiting')),
 		       count(*) FILTER (WHERE `+missingSQL+` AND a.state = 'failed'),
 		       count(*) FILTER (WHERE NOT `+airedSQL+`),
 		       count(*) FILTER (WHERE a.state = 'wanted' AND a.search_failures > 0
 		                          AND a.search_backoff_until > now()),
-		       (SELECT count(*) FROM titles WHERE monitored AND holdings_at IS NULL),
+		       (SELECT count(*) FROM `+titles+` n WHERE monitored AND holdings_at IS NULL),
 		       count(*) FILTER (WHERE a.state <> 'held' AND a.monitored AND t.monitored
 		                          AND NOT (`+knownSQL+`) AND `+airedSQL+`)
-		  FROM acquisition_targets a
-		  JOIN titles t ON t.id = a.title_id`).
+		  FROM `+targetRows+` a
+		  JOIN `+titles+` t ON t.id = a.title_id`, args...).
 		Scan(&c.Titles, &c.Series, &c.Movies, &c.Targets, &c.Held, &c.Missing, &c.InFlight, &c.Failed,
 			&c.Unaired, &c.InBackoff, &c.HoldingsUnknown, &c.UnknownTargets)
 	return c, err
@@ -525,14 +541,15 @@ type HoldingsSummary struct {
 
 func (s *Store) HoldingsSummary(ctx context.Context) (HoldingsSummary, error) {
 	var h HoldingsSummary
+	titles, args := titlesOf(ctx, nil)
 	err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE holdings_at IS NOT NULL),
 		       count(*) FILTER (WHERE holdings_at IS NULL),
-		       COALESCE((SELECT holdings_error FROM titles
+		       COALESCE((SELECT holdings_error FROM `+titles+` e
 		                  WHERE monitored AND holdings_at IS NULL AND holdings_error <> ''
 		                  GROUP BY holdings_error ORDER BY count(*) DESC, holdings_error LIMIT 1), ''),
 		       max(holdings_at)
-		  FROM titles WHERE monitored`).Scan(&h.Known, &h.Unknown, &h.Reason, &h.LastAt)
+		  FROM `+titles+` t WHERE monitored`, args...).Scan(&h.Known, &h.Unknown, &h.Reason, &h.LastAt)
 	return h, err
 }
 

@@ -34,9 +34,15 @@ const (
 	WaitStartFailed WaitCode = "startFailed"
 	// WaitReleasesOverRule: every release found is over what the rule that approved it allows.
 	WaitReleasesOverRule WaitCode = "releasesOverRule"
+	// WaitHeldHidden: someone who may not be told of it asked for a title the library holds. An admin's to see alone, and
+	// it stays on a request whatever its approval (MarkHeldHidden).
+	WaitHeldHidden WaitCode = "heldHidden"
 	// WaitOther: a stored text no rule of the classifier knows.
 	WaitOther WaitCode = "other"
 )
+
+// WaitHeldHiddenText is the text stored for WaitHeldHidden.
+const WaitHeldHiddenText = "the library holds it, and the person who asked may not be told"
 
 // Wait is why a request waits: its code, and what that code shows beside it.
 // A value is 0 or "" where the code has none, or the rule sets none.
@@ -55,6 +61,11 @@ type Wait struct {
 	QualityAllowed string `json:"qualityAllowed,omitempty"`
 	// Text is the stored text as it is (WaitOther).
 	Text string `json:"text,omitempty"`
+	// ItemID is the catalog's id of the title the library holds, and Library
+	// the name of the library it is in, as the catalog gives it to the admin
+	// who reads it (WaitHeldHidden); Library is never stored.
+	ItemID  string `json:"itemId,omitempty"`
+	Library string `json:"library,omitempty"`
 }
 
 // ReadCode is why the last read of a title's data failed.
@@ -225,6 +236,9 @@ var (
 func ClassifyWait(text string) *Wait {
 	if text == "" {
 		return nil
+	}
+	if text == WaitHeldHiddenText {
+		return &Wait{Code: WaitHeldHidden}
 	}
 	if text == "TMDB can't say yet how many seasons it has, which a rule limits" {
 		return &Wait{Code: WaitSeasonsUnknown}

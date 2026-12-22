@@ -740,8 +740,9 @@ func (s *Store) SubtitleRows(ctx context.Context, f SubtitleFilter) ([]SubtitleR
 		  AND ($2 = '' OR w.language = $2)
 		  AND ($3 = '' OR lower(t.title) LIKE '%' || $3 || '%'
 		       OR 's' || lpad(t.season::text, 2, '0') || 'e' || lpad(t.episode::text, 2, '0') = replace($3, ' ', ''))
+		  AND ($5::text[] IS NULL OR w.item_id = ANY($5))
 		ORDER BY (w.asked_at IS NOT NULL) DESC, `+subtitleOrder+`, w.language
-		LIMIT $4`, f.States, f.Language, q, f.Limit)
+		LIMIT $4`, f.States, f.Language, q, f.Limit, onlyItems(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +762,8 @@ func (s *Store) SubtitleRows(ctx context.Context, f SubtitleFilter) ([]SubtitleR
 // every one); "<state>:asked" counts those of the state a person asked for.
 func (s *Store) SubtitleStateCounts(ctx context.Context, language string) (map[string]int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT state, count(*), count(*) FILTER (WHERE asked_at IS NOT NULL)
-		FROM subtitle_wants WHERE $1 = '' OR language = $1 GROUP BY state`, language)
+		FROM subtitle_wants WHERE ($1 = '' OR language = $1) AND ($2::text[] IS NULL OR item_id = ANY($2)) GROUP BY state`,
+		language, onlyItems(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -789,7 +791,7 @@ type SubtitleCoverage struct {
 // SubtitleCoverageByLanguage counts each language's wants and those had.
 func (s *Store) SubtitleCoverageByLanguage(ctx context.Context) ([]SubtitleCoverage, error) {
 	rows, err := s.pool.Query(ctx, `SELECT language, count(*) FILTER (WHERE state = 'has'), count(*)
-		FROM subtitle_wants GROUP BY language ORDER BY language`)
+		FROM subtitle_wants WHERE $1::text[] IS NULL OR item_id = ANY($1) GROUP BY language ORDER BY language`, onlyItems(ctx))
 	if err != nil {
 		return nil, err
 	}
