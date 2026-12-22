@@ -222,8 +222,12 @@ one it does not hold**: on the requests, the title pages, the library,
 missing, calendar and history lists and their counts, the downloads and their
 live events, the subtitles and the status route. A title nobody asked for is
 not listed at all; one a request was made for reads as one just asked for,
-whatever acquire knew of it before, and has no episodes until TMDB has been
-read for it since its approval.
+whatever acquire knew of it before — an earlier follow, or an import —, and has
+no episodes until TMDB has been read for it since its approval. What TMDB or the
+catalog said of it before it was asked for counts as not read. An import keeps
+no release dates of a movie: the ones TMDB's last read gave are read for it. A
+series whose approval was taken back keeps its episodes, followed by nobody, as
+one that is not held does.
 
 Of the history, a limited person reads the entries of titles they may be told
 of; an entry that stands for no tracked title is left out. Of the downloads
@@ -251,14 +255,21 @@ header `X-Katalog-Held-To: libraries`. Behind a catalog that does not (one from
 before the libraries), or one that does not answer, a limited person is told
 nothing of what the library holds. For a person with an age cap and no list of
 libraries, what a title search finds is asked about again
-(`GET /api/v1/visible`).
+(`GET /api/v1/visible`). What the catalog said a limit shows is kept for ten
+seconds, for everyone with that limit; what decides whether a request waits is
+asked as it is made.
+
+A stream of live events (`GET /api/events`) keeps the limit it started with and
+ends when its token expires, an admin's aside: the client connects again.
 
 A title the library holds as an item without an identity says so on the series
 and missing lists; which item, and its name, are an admin's alone to read.
 
 **The "ready" notice** is posted while nobody is calling, so acquire keeps what
-every call with a person's own token said of their limit, a limit or none
-(`acquire_settings`, `limit:<subject>`). A person with no limit is told the
+a person's own token last said of their limit, a limit or none
+(`acquire_settings`, `limit:<subject>`, with the token's issue time: an older
+token changes nothing). Keeping it holds a call up by 1.5 seconds at the most
+and never fails it. A person with no limit is told the
 title; a limited one only of a title they may be told of. Of a person no such
 call was ever made for, the notice is posted and **names no title**: "A title
 you asked for is ready", opening nothing. That holds for someone who only ever
