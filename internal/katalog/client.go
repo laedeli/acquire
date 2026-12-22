@@ -270,13 +270,24 @@ func (a Availability) String() string {
 // refuses the query, so a broken dependency surfaces instead of silently
 // degrading into "you own nothing".
 func (c *Client) InLibrary(ctx context.Context, title string) (Availability, error) {
+	return c.InLibraryFor(ctx, title, nil)
+}
+
+// InLibraryFor is InLibrary as a person with the limit l may be told it
+// (limit.go): a title of another library, or over their cap, is not in it.
+func (c *Client) InLibraryFor(ctx context.Context, title string, l *Limit) (Availability, error) {
+	if l.nothing() {
+		return NotInLibrary, nil
+	}
 	if c.KatalogURL == "" {
 		return AvailabilityUnknown, errors.New("katalog url not configured")
 	}
 	if strings.TrimSpace(title) == "" {
 		return NotInLibrary, nil
 	}
-	u := c.KatalogURL + "/api/v1/items?" + url.Values{"q": {title}, "limit": {"5"}}.Encode()
+	q := url.Values{"q": {title}, "limit": {"5"}}
+	l.params(q)
+	u := c.KatalogURL + "/api/v1/items?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return AvailabilityUnknown, err
@@ -291,6 +302,9 @@ func (c *Client) InLibrary(ctx context.Context, title string) (Availability, err
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return AvailabilityUnknown, fmt.Errorf("katalog search: http %d: %s",
 			resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if err := l.heldTo(resp); err != nil {
+		return AvailabilityUnknown, fmt.Errorf("katalog search: %w", err)
 	}
 	var raw struct {
 		Items []struct {
