@@ -206,6 +206,46 @@ announced meanwhile, its episodes — are not monitored any more. Followed
 again, they are monitored again, and the title is followed from its first
 request on, so what that follow added is still what was requested.
 
+### A person limited to some libraries
+
+A person's token may carry `libraries`, the ids of the catalog's libraries the
+person sees, and `max_rating`, an age they are capped at. A token without a
+claim limits nothing; a claim that is not what the realm puts there lets
+nothing through (no library, a cap of 0). Neither limits an admin. acquire
+reads the library with its service account, which sees all of it, so whatever
+it answers such a person is held to the limit, and which titles they may be
+told of is the catalog's to say (`GET /api/v1/visible`, and `libraries` and
+`max_rating` on a search).
+
+To them, a title the library holds and they may not be told of **reads like
+one it does not hold**: on the requests, the title pages, the library,
+missing, calendar and history lists and their counts, the downloads and their
+live events, the subtitles and the status route. A title nobody asked for is
+not listed at all; one a request was made for reads as that request left it,
+with nothing held. A "ready" notice is posted to them only of a title they may
+be told of.
+
+Their request for such a title is taken like any other and **awaits an
+admin**: neither `requests.autoApprove` nor a rule approves it, then or later,
+so nothing is fetched a second time without one. So does a request made while
+the catalog could not say whether it holds the title. The admin reads, on the
+request, that the library holds it (`wait.code` `heldHidden`) and in which
+library (`wait.library`): the name is asked of katalog-manager
+(`KATALOG_MANAGER_URL`, GraphQL `item.inLibrary`) with the admin's own token,
+which therefore reaches katalog-manager.
+
+The catalog says that it held an answer to a person's libraries with the
+header `X-Katalog-Held-To: libraries`. Behind a catalog that does not (one from
+before the libraries), or one that does not answer, a limited person is told
+nothing of what the library holds.
+
+A limited person's limit is kept as their last call gave it
+(`acquire_settings`, `limit:<subject>`), for the "ready" notices, which are
+posted while they are not calling.
+
+**Not held to a limit:** the apps' routes (`/api/apps/…`). portal-api's pass
+names a person and a role and no limit, so acquire cannot know one there.
+
 ### Who asked for a request
 
 A request keeps who asked for it: `requested_by`, the subject of the token
@@ -1558,6 +1598,7 @@ approve it (and on a title's page's `request`):
 | `weeklyLimit` | `weeklyLimit` |
 | `startFailed` | none |
 | `releasesOverRule` | `sizeAllowedMb`, `qualityAllowed`, each where the rule sets one |
+| `heldHidden` | `itemId`, and `library` where it could be read; to an admin only ([limited people](#a-person-limited-to-some-libraries)) |
 | `other` | `text`, the stored text as it is |
 
 **`progress.readError`** is why the last read of the title's data failed; the
