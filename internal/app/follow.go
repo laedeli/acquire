@@ -206,14 +206,6 @@ func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (ou
 		// What awaits an admin is the rules' to approve, if one speaks for by.
 		out = s.approveByRule(ctx, out, by)
 	}
-	switch {
-	case by.Limit != nil:
-		s.keepLimit(ctx, by)
-	case !by.Apps && by.Sub != "":
-		if err := s.st.ForgetLimit(ctx, by.Sub); err != nil {
-			log.Printf("acquire: the limit kept of a person was not dropped: %v", err)
-		}
-	}
 	var asker *store.Asker
 	if by.onBehalf() == nil && by.Sub != "" {
 		asker = &store.Asker{Sub: by.Sub, Name: CleanName(by.Name)}

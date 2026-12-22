@@ -574,17 +574,28 @@ func (s *Store) RecordHistory(ctx context.Context, h HistoryEntry) error {
 	return err
 }
 
+// historyCols are the columns scanHistory reads, under the alias h.
+const historyCols = `h.at, h.kind, h.subject, h.title, h.indexer, h.protocol, h.size_mb, h.score, h.reason`
+
+// historyLimit is how many entries a read of the history gives at the most.
+func historyLimit(limit int) int {
+	if limit <= 0 || limit > 500 {
+		return 100
+	}
+	return limit
+}
+
 // RecentHistory powers the console's activity view.
 func (s *Store) RecentHistory(ctx context.Context, limit int) ([]map[string]any, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT at, kind, subject, title, indexer, protocol, size_mb, score, reason
-		  FROM history ORDER BY at DESC LIMIT $1`, limit)
+	rows, err := s.pool.Query(ctx, `SELECT `+historyCols+` FROM history h ORDER BY h.at DESC LIMIT $1`, historyLimit(limit))
 	if err != nil {
 		return nil, err
 	}
+	return scanHistory(rows)
+}
+
+// scanHistory reads rows of historyCols and closes them.
+func scanHistory(rows pgx.Rows) ([]map[string]any, error) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {

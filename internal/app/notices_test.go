@@ -115,6 +115,8 @@ func newNoticeRig(t *testing.T) *noticeRig {
 
 func (r *noticeRig) ask(t *testing.T, kind string, tmdbID int64, title string, by Requester) store.Wanted {
 	t.Helper()
+	// as the console's sign-in keeps it of every call with their own token
+	r.svc.KeepLimit(context.Background(), by)
 	w, _, err := r.svc.Request(context.Background(), store.Wanted{TMDBID: tmdbID, MediaType: kind, Title: title, Year: 2010}, by)
 	if err != nil {
 		t.Fatal(err)
@@ -347,6 +349,9 @@ func TestApps19C6ANoticeNamesTMDBsTitle(t *testing.T) {
 	ctx := context.Background()
 	const words = "Example words chosen by person A"
 	r.ask(t, "movie", 45745, words, Requester{Sub: "sub-a"})
+	// sub-b asks from an app, and has been to the console before: an app's
+	// call names no limit, so it keeps none
+	r.svc.KeepLimit(ctx, Requester{Sub: "sub-b"})
 	if _, err := r.svc.AppsAsk(ctx, "movie", 45745, Requester{Sub: "sub-b"}); err != nil {
 		t.Fatal(err)
 	}

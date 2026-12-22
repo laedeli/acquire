@@ -9,12 +9,16 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,9 +39,15 @@ type limitCatalog struct {
 	mu sync.Mutex
 	// old: a catalog from before the libraries — it takes no notice of the
 	// parameter, and says nothing of holding an answer to it.
-	old   bool
-	asked []string // the paths asked
-	auth  []string // the Authorization of each /query
+	old bool
+	// none: nobody holds any of the tests' titles. down: the holdings are
+	// not answered. mute: katalog-manager fails.
+	none, down, mute bool
+	// unnamed are the titles held as items without an identity, as the
+	// listing gives them.
+	unnamed []katalog.ListedTitle
+	asked   []string // the paths asked
+	auth    []string // the Authorization of each /query
 }
 
 var limitItems = map[string]struct {
@@ -93,15 +103,27 @@ func newLimitCatalog(t *testing.T) *limitCatalog {
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		case "/api/v1/holdings":
 			switch {
+			case c.down:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			case q.Get("type") != "" && q.Get("tmdb") == "":
+				// the listing: every title of a kind, with its identities
+				_ = json.NewEncoder(w).Encode(map[string]any{"items": append([]katalog.ListedTitle{}, c.unnamed...), "total": len(c.unnamed)})
+			case c.none:
+				http.NotFound(w, r)
 			case q.Get("type") == "movie" && q.Get("tmdb") == "990201":
 				_ = json.NewEncoder(w).Encode(map[string]any{"itemId": "item-films", "hasFile": true})
 			case q.Get("type") == "series" && q.Get("tmdb") == "990300":
-				_ = json.NewEncoder(w).Encode(map[string]any{"seriesId": "item-show"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"seriesId": "item-show", "seasons": []map[string]any{
+					{"season": 1, "episodes": []map[string]any{{"episode": 1, "itemId": "item-ep", "hasFile": true, "playable": true}}}}})
 			default:
 				http.NotFound(w, r)
 			}
 		case "/query":
 			c.auth = append(c.auth, r.Header.Get("Authorization"))
+			if c.mute {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			var in struct {
 				Variables map[string]string `json:"variables"`
 			}
@@ -169,12 +191,39 @@ type limitRig struct {
 	br  *sse.Broker
 	cat *limitCatalog
 	h   http.Handler
+	// seasonsGone makes TMDB answer for none of the series' seasons.
+	seasonsGone *atomic.Bool
+}
+
+// withSeasons is the fake TMDB with the seasons of the series 990300: the
+// first as r.series seeds it.
+func withSeasons(t *testing.T, fake *fakeTMDB, gone *atomic.Bool) *httptest.Server {
+	t.Helper()
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
+	episode := func(season, number int, name, date string) map[string]any {
+		return map[string]any{"season_number": season, "episode_number": number, "name": name, "air_date": date}
+	}
+	seasons := map[string][]map[string]any{
+		"/tv/990300/season/1": {episode(1, 1, "One", day(-9)), episode(1, 2, "Two", day(-2)), episode(1, 3, "Three", day(5))},
+		"/tv/990300/season/2": {episode(2, 1, "Four", "2024-09-06")},
+		"/tv/990300/season/3": {episode(3, 1, "Five", "2099-10-02")},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if eps, ok := seasons[r.URL.Path]; ok && !gone.Load() {
+			_ = json.NewEncoder(w).Encode(map[string]any{"episodes": eps})
+			return
+		}
+		fake.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func newLimitRig(t *testing.T) *limitRig {
 	t.Helper()
 	_, st := testServer(t)
-	fake := newFakeTMDB(t)
+	gone := new(atomic.Bool)
+	fake := withSeasons(t, newFakeTMDB(t), gone)
 	tm := tmdb.New(fakeV4, "en-US")
 	tm.HTTP, tm.BaseURL = fake.Client(), fake.URL
 	cat := newLimitCatalog(t)
@@ -184,7 +233,7 @@ func newLimitRig(t *testing.T) *limitRig {
 	svc := app.New(cfg, st, nil, katalog.New(cat.URL, cat.URL, nil), tm, br, nil)
 	s := NewServer(cfg, svc, st, br)
 	s.ver.ver, s.ver.ready = oidc.NewVerifier(limitIssuer, trustingKeys{}, &oidc.Config{SkipClientIDCheck: true}), true
-	return &limitRig{t: t, st: st, svc: svc, br: br, cat: cat, h: s.Handler()}
+	return &limitRig{t: t, st: st, svc: svc, br: br, cat: cat, h: s.Handler(), seasonsGone: gone}
 }
 
 // get is the body a person is answered.
@@ -349,27 +398,159 @@ func TestALimitedPersonReadsNothingOfATitleInAnotherLibrary(t *testing.T) {
 	}
 }
 
-// same is what two requests, or two answers, share once what names the title,
-// and when a thing was read, is left out.
-func same(m map[string]any) string {
-	var strip func(v any) any
-	strip = func(v any) any {
-		o, ok := v.(map[string]any)
-		if !ok {
-			return v
+var (
+	stamps     = regexp.MustCompile(`"\d{4}-\d\d-\d\dT[^"]*"`)
+	requestIDs = regexp.MustCompile(`"w_[0-9a-f]+"`)
+)
+
+// timeless is an answer without when a thing happened and without the ids
+// acquire made for requests: what two worlds can share.
+func timeless(body string) string { return timelessSince(body, time.Time{}) }
+
+// timelessSince is timeless, keeping apart what is dated before since: a time
+// older than the asking is of something acquire knew before.
+func timelessSince(body string, since time.Time) string {
+	body = stamps.ReplaceAllStringFunc(body, func(stamp string) string {
+		if at, err := time.Parse(time.RFC3339Nano, strings.Trim(stamp, `"`)); err == nil && at.Before(since) {
+			return `"before"`
 		}
-		out := map[string]any{}
-		for k, v := range o {
-			switch k {
-			case "id", "title", "tmdbId", "year", "titleId", "requestedAt", "updatedAt", "addedAt", "inventoryAt", "posterUrl":
-			default:
-				out[k] = strip(v)
+		return `"T"`
+	})
+	return requestIDs.ReplaceAllString(body, `"w"`)
+}
+
+// differences names where two answers differ, the one of the world where
+// nobody holds the title first.
+func differences(free, hidden string) string {
+	var a, b any
+	if json.Unmarshal([]byte(free), &a) != nil || json.Unmarshal([]byte(hidden), &b) != nil {
+		return "\n   not held " + free + "\n   hidden   " + hidden
+	}
+	var out []string
+	var walk func(path string, a, b any)
+	walk = func(path string, a, b any) {
+		if len(out) > 40 {
+			return
+		}
+		switch x := a.(type) {
+		case map[string]any:
+			if y, ok := b.(map[string]any); ok {
+				keys := map[string]bool{}
+				for k := range x {
+					keys[k] = true
+				}
+				for k := range y {
+					keys[k] = true
+				}
+				for _, k := range slices.Sorted(maps.Keys(keys)) {
+					walk(path+"."+k, x[k], y[k])
+				}
+				return
+			}
+		case []any:
+			if y, ok := b.([]any); ok && len(x) == len(y) {
+				for i := range x {
+					walk(path+"["+strconv.Itoa(i)+"]", x[i], y[i])
+				}
+				return
 			}
 		}
-		return out
+		if !reflect.DeepEqual(a, b) {
+			av, _ := json.Marshal(a)
+			bv, _ := json.Marshal(b)
+			out = append(out, path+": "+string(av)+" | "+string(bv))
+		}
 	}
-	b, _ := json.Marshal(strip(m))
-	return string(b)
+	walk("", a, b)
+	return "\n   " + strings.Join(out, "\n   ")
+}
+
+// read reads TMDB and the holdings for what acquire tracks, by the service's
+// own code.
+func (r *limitRig) read() {
+	r.t.Helper()
+	_, err := r.svc.RefreshInventory(context.Background(), false)
+	r.check(err)
+	_, err = r.svc.ReconcileHoldings(context.Background())
+	r.check(err)
+}
+
+// Two worlds: a limited person asks for the same title; in one the library
+// holds it where they may not be told of it, in the other nobody holds it.
+// TMDB and the holdings are read as the service reads them. Every answer they
+// get is the same in both: the request's, every list, the title's pages and
+// the withdrawal, while it waits and once it is approved.
+func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []string{"movie", "series"} {
+		// what acquire knew of the hidden title before it was asked for
+		for _, before := range []string{"nothing", "a follow that ended"} {
+			for _, then := range []string{"", "approved", "approved, its seasons gone from TMDB"} {
+				approve, gone := then != "", strings.HasSuffix(then, "TMDB")
+				if gone && kind != "series" {
+					continue
+				}
+				name := kind + ", before: " + before
+				if approve {
+					name += ", " + then
+				}
+				t.Run(name, func(t *testing.T) {
+					id := int64(990201)
+					if kind == "series" {
+						id = 990300
+					}
+					targets := append([]string{"/api/status?tmdbId=990300", "/api/discover/tv/990300"}, limitReads...)
+					world := func(held bool) map[string]string {
+						r := newLimitRig(t)
+						r.cat.mu.Lock()
+						r.cat.none = !held
+						r.cat.mu.Unlock()
+						if held && before != "nothing" {
+							var seeded store.Title
+							if kind == "movie" {
+								seeded = r.movie(id, "Example Held Film", "item-films")
+							} else {
+								seeded = r.series(id, "Example Harbour Show", "item-show", "item-ep")
+							}
+							r.check(r.st.UnfollowTitle(ctx, seeded.ID))
+						}
+						out := map[string]string{}
+						since := time.Now().Truncate(time.Microsecond)
+						answer := r.ask(limitedKids, id, kind, "whatever")
+						b, _ := json.Marshal(answer)
+						out["POST"] = timelessSince(string(b), since)
+						r.read()
+						request := "/api/wanted/" + answer["id"].(string)
+						if approve {
+							r.seasonsGone.Store(gone)
+							w, _ := call(t, r.h, http.MethodPost, request+"/approve", "", "Authorization", limitAdmin)
+							if w.Code != http.StatusOK {
+								t.Fatalf("approving -> %d %s", w.Code, w.Body.String())
+							}
+							r.read()
+						}
+						for _, target := range targets {
+							out[target] = timelessSince(r.get(limitedKids, target), since)
+						}
+						known, err := r.st.LibraryTitles(ctx)
+						r.check(err)
+						if len(known) != 1 || (known[0].Own != "") != held {
+							t.Errorf("held %v, and acquire knows: %+v", held, known)
+						}
+						w, _ := call(t, r.h, http.MethodPost, request+"/withdraw", "", "Authorization", limitedKids)
+						out["withdraw"] = timelessSince(w.Body.String(), since)
+						return out
+					}
+					free, hidden := world(false), world(true)
+					for target, want := range free {
+						if got := hidden[target]; got != want {
+							t.Errorf("%s differs:%s", target, differences(want, got))
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 func byTMDB(t *testing.T, list string, id int64) map[string]any {
@@ -387,21 +568,24 @@ func byTMDB(t *testing.T, list string, id int64) map[string]any {
 	return nil
 }
 
-// A limited person's request for a title another library holds reads as any
-// waiting request does, waits for an admin whatever would approve it, and
-// tells the admin that the library holds it, and where.
+// everyRule approves every request a rule is asked of.
+var everyRule = app.RequestSettings{Rules: []app.RequestRule{{Name: "all", Enabled: true,
+	Who: app.RuleEverybody, Kinds: []string{"movie", "series"}, PerWeek: 9}}}
+
+// A limited person's request for a title another library holds waits for an
+// admin whatever would approve it, and tells the admin that the library holds
+// it, and where.
 func TestALimitedPersonsRequestForATitleInAnotherLibrary(t *testing.T) {
 	for _, c := range []struct {
-		name, kind   string
-		hidden, free int64
-		approving    app.RequestSettings
-		who          string
+		name, kind string
+		hidden     int64
+		approving  app.RequestSettings
+		who        string
 	}{
-		{"autoApprove", "movie", 990201, 990200, app.RequestSettings{AutoApprove: true}, limitedKids},
-		{"a rule", "movie", 990201, 990200, app.RequestSettings{Rules: []app.RequestRule{{Name: "all", Enabled: true,
-			Who: app.RuleEverybody, Kinds: []string{"movie", "series"}, PerWeek: 9}}}, limitedKids},
-		{"a series", "series", 990300, 990301, app.RequestSettings{AutoApprove: true}, limitedKids},
-		{"a rating cap", "movie", 990201, 990200, app.RequestSettings{AutoApprove: true}, cappedChild},
+		{"autoApprove", "movie", 990201, app.RequestSettings{AutoApprove: true}, limitedKids},
+		{"a rule", "movie", 990201, everyRule, limitedKids},
+		{"a series", "series", 990300, app.RequestSettings{AutoApprove: true}, limitedKids},
+		{"a rating cap", "movie", 990201, app.RequestSettings{AutoApprove: true}, cappedChild},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			limitedKids := c.who
@@ -412,43 +596,15 @@ func TestALimitedPersonsRequestForATitleInAnotherLibrary(t *testing.T) {
 			} else {
 				r.series(c.hidden, "Example Harbour Show", "item-show", "item-ep")
 			}
-			// the one not held, while nothing approves on its own
-			freeAnswer := r.ask(limitedKids, c.free, c.kind, "Example Free Title")
 			_, err := r.svc.PutRequestSettings(ctx, c.approving, 0, "admin")
 			r.check(err)
 			hiddenAnswer := r.ask(limitedKids, c.hidden, c.kind, "Example Held Title")
-			if c.kind == "movie" {
-				r.movie(c.free, "Example Free Title", "")
-			} else {
-				r.series(c.free, "Example Free Title", "", "")
-			}
 			// asking again does not approve it either, nor does another's ask
 			r.ask(limitedKids, c.hidden, c.kind, "Example Held Title")
 			r.ask(limitFree, c.hidden, c.kind, "Example Held Title")
 
 			if hiddenAnswer["approval"] != "awaiting" || hiddenAnswer["wait"] != nil || hiddenAnswer["waitReason"] != nil {
 				t.Errorf("the answer: %v", hiddenAnswer)
-			}
-			if a, b := freeAnswer["status"], hiddenAnswer["status"]; a != b {
-				t.Errorf("the answers' status: not held %v, held %v", a, b)
-			}
-			list := r.get(limitedKids, "/api/wanted")
-			free, hidden := byTMDB(t, list, c.free), byTMDB(t, list, c.hidden)
-			if a, b := same(free), same(hidden); a != b {
-				t.Errorf("the requests differ:\n not held %s\n held     %s", a, b)
-			}
-			for _, route := range []string{"/api/status?tmdbId=", "/api/discover/movie/", "/api/discover/tv/"} {
-				if (route == "/api/discover/movie/" && c.kind != "movie") || (route == "/api/discover/tv/" && c.kind != "series") {
-					continue
-				}
-				keys := []string{"inLibrary", "libraryState", "canRequest", "request", "acquire"}
-				if strings.Contains(route, "status") {
-					keys = []string{"state", "status", "detail", "approval", "wait"}
-				}
-				a, b := said(r.get(limitedKids, route+itoa(c.free)), keys), said(r.get(limitedKids, route+itoa(c.hidden)), keys)
-				if a != b {
-					t.Errorf("%s differs:\n not held %s\n held     %s", route, a, b)
-				}
 			}
 			for _, target := range limitReads {
 				if got := r.get(limitedKids, target); strings.Contains(got, "item-films") || strings.Contains(got, "item-show") ||
@@ -469,40 +625,203 @@ func TestALimitedPersonsRequestForATitleInAnotherLibrary(t *testing.T) {
 				t.Errorf("the library was not asked for with the admin's own token")
 			}
 			r.cat.mu.Unlock()
-
-			// Approved by the admin, it still reads as an approved one that is
-			// not held does.
-			list = r.get(limitedKids, "/api/wanted")
-			for _, id := range []int64{c.free, c.hidden} {
-				w, _ := call(t, r.h, http.MethodPost, "/api/wanted/"+byTMDB(t, list, id)["id"].(string)+"/approve", "",
-					"Authorization", limitAdmin)
-				if w.Code != http.StatusOK {
-					t.Fatalf("approving %d -> %d %s", id, w.Code, w.Body.String())
-				}
-			}
-			list = r.get(limitedKids, "/api/wanted")
-			free, hidden = byTMDB(t, list, c.free), byTMDB(t, list, c.hidden)
-			// who approved, and when, is the request's own
-			delete(free, "decidedAt")
-			delete(hidden, "decidedAt")
-			if a, b := same(free), same(hidden); a != b {
-				t.Errorf("approved, the requests differ:\n not held %s\n held     %s", a, b)
-			}
 		})
 	}
 }
 
-func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
-
-// said is what an answer about one title says in keys: acquire's side of it.
-func said(body string, keys []string) string {
-	var m map[string]any
-	_ = json.Unmarshal([]byte(body), &m)
-	out := map[string]any{}
-	for _, k := range keys {
-		out[k] = m[k]
+// Where the catalog cannot say whether it holds a title, a limited person's
+// request for it waits for an admin, whatever would approve it; where it says
+// it does not, it is approved as anyone's is.
+func TestARequestWaitsWhereTheCatalogCannotSay(t *testing.T) {
+	ctx := context.Background()
+	for name, approving := range map[string]app.RequestSettings{
+		"autoApprove": {AutoApprove: true}, "a rule": everyRule,
+	} {
+		for _, down := range []bool{true, false} {
+			r := newLimitRig(t)
+			_, err := r.svc.PutRequestSettings(ctx, approving, 0, "admin")
+			r.check(err)
+			r.cat.mu.Lock()
+			r.cat.down = down
+			r.cat.mu.Unlock()
+			want := "approved"
+			if down {
+				want = "awaiting"
+			}
+			if got := r.ask(limitedKids, 990200, "movie", "Example Lantern Film"); got["approval"] != want {
+				t.Errorf("%s, the catalog down %v: %v", name, down, got["approval"])
+			}
+		}
 	}
-	return same(out)
+}
+
+// Of a download and a request that stand for no tracked title nothing says
+// what they may tell: a limited person reads the downloads of their own
+// requests alone, none of one whose title is in another library, and such a
+// request reads as waiting.
+func TestDownloadsAndAStatusWithoutATrackedTitle(t *testing.T) {
+	ctx := context.Background()
+	r := newLimitRig(t)
+	for _, w := range []store.Wanted{
+		{ID: "older", TMDBID: 990201, RequestedBy: "sub-free", Title: "Example Held Film"},
+		{ID: "own-hidden", TMDBID: 990200, RequestedBy: "sub-kids", Title: "Example Held Film"},
+		{ID: "own-open", TMDBID: 990202, RequestedBy: "sub-kids", Title: "Example Plain Film"},
+	} {
+		w.MediaType, w.Status, w.TitleSource = "movie", "fulfilled", store.TitleSourceTMDB
+		if w.ID == "own-open" {
+			w.Status = "downloading"
+		}
+		r.check(r.st.CreateWanted(ctx, w))
+		if w.ID != "own-open" {
+			r.check(r.st.SetItemID(ctx, w.ID, "item-films"))
+		}
+	}
+	var downloads []store.Download
+	for job, wanted := range map[string]string{"job-older": "older", "job-own-hidden": "own-hidden", "job-own": "own-open", "job-none": ""} {
+		d, err := r.st.UpsertDownload(ctx, store.Download{Adapter: "example", ClientJobID: job, WantedID: wanted,
+			Title: "Example." + job, State: "completed"})
+		r.check(err)
+		downloads = append(downloads, d)
+	}
+	limited := app.Requester{Sub: "sub-kids", Limit: &katalog.Limit{Libraries: []string{"kids"}}}
+	for who, shown := range map[string][]string{limitedKids: {"job-own"}, limitFree: {"job-older", "job-own-hidden", "job-own", "job-none"}} {
+		got := r.get(who, "/api/downloads")
+		for _, d := range downloads {
+			if want := slices.Contains(shown, d.ClientJobID); strings.Contains(got, d.ClientJobID) != want {
+				t.Errorf("%s listed %v, want %v: %s", d.ClientJobID, !want, want, got)
+			}
+			if who == limitedKids && r.svc.ShowsDownload(ctx, d, limited) != slices.Contains(shown, d.ClientJobID) {
+				t.Errorf("%s: its live event", d.ClientJobID)
+			}
+		}
+	}
+	for who, want := range map[string]string{limitedKids: "pending", limitFree: "fulfilled"} {
+		got := r.get(who, "/api/status?tmdbId=990201")
+		if !strings.Contains(got, `"state":"`+want+`"`) {
+			t.Errorf("the status of the older request: %s, want %s", got, want)
+		}
+	}
+}
+
+// Which item the catalog holds without an identity, and by what name, is an
+// admin's to read; to a limited person such a title reads as one not held.
+func TestAnItemWithoutAnIdentityIsAnAdminsToRead(t *testing.T) {
+	reads := []string{"/api/series", "/api/missing", "/api/titles", "/api/counts", "/api/calendar",
+		"/api/titles/series:990300", "/api/discover/tv/990300"}
+	world := func(unnamed bool) *limitRig {
+		r := newLimitRig(t)
+		r.series(990300, "Example Harbour Show", "", "")
+		r.cat.mu.Lock()
+		r.cat.none = true
+		if unnamed {
+			r.cat.unnamed = []katalog.ListedTitle{{ItemID: "item-show", Title: "Example Harbour Show"}}
+		}
+		r.cat.mu.Unlock()
+		_, err := r.svc.ReconcileHoldings(context.Background())
+		r.check(err)
+		return r
+	}
+	free, hidden := world(false), world(true)
+	if got := hidden.get(limitAdmin, "/api/series"); !strings.Contains(got, "item-show") {
+		t.Fatalf("the admin reads: %s", got)
+	}
+	for _, target := range reads {
+		got := hidden.get(limitFree, target)
+		if strings.Contains(got, "item-show") {
+			t.Errorf("a person without a limit, %s: %s", target, got)
+		}
+		for _, who := range []string{limitedKids, cappedChild} {
+			want, got := timeless(free.get(who, target)), timeless(hidden.get(who, target))
+			if want != got {
+				t.Errorf("a limited person, %s differs:%s", target, differences(want, got))
+			}
+		}
+	}
+	for _, target := range []string{"/api/series", "/api/missing"} {
+		if got := hidden.get(limitFree, target); !strings.Contains(got, "without an identity") {
+			t.Errorf("a person without a limit, %s: %s", target, got)
+		}
+	}
+}
+
+// What is kept for the notices follows every call made with a person's own
+// token: a limit lifted is no limit kept, with no new request.
+func TestALimitIsKeptFromEveryCallWithOnesOwnToken(t *testing.T) {
+	r := newLimitRig(t)
+	kept := func() (bool, katalog.Limit) {
+		var l katalog.Limit
+		ok, err := r.st.KeptLimit(context.Background(), "sub-kids", &l)
+		r.check(err)
+		return ok, l
+	}
+	if ok, _ := kept(); ok {
+		t.Fatal("kept before any call")
+	}
+	r.get(limitedKids, "/api/counts")
+	if ok, l := kept(); !ok || !slices.Equal(l.Libraries, []string{"kids"}) {
+		t.Errorf("after a limited call: %v %+v", ok, l)
+	}
+	r.get(bearer("sub-kids", "acquire-user", nil), "/api/clients")
+	if ok, l := kept(); !ok || l.Libraries != nil || l.MaxRating != nil {
+		t.Errorf("after a call without a limit: %v %+v", ok, l)
+	}
+	r.get(bearer("sub-kids", "acquire-user", map[string]any{"libraries": []string{}}), "/api/counts")
+	if ok, l := kept(); !ok || l.Libraries == nil || len(l.Libraries) != 0 {
+		t.Errorf("after a call with no library: %v %+v", ok, l)
+	}
+}
+
+// The name of a library is asked for waiting requests alone, and kept a
+// while, the catalog's failing to give it too: an admin's console reads the
+// requests every few seconds.
+func TestAnAdminsListAsksForALibrarySeldom(t *testing.T) {
+	for _, mute := range []bool{false, true} {
+		r := newLimitRig(t)
+		r.movie(990201, "Example Held Film", "item-films")
+		r.cat.mu.Lock()
+		r.cat.mute = mute
+		r.cat.mu.Unlock()
+		asked := r.ask(limitedKids, 990201, "movie", "Example Held Film")
+		for range 5 {
+			r.get(limitAdmin, "/api/wanted")
+		}
+		if n := r.cat.count("/query"); n != 1 {
+			t.Errorf("failing %v: five reads asked %d times", mute, n)
+		}
+		w, _ := call(t, r.h, http.MethodPost, "/api/wanted/"+asked["id"].(string)+"/approve", "", "Authorization", limitAdmin)
+		if w.Code != http.StatusOK {
+			t.Fatalf("approving -> %d %s", w.Code, w.Body.String())
+		}
+	}
+	r := newLimitRig(t)
+	r.movie(990201, "Example Held Film", "item-films")
+	asked := r.ask(limitedKids, 990201, "movie", "Example Held Film")
+	w, _ := call(t, r.h, http.MethodPost, "/api/wanted/"+asked["id"].(string)+"/approve", "", "Authorization", limitAdmin)
+	if w.Code != http.StatusOK {
+		t.Fatalf("approving -> %d %s", w.Code, w.Body.String())
+	}
+	n := r.cat.count("/query")
+	r.get(limitAdmin, "/api/wanted")
+	if got := r.cat.count("/query") - n; got != 0 {
+		t.Errorf("of an approved request the library was asked %d times", got)
+	}
+}
+
+// The history's limit counts what a limited person is told, not what there is.
+func TestTheHistorysLimitCountsWhatIsTold(t *testing.T) {
+	ctx := context.Background()
+	r := newLimitRig(t)
+	open := r.movie(990202, "Example Plain Film", "item-kids")
+	r.check(r.st.RecordHistory(ctx, store.HistoryEntry{Kind: "imported", Subject: open.ID, Title: "Example Plain Film"}))
+	hidden := r.movie(990201, "Example Held Film", "item-films")
+	for range 3 {
+		r.check(r.st.RecordHistory(ctx, store.HistoryEntry{Kind: "imported", Subject: hidden.ID, Title: "Example Held Film"}))
+	}
+	r.check(r.st.RecordHistory(ctx, store.HistoryEntry{Kind: "imported", Subject: "nothing", Title: "Example Other"}))
+	got := r.get(limitedKids, "/api/history?limit=1")
+	if !strings.Contains(got, "Example Plain Film") || strings.Contains(got, "Example Held Film") || strings.Contains(got, "Example Other") {
+		t.Errorf("a limited person's newest entry: %s", got)
+	}
 }
 
 // Behind a catalog from before the libraries, a limited person is told

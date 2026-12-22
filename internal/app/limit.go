@@ -14,7 +14,8 @@ package app
 //
 // Their request for such a title is kept like any other and awaits an admin:
 // neither requests.autoApprove nor a rule approves it, then or later, and the
-// admin reads that the library holds it, and in which library.
+// admin reads that the library holds it, and in which library. A title the
+// library does not hold is approved for them as for anyone.
 //
 // The apps' routes name no limit (portal-api's pass carries none): they are
 // not held to one here (docs/acquire.md).
@@ -25,6 +26,9 @@ import (
 	"log"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/store"
@@ -54,7 +58,6 @@ func (s *Service) Told(ctx context.Context, by Requester, titleIDs ...string) (c
 	if by.Limit == nil || s.st == nil {
 		return ctx, nil
 	}
-	s.keepLimit(ctx, by)
 	titles, err := s.st.LibraryTitles(ctx, titleIDs...)
 	if err != nil {
 		return ctx, err
@@ -77,16 +80,22 @@ func (s *Service) Told(ctx context.Context, by Requester, titleIDs ...string) (c
 	shown := s.visible(ctx, by.Limit, all)
 	var n store.NotHeld
 	for i, t := range titles {
-		if len(decides[i]) == 0 || slices.ContainsFunc(decides[i], func(id string) bool { return shown[id] }) {
+		// One the catalog holds as an item without an identity says so of
+		// itself, which tells that the library has it.
+		unnamed := strings.HasPrefix(t.HoldingsError, withoutIdentityWords)
+		if slices.ContainsFunc(decides[i], func(id string) bool { return shown[id] }) || len(decides[i]) == 0 && !unnamed {
 			continue
 		}
-		switch t.Approval {
-		case "":
-			n.Gone = append(n.Gone, t.TitleID)
-		case store.ApprovalApproved:
+		switch {
+		case t.Approval == store.ApprovalApproved, t.Approval == "" && len(decides[i]) == 0:
 			n.Held = append(n.Held, t.TitleID)
+		case t.Approval == "":
+			n.Gone = append(n.Gone, t.TitleID)
 		default:
 			n.Fresh = append(n.Fresh, t.TitleID)
+		}
+		if unnamed {
+			n.Unnamed = append(n.Unnamed, t.TitleID)
 		}
 	}
 	return store.AsNotHeld(ctx, n), nil
@@ -116,6 +125,12 @@ func (s *Service) toldViews(ctx context.Context, views []RequestView, by Request
 		}
 	}
 	return views
+}
+
+// ToldView is one request as toldViews leaves it: what an answer about one
+// request says.
+func (s *Service) ToldView(ctx context.Context, v RequestView, by Requester) RequestView {
+	return s.toldViews(ctx, []RequestView{v}, by)[0]
 }
 
 // hiddenAsk is what a limited person's request is for, as the library holds
@@ -166,32 +181,96 @@ func (s *Service) askedUnseen(ctx context.Context, by Requester, kind string, tm
 	return hiddenAsk{hidden: true, item: item}
 }
 
-// nameLibraries gives an admin, on each request someone asked for that the
-// library holds where they may not be told of it, the name of the library it
-// is in: asked of the catalog with the admin's own token, as only an admin
-// may ask it. Where it cannot be had the request says the rest without it.
+// How long a library's name the catalog gave for an item is kept, and how
+// long that it did not give one: an admin's console reads the requests every
+// few seconds.
+const (
+	libraryNameKept   = 5 * time.Minute
+	libraryNameFailed = 30 * time.Second
+)
+
+// libraryNameCache keeps, by item, the name of its library ("" for none
+// given) until it is asked again.
+type libraryNameCache struct {
+	mu   sync.Mutex
+	kept map[string]keptName
+}
+
+type keptName struct {
+	name  string
+	until time.Time
+}
+
+// namesOf are the names of the libraries of items, asked of the catalog with
+// token for those not kept, LibrariesBatch at a time.
+func (s *Service) namesOf(ctx context.Context, token string, items []string) map[string]string {
+	c, now := &s.libraryNames, s.now()
+	out := map[string]string{}
+	var ask []string
+	c.mu.Lock()
+	for _, id := range items {
+		if k, ok := c.kept[id]; ok && now.Before(k.until) {
+			out[id] = k.name
+		} else if !slices.Contains(ask, id) {
+			ask = append(ask, id)
+		}
+	}
+	c.mu.Unlock()
+	failed := false
+	for len(ask) > 0 {
+		batch := ask[:min(len(ask), katalog.LibrariesBatch)]
+		ask = ask[len(batch):]
+		var names map[string]string
+		kept := libraryNameFailed
+		if !failed {
+			var err error
+			if names, err = s.kc.LibraryNames(ctx, token, batch); err != nil {
+				// the batches still to ask are not asked: it would not answer
+				log.Printf("acquire: the libraries of the titles held for limited people: %v", err)
+				failed = true
+			} else {
+				kept = libraryNameKept
+			}
+		}
+		c.mu.Lock()
+		if c.kept == nil {
+			c.kept = map[string]keptName{}
+		}
+		for _, id := range batch {
+			c.kept[id] = keptName{name: names[id], until: now.Add(kept)}
+			out[id] = names[id]
+		}
+		c.mu.Unlock()
+	}
+	return out
+}
+
+// nameLibraries gives an admin, on each waiting request someone asked for
+// that the library holds where they may not be told of it, the name of the
+// library it is in: asked of the catalog with the admin's own token, as only
+// an admin may ask it, and kept a while. Where it cannot be had the request
+// says the rest without it.
 func (s *Service) nameLibraries(ctx context.Context, views []RequestView, by Requester) []RequestView {
 	if !by.Admin || by.Token == "" || s.kc == nil || s.kc.ManagerURL == "" {
 		return views
 	}
+	waits := func(v RequestView) bool {
+		return v.Approval == store.ApprovalAwaiting && v.Wait != nil && v.Wait.Code == store.WaitHeldHidden && v.Wait.ItemID != ""
+	}
 	var items []string
 	for _, v := range views {
-		if v.Wait != nil && v.Wait.Code == store.WaitHeldHidden && v.Wait.ItemID != "" {
+		if waits(v) {
 			items = append(items, v.Wait.ItemID)
 		}
 	}
 	if len(items) == 0 {
 		return views
 	}
-	names, err := s.kc.LibraryNames(ctx, by.Token, items)
-	if err != nil {
-		log.Printf("acquire: the libraries of the titles held for limited people: %v", err)
-		return views
-	}
+	names := s.namesOf(ctx, by.Token, items)
 	for i := range views {
-		if w := views[i].Wait; w != nil && w.Code == store.WaitHeldHidden && names[w.ItemID] != "" {
-			c := *w
-			c.Library = names[w.ItemID]
+		if waits(views[i]) && names[views[i].Wait.ItemID] != "" {
+			c := *views[i].Wait
+			c.Library = names[c.ItemID]
 			views[i].Wait = &c
 		}
 	}
@@ -199,43 +278,60 @@ func (s *Service) nameLibraries(ctx context.Context, views []RequestView, by Req
 }
 
 // downloadsOf leaves out of downloads the ones of titles by may not be told
-// the library holds.
+// the library holds. Of a download that stands for no tracked title nothing
+// says what it may tell: a limited person reads those of their own requests
+// alone, and not of one whose title is in a library they may not be told of,
+// which reads to them as waiting.
 func (s *Service) downloadsOf(ctx context.Context, downloads []store.Download, by Requester) ([]store.Download, error) {
 	if by.Limit == nil || s.st == nil {
 		return downloads, nil
 	}
 	var subjects []string
 	for _, d := range downloads {
-		if d.TitleID == "" && d.WantedID != "" {
-			subjects = append(subjects, d.WantedID)
-		}
+		subjects = append(subjects, d.TitleID, d.WantedID)
 	}
 	titleOf, err := s.st.TitlesOfSubjects(ctx, subjects)
 	if err != nil {
 		return nil, err
 	}
 	title := func(d store.Download) string {
-		if d.TitleID != "" {
-			return d.TitleID
+		if id := titleOf[d.TitleID]; id != "" {
+			return id
 		}
 		return titleOf[d.WantedID]
 	}
-	var ids []string
+	var ids, titleless []string
 	for _, d := range downloads {
 		if id := title(d); id != "" {
 			ids = append(ids, id)
+		} else if d.WantedID != "" {
+			titleless = append(titleless, d.WantedID)
 		}
 	}
-	if len(ids) == 0 {
-		return downloads, nil
-	}
-	told, err := s.Told(ctx, by, ids...)
+	own, err := s.st.AskedAmong(ctx, by.Sub, titleless)
 	if err != nil {
 		return nil, err
 	}
+	var items []string
+	for _, item := range own {
+		if item != "" {
+			items = append(items, item)
+		}
+	}
+	shown := s.visible(ctx, by.Limit, items)
+	told := ctx
+	if len(ids) > 0 {
+		if told, err = s.Told(ctx, by, ids...); err != nil {
+			return nil, err
+		}
+	}
 	out := []store.Download{}
 	for _, d := range downloads {
-		if id := title(d); id == "" || !store.Hides(told, id) {
+		if id := title(d); id != "" {
+			if !store.Hides(told, id) {
+				out = append(out, d)
+			}
+		} else if item, mine := own[d.WantedID]; mine && (item == "" || shown[item]) {
 			out = append(out, d)
 		}
 	}
@@ -252,42 +348,19 @@ func (s *Service) ShowsDownload(ctx context.Context, d store.Download, by Reques
 	return len(out) == 1
 }
 
-// History is the newest entries of the history as by may read them: a limited
-// person reads those of titles they may be told of; one that stands for no
-// title acquire tracks is left out for them, since nothing says what it may
-// tell.
+// History is the newest entries of the history as by may read them, limit at
+// the most: a limited person reads those of titles they may be told of; one
+// that stands for no title acquire tracks is left out for them, since nothing
+// says what it may tell.
 func (s *Service) History(ctx context.Context, by Requester, limit int) ([]map[string]any, error) {
-	entries, err := s.st.RecentHistory(ctx, limit)
-	if err != nil || by.Limit == nil {
-		return entries, err
+	if by.Limit == nil {
+		return s.st.RecentHistory(ctx, limit)
 	}
-	var subjects []string
-	for _, e := range entries {
-		subject, _ := e["subject"].(string)
-		subjects = append(subjects, subject)
-	}
-	titleOf, err := s.st.TitlesOfSubjects(ctx, subjects)
+	told, err := s.Told(ctx, by)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for _, id := range titleOf {
-		ids = append(ids, id)
-	}
-	told := ctx
-	if len(ids) > 0 {
-		if told, err = s.Told(ctx, by, ids...); err != nil {
-			return nil, err
-		}
-	}
-	out := []map[string]any{}
-	for _, e := range entries {
-		subject, _ := e["subject"].(string)
-		if id := titleOf[subject]; id != "" && !store.Hides(told, id) {
-			out = append(out, e)
-		}
-	}
-	return out, nil
+	return s.st.HistoryOfTitles(told, limit)
 }
 
 // ToldSubtitles is ctx for the reads of the subtitle work made for by: a
@@ -313,10 +386,12 @@ func (s *Service) ShowsItem(ctx context.Context, itemID string, by Requester) bo
 	return by.Limit == nil || s.visible(ctx, by.Limit, []string{itemID})[itemID]
 }
 
-// keepLimit keeps a limited person's limit for what is told to them when they
-// are not calling (the "ready" notices).
-func (s *Service) keepLimit(ctx context.Context, by Requester) {
-	if s.st == nil || by.Sub == "" || by.Limit == nil {
+// KeepLimit keeps by's limit, or that they have none, for what is told to
+// them when they are not calling (the "ready" notices). It is for a call made
+// with their own token alone: one of the apps names no limit whatever theirs
+// is.
+func (s *Service) KeepLimit(ctx context.Context, by Requester) {
+	if s.st == nil || by.Sub == "" || by.Apps {
 		return
 	}
 	if err := s.st.KeepLimit(ctx, by.Sub, by.Limit); err != nil {

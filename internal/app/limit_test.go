@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/laedeli/acquire/internal/katalog"
+	"github.com/laedeli/acquire/internal/store"
 )
 
 // A "ready" notice tells a limited person only of a title of their own: of
@@ -62,5 +63,30 @@ func TestAReadyNoticeOfATitleInAnotherLibraryIsNotPosted(t *testing.T) {
 	r.later(2 * noticeMaxAge)
 	if got := r.poster.to("sub-kids"); len(got) != 1 {
 		t.Errorf("behind an older catalog the limited person was told %+v", got)
+	}
+
+	// The limit is lifted, and the next call with their own token says so: a
+	// request made before is told of like anyone's, with nothing asked anew.
+	old.Store(false)
+	r.ask(t, "movie", 990202, "Example Mirror Film", Requester{Sub: "sub-lifted", Limit: kids})
+	r.svc.KeepLimit(ctx, Requester{Sub: "sub-lifted"})
+	// Of a person no call ever carried the token of — an app's asker — nothing
+	// is known: told that a title is ready, and not which.
+	if _, _, err := r.svc.Request(ctx, store.Wanted{TMDBID: 990555, MediaType: "movie", Title: "Example Unnamed Film"},
+		Requester{Sub: "sub-apps", Apps: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range [][2]string{{"item-mirror", "990202"}, {"item-unnamed", "990555"}} {
+		if err := r.svc.OnPackaged(ctx, movieEvent(ev[0], ev[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.later(2 * time.Minute)
+	if got := r.poster.to("sub-lifted"); len(got) != 1 || got[0].ItemID != "item-mirror" {
+		t.Errorf("one whose limit was lifted was told %+v", got)
+	}
+	if got := r.poster.to("sub-apps"); len(got) != 1 || got[0].Title != "A title you asked for is ready" ||
+		got[0].ItemID != "" || got[0].Open != nil {
+		t.Errorf("one of whom no limit was ever kept was told %+v", got)
 	}
 }

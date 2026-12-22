@@ -11,12 +11,19 @@ package store
 // which give them as they would be if the library held none of them. So the
 // counts, the statuses and the lists a read makes of them are those of a
 // title that is not held, by the same conditions.
+//
+// A title that awaits approval reads as one asked for just now: what acquire
+// kept of it before it was first asked for — an import, an earlier follow —
+// would tell that it has a past, which one that is not held has not. So it is
+// what RequestTitle makes and what TMDB was read to say of it since:
+// monitored and followed by nobody, a series without seasons and episodes.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -25,12 +32,15 @@ import (
 type NotHeld struct {
 	// Gone are read as titles acquire does not track: nobody asked for them.
 	Gone []string
-	// Fresh are read as titles only a request made: asked for, and not
-	// approved. Nothing of them is held, and they are monitored while they
-	// are followed, as a request's follow leaves them.
+	// Fresh are read as titles a request has just made: asked for, and not
+	// approved.
 	Fresh []string
 	// Held are read with nothing held: titles a request was approved for.
 	Held []string
+	// Unnamed are those of Fresh and Held whose holdings are not known
+	// because the catalog holds a title of their name without an identity:
+	// they read as titles whose holdings are known.
+	Unnamed []string
 }
 
 type notHeldKey struct{}
@@ -47,65 +57,141 @@ func notHeldOf(ctx context.Context) NotHeld {
 	return n
 }
 
+// all are the titles of n, however they are read.
+func (n NotHeld) all() []string { return slices.Concat(n.Gone, n.Fresh, n.Held) }
+
 // Hides reports whether a read with ctx is told nothing of what the library
 // holds of the title.
 func Hides(ctx context.Context, titleID string) bool {
-	n := notHeldOf(ctx)
-	for _, ids := range [][]string{n.Gone, n.Fresh, n.Held} {
-		for _, id := range ids {
-			if id == titleID {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.Contains(notHeldOf(ctx).all(), titleID)
 }
 
-// The fields of a target as they are of one the library does not hold, and
-// those of a title only a request made.
+// readsAsNew reports whether a read with ctx takes the title for one a
+// request has just made.
+func readsAsNew(ctx context.Context, titleID string) bool {
+	return slices.Contains(notHeldOf(ctx).Fresh, titleID)
+}
+
+// The fields of a target as they are of one the library does not hold.
+const notHeldTarget = `{"state":"wanted","detail":"","detail_code":"","detail_data":{},"detail_proof":"",` +
+	`"grab_id":"","reserved_by":"","grab_failures":0,"retry_at":null,"handed_over_at":null,"grab_requested_at":null,` +
+	`"search_outcome":"","search_detail":"","last_search_at":null,"search_backoff_until":null,"search_failures":0,` +
+	`"held_item_id":"","held_via":"","held_playable":false,"held_release":"","held_as":"","held_score":0,"held_source":"",` +
+	`"ever_held":false}`
+
+// The fields of a title that reads as just asked for: what RequestTitle
+// leaves, what TMDB's read of a series nobody monitors leaves of its air
+// times, and nothing of the catalog's. unreadTitle are those of one TMDB was
+// not read for since it was asked for, failedBefore those of a read that
+// failed before.
 const (
-	notHeldTarget = `{"state":"wanted","detail":"","detail_code":"","detail_data":{},"detail_proof":"",` +
-		`"grab_id":"","reserved_by":"","grab_failures":0,"retry_at":null,"handed_over_at":null,"grab_requested_at":null,` +
-		`"search_outcome":"","search_detail":"","last_search_at":null,"search_backoff_until":null,"search_failures":0,` +
-		`"held_item_id":"","held_via":"","held_playable":false,"held_release":"","held_as":"","held_score":0,"held_source":"",` +
-		`"ever_held":false}`
-	freshTitle = `{"origin":"request","pre_monitored":false,"pre_monitor_new":false,"catalog_id":"","holdings_error":""}`
-	// A title only a request made is monitored while it is followed, and no
-	// longer: the title y, and the target x by its title.
-	freshTitleMonitored  = `jsonb_build_object('monitored', ` + followedY + `, 'monitor_new', ` + followedY + `)`
-	followedY            = `(y.followed_at IS NOT NULL AND y.unfollowed_at IS NULL)`
-	freshTargetMonitored = `jsonb_build_object('follow_monitored', true, 'monitored', EXISTS (SELECT 1 FROM titles f
-		WHERE f.id = x.title_id AND f.followed_at IS NOT NULL AND f.unfollowed_at IS NULL))`
+	newTitle = `{"origin":"request","pre_monitored":null,"pre_monitor_new":null,"monitored":false,"monitor_new":false,` +
+		`"followed_at":null,"unfollowed_at":null,"series_type":"standard","catalog_id":"","holdings_error":"",` +
+		`"schedule_at":null,"schedule_error":"","schedule_code":"","schedule_data":{},"schedule_version":0}`
+	unreadTitle = `{"inventory_at":null,"tmdb_status":"","status":"","tmdb_seasons":0,"genres":[],"tmdb_type":"",` +
+		`"origin_country":[],"tvdb_id":null,"imdb_id":""}`
+	failedBefore = `{"inventory_error":"","inventory_code":"","inventory_data":{},"inventory_retry_at":null}`
 )
+
+// askedSQL is when the title of the id column was first asked for.
+func askedSQL(id string) string {
+	return `(SELECT min(q.requested_at) FROM wanted_items q WHERE q.title_id = ` + id + `)`
+}
+
+// newTitleSQL is the fields of the title y as they read once it is taken for
+// one just asked for. A title the import tracks under words of its own takes
+// the request's, and the status TMDB's read gives one a request made
+// (applyTitleRead).
+var newTitleSQL = `'` + newTitle + `'::jsonb
+	|| COALESCE((SELECT jsonb_build_object('title', q.title, 'year', NULLIF(q.year, 0),
+		'sort_title', regexp_replace(lower(btrim(q.title)), '^(the|a|an) (.+)$', '\2'))
+		FROM wanted_items q WHERE q.title_id = y.id AND y.origin <> 'request'
+		ORDER BY q.requested_at, q.id LIMIT 1), '{}')
+	|| CASE WHEN y.holdings_at < ` + askedSQL("y.id") + ` THEN '{"holdings_at":null}'::jsonb ELSE '{}' END
+	|| CASE
+		WHEN y.inventory_retry_at IS NULL AND y.inventory_at >= ` + askedSQL("y.id") + ` THEN jsonb_build_object('status', CASE
+			WHEN y.kind = 'movie' THEN CASE WHEN lower(y.tmdb_status) = 'released' THEN 'released' ELSE '' END
+			WHEN lower(btrim(y.tmdb_status)) IN ('returning series', 'in production', 'planned') THEN 'continuing'
+			ELSE 'ended' END)
+		-- a read since that found the title at fault counts as one, and brought
+		-- nothing of it
+		WHEN y.inventory_at >= ` + askedSQL("y.id") + ` THEN '` + unreadTitle + `'::jsonb - 'inventory_at'
+		ELSE '` + unreadTitle + `'::jsonb END
+	|| CASE WHEN y.inventory_at < ` + askedSQL("y.id") + ` THEN '` + failedBefore + `'::jsonb ELSE '{}' END`
+
+// unreadSinceApprovalSQL is the condition "TMDB's answer was not read for the
+// title of the alias since its request was approved": a series not told of has
+// no episodes until then, as one the library does not hold has none. A read
+// that found the title at fault (inventory_retry_at) read nothing of it.
+func unreadSinceApprovalSQL(title string) string {
+	return `COALESCE(` + title + `.inventory_retry_at IS NOT NULL OR ` + title + `.inventory_at <
+		(SELECT min(q.decided_at) FROM wanted_items q WHERE q.title_id = ` + title + `.id AND q.approval = 'approved'),
+		` + title + `.inventory_at IS NULL)`
+}
 
 // titlesOf is what a read takes its titles from — the table, or the titles as
 // a reader of ctx may be told of them — binding values to args.
 func titlesOf(ctx context.Context, args []any) (string, []any) {
 	n := notHeldOf(ctx)
-	if len(n.Gone) == 0 && len(n.Fresh) == 0 {
+	if len(n.all()) == 0 {
 		return "titles", args
 	}
-	args = append(args, nonNil(n.Fresh), nonNil(n.Gone))
+	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Unnamed), nonNil(n.Gone))
+	f, h, u, g := len(args)-3, len(args)-2, len(args)-1, len(args)
 	return fmt.Sprintf(`(SELECT r.* FROM titles y CROSS JOIN LATERAL jsonb_populate_record(y,
-		CASE WHEN y.id = ANY($%d::text[]) THEN '%s'::jsonb || %s ELSE '{}'::jsonb END) r WHERE NOT (y.id = ANY($%d::text[])))`,
-		len(args)-1, freshTitle, freshTitleMonitored, len(args)), args
+		CASE WHEN y.id = ANY($%d::text[]) THEN %s
+		     WHEN y.id = ANY($%d::text[]) THEN '{"catalog_id":"","holdings_error":""}'::jsonb
+		     ELSE '{}'::jsonb END
+		|| CASE WHEN y.id = ANY($%d::text[]) THEN jsonb_build_object('holdings_at',
+		     CASE WHEN y.updated_at >= COALESCE(%s, y.updated_at) THEN y.updated_at END)
+		   ELSE '{}'::jsonb END) r
+		WHERE NOT (y.id = ANY($%d::text[])))`, f, newTitleSQL, h, u, askedSQL("y.id"), g), args
 }
 
 // targetsOf is what a read takes its targets from, as titlesOf does for
-// titles.
+// titles. A title that reads as just asked for has no episodes, and its
+// movie's target only once TMDB was read for it since; an approved series has
+// episodes once TMDB was read for it since its approval; and a target of a
+// title not told of is no older than its title's request.
 func targetsOf(ctx context.Context, args []any) (string, []any) {
 	n := notHeldOf(ctx)
-	if len(n.Gone) == 0 && len(n.Fresh) == 0 && len(n.Held) == 0 {
+	if len(n.all()) == 0 {
 		return "acquisition_targets", args
 	}
 	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Gone))
 	f, h, g := len(args)-2, len(args)-1, len(args)
+	added := `jsonb_build_object('added_at', GREATEST(x.added_at, ` + askedSQL("x.title_id") + `))`
 	return fmt.Sprintf(`(SELECT r.* FROM acquisition_targets x CROSS JOIN LATERAL jsonb_populate_record(x,
-		CASE WHEN x.title_id = ANY($%d::text[]) THEN '%s'::jsonb || %s
-		     WHEN x.state = 'held' AND x.title_id = ANY($%d::text[]) THEN '%s'::jsonb
+		CASE WHEN x.title_id = ANY($%d::text[]) THEN '%s'::jsonb || '{"monitored":false,"follow_monitored":false}' || %s
+		     WHEN x.title_id = ANY($%d::text[]) THEN %s || CASE WHEN x.state = 'held' THEN '%s'::jsonb ELSE '{}' END
 		     ELSE '{}'::jsonb END) r
-		WHERE NOT (x.title_id = ANY($%d::text[])))`,
-		f, notHeldTarget, freshTargetMonitored, h, notHeldTarget, g), args
+		WHERE NOT (x.title_id = ANY($%d::text[]))
+		  AND NOT (x.title_id = ANY($%d::text[]) AND (x.season_number IS NOT NULL OR NOT EXISTS
+		      (SELECT 1 FROM titles i WHERE i.id = x.title_id AND i.inventory_retry_at IS NULL AND i.inventory_at >= %s)))
+		  AND NOT (x.title_id = ANY($%d::text[]) AND x.season_number IS NOT NULL AND EXISTS
+		      (SELECT 1 FROM titles i WHERE i.id = x.title_id AND %s)))`,
+		f, notHeldTarget, added, h, added, notHeldTarget, g, f, askedSQL("x.title_id"), h, unreadSinceApprovalSQL("i")), args
+}
+
+// hasEpisodesSQL is the condition "a read may look at the seasons and
+// episodes of the title t beside titlesOf and targetsOf", binding values to
+// args: it may of no title that reads as having none.
+func hasEpisodesSQL(ctx context.Context, args []any) (string, []any) {
+	n := notHeldOf(ctx)
+	if len(n.Fresh) == 0 && len(n.Held) == 0 {
+		return "true", args
+	}
+	args = append(args, nonNil(n.Fresh), nonNil(n.Held))
+	return fmt.Sprintf("NOT (t.id = ANY($%d::text[]) OR t.id = ANY($%d::text[]) AND %s)",
+		len(args)-1, len(args), unreadSinceApprovalSQL("t")), args
+}
+
+// asRead is a title read with ctx as its reader may be told of it.
+func asRead(ctx context.Context, t Title) Title {
+	if readsAsNew(ctx, t.ID) {
+		t.LongSeason = false
+	}
+	return t
 }
 
 // LibraryTitle is a tracked title with the ids the catalog gave acquire for
@@ -122,6 +208,8 @@ type LibraryTitle struct {
 	// Approval is its request's — approved where any request of it is — and
 	// "" for a title nobody asked for.
 	Approval string
+	// HoldingsError is why its holdings are not known, "" where they are.
+	HoldingsError string
 }
 
 // LibraryTitles reads the tracked titles named — every one for none named —
@@ -133,7 +221,8 @@ func (s *Store) LibraryTitles(ctx context.Context, titleIDs ...string) ([]Librar
 		                  WHERE a.title_id = t.id AND a.held_item_id <> '' ORDER BY 1 LIMIT 5) held), '{}'),
 		       COALESCE((SELECT array_agg(DISTINCT w.item_id) FROM wanted_items w WHERE w.title_id = t.id AND w.item_id <> ''), '{}'),
 		       COALESCE((SELECT w.approval FROM wanted_items w WHERE w.title_id = t.id
-		                  ORDER BY w.approval = 'approved' DESC LIMIT 1), '')
+		                  ORDER BY w.approval = 'approved' DESC LIMIT 1), ''),
+		       t.holdings_error
 		  FROM titles t
 		 WHERE cardinality($1::text[]) = 0 OR t.id = ANY($1)`, nonNil(titleIDs))
 	if err != nil {
@@ -144,7 +233,7 @@ func (s *Store) LibraryTitles(ctx context.Context, titleIDs ...string) ([]Librar
 	for rows.Next() {
 		var t LibraryTitle
 		var held, asked []string
-		if err := rows.Scan(&t.TitleID, &t.Kind, &t.TMDBID, &t.Own, &held, &asked, &t.Approval); err != nil {
+		if err := rows.Scan(&t.TitleID, &t.Kind, &t.TMDBID, &t.Own, &held, &asked, &t.Approval, &t.HoldingsError); err != nil {
 			return nil, err
 		}
 		t.Items = append(held, asked...)
@@ -153,9 +242,20 @@ func (s *Store) LibraryTitles(ctx context.Context, titleIDs ...string) ([]Librar
 	return out, rows.Err()
 }
 
+// The title a subject stands for — the id of a request, a target, a target
+// grab or a title itself —, joined to the column subject; subjectTitle is
+// that title's id, NULL or "" for none.
+const (
+	subjectTitle = `COALESCE(NULLIF(sw.title_id, ''), sa.title_id, sg.title_id, st.id)`
+	subjectJoins = `
+		  LEFT JOIN wanted_items sw ON sw.id = %[1]s
+		  LEFT JOIN acquisition_targets sa ON sa.id = %[1]s
+		  LEFT JOIN target_grabs sg ON sg.id = %[1]s
+		  LEFT JOIN titles st ON st.id = %[1]s`
+)
+
 // TitlesOfSubjects are the titles the subjects of history entries and the ids
-// of downloads stand for, by subject: a request's, a target's, a target
-// grab's title, or the title itself. A subject that stands for none is left
+// of downloads stand for, by subject. A subject that stands for none is left
 // out.
 func (s *Store) TitlesOfSubjects(ctx context.Context, subjects []string) (map[string]string, error) {
 	out := map[string]string{}
@@ -163,12 +263,8 @@ func (s *Store) TitlesOfSubjects(ctx context.Context, subjects []string) (map[st
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id, COALESCE(NULLIF(w.title_id, ''), a.title_id, g.title_id, t.id, '')
-		  FROM unnest($1::text[]) AS u(id)
-		  LEFT JOIN wanted_items w ON w.id = u.id
-		  LEFT JOIN acquisition_targets a ON a.id = u.id
-		  LEFT JOIN target_grabs g ON g.id = u.id
-		  LEFT JOIN titles t ON t.id = u.id`, subjects)
+		SELECT u.id, COALESCE(`+subjectTitle+`, '')
+		  FROM unnest($1::text[]) AS u(id)`+fmt.Sprintf(subjectJoins, "u.id"), subjects)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +277,46 @@ func (s *Store) TitlesOfSubjects(ctx context.Context, subjects []string) (map[st
 		if title != "" {
 			out[subject] = title
 		}
+	}
+	return out, rows.Err()
+}
+
+// HistoryOfTitles is the newest entries of the history, limit at the most, of
+// the titles a read with ctx is told of: an entry that stands for no title is
+// left out.
+func (s *Store) HistoryOfTitles(ctx context.Context, limit int) ([]map[string]any, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+historyCols+` FROM history h`+fmt.Sprintf(subjectJoins, "h.subject")+`
+		 WHERE COALESCE(`+subjectTitle+`, '') <> '' AND NOT (`+subjectTitle+` = ANY($2::text[]))
+		 ORDER BY h.at DESC LIMIT $1`, historyLimit(limit), nonNil(notHeldOf(ctx).all()))
+	if err != nil {
+		return nil, err
+	}
+	return scanHistory(rows)
+}
+
+// AskedAmong are the requests among ids that sub asked for, each with the
+// item its download became ("" for none).
+func (s *Store) AskedAmong(ctx context.Context, sub string, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if sub == "" || len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, item_id FROM wanted_items
+		 WHERE id = ANY($2)
+		   AND ((requested_by = $1 AND NOT askers_kept) OR id IN (SELECT wanted_id FROM wanted_askers WHERE sub = $1))`,
+		sub, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, item string
+		if err := rows.Scan(&id, &item); err != nil {
+			return nil, err
+		}
+		out[id] = item
 	}
 	return out, rows.Err()
 }
@@ -218,9 +354,9 @@ func (s *Store) SubtitleItems(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// A limited person's limit is kept as their last call said it, under their
-// subject, for what is told to them when they are not calling: the "ready"
-// notices.
+// A person's limit — or that they have none — is kept as their last call with
+// their own token said it, under their subject, for what is told to them when
+// they are not calling: the "ready" notices.
 const limitKeyPrefix = "limit:"
 
 // KeepLimit keeps sub's limit, value as JSON.
@@ -236,13 +372,8 @@ func (s *Store) KeepLimit(ctx context.Context, sub string, value any) error {
 	return err
 }
 
-// ForgetLimit drops what was kept of sub's limit: they have none.
-func (s *Store) ForgetLimit(ctx context.Context, sub string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM acquire_settings WHERE key = $1`, limitKeyPrefix+sub)
-	return err
-}
-
-// KeptLimit reads the limit kept of sub into value; false where none is.
+// KeptLimit reads what was kept of sub's limit into value; false where
+// nothing ever was.
 func (s *Store) KeptLimit(ctx context.Context, sub string, value any) (bool, error) {
 	var body []byte
 	err := s.pool.QueryRow(ctx, `SELECT value FROM acquire_settings WHERE key = $1`, limitKeyPrefix+sub).Scan(&body)

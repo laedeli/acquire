@@ -76,6 +76,18 @@ func limitFrom(ctx context.Context) *katalog.Limit {
 	return l
 }
 
+// keepsLimit keeps, of every call made with a person's own token, their limit
+// or that they have none (app.Service.KeepLimit): the "ready" notices are
+// sent when they are not calling.
+func (s *Server) keepsLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.svc != nil {
+			s.svc.KeepLimit(r.Context(), s.requester(r.Context()))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // events streams the live events. A limited person is sent no download of a
 // title they may not be told the library holds; the "changed" ping names
 // nothing.

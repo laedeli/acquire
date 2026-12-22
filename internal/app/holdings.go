@@ -72,6 +72,17 @@ func HoldingsReasonFor(reason string) string {
 	return HoldingsUnreachable
 }
 
+// HoldingsReasonSeenBy is HoldingsReasonFor as a person reads it: which item
+// the catalog holds without an identity, and by what name, is an admin's to
+// see alone.
+func HoldingsReasonSeenBy(reason string, admin bool) string {
+	out := HoldingsReasonFor(reason)
+	if !admin && strings.HasPrefix(out, withoutIdentityWords) {
+		return withoutIdentityWords
+	}
+	return out
+}
+
 // HoldingsRun is what one reconcile did.
 type HoldingsRun struct {
 	// Supported is false when the catalog does not answer holdings by

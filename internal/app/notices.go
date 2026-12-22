@@ -245,21 +245,31 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass notic
 	if !noticeItem.MatchString(item) {
 		item = ""
 	}
-	if !s.mayTell(ctx, n, item, age) {
+	send, names := s.mayTell(ctx, n, item, age)
+	if !send {
 		return false, 0
 	}
-	if item == "" && n.Kind == "series" && age < noticeAwaitItem {
-		// The series' holdings are read soon after its episode came in, and
-		// with them the catalog's id of it.
-		s.noticeLater(ctx, n, now.Add(noticeSettle), "waiting for the catalog's id of the series", false)
-		return false, 0
+	var notice portal.Notice
+	switch {
+	case !names:
+		// Nothing says what the person may be told: the notice names no
+		// title, and opens none.
+		notice = readyNotice(n, neutralTitleYours, "")
+		notice.Open = nil
+	default:
+		if item == "" && n.Kind == "series" && age < noticeAwaitItem {
+			// The series' holdings are read soon after its episode came in,
+			// and with them the catalog's id of it.
+			s.noticeLater(ctx, n, now.Add(noticeSettle), "waiting for the catalog's id of the series", false)
+			return false, 0
+		}
+		title, named := s.noticeTitle(ctx, n, age, pass)
+		if !named {
+			s.noticeLater(ctx, n, now.Add(noticePause(age)), "waiting for TMDB's name of the title", false)
+			return false, 0
+		}
+		notice = readyNotice(n, title, item)
 	}
-	title, named := s.noticeTitle(ctx, n, age, pass)
-	if !named {
-		s.noticeLater(ctx, n, now.Add(noticePause(age)), "waiting for TMDB's name of the title", false)
-		return false, 0
-	}
-	notice := readyNotice(n, title, item)
 	// Held again as it is posted: a batch that outlived its lease, which
 	// another replica claimed since, posts nothing.
 	held, err := s.st.HoldNotice(ctx, n, s.now(), noticeLease)
@@ -323,38 +333,42 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass notic
 	return false, 0
 }
 
-// mayTell reports whether the person notice n is for may be told that its
-// title is in the library, by the limit kept of them (limit.go): anyone
-// without one may, asked nothing. A limited person is told once the catalog
-// shows them the title; a notice of one it does not show them is given up,
-// and one the catalog cannot say of waits, as long as a notice does.
-func (s *Service) mayTell(ctx context.Context, n store.ReadyNotice, item string, age time.Duration) bool {
+// mayTell reports whether notice n is sent, and whether it may name its
+// title, by what is kept of the person's limit (limit.go). Without a limit
+// both, asked nothing. A limited person is told once the catalog shows them
+// the title; a notice of one it does not show them is given up, and one the
+// catalog cannot say of waits, as long as a notice does. Of a person nothing
+// was ever kept of — they made no call with their own token — it is sent and
+// names no title.
+func (s *Service) mayTell(ctx context.Context, n store.ReadyNotice, item string, age time.Duration) (send, names bool) {
 	var l katalog.Limit
-	limited, err := s.st.KeptLimit(ctx, n.Sub, &l)
+	kept, err := s.st.KeptLimit(ctx, n.Sub, &l)
 	switch {
 	case err != nil:
 		s.noticeLater(ctx, n, s.now().Add(noticePause(age)), "the person's limit could not be read", false)
-		return false
-	case !limited:
-		return true
+		return false, false
+	case !kept:
+		return true, false
+	case l.Libraries == nil && l.MaxRating == nil:
+		return true, true
 	}
 	why := errors.New("the catalog's id of the title is not known")
 	if item != "" && s.kc != nil {
 		var shown map[string]bool
 		if shown, why = s.kc.Visible(ctx, []string{item}, &l); why == nil {
 			if shown[item] {
-				return true
+				return true, true
 			}
 			s.noticeGivenUp(ctx, n, s.now(), errors.New("not a title of the person's"))
-			return false
+			return false, false
 		}
 	}
 	if age >= noticeMaxAge {
 		s.noticeGivenUp(ctx, n, s.now(), why)
-		return false
+		return false, false
 	}
 	s.noticeLater(ctx, n, s.now().Add(noticePause(age)), "waiting to learn whether the person may be told", false)
-	return false
+	return false, false
 }
 
 // postNotice posts one notice, within noticePostMax.

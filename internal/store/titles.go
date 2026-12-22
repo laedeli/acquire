@@ -115,9 +115,13 @@ const genreAnimation = 16
 // longSeasonSQL is Title.LongSeason of the title t (longSeason).
 const longSeasonSQL = `EXISTS (SELECT 1 FROM seasons s WHERE s.title_id = t.id AND s.episode_count > 100)`
 
-// handsOffSQL is Title.HandsOff of the title t.
-const handsOffSQL = `(t.kind = 'series' AND (t.series_type IN ('anime', 'daily') OR t.tmdb_type IN ('Talk Show', 'News')
-	OR (16 = ANY(t.genres) AND 'JP' = ANY(t.origin_country)) OR ` + longSeasonSQL + `))`
+// handsOffSQL is Title.HandsOff of the title t; handsOffFactsSQL what of it
+// the title's own facts say.
+const (
+	handsOffSQL      = `(t.kind = 'series' AND (` + handsOffFactsSQL + ` OR ` + longSeasonSQL + `))`
+	handsOffFactsSQL = `t.series_type IN ('anime', 'daily') OR t.tmdb_type IN ('Talk Show', 'News')
+	OR (16 = ANY(t.genres) AND 'JP' = ANY(t.origin_country))`
+)
 
 // HeldForApproval reports whether nothing of a title may be grabbed — on its
 // own, or from the missing view — until an admin approves a request for it: a
@@ -280,7 +284,7 @@ func (s *Store) TitleByID(ctx context.Context, id string) (Title, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}
-	return t, err
+	return asRead(ctx, t), err
 }
 
 // TitleByIdentity finds the tracked title of a kind (movie | series) that one
@@ -297,7 +301,7 @@ func (s *Store) TitleByIdentity(ctx context.Context, kind string, tmdb, tvdb int
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}
-	return t, err
+	return asRead(ctx, t), err
 }
 
 // TargetWithTitle reads a target together with the title it belongs to, which

@@ -98,6 +98,9 @@ type Service struct {
 	// client and the worker's state.
 	subs *subtitleWork
 
+	// The names of the libraries admins are told (limit.go).
+	libraryNames libraryNameCache
+
 	// TMDB read for what acquire tracks (inventory.go): the worker's
 	// wake-up, whether a scheduled run is asked for, and the titles a
 	// request follows that are read first. The sources' newest releases

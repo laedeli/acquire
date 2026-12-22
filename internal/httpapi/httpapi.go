@@ -284,7 +284,7 @@ func (s *Server) Handler() http.Handler {
 	// telemetry, so it is read with fetch-streaming (which can send a bearer)
 	// rather than EventSource.
 	r.Group(func(r chi.Router) {
-		r.Use(s.ver.middleware)
+		r.Use(s.ver.middleware, s.keepsLimit)
 		r.Get("/api/events", s.events)
 		// The big list reads the console polls are compressed and answer
 		// "not changed" (listread.go): requests, series, titles, missing,
@@ -1057,7 +1057,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// as the list shows it
-	wnt = wnt.SeenBy(by)
+	wnt = s.svc.ToldView(ctx, wnt, by).SeenBy(by)
 	// status stays in the words it had before a request could follow a
 	// title, for a client that knows those alone; state is what the request
 	// reads as now.
@@ -1208,7 +1208,8 @@ func (s *Server) deriveInv(w http.ResponseWriter, r *http.Request) {
 // progress. Counts are aggregated in one query rather than per series — 402
 // rows makes an N+1 immediately visible.
 func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := s.told(w, r, s.requester(r.Context()))
+	by := s.requester(r.Context())
+	ctx, ok := s.told(w, r, by)
 	if !ok {
 		return
 	}
@@ -1221,7 +1222,7 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	// the catalog's own words stay here too
 	for i := range out {
-		out[i].HoldingsError = app.HoldingsReasonFor(out[i].HoldingsError)
+		out[i].HoldingsError = app.HoldingsReasonSeenBy(out[i].HoldingsError, by.Admin)
 	}
 	writeJSON(w, 200, map[string]any{"series": out})
 }
@@ -1354,7 +1355,7 @@ func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the catalog's own words stay on the server
-	holdings.Reason = app.HoldingsReasonFor(holdings.Reason)
+	holdings.Reason = app.HoldingsReasonSeenBy(holdings.Reason, by.Admin)
 	pol := s.svc.GrabPolicy(r.Context())
 	writeJSON(w, 200, map[string]any{"missing": out, "holdings": holdings,
 		"autoGrab": pol.AutoGrab, "autoGrabNew": pol.AutoGrabNew, "newWithinDays": pol.NewWithinDays, "airDelayHours": pol.AirDelayHours,

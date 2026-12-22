@@ -873,10 +873,14 @@ type DueTitle struct {
 // runningSQL is "this series still runs": TMDB's status says episodes are to
 // come (tmdb.Running), or — before TMDB was read for it — the import's says it
 // continues, or an episode aired in the last 60 days or airs in the next 14.
-const runningSQL = `(t.tmdb_status IN ('Returning Series', 'In Production', 'Planned')
-	OR (t.tmdb_status = '' AND t.status IN ('continuing', 'upcoming'))
-	OR EXISTS (SELECT 1 FROM acquisition_targets x WHERE x.title_id = t.id AND x.kind = 'episode'
-	           AND x.air_date BETWEEN (now() AT TIME ZONE 'UTC')::date - 60 AND (now() AT TIME ZONE 'UTC')::date + 14))`
+const runningSQL = `(` + runsByStatusSQL + ` OR ` + airsAboutNowSQL + `)`
+
+const (
+	runsByStatusSQL = `t.tmdb_status IN ('Returning Series', 'In Production', 'Planned')
+	OR (t.tmdb_status = '' AND t.status IN ('continuing', 'upcoming'))`
+	airsAboutNowSQL = `EXISTS (SELECT 1 FROM acquisition_targets x WHERE x.title_id = t.id AND x.kind = 'episode'
+	           AND x.air_date BETWEEN (now() AT TIME ZONE 'UTC')::date - 60 AND (now() AT TIME ZONE 'UTC')::date + 14)`
+)
 
 // Which series SeriesInventoryDue lists: all, the ones that run, or the
 // others — ended, or never read.
@@ -1163,7 +1167,7 @@ func (s *Store) TargetsAndTitles(ctx context.Context, targetIDs, titleIDs []stri
 		if err != nil {
 			return nil, nil, err
 		}
-		titles[t.ID] = t
+		titles[t.ID] = asRead(ctx, t)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
@@ -1209,9 +1213,12 @@ func (s *Store) TitleProgress(ctx context.Context, ids []string) (map[string]Pro
 	}
 	titles, args := titlesOf(ctx, []any{nonNil(ids)})
 	targetRows, args := targetsOf(ctx, args)
+	episodes, args := hasEpisodesSQL(ctx, args)
 	rows, err := s.pool.Query(ctx, `
-		SELECT t.id, t.kind, t.tmdb_status, `+runningSQL+`, `+handsOffSQL+`, t.origin = 'request', t.tmdb_seasons,
-		       EXISTS (SELECT 1 FROM seasons s WHERE s.title_id = t.id),
+		SELECT t.id, t.kind, t.tmdb_status, (`+runsByStatusSQL+` OR (`+episodes+` AND `+airsAboutNowSQL+`)),
+		       (t.kind = 'series' AND (`+handsOffFactsSQL+` OR (`+episodes+` AND `+longSeasonSQL+`))),
+		       t.origin = 'request', t.tmdb_seasons,
+		       (`+episodes+` AND EXISTS (SELECT 1 FROM seasons s WHERE s.title_id = t.id)),
 		       t.inventory_at, t.inventory_error, t.inventory_code, t.inventory_data, t.inventory_retry_at,
 		       t.schedule_at, t.schedule_error, t.schedule_code, t.schedule_data, `+scheduleReadSQL+`,
 		       count(*) FILTER (WHERE a.monitored AND a.state <> 'held' AND a.schedule_hold <> ''), t.holdings_at IS NOT NULL,
