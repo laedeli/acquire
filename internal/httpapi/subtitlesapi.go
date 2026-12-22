@@ -26,7 +26,18 @@ const maxSubtitleFinds = 500
 //
 //	GET /api/subtitles/overview
 func (s *Server) subtitleOverview(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.svc.SubtitleOverview(r.Context(), r.URL.Query().Get("language")))
+	by := s.requester(r.Context())
+	ctx, err := s.svc.ToldSubtitles(r.Context(), by)
+	if err != nil {
+		failed(w, http.StatusInternalServerError, textDatabase, "the subtitles", err)
+		return
+	}
+	overview := s.svc.SubtitleOverview(ctx, r.URL.Query().Get("language"))
+	if by.Limit != nil {
+		// the source's or the catalog's own words may name a title
+		overview.Problem = ""
+	}
+	writeJSON(w, http.StatusOK, overview)
 }
 
 // subtitleList lists a tab's titles and languages, each with its status in
@@ -43,7 +54,12 @@ func (s *Server) subtitleList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tab must be attention, notfound, waiting, way or has", http.StatusBadRequest)
 		return
 	}
-	items, err := s.svc.SubtitleList(r.Context(), tab, q.Get("language"), q.Get("q"), intParam(r, "limit", 1000, 1, 5000))
+	ctx, err := s.svc.ToldSubtitles(r.Context(), s.requester(r.Context()))
+	if err != nil {
+		failed(w, http.StatusInternalServerError, textDatabase, "the subtitles", err)
+		return
+	}
+	items, err := s.svc.SubtitleList(ctx, tab, q.Get("language"), q.Get("q"), intParam(r, "limit", 1000, 1, 5000))
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the subtitles", err)
 		return
@@ -133,6 +149,11 @@ func (s *Server) removeSubtitle(w http.ResponseWriter, r *http.Request) {
 //
 //	GET /api/subtitles/{itemId}/{language}/preview
 func (s *Server) previewSubtitle(w http.ResponseWriter, r *http.Request) {
+	// of an item the caller may not be told of, as of one acquire holds nothing of
+	if !s.svc.ShowsItem(r.Context(), subtitleKey(r).ItemID, s.requester(r.Context())) {
+		writeSubtitleError(w, store.ErrNotFound)
+		return
+	}
 	text, err := s.svc.SubtitlePreview(r.Context(), subtitleKey(r))
 	if err != nil {
 		writeSubtitleError(w, err)

@@ -40,9 +40,11 @@ import (
 type ctxKey int
 
 const (
-	subKey  ctxKey = iota
-	roleKey        // []string realm roles
-	nameKey        // the person's name, as the token's claims give it (nameOf)
+	subKey   ctxKey = iota
+	roleKey         // []string realm roles
+	nameKey         // the person's name, as the token's claims give it (nameOf)
+	limitKey        // *katalog.Limit, what the person may be told of the catalog (limitOf)
+	tokenKey        // the bearer token itself
 )
 
 // Verifier does lazy, self-healing OIDC verification + realm-role extraction.
@@ -145,7 +147,14 @@ func (v *Verifier) middleware(next http.Handler) http.Handler {
 			Email             string `json:"email"`
 		}
 		_ = tok.Claims(&person)
+		var all map[string]json.RawMessage
+		if err := tok.Claims(&all); err != nil {
+			// Claims that cannot be read are claims gone wrong.
+			all = map[string]json.RawMessage{"libraries": nil, "max_rating": nil}
+		}
 		ctx := context.WithValue(r.Context(), subKey, tok.Subject)
+		ctx = context.WithValue(ctx, limitKey, limitOf(all))
+		ctx = context.WithValue(ctx, tokenKey, strings.TrimPrefix(authz, "Bearer "))
 		ctx = context.WithValue(ctx, roleKey, claims.RealmAccess.Roles)
 		ctx = context.WithValue(ctx, nameKey, nameOf(person.Name, person.PreferredUsername, person.Email))
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -276,7 +285,7 @@ func (s *Server) Handler() http.Handler {
 	// rather than EventSource.
 	r.Group(func(r chi.Router) {
 		r.Use(s.ver.middleware)
-		r.Get("/api/events", s.br.Handler)
+		r.Get("/api/events", s.events)
 		// The big list reads the console polls are compressed and answer
 		// "not changed" (listread.go): requests, series, titles, missing,
 		// calendar, history. Nothing else is: not the event stream, not the
@@ -671,9 +680,17 @@ func (s *Server) controlDownload(w http.ResponseWriter, r *http.Request) {
 const maxWantedBody = 64 << 10
 
 // requester is who makes a call: their subject, whether they are an admin,
-// and their name as their token gives it.
+// their name as their token gives it, and — of anyone but an admin — what
+// their token says they may be told of the catalog; of an admin, their token,
+// which the catalog is asked a title's library with.
 func (s *Server) requester(ctx context.Context) app.Requester {
-	return app.Requester{Sub: subFrom(ctx), Admin: hasRole(ctx, s.cfg.AdminRole), Name: nameFrom(ctx)}
+	by := app.Requester{Sub: subFrom(ctx), Admin: hasRole(ctx, s.cfg.AdminRole), Name: nameFrom(ctx)}
+	if by.Admin {
+		by.Token, _ = ctx.Value(tokenKey).(string)
+	} else {
+		by.Limit = limitFrom(ctx)
+	}
+	return by
 }
 
 // listWanted lists the requests, newest first. One that follows a series or a
@@ -683,7 +700,12 @@ func (s *Server) requester(ctx context.Context) app.Requester {
 // with are its writer's and an admin's, anyone else reading the apps'
 // neutral words (app.Service.ConsoleViews).
 func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
-	items, err := s.svc.Requests(r.Context())
+	by := s.requester(r.Context())
+	ctx, ok := s.told(w, r, by)
+	if !ok {
+		return
+	}
+	items, err := s.svc.Requests(ctx)
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the requests", err)
 		return
@@ -691,7 +713,20 @@ func (s *Server) listWanted(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []app.RequestView{}
 	}
-	writeJSON(w, 200, s.svc.ConsoleViews(r.Context(), items, s.requester(r.Context())))
+	writeJSON(w, 200, s.svc.ConsoleViews(ctx, items, by))
+}
+
+// told is the request's context for what its caller reads of acquire's
+// records (app.Service.Told): for a person limited to some libraries, or
+// capped, a title they may not be told the library holds reads as one it
+// does not hold. false once it has answered that this cannot be read.
+func (s *Server) told(w http.ResponseWriter, r *http.Request, by app.Requester) (context.Context, bool) {
+	ctx, err := s.svc.Told(r.Context(), by)
+	if err != nil {
+		failed(w, http.StatusInternalServerError, textDatabase, "what a limited person may be told", err)
+		return nil, false
+	}
+	return ctx, true
 }
 
 // createWanted records a request. One for a series or a movie with a TMDB id
@@ -735,7 +770,11 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 		failed(w, http.StatusInternalServerError, textRequest, "keeping a request", err)
 		return
 	}
-	view, err := s.svc.RequestView(r.Context(), out)
+	ctx, ok := s.told(w, r, by)
+	if !ok {
+		return
+	}
+	view, err := s.svc.RequestView(ctx, out)
 	if err != nil {
 		view = app.RequestView{Wanted: out}
 	}
@@ -743,7 +782,7 @@ func (s *Server) createWanted(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		code = http.StatusOK
 	}
-	writeJSON(w, code, s.svc.ConsoleViews(r.Context(), []app.RequestView{view}, by)[0])
+	writeJSON(w, code, s.svc.ConsoleViews(ctx, []app.RequestView{view}, by)[0])
 }
 
 // withdrawWanted takes back the caller's own ask of a request: it stays
@@ -918,7 +957,7 @@ func (s *Server) autograbWanted(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) discover(w http.ResponseWriter, r *http.Request) {
-	hits := s.svc.Discover(r.Context(), r.URL.Query().Get("q"))
+	hits := s.svc.Discover(r.Context(), r.URL.Query().Get("q"), s.requester(r.Context()))
 	if hits == nil {
 		hits = []app.DiscoverHit{}
 	}
@@ -1007,11 +1046,18 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"status": ""})
 		return
 	}
-	wnt, err := s.svc.RequestStatus(r.Context(), tmdbID)
+	by := s.requester(r.Context())
+	ctx, ok := s.told(w, r, by)
+	if !ok {
+		return
+	}
+	wnt, err := s.svc.RequestStatus(ctx, tmdbID)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"status": "", "state": ""})
 		return
 	}
+	// as the list shows it
+	wnt = wnt.SeenBy(by)
 	// status stays in the words it had before a request could follow a
 	// title, for a client that knows those alone; state is what the request
 	// reads as now.
@@ -1019,7 +1065,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"approval": wnt.Approval, "id": wnt.ID}
 	// the detail's code and values, where it is a movie's own text; another
 	// system's text in it is an admin's alone
-	if c := wnt.SeenBy(s.requester(r.Context())).DetailCause(); c != nil {
+	if c := wnt.DetailCause(); c != nil {
 		out["cause"] = c
 	}
 	writeJSON(w, 200, out)
@@ -1162,7 +1208,11 @@ func (s *Server) deriveInv(w http.ResponseWriter, r *http.Request) {
 // progress. Counts are aggregated in one query rather than per series — 402
 // rows makes an N+1 immediately visible.
 func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
-	out, err := s.st.SeriesOverview(r.Context())
+	ctx, ok := s.told(w, r, s.requester(r.Context()))
+	if !ok {
+		return
+	}
+	out, err := s.st.SeriesOverview(ctx)
 	if err != nil {
 		// the database's own words can name its user and address: they go
 		// to the log, the client gets a fixed text
@@ -1181,7 +1231,11 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 //
 //	GET /api/titles -> {"titles": [...]}
 func (s *Server) listTitles(w http.ResponseWriter, r *http.Request) {
-	out, err := s.st.TitlesOverview(r.Context())
+	ctx, ok := s.told(w, r, s.requester(r.Context()))
+	if !ok {
+		return
+	}
+	out, err := s.st.TitlesOverview(ctx)
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the library's titles", err)
 		return
@@ -1259,7 +1313,11 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 	days := intParam(r, "days", 14, 1, 90)
 	back := intParam(r, "back", 7, 0, 90)
 	now := time.Now()
-	out, err := s.st.Calendar(r.Context(), now.AddDate(0, 0, -back), now.AddDate(0, 0, days))
+	ctx, ok := s.told(w, r, s.requester(r.Context()))
+	if !ok {
+		return
+	}
+	out, err := s.st.Calendar(ctx, now.AddDate(0, 0, -back), now.AddDate(0, 0, days))
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the calendar", err)
 		return
@@ -1279,13 +1337,18 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 // country's streaming services put it out, where that hour is known;
 // airDelayHours after its air date when not.
 func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
-	out, err := s.svc.Missing(r.Context(), intParam(r, "limit", 500, 1, 5000))
+	by := s.requester(r.Context())
+	ctx, ok := s.told(w, r, by)
+	if !ok {
+		return
+	}
+	out, err := s.svc.Missing(ctx, intParam(r, "limit", 500, 1, 5000))
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the missing targets", err)
 		return
 	}
-	out = app.MissingSeenBy(out, s.requester(r.Context()))
-	holdings, err := s.st.HoldingsSummary(r.Context())
+	out = app.MissingSeenBy(out, by)
+	holdings, err := s.st.HoldingsSummary(ctx)
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the holdings summary", err)
 		return
@@ -1299,7 +1362,11 @@ func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
-	c, err := s.st.Counts(r.Context())
+	ctx, ok := s.told(w, r, s.requester(r.Context()))
+	if !ok {
+		return
+	}
+	c, err := s.st.Counts(ctx)
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the counts", err)
 		return
@@ -1350,7 +1417,7 @@ func (s *Server) searchTarget(w http.ResponseWriter, r *http.Request) {
 // history is the activity view. It reads the append-only table, which has no
 // foreign key precisely so a record outlives the request it describes.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
-	out, err := s.st.RecentHistory(r.Context(), intParam(r, "limit", 100, 1, 500))
+	out, err := s.svc.History(r.Context(), s.requester(r.Context()), intParam(r, "limit", 100, 1, 500))
 	if err != nil {
 		failed(w, http.StatusInternalServerError, textDatabase, "the history", err)
 		return

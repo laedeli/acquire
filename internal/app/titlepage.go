@@ -128,6 +128,12 @@ type TrackedGrab struct {
 // by is who asks; mayRequest whether their role may request, as the discovery
 // card has it.
 func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester, mayRequest bool) (TrackedTitle, error) {
+	// what acquire tracks, as by may be told it: one nobody asked for, held
+	// where they may not be told of it, is not found
+	ctx, err := s.Told(ctx, by)
+	if err != nil {
+		return TrackedTitle{}, err
+	}
 	row, err := s.st.TitleRowByID(ctx, id)
 	if err != nil {
 		return TrackedTitle{}, err
@@ -147,6 +153,10 @@ func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester,
 	progress, err := s.st.TitleDownloadProgress(ctx, id)
 	if err != nil {
 		return TrackedTitle{}, err
+	}
+	if store.Hides(ctx, id) {
+		// a download for what is held, one that replaces it, is not told of
+		progress = nil
 	}
 	var grabs map[string][]store.TargetGrab
 	if by.Admin {

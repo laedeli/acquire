@@ -151,7 +151,7 @@ func (s *Service) TitleDetails(ctx context.Context, kind string, tmdbID int64, b
 
 	avail := katalog.AvailabilityUnknown
 	if s.kc != nil {
-		a, err := s.kc.InLibrary(ctx, d.Title)
+		a, err := s.kc.InLibraryFor(ctx, d.Title, by.Limit)
 		if err != nil {
 			log.Printf("acquire: library check unavailable for a title's page: %v", err)
 		}
@@ -163,8 +163,13 @@ func (s *Service) TitleDetails(ctx context.Context, kind string, tmdbID int64, b
 	var parts map[int]*store.TitlePart
 	var statuses seasonStatuses
 	if s.st != nil {
-		page.Request = s.pageRequest(ctx, kind, tmdbID, by)
-		page.Acquire, parts, statuses = s.titleState(ctx, kind, tmdbID)
+		// what acquire tracks, as by may be told it
+		told, err := s.Told(ctx, by)
+		if err != nil {
+			return TitlePage{}, err
+		}
+		page.Request = s.pageRequest(told, kind, tmdbID, by)
+		page.Acquire, parts, statuses = s.titleState(told, kind, tmdbID)
 	}
 	page.Seasons = pageSeasons(d.Seasons, parts, statuses, s.now())
 	return page, nil
@@ -212,6 +217,7 @@ func (s *Service) pageRequest(ctx context.Context, kind string, tmdbID int64, by
 	if err != nil {
 		log.Printf("acquire: the request %s as it reads now: %v", w.ID, err)
 	}
+	v = s.nameLibraries(ctx, s.toldViews(ctx, []RequestView{v}, by), by)[0]
 	return pageRequestOf(v.SeenBy(by), by)
 }
 

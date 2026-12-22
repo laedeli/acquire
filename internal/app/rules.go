@@ -274,6 +274,11 @@ func (s *Service) approveByRule(ctx context.Context, w store.Wanted, by Requeste
 	if s.st == nil || w.Approval != store.ApprovalAwaiting || w.TitleID == "" || by.Admin || by.Sub == "" || by.onBehalf() != nil {
 		return w
 	}
+	// One someone asked for who may not be told the library holds it is an
+	// admin's alone to approve (limit.go).
+	if w.Wait != nil && w.Wait.Code == store.WaitHeldHidden {
+		return w
+	}
 	kind := followKind(w.MediaType)
 	seasons, seasonsRead := -1, false
 attempts:

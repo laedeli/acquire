@@ -54,7 +54,11 @@ func (b *Broker) publish(ev Event) {
 
 // Handler streams events to one client until it disconnects. Sends a heartbeat
 // every 20s (under the router's 30s idle timeout).
-func (b *Broker) Handler(w http.ResponseWriter, r *http.Request) {
+func (b *Broker) Handler(w http.ResponseWriter, r *http.Request) { b.Serve(w, r, nil) }
+
+// Serve is Handler for a client that is sent only the events keep holds for
+// (nil: every one). keep runs as this client's own, never the publisher's.
+func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, keep func(Event) bool) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -88,6 +92,9 @@ func (b *Broker) Handler(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case ev := <-ch:
+			if keep != nil && !keep(ev) {
+				continue
+			}
 			payload := []byte("1")
 			if ev.Data != nil {
 				b, err := json.Marshal(ev.Data)

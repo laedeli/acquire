@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/store"
 	"github.com/laedeli/acquire/internal/tmdb"
 )
@@ -73,6 +74,13 @@ type Requester struct {
 	Name  string
 	For   *OnBehalf
 	Apps  bool
+	// Limit is what the person may be told of the catalog (limit.go): nil
+	// for all of it — an admin, a person without a limit, and a call of the
+	// apps, whose pass names none.
+	Limit *katalog.Limit
+	// Token is an admin's own bearer token, which the catalog is asked a
+	// title's library with.
+	Token string
 }
 
 // OnBehalf is whom a request was asked for, by name, and where it came from
@@ -173,12 +181,39 @@ func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (ou
 	} else {
 		w = s.tmdbWords(ctx, w)
 	}
-	out, created, err = s.request(ctx, w, by)
+	// Whether by asks for a title the library holds and may not be told of:
+	// then no setting and no rule approves it (limit.go).
+	kind := followKind(w.MediaType)
+	if w.MediaType == "" {
+		kind = "movie"
+	}
+	ask := s.askedUnseen(ctx, by, kind, w.TMDBID)
+	out, created, err = s.request(ctx, w, by, ask.waits())
 	if err != nil || s.st == nil || out.ID == "" {
 		return out, created, err
 	}
-	// What awaits an admin is the rules' to approve, if one speaks for by.
-	out = s.approveByRule(ctx, out, by)
+	switch {
+	case ask.hidden:
+		why := store.Wait{Code: store.WaitHeldHidden, ItemID: ask.item}
+		if err := s.st.MarkHeldHidden(ctx, out.ID, why, store.WaitHeldHiddenText); err != nil {
+			return out, created, err
+		}
+		if marked, err := s.st.GetWanted(ctx, out.ID); err == nil {
+			out = marked
+		}
+		s.notify()
+	case !ask.unsure:
+		// What awaits an admin is the rules' to approve, if one speaks for by.
+		out = s.approveByRule(ctx, out, by)
+	}
+	switch {
+	case by.Limit != nil:
+		s.keepLimit(ctx, by)
+	case !by.Apps && by.Sub != "":
+		if err := s.st.ForgetLimit(ctx, by.Sub); err != nil {
+			log.Printf("acquire: the limit kept of a person was not dropped: %v", err)
+		}
+	}
 	var asker *store.Asker
 	if by.onBehalf() == nil && by.Sub != "" {
 		asker = &store.Asker{Sub: by.Sub, Name: CleanName(by.Name)}
@@ -196,7 +231,7 @@ func (s *Service) Request(ctx context.Context, w store.Wanted, by Requester) (ou
 	return out, created, nil
 }
 
-func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (out store.Wanted, created bool, err error) {
+func (s *Service) request(ctx context.Context, w store.Wanted, by Requester, waits bool) (out store.Wanted, created bool, err error) {
 	// What a request says of itself is what was asked for; what it is now,
 	// acquire says.
 	w.Status, w.Detail, w.ItemID, w.TitleID = "", "", "", ""
@@ -225,7 +260,7 @@ func (s *Service) request(ctx context.Context, w store.Wanted, by Requester) (ou
 		if decidedBy == "" {
 			decidedBy = "acquire"
 		}
-	case !by.Apps && s.RequestSettings(ctx).AutoApprove:
+	case !by.Apps && !waits && s.RequestSettings(ctx).AutoApprove:
 		// Approved by the setting, not by whoever asked. A request from the
 		// apps is not: whom portal-api gives a pass is not whom acquire's
 		// user role lets ask (ACQUIRE_USER_ROLE), so an admin decides.
@@ -569,6 +604,17 @@ func requestPolicy(p store.Progress, now time.Time, pol SearchSettings) (exactAi
 // air times, or of a movie's target (its cause) — is an admin's to see alone:
 // anyone else gets the code.
 func (v RequestView) SeenBy(by Requester) RequestView {
+	// That someone who may not be told of it asked for a title the library
+	// holds is an admin's to see alone; to the admin such a request awaits,
+	// whatever the library holds of it.
+	if v.Wait != nil && v.Wait.Code == store.WaitHeldHidden {
+		switch {
+		case !by.Admin:
+			v.Wait, v.WaitReason = nil, ""
+		case v.Approval == store.ApprovalAwaiting && v.Status != "awaiting":
+			v.Status, v.Detail = "awaiting", "waiting for an admin's approval: until then nothing of it is searched or grabbed"
+		}
+	}
 	if !by.Admin {
 		v.RequestedByName, v.RequestedVia = "", ""
 		if p := v.Progress; p != nil && (p.ReadError != nil || p.AirTimesError != nil || (p.Movie != nil && p.Movie.Cause != nil && p.Movie.Cause.Text != "")) {
@@ -618,7 +664,7 @@ func (v RequestView) DetailCause() *store.TargetCause {
 // The account ids on a request (IdsSeenBy) are left out last, once the words
 // are read from the real ones.
 func (s *Service) ConsoleViews(ctx context.Context, views []RequestView, by Requester) []RequestView {
-	views = s.consoleViews(ctx, views, by)
+	views = s.consoleViews(ctx, s.nameLibraries(ctx, s.toldViews(ctx, views, by), by), by)
 	for i := range views {
 		views[i] = views[i].IdsSeenBy(by)
 	}
@@ -802,7 +848,9 @@ func grabOpensAt(title store.Title, t store.Target, auto bool, pol SearchSetting
 // did and which.
 func approvalState(w store.Wanted, p store.Progress, status, detail string) (string, string) {
 	waiting := "waiting for an admin's approval"
-	if w.WaitReason != "" {
+	// Why it waits where that is that someone may not be told of the title is
+	// no part of the sentence, which others read too (SeenBy).
+	if w.WaitReason != "" && (w.Wait == nil || w.Wait.Code != store.WaitHeldHidden) {
 		waiting += " (" + w.WaitReason + ")"
 	}
 	switch {

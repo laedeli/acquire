@@ -52,6 +52,10 @@ func (s *Service) DownloadsSeenBy(ctx context.Context, limit int, by Requester) 
 	if err != nil || by.Admin {
 		return out, err
 	}
+	// a title by may not be told the library holds has no downloads to them
+	if out, err = s.downloadsOf(ctx, out, by); err != nil {
+		return nil, err
+	}
 	var ids []string
 	for _, d := range out {
 		if d.WantedID != "" && !store.IsTargetGrab(d.WantedID) {

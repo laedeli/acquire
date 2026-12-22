@@ -325,8 +325,9 @@ func (s *Service) ScoringProfile(ctx context.Context, id string) (release.Profil
 // same configured credentials as discovery rather than taking a key over HTTP.
 func (s *Service) TMDB() *tmdb.Client { return s.tm }
 
-// Discover proxies a TMDB multi-search, flagging in-library hits.
-func (s *Service) Discover(ctx context.Context, q string) []DiscoverHit {
+// Discover proxies a TMDB multi-search, flagging in-library hits, as by may
+// be told them (limit.go).
+func (s *Service) Discover(ctx context.Context, q string, by Requester) []DiscoverHit {
 	results, _ := s.tm.Search(ctx, q)
 	out := make([]DiscoverHit, 0, len(results))
 	// The catalog is a dependency that can be down. Log the FIRST failure per
@@ -335,7 +336,7 @@ func (s *Service) Discover(ctx context.Context, q string) []DiscoverHit {
 	// the user does not own them.
 	var libErrLogged bool
 	for _, r := range results {
-		avail, err := s.kc.InLibrary(ctx, r.Title)
+		avail, err := s.kc.InLibraryFor(ctx, r.Title, by.Limit)
 		if err != nil && !libErrLogged {
 			libErrLogged = true
 			log.Printf("acquire: library check unavailable, discovery results are unannotated: %v", err)
