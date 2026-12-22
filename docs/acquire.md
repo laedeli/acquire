@@ -266,18 +266,44 @@ A title the library holds as an item without an identity says so on the series
 and missing lists; which item, and its name, are an admin's alone to read.
 
 **The "ready" notice** is posted while nobody is calling, so acquire keeps what
-a person's own token last said of their limit, a limit or none
-(`acquire_settings`, `limit:<subject>`, with the token's issue time: an older
-token changes nothing). Keeping it holds a call up by 1.5 seconds at the most
-and never fails it. A person with no limit is told the
-title; a limited one only of a title they may be told of. Of a person no such
-call was ever made for, the notice is posted and **names no title**: "A title
-you asked for is ready", opening nothing. That holds for someone who only ever
-used the apps' routes, and for everyone until their first call.
+a person's calls last said of their limit, a limit or none
+(`acquire_settings`, `limit:<subject>`). Keeping it holds a call up by 1.5
+seconds at the most and never fails it. A person with no limit is told the
+title; a limited one only of a title they may be told of. Of a person whose
+limit is not known, the notice is posted and **names no title**: "A title you
+asked for is ready", opening nothing.
 
-**Not held to a limit:** the apps' routes (`/api/apps/…`). portal-api's pass
-names a person and a role and no limit, so acquire cannot know one there, and
-keeps none from it.
+| Said by | Is | Kept |
+|---|---|---|
+| a person's own token, at the console | `libraries` and `max_rating`; without them no limit | until something newer is said |
+| the pass of an app's call, `limited` `true` | the limits beside it | **24 hours**, then not known |
+| the pass of an app's call, `limited` `false` | no limit | **24 hours**, then not known |
+| a pass without `limited`: an older portal's, a picture's | nothing: it is never read as no limit | — |
+
+- **What a pass said runs out**, since the calls of an account limited later no
+  longer reach acquire from the apps. Each call that says it again starts the
+  24 hours anew, also after a token said the same.
+- **A pass gone wrong is the strictest.** `libraries` and `max_rating` are read
+  as in a token. A `limited` that is neither `true` nor `false`, or `true` with
+  no limit beside it, is no library and an age of 0; a limit beside `false`
+  holds. A limit a pass names is kept for an admin too.
+- **The newest wins**, by the issue time (`iat`) of the token that said it. The
+  time of the sign-in (`auth_time`) does not order them: a renewed token keeps
+  it, and a changed limit comes with a renewed token.
+- **A pass is newer than what it says.** Its `iat` is when it was made, from a
+  token up to two hours older. Where that leaves open which of two is newer,
+  the stricter holds: the libraries both name, and the lower age. So a limit
+  that is lifted holds for the notices until the person's next own token, or a
+  pass made two hours after the limit was last said.
+- **A kept limit without a time** is not known, and anything said takes its
+  place.
+
+What a person's own token said has no end: somebody limited later, whose last
+call was at the console, keeps "no limit" until their next call there.
+
+**Not held to a limit:** the apps' routes (`/api/apps/…`). What a pass says is
+kept for the notices alone; portal-api answers an account with a limit none of
+acquire's contributions.
 
 ### Who asked for a request
 
@@ -2481,8 +2507,9 @@ operator derives the one it gives portal-api: `https` where the issuer is
 `https` or the platform's OpenShift Routes terminate TLS
 (`routing.provisionRoutes`, [deploying](./deploying.md#identity)), else
 `http`; `platformUrl` sets it where that is wrong. A pass names the person's
-subject and
-their role, `user` or `admin`; acquire takes nothing else on these routes —
+subject,
+their role, `user` or `admin`, and what they are limited to
+([kept for the notices](#a-person-limited-to-some-libraries)); acquire takes nothing else on these routes —
 not a person's token, which the console's routes take — and refuses anything
 else `401`, with one fixed sentence. Who asked for a request, by name, goes
 to an admin alone, as in the console: a pass names nobody, so the name is the
@@ -2557,7 +2584,7 @@ and TMDB id); a series waits up to fifteen minutes for its id. A declined
 request tells nobody, and neither does one an admin handed over on someone's
 behalf. What a notice may name follows what is kept of the person's limit
 ([a person limited to some libraries](#a-person-limited-to-some-libraries)):
-of a person nothing is kept of, it names no title and opens nothing. The
+of a person whose limit is not known, it names no title and opens nothing. The
 notices are queued in `request_notices` a minute after the event
 and posted from there. A notice is called by the name its request kept from
 TMDB; of a request that kept its writer's words, by TMDB's name read as it is
@@ -2664,7 +2691,8 @@ from one sequence that is the revision pushed to the gateway, and whether the
 deployment manages the client (`managed`).
 
 **`acquire_settings`** and **`settings_audit`** — the search and grab policy,
-how requests are taken (`requests`), the subtitle settings, and who changed
+how requests are taken (`requests`), the subtitle settings, what is kept of a
+person's limit (`limit:<subject>`), and who changed
 which configuration when (never the values).
 
 **`titles`**, **`seasons`**, **`title_aliases`** and **`acquisition_targets`**
