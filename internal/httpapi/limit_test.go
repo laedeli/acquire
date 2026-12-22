@@ -95,7 +95,7 @@ func newLimitCatalog(t *testing.T) *limitCatalog {
 		case "/api/v1/items":
 			items := []map[string]string{}
 			for id, it := range limitItems {
-				if strings.EqualFold(it.title, q.Get("q")) && shows(id) {
+				if strings.EqualFold(it.title, q.Get("q")) && shows(id) && !c.none {
 					items = append(items, map[string]string{"title": it.title})
 				}
 			}
@@ -209,6 +209,12 @@ func withSeasons(t *testing.T, fake *fakeTMDB, gone *atomic.Bool) *httptest.Serv
 		"/tv/990300/season/3": {episode(3, 1, "Five", "2099-10-02")},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search/multi" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{
+				{"id": 990201, "media_type": "movie", "title": "Example Held Film"},
+				{"id": 990300, "media_type": "tv", "name": "Example Harbour Show"}}})
+			return
+		}
 		if eps, ok := seasons[r.URL.Path]; ok && !gone.Load() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"episodes": eps})
 			return
@@ -499,7 +505,7 @@ func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
 					if kind == "series" {
 						id = 990300
 					}
-					targets := append([]string{"/api/status?tmdbId=990300", "/api/discover/tv/990300"}, limitReads...)
+					targets := append([]string{"/api/status?tmdbId=990300", "/api/discover/tv/990300", "/api/discover?q=Example"}, limitReads...)
 					world := func(held bool) map[string]string {
 						r := newLimitRig(t)
 						r.cat.mu.Lock()
@@ -531,6 +537,9 @@ func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
 						}
 						for _, target := range targets {
 							out[target] = timelessSince(r.get(limitedKids, target), since)
+						}
+						if got := out["/api/discover?q=Example"]; !strings.Contains(got, "Example Held Film") {
+							t.Fatalf("the search found nothing: %s", got)
 						}
 						known, err := r.st.LibraryTitles(ctx)
 						r.check(err)
