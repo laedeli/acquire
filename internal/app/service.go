@@ -98,8 +98,11 @@ type Service struct {
 	// client and the worker's state.
 	subs *subtitleWork
 
-	// The names of the libraries admins are told (limit.go).
+	// Of limits (limit.go): the names of the libraries admins are told, what
+	// the catalog said a limit shows, and the limit kept of each person.
 	libraryNames libraryNameCache
+	shownItems   visibleCache
+	limits       limitMemory
 
 	// TMDB read for what acquire tracks (inventory.go): the worker's
 	// wake-up, whether a scheduled run is asked for, and the titles a

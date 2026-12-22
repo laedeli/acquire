@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -35,8 +36,12 @@ type NotHeld struct {
 	// Fresh are read as titles a request has just made: asked for, and not
 	// approved.
 	Fresh []string
-	// Held are read with nothing held: titles a request was approved for.
+	// Held are read with nothing held: titles a request was approved for, as
+	// that request would have made them.
 	Held []string
+	// Ended are those of Held whose approval was taken back: they read as
+	// followed no longer, monitored by nobody.
+	Ended []string
 	// Unnamed are those of Fresh and Held whose holdings are not known
 	// because the catalog holds a title of their name without an identity:
 	// they read as titles whose holdings are known.
@@ -98,21 +103,60 @@ func askedSQL(id string) string {
 	return `(SELECT min(q.requested_at) FROM wanted_items q WHERE q.title_id = ` + id + `)`
 }
 
-// newTitleSQL is the fields of the title y as they read once it is taken for
-// one just asked for. A title the import tracks under words of its own takes
-// the request's, and the status TMDB's read gives one a request made
-// (applyTitleRead).
-var newTitleSQL = `'` + newTitle + `'::jsonb
-	|| COALESCE((SELECT jsonb_build_object('title', q.title, 'year', NULLIF(q.year, 0),
+// requestWordsSQL are the words the oldest request for the title y gives it,
+// where the import tracks it under words of its own; tmdbStatusSQL is the
+// status TMDB's read gives a title a request made (applyTitleRead).
+const (
+	requestWordsSQL = `COALESCE((SELECT jsonb_build_object('title', q.title, 'year', NULLIF(q.year, 0),
 		'sort_title', regexp_replace(lower(btrim(q.title)), '^(the|a|an) (.+)$', '\2'))
 		FROM wanted_items q WHERE q.title_id = y.id AND y.origin <> 'request'
-		ORDER BY q.requested_at, q.id LIMIT 1), '{}')
+		ORDER BY q.requested_at, q.id LIMIT 1), '{}')`
+	tmdbStatusSQL = `CASE
+		WHEN y.kind = 'movie' THEN CASE WHEN lower(y.tmdb_status) = 'released' THEN 'released' ELSE '' END
+		WHEN lower(btrim(y.tmdb_status)) IN ('returning series', 'in production', 'planned') THEN 'continuing'
+		ELSE 'ended' END`
+)
+
+// unreadSinceAskedSQL is the condition "the title of the alias was asked for,
+// and TMDB was not read for it since".
+func unreadSinceAskedSQL(title string) string {
+	return `(` + askedSQL(title+".id") + ` IS NOT NULL AND COALESCE(` + title + `.inventory_at < ` +
+		askedSQL(title+".id") + `, true))`
+}
+
+// approvedTitleSQL is the fields of the title y as they read once it is taken
+// for one a request was made for and approved: the request's title where an
+// import tracked it before, and nothing dated before it was asked for.
+func approvedTitleSQL() string {
+	return `'{"catalog_id":"","holdings_error":""}'::jsonb
+	|| CASE WHEN y.origin <> 'request' AND EXISTS (SELECT 1 FROM wanted_items q WHERE q.title_id = y.id)
+		THEN '{"origin":"request","series_type":"standard","pre_monitored":null,"pre_monitor_new":null}'::jsonb
+			|| ` + requestWordsSQL + ` || jsonb_build_object('status', ` + tmdbStatusSQL + `)
+		ELSE '{}' END
+	-- what was read before it was asked for counts as not read yet
+	|| CASE WHEN y.holdings_at < ` + askedSQL("y.id") + ` THEN '{"holdings_at":null}'::jsonb ELSE '{}' END
+	|| CASE WHEN ` + unreadSinceAskedSQL("y") + ` THEN '` + unreadTitle + `'::jsonb ELSE '{}' END
+	|| CASE WHEN y.inventory_at < ` + askedSQL("y.id") + ` THEN '` + failedBefore + `'::jsonb ELSE '{}' END
+	-- air times are read with TMDB's read of a followed series: what their
+	-- source could not say of this one is the same whenever it is asked, so
+	-- only the day of that read moves; where TMDB was not read since the
+	-- approval, nor were they
+	|| CASE WHEN y.schedule_at < ` + askedSQL("y.id") + ` THEN CASE
+		WHEN ` + unreadSinceApprovalSQL("y") + `
+		THEN '{"schedule_at":null,"schedule_error":"","schedule_code":"","schedule_data":{}}'::jsonb
+		ELSE jsonb_build_object('schedule_at', ` + askedSQL("y.id") + `) END
+	   ELSE '{}' END`
+}
+
+// newTitleSQL is the fields of the title y as they read once it is taken for
+// one just asked for. A title the import tracks under words of its own takes
+// the request's.
+var newTitleSQL = `'` + newTitle + `'::jsonb
+	|| ` + requestWordsSQL + `
 	|| CASE WHEN y.holdings_at < ` + askedSQL("y.id") + ` THEN '{"holdings_at":null}'::jsonb ELSE '{}' END
 	|| CASE
-		WHEN y.inventory_retry_at IS NULL AND y.inventory_at >= ` + askedSQL("y.id") + ` THEN jsonb_build_object('status', CASE
-			WHEN y.kind = 'movie' THEN CASE WHEN lower(y.tmdb_status) = 'released' THEN 'released' ELSE '' END
-			WHEN lower(btrim(y.tmdb_status)) IN ('returning series', 'in production', 'planned') THEN 'continuing'
-			ELSE 'ended' END)
+		WHEN y.inventory_retry_at IS NULL AND y.inventory_at >= ` + askedSQL("y.id") + `
+			THEN jsonb_build_object('status', ` + tmdbStatusSQL + `)
 		-- a read since that found the title at fault counts as one, and brought
 		-- nothing of it
 		WHEN y.inventory_at >= ` + askedSQL("y.id") + ` THEN '` + unreadTitle + `'::jsonb - 'inventory_at'
@@ -136,16 +180,17 @@ func titlesOf(ctx context.Context, args []any) (string, []any) {
 	if len(n.all()) == 0 {
 		return "titles", args
 	}
-	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Unnamed), nonNil(n.Gone))
-	f, h, u, g := len(args)-3, len(args)-2, len(args)-1, len(args)
+	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Unnamed), nonNil(n.Gone), nonNil(n.Ended))
+	f, h, u, g, e := len(args)-4, len(args)-3, len(args)-2, len(args)-1, len(args)
 	return fmt.Sprintf(`(SELECT r.* FROM titles y CROSS JOIN LATERAL jsonb_populate_record(y,
 		CASE WHEN y.id = ANY($%d::text[]) THEN %s
-		     WHEN y.id = ANY($%d::text[]) THEN '{"catalog_id":"","holdings_error":""}'::jsonb
+		     WHEN y.id = ANY($%d::text[]) THEN %s
 		     ELSE '{}'::jsonb END
+		|| CASE WHEN y.id = ANY($%d::text[]) THEN '{"monitored":false,"monitor_new":false}'::jsonb ELSE '{}' END
 		|| CASE WHEN y.id = ANY($%d::text[]) THEN jsonb_build_object('holdings_at',
 		     CASE WHEN y.updated_at >= COALESCE(%s, y.updated_at) THEN y.updated_at END)
 		   ELSE '{}'::jsonb END) r
-		WHERE NOT (y.id = ANY($%d::text[])))`, f, newTitleSQL, h, u, askedSQL("y.id"), g), args
+		WHERE NOT (y.id = ANY($%d::text[])))`, f, newTitleSQL, h, approvedTitleSQL(), e, u, askedSQL("y.id"), g), args
 }
 
 // targetsOf is what a read takes its targets from, as titlesOf does for
@@ -158,19 +203,28 @@ func targetsOf(ctx context.Context, args []any) (string, []any) {
 	if len(n.all()) == 0 {
 		return "acquisition_targets", args
 	}
-	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Gone))
-	f, h, g := len(args)-2, len(args)-1, len(args)
+	args = append(args, nonNil(n.Fresh), nonNil(n.Held), nonNil(n.Gone), nonNil(n.Ended))
+	f, h, g, e := len(args)-3, len(args)-2, len(args)-1, len(args)
 	added := `jsonb_build_object('added_at', GREATEST(x.added_at, ` + askedSQL("x.title_id") + `))`
+	// A movie's target the import made has no release of its own: it reads with
+	// the one TMDB's last read dated (ApplyMovieInventory).
+	released := `CASE WHEN x.added_at IS NULL AND x.season_number IS NULL THEN COALESCE((SELECT
+		i.inventory_data->'release' FROM titles i WHERE i.id = x.title_id), '{}') ELSE '{}' END`
 	return fmt.Sprintf(`(SELECT r.* FROM acquisition_targets x CROSS JOIN LATERAL jsonb_populate_record(x,
-		CASE WHEN x.title_id = ANY($%d::text[]) THEN '%s'::jsonb || '{"monitored":false,"follow_monitored":false}' || %s
-		     WHEN x.title_id = ANY($%d::text[]) THEN %s || CASE WHEN x.state = 'held' THEN '%s'::jsonb ELSE '{}' END
-		     ELSE '{}'::jsonb END) r
+		CASE WHEN x.title_id = ANY($%d::text[]) THEN '%s'::jsonb || '{"monitored":false,"follow_monitored":false}' || %s || %s
+		     WHEN x.title_id = ANY($%d::text[]) THEN %s || %s || CASE WHEN x.state = 'held' THEN '%s'::jsonb ELSE '{}' END
+		     ELSE '{}'::jsonb END
+		|| CASE WHEN x.title_id = ANY($%d::text[]) THEN '{"monitored":false}'::jsonb ELSE '{}' END) r
 		WHERE NOT (x.title_id = ANY($%d::text[]))
 		  AND NOT (x.title_id = ANY($%d::text[]) AND (x.season_number IS NOT NULL OR NOT EXISTS
 		      (SELECT 1 FROM titles i WHERE i.id = x.title_id AND i.inventory_retry_at IS NULL AND i.inventory_at >= %s)))
 		  AND NOT (x.title_id = ANY($%d::text[]) AND x.season_number IS NOT NULL AND EXISTS
+		      (SELECT 1 FROM titles i WHERE i.id = x.title_id AND %s))
+		  -- a movie has no target before TMDB was read for the request
+		  AND NOT (x.title_id = ANY($%d::text[]) AND x.season_number IS NULL AND EXISTS
 		      (SELECT 1 FROM titles i WHERE i.id = x.title_id AND %s)))`,
-		f, notHeldTarget, added, h, added, notHeldTarget, g, f, askedSQL("x.title_id"), h, unreadSinceApprovalSQL("i")), args
+		f, notHeldTarget, added, released, h, added, released, notHeldTarget, e, g, f, askedSQL("x.title_id"), h,
+		unreadSinceApprovalSQL("i"), h, unreadSinceAskedSQL("i")), args
 }
 
 // hasEpisodesSQL is the condition "a read may look at the seasons and
@@ -210,6 +264,9 @@ type LibraryTitle struct {
 	Approval string
 	// HoldingsError is why its holdings are not known, "" where they are.
 	HoldingsError string
+	// Ended: a follow of it ended after it was first asked for — a request
+	// approved and taken back.
+	Ended bool
 }
 
 // LibraryTitles reads the tracked titles named — every one for none named —
@@ -222,7 +279,8 @@ func (s *Store) LibraryTitles(ctx context.Context, titleIDs ...string) ([]Librar
 		       COALESCE((SELECT array_agg(DISTINCT w.item_id) FROM wanted_items w WHERE w.title_id = t.id AND w.item_id <> ''), '{}'),
 		       COALESCE((SELECT w.approval FROM wanted_items w WHERE w.title_id = t.id
 		                  ORDER BY w.approval = 'approved' DESC LIMIT 1), ''),
-		       t.holdings_error
+		       t.holdings_error,
+		       COALESCE(t.unfollowed_at >= `+askedSQL("t.id")+`, false)
 		  FROM titles t
 		 WHERE cardinality($1::text[]) = 0 OR t.id = ANY($1)`, nonNil(titleIDs))
 	if err != nil {
@@ -233,7 +291,7 @@ func (s *Store) LibraryTitles(ctx context.Context, titleIDs ...string) ([]Librar
 	for rows.Next() {
 		var t LibraryTitle
 		var held, asked []string
-		if err := rows.Scan(&t.TitleID, &t.Kind, &t.TMDBID, &t.Own, &held, &asked, &t.Approval, &t.HoldingsError); err != nil {
+		if err := rows.Scan(&t.TitleID, &t.Kind, &t.TMDBID, &t.Own, &held, &asked, &t.Approval, &t.HoldingsError, &t.Ended); err != nil {
 			return nil, err
 		}
 		t.Items = append(held, asked...)
@@ -354,29 +412,44 @@ func (s *Store) SubtitleItems(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// A person's limit — or that they have none — is kept as their last call with
-// their own token said it, under their subject, for what is told to them when
-// they are not calling: the "ready" notices.
+// A person's limit — or that they have none — is kept as the newest of their
+// own tokens said it, under their subject, for what is told to them when they
+// are not calling: the "ready" notices. The value is {"limit": …, "issued": the
+// token's issue time in seconds}.
 const limitKeyPrefix = "limit:"
 
-// KeepLimit keeps sub's limit, value as JSON.
-func (s *Store) KeepLimit(ctx context.Context, sub string, value any) error {
+// KeepLimit keeps sub's limit, value as JSON, as a token issued at issued said
+// it, and reports whether that is what is kept now. Where it is kept already,
+// or a newer token said otherwise, nothing is written and no row locked.
+func (s *Store) KeepLimit(ctx context.Context, sub string, value any, issued time.Time) (bool, error) {
 	body, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = s.pool.Exec(ctx, `
-		INSERT INTO acquire_settings (key, value) VALUES ($1, $2::jsonb)
+	key := limitKeyPrefix + sub
+	var same, older bool
+	err = s.pool.QueryRow(ctx, `
+		SELECT value->'limit' = $2::jsonb, COALESCE((value->>'issued')::bigint > $3, false)
+		  FROM acquire_settings WHERE key = $1`, key, string(body), issued.Unix()).Scan(&same, &older)
+	switch {
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return false, err
+	case err == nil && (same || older):
+		return same, nil
+	}
+	tag, err := s.pool.Exec(ctx, `
+		INSERT INTO acquire_settings (key, value)
+		VALUES ($1, jsonb_build_object('limit', $2::jsonb, 'issued', $3::bigint))
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
-		 WHERE acquire_settings.value <> EXCLUDED.value`, limitKeyPrefix+sub, string(body))
-	return err
+		 WHERE COALESCE((acquire_settings.value->>'issued')::bigint, 0) <= $3`, key, string(body), issued.Unix())
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 // KeptLimit reads what was kept of sub's limit into value; false where
 // nothing ever was.
 func (s *Store) KeptLimit(ctx context.Context, sub string, value any) (bool, error) {
 	var body []byte
-	err := s.pool.QueryRow(ctx, `SELECT value FROM acquire_settings WHERE key = $1`, limitKeyPrefix+sub).Scan(&body)
+	err := s.pool.QueryRow(ctx, `SELECT value->'limit' FROM acquire_settings WHERE key = $1`, limitKeyPrefix+sub).Scan(&body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

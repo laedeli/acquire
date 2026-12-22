@@ -78,6 +78,9 @@ type Requester struct {
 	// for all of it — an admin, a person without a limit, and a call of the
 	// apps, whose pass names none.
 	Limit *katalog.Limit
+	// Issued is when the person's own token was issued, zero where it does
+	// not say.
+	Issued time.Time
 	// Token is an admin's own bearer token, which the catalog is asked a
 	// title's library with.
 	Token string

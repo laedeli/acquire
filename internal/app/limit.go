@@ -22,6 +22,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"slices"
@@ -34,19 +35,78 @@ import (
 	"github.com/laedeli/acquire/internal/store"
 )
 
+// visibleKept is how long the catalog's word on what a limit shows is kept: a
+// list a limited person reads names every tracked title.
+const visibleKept = 10 * time.Second
+
+// visibleCache keeps, by limit, what the catalog said of items.
+type visibleCache struct {
+	mu   sync.Mutex
+	kept map[string]*visibleAnswers
+}
+
+type visibleAnswers struct {
+	until time.Time
+	shown map[string]bool
+}
+
 // visible are the items among ids a person with the limit l may be told of:
-// none where the catalog cannot say.
+// none where the catalog cannot say. What it said of an item to a limit holds
+// for visibleKept.
 func (s *Service) visible(ctx context.Context, l *katalog.Limit, ids []string) map[string]bool {
-	if len(ids) == 0 || s.kc == nil {
+	if len(ids) == 0 || s.kc == nil || l == nil {
 		return map[string]bool{}
 	}
+	key := limitKeyOf(l)
+	c, now := &s.shownItems, s.now()
+	out := map[string]bool{}
+	var ask []string
 	slices.Sort(ids)
-	out, err := s.kc.Visible(ctx, slices.Compact(ids), l)
+	c.mu.Lock()
+	answers := c.kept[key]
+	if answers == nil || !now.Before(answers.until) {
+		answers = &visibleAnswers{until: now.Add(visibleKept), shown: map[string]bool{}}
+		if c.kept == nil {
+			c.kept = map[string]*visibleAnswers{}
+		}
+		c.kept[key] = answers
+	}
+	for _, id := range slices.Compact(ids) {
+		if shown, known := answers.shown[id]; !known {
+			ask = append(ask, id)
+		} else if shown {
+			out[id] = true
+		}
+	}
+	c.mu.Unlock()
+	if len(ask) == 0 {
+		return out
+	}
+	got, err := s.kc.Visible(ctx, ask, l)
 	if err != nil {
 		log.Printf("acquire: what a limited person may be told of the library is not known, so they are told nothing of it: %v", err)
 		return map[string]bool{}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range ask {
+		answers.shown[id] = got[id]
+		if got[id] {
+			out[id] = true
+		}
+	}
 	return out
+}
+
+// limitKeyOf names a limit: the same for the same libraries and age.
+func limitKeyOf(l *katalog.Limit) string {
+	k := *l
+	if k.Libraries != nil {
+		k.Libraries = append([]string{}, k.Libraries...)
+		slices.Sort(k.Libraries)
+	}
+	b, _ := json.Marshal(k)
+	return string(b)
 }
 
 // Told is ctx for the reads of acquire's records made for by: for a limited
@@ -86,7 +146,12 @@ func (s *Service) Told(ctx context.Context, by Requester, titleIDs ...string) (c
 		if slices.ContainsFunc(decides[i], func(id string) bool { return shown[id] }) || len(decides[i]) == 0 && !unnamed {
 			continue
 		}
+		// A series whose approval was taken back keeps the episodes it was
+		// given, as one that is not held does.
+		ended := t.Approval != store.ApprovalApproved && t.Approval != "" && t.Kind == "series" && t.Ended
 		switch {
+		case ended:
+			n.Held, n.Ended = append(n.Held, t.TitleID), append(n.Ended, t.TitleID)
 		case t.Approval == store.ApprovalApproved, t.Approval == "" && len(decides[i]) == 0:
 			n.Held = append(n.Held, t.TitleID)
 		case t.Approval == "":
@@ -175,7 +240,14 @@ func (s *Service) askedUnseen(ctx context.Context, by Requester, kind string, tm
 			return hiddenAsk{unsure: true}
 		}
 	}
-	if item == "" || s.visible(ctx, by.Limit, []string{item})[item] {
+	if item == "" {
+		return hiddenAsk{}
+	}
+	// What may approve a request is decided on the catalog's word of now.
+	shown, err := s.kc.Visible(ctx, []string{item}, by.Limit)
+	if err != nil {
+		log.Printf("acquire: whether a limited person may be told of what they ask for is not known: %v", err)
+	} else if shown[item] {
 		return hiddenAsk{}
 	}
 	return hiddenAsk{hidden: true, item: item}
@@ -386,15 +458,62 @@ func (s *Service) ShowsItem(ctx context.Context, itemID string, by Requester) bo
 	return by.Limit == nil || s.visible(ctx, by.Limit, []string{itemID})[itemID]
 }
 
+// How long keeping a person's limit may hold up their call, and how long what
+// was kept is remembered: within it the database is not asked again.
+const (
+	limitKeepWithin = 1500 * time.Millisecond
+	limitRemembered = time.Minute
+)
+
+// limitMemory is, by person, the limit known to be the one kept of them.
+type limitMemory struct {
+	mu   sync.Mutex
+	kept map[string]rememberedLimit
+}
+
+type rememberedLimit struct {
+	limit string
+	until time.Time
+}
+
 // KeepLimit keeps by's limit, or that they have none, for what is told to
 // them when they are not calling (the "ready" notices). It is for a call made
 // with their own token alone: one of the apps names no limit whatever theirs
-// is.
+// is. A token older than the one that said what is kept changes nothing. It
+// holds the call up no longer than limitKeepWithin, and never fails it.
 func (s *Service) KeepLimit(ctx context.Context, by Requester) {
 	if s.st == nil || by.Sub == "" || by.Apps {
 		return
 	}
-	if err := s.st.KeepLimit(ctx, by.Sub, by.Limit); err != nil {
-		log.Printf("acquire: a person's limit was not kept: %v", err)
+	body, err := json.Marshal(by.Limit)
+	if err != nil {
+		return
 	}
+	m, now, limit := &s.limits, s.now(), string(body)
+	m.mu.Lock()
+	known, ok := m.kept[by.Sub]
+	m.mu.Unlock()
+	if ok && known.limit == limit && now.Before(known.until) {
+		return
+	}
+	issued := by.Issued
+	if issued.IsZero() {
+		issued = now
+	}
+	ctx, cancel := context.WithTimeout(ctx, limitKeepWithin)
+	defer cancel()
+	kept, err := s.st.KeepLimit(ctx, by.Sub, by.Limit, issued)
+	if err != nil {
+		log.Printf("acquire: a person's limit was not kept: %v", err)
+		return
+	}
+	if !kept {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.kept == nil {
+		m.kept = map[string]rememberedLimit{}
+	}
+	m.kept[by.Sub] = rememberedLimit{limit: limit, until: now.Add(limitRemembered)}
 }

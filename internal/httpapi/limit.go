@@ -90,9 +90,16 @@ func (s *Server) keepsLimit(next http.Handler) http.Handler {
 
 // events streams the live events. A limited person is sent no download of a
 // title they may not be told the library holds; the "changed" ping names
-// nothing.
+// nothing. A stream keeps the limit it started with — a limit or none —, so
+// it ends when its token expires and the client connects again with a new
+// one; an admin's has no limit to change.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	by := s.requester(r.Context())
+	if expires := timesFrom(r.Context()).expires; !by.Admin && !expires.IsZero() {
+		ctx, cancel := context.WithDeadline(r.Context(), expires)
+		defer cancel()
+		r = r.WithContext(ctx)
+	}
 	if by.Limit == nil {
 		s.br.Handler(w, r)
 		return

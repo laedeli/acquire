@@ -757,6 +757,18 @@ func (s *Store) ApplyMovieInventory(ctx context.Context, titleID string, r Movie
 	if err := replaceAliasesTx(ctx, tx, titleID, aliasesOf(name, origin, r.Name, r.Aliases), tmdbAliasSource); err != nil {
 		return Target{}, err
 	}
+	// The release as TMDB dates it is kept with the read too: a target the
+	// import made keeps its own, and reads with this one where the title is
+	// read as one acquire was only just asked for (targetsOf).
+	country := strings.ToUpper(strings.TrimSpace(r.Country))
+	if _, err := tx.Exec(ctx, `
+		UPDATE titles SET inventory_data = jsonb_build_object('release', jsonb_build_object(
+		  'air_date', (COALESCE($3::timestamptz, $2::timestamptz) AT TIME ZONE 'UTC')::date,
+		  'air_window_opens_at', $2::timestamptz, 'release_pending', $2::timestamptz IS NULL,
+		  'release_kind', $4::text, 'release_country', $5::text))
+		 WHERE id = $1`, titleID, r.Window, r.Released, r.Kind, country); err != nil {
+		return Target{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO acquisition_targets AS a (id, title_id, kind, monitored, state, added_at, air_date,
 		                                      air_window_opens_at, release_pending, release_kind, release_country, follow_monitored)
@@ -769,7 +781,7 @@ func (s *Store) ApplyMovieInventory(ctx context.Context, titleID string, r Movie
 		       release_pending = EXCLUDED.release_pending, release_kind = EXCLUDED.release_kind,
 		       release_country = EXCLUDED.release_country, updated_at = now()
 		 WHERE a.added_at IS NOT NULL`,
-		titleID, TargetID(titleID, nil, nil), r.Window, r.Kind, r.Released, strings.ToUpper(strings.TrimSpace(r.Country))); err != nil {
+		titleID, TargetID(titleID, nil, nil), r.Window, r.Kind, r.Released, country); err != nil {
 		return Target{}, fmt.Errorf("the target of %s: %w", titleID, err)
 	}
 	t, err := scanTarget(tx.QueryRow(ctx, `SELECT `+targetCols+` FROM acquisition_targets a
@@ -848,7 +860,10 @@ const InventoryUnknownAgain = 7 * 24 * time.Hour
 // InventoryUnknownAgain later (inventory_retry_at), whatever its kind.
 func (s *Store) InventoryFailed(ctx context.Context, titleID string, why ReadError, text string, read bool) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE titles SET inventory_error = $2, inventory_code = $5, inventory_data = $6::jsonb,
+		UPDATE titles SET inventory_error = $2, inventory_code = $5,
+		       -- a movie's release stays as it was last read
+		       inventory_data = $6::jsonb || CASE WHEN inventory_data ? 'release'
+		           THEN jsonb_build_object('release', inventory_data->'release') ELSE '{}' END,
 		       inventory_at = CASE WHEN $3 THEN now() ELSE inventory_at END,
 		       inventory_retry_at = CASE WHEN $3 THEN now() + make_interval(secs => $4::float8) ELSE inventory_retry_at END,
 		       updated_at = now()

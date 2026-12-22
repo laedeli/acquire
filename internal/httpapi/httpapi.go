@@ -45,7 +45,17 @@ const (
 	nameKey         // the person's name, as the token's claims give it (nameOf)
 	limitKey        // *katalog.Limit, what the person may be told of the catalog (limitOf)
 	tokenKey        // the bearer token itself
+	timesKey        // tokenTimes: when the token was issued and expires
 )
+
+// tokenTimes are when a person's token was issued and when it expires, zero
+// where it does not say.
+type tokenTimes struct{ issued, expires time.Time }
+
+func timesFrom(ctx context.Context) tokenTimes {
+	t, _ := ctx.Value(timesKey).(tokenTimes)
+	return t
+}
 
 // Verifier does lazy, self-healing OIDC verification + realm-role extraction.
 type Verifier struct {
@@ -154,6 +164,7 @@ func (v *Verifier) middleware(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), subKey, tok.Subject)
 		ctx = context.WithValue(ctx, limitKey, limitOf(all))
+		ctx = context.WithValue(ctx, timesKey, tokenTimes{issued: tok.IssuedAt, expires: tok.Expiry})
 		ctx = context.WithValue(ctx, tokenKey, strings.TrimPrefix(authz, "Bearer "))
 		ctx = context.WithValue(ctx, roleKey, claims.RealmAccess.Roles)
 		ctx = context.WithValue(ctx, nameKey, nameOf(person.Name, person.PreferredUsername, person.Email))
@@ -690,6 +701,7 @@ func (s *Server) requester(ctx context.Context) app.Requester {
 	} else {
 		by.Limit = limitFrom(ctx)
 	}
+	by.Issued = timesFrom(ctx).issued
 	return by
 }
 

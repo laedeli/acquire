@@ -485,19 +485,20 @@ func (r *limitRig) read() {
 // holds it where they may not be told of it, in the other nobody holds it.
 // TMDB and the holdings are read as the service reads them. Every answer they
 // get is the same in both: the request's, every list, the title's pages and
-// the withdrawal, while it waits and once it is approved.
+// the withdrawal, while it waits and once an admin has decided.
 func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
 	ctx := context.Background()
 	for _, kind := range []string{"movie", "series"} {
 		// what acquire knew of the hidden title before it was asked for
-		for _, before := range []string{"nothing", "a follow that ended"} {
-			for _, then := range []string{"", "approved", "approved, its seasons gone from TMDB"} {
-				approve, gone := then != "", strings.HasSuffix(then, "TMDB")
-				if gone && kind != "series" {
+		for _, before := range []string{"nothing", "a follow that ended", "an import"} {
+			for _, then := range []string{"", "approved", "approved before TMDB is read", "declined", "approved then declined", "approved, its seasons gone from TMDB"} {
+				gone := strings.HasSuffix(then, "gone from TMDB")
+				// of a title nothing was known of, nothing is before a read
+				if gone && kind != "series" || then == "approved before TMDB is read" && before == "nothing" {
 					continue
 				}
 				name := kind + ", before: " + before
-				if approve {
+				if then != "" {
 					name += ", " + then
 				}
 				t.Run(name, func(t *testing.T) {
@@ -511,7 +512,19 @@ func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
 						r.cat.mu.Lock()
 						r.cat.none = !held
 						r.cat.mu.Unlock()
-						if held && before != "nothing" {
+						switch {
+						case !held || before == "nothing":
+						case before == "an import":
+							// tracked and monitored by an import, followed by nobody
+							title := map[string]string{"movie": "Example Held Film", "series": "Example Harbour Show"}[kind]
+							r.check(r.st.UpsertTitle(ctx, store.Title{ID: store.TitleID(kind, id), TMDBID: id, Kind: kind, Title: title,
+								SortTitle: strings.ToLower(title), Year: 2021, Monitored: true, MonitorNew: true, Status: "continuing",
+								SeriesType: "standard"}))
+							_, err := r.svc.RefreshInventory(ctx, true)
+							r.check(err)
+							_, err = r.svc.ReconcileHoldings(ctx)
+							r.check(err)
+						default:
 							var seeded store.Title
 							if kind == "movie" {
 								seeded = r.movie(id, "Example Held Film", "item-films")
@@ -525,15 +538,29 @@ func TestALimitedPersonReadsAHiddenTitleAsOneThatIsNotHeld(t *testing.T) {
 						answer := r.ask(limitedKids, id, kind, "whatever")
 						b, _ := json.Marshal(answer)
 						out["POST"] = timelessSince(string(b), since)
-						r.read()
-						request := "/api/wanted/" + answer["id"].(string)
-						if approve {
-							r.seasonsGone.Store(gone)
-							w, _ := call(t, r.h, http.MethodPost, request+"/approve", "", "Authorization", limitAdmin)
-							if w.Code != http.StatusOK {
-								t.Fatalf("approving -> %d %s", w.Code, w.Body.String())
+						read := func() {
+							if then != "approved before TMDB is read" {
+								r.read()
 							}
-							r.read()
+						}
+						read()
+						request := "/api/wanted/" + answer["id"].(string)
+						decide := func(verb, from string) {
+							w, _ := call(t, r.h, http.MethodPost, request+"/"+verb, `{"from":"`+from+`"}`, "Authorization", limitAdmin)
+							if w.Code != http.StatusOK {
+								t.Fatalf("%s -> %d %s", verb, w.Code, w.Body.String())
+							}
+							read()
+						}
+						switch {
+						case then == "declined":
+							decide("decline", "awaiting")
+						case then == "approved then declined":
+							decide("approve", "awaiting")
+							decide("decline", "approved")
+						case then != "":
+							r.seasonsGone.Store(gone)
+							decide("approve", "awaiting")
 						}
 						for _, target := range targets {
 							out[target] = timelessSince(r.get(limitedKids, target), since)
