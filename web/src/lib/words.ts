@@ -566,6 +566,8 @@ export const words = {
       weeklyLimit: 'weekly limit',
       sizeAllowed: 'size allowed',
       qualityAllowed: 'quality allowed',
+      /** The library that holds what a requester may not be told of. */
+      library: 'library',
       waitReasonText: 'wait reason text',
       untilApproved: 'until approved',
       titleData: 'title data',
@@ -1113,6 +1115,7 @@ export const waitReasonWords = {
   weeklyLimit: 'weekly limit reached',
   startFailed: 'start failed',
   releasesOverRule: 'releases over limit',
+  heldHidden: 'held, not for requester',
   other: 'other',
 } as const
 

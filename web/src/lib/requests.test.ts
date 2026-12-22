@@ -233,8 +233,12 @@ describe('what the details of a request that follows a title say, from its typed
     expect(term('weeklyLimit')?.value).toBe('weekly limit reached')
     expect(term('startFailed')?.value).toBe('start failed')
     expect(term('releasesOverRule')?.value).toBe('releases over limit')
+    expect(term('heldHidden')?.value).toBe('held, not for requester')
     expect(term('other')?.value).toBe('other')
-    expect(Object.values(waitReasonWords)).toEqual(['seasons unknown', 'too many seasons', 'weekly limit reached', 'start failed', 'releases over limit', 'other'])
+    expect(Object.values(waitReasonWords)).toEqual(['seasons unknown', 'too many seasons', 'weekly limit reached', 'start failed', 'releases over limit', 'held, not for requester', 'other'])
+    // the library that holds it stands beside the reason, where the server could name it
+    expect(by(awaiting({ wait: { code: 'heldHidden', itemId: 'item-1', library: 'Films' } }), 'library')).toEqual({ id: 'library', name: 'library', value: 'Films' })
+    expect(by(awaiting({ wait: { code: 'heldHidden', itemId: 'item-1' } }), 'library')).toBeUndefined()
     // a code the list has no term for is "other"
     expect(term('somethingNew')?.value).toBe('other')
     expect(by(awaiting(), 'waitReason')).toBeUndefined()

@@ -61,7 +61,8 @@ export interface Wanted {
 
 /**
  * Why a request awaiting approval waits for an admin: a code of a fixed list (seasonsUnknown, seasonsOverRule,
- * weeklyLimit, startFailed, releasesOverRule, other) with the values it shows beside it, each where the server has it.
+ * weeklyLimit, startFailed, releasesOverRule, heldHidden, other) with the values it shows beside it, each where the
+ * server has it.
  */
 export interface WaitReason {
   code: string
@@ -73,6 +74,10 @@ export interface WaitReason {
   /** The largest release in MB, and the highest picture quality the rule allows (releasesOverRule), each where it sets one. */
   sizeAllowedMb?: number
   qualityAllowed?: string
+  /** The catalog's item the library holds and the requester may not be told of, and the name of its library, where the
+   *  server could read it (heldHidden, an admin's alone). */
+  itemId?: string
+  library?: string
   /** The stored text as it is (other). */
   text?: string
 }

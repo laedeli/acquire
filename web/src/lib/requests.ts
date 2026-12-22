@@ -222,6 +222,7 @@ function waitFacts(wait: NonNullable<RequestLike['wait']>): Fact[] {
     if (wait.sizeAllowedMb) out.push({ id: 'sizeAllowed', name: F.sizeAllowed, value: `${formatCount(wait.sizeAllowedMb)} ${W.units.megabytes}` })
     if (wait.qualityAllowed) out.push({ id: 'qualityAllowed', name: F.qualityAllowed, value: wait.qualityAllowed })
   }
+  if (wait.code === 'heldHidden' && wait.library) out.push({ id: 'library', name: F.library, value: wait.library })
   if ((wait.code === 'other' || !Object.hasOwn(waitReasonWords, wait.code)) && wait.text) out.push({ id: 'waitReasonText', name: F.waitReasonText, value: wait.text })
   return out
 }
