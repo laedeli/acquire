@@ -12,6 +12,7 @@ import (
 	"github.com/laedeli/acquire/internal/config"
 	"github.com/laedeli/acquire/internal/events"
 	"github.com/laedeli/acquire/internal/gateway"
+	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/portal"
 	"github.com/laedeli/acquire/internal/store"
 	"github.com/laedeli/acquire/internal/tmdb"
@@ -244,6 +245,9 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass notic
 	if !noticeItem.MatchString(item) {
 		item = ""
 	}
+	if !s.mayTell(ctx, n, item, age) {
+		return false, 0
+	}
 	if item == "" && n.Kind == "series" && age < noticeAwaitItem {
 		// The series' holdings are read soon after its episode came in, and
 		// with them the catalog's id of it.
@@ -317,6 +321,40 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass notic
 	backoff := noticeBackoff << min(n.Tries, 10)
 	s.noticeLater(ctx, n, now.Add(min(backoff, noticeBackoffMax)), err.Error(), true)
 	return false, 0
+}
+
+// mayTell reports whether the person notice n is for may be told that its
+// title is in the library, by the limit kept of them (limit.go): anyone
+// without one may, asked nothing. A limited person is told once the catalog
+// shows them the title; a notice of one it does not show them is given up,
+// and one the catalog cannot say of waits, as long as a notice does.
+func (s *Service) mayTell(ctx context.Context, n store.ReadyNotice, item string, age time.Duration) bool {
+	var l katalog.Limit
+	limited, err := s.st.KeptLimit(ctx, n.Sub, &l)
+	switch {
+	case err != nil:
+		s.noticeLater(ctx, n, s.now().Add(noticePause(age)), "the person's limit could not be read", false)
+		return false
+	case !limited:
+		return true
+	}
+	why := errors.New("the catalog's id of the title is not known")
+	if item != "" && s.kc != nil {
+		var shown map[string]bool
+		if shown, why = s.kc.Visible(ctx, []string{item}, &l); why == nil {
+			if shown[item] {
+				return true
+			}
+			s.noticeGivenUp(ctx, n, s.now(), errors.New("not a title of the person's"))
+			return false
+		}
+	}
+	if age >= noticeMaxAge {
+		s.noticeGivenUp(ctx, n, s.now(), why)
+		return false
+	}
+	s.noticeLater(ctx, n, s.now().Add(noticePause(age)), "waiting to learn whether the person may be told", false)
+	return false
 }
 
 // postNotice posts one notice, within noticePostMax.
