@@ -294,7 +294,9 @@ asked for is ready", opening nothing.
   token up to two hours older. Where that leaves open which of two is newer,
   the stricter holds: the libraries both name, and the lower age. So a limit
   that is lifted holds for the notices until the person's next own token, or a
-  pass made two hours after the limit was last said.
+  pass made two hours after the limit was last said. With passes alone, a limit
+  changed twice in a short time, such as one widened and widened again, can take
+  up to four hours to follow the second change.
 - **A token dated ahead** by more than five seconds, or without an `iat`, counts
   as said at some time in the last two hours, as a pass does.
 - **A kept limit without a time** is not known, and anything said takes its
@@ -305,6 +307,14 @@ asked for is ready", opening nothing.
 
   ```sql
   DELETE FROM acquire_settings WHERE key LIKE 'limit:%' AND value->>'until' IS NOT NULL;
+  ```
+
+- **A sign-in service whose clock was wrong** while an earlier build ran, which
+  kept a token's date as it was: a limit dated ahead holds until its date.
+  Delete those rows:
+
+  ```sql
+  DELETE FROM acquire_settings WHERE key LIKE 'limit:%' AND (value->>'issued')::bigint > extract(epoch FROM now()) + 60;
   ```
 
 What a person's own token said has no end: somebody limited later, whose last
