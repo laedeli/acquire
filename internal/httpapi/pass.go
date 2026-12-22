@@ -15,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/laedeli/acquire/internal/config"
+	"github.com/laedeli/acquire/internal/katalog"
 )
 
 // The pass: what acquire checks on a call portal-api makes for what acquire
@@ -30,7 +31,9 @@ import (
 //	iat   when it was made
 //	exp   60 seconds later
 //
-// and nothing else. acquire checks four things, as the platform's sample
+// and what the person is limited to: limited, true or false, and beside true
+// libraries and max_rating (passLimit). Without limited that is not known.
+// It names nothing else. acquire checks four things, as the platform's sample
 // addon does, from which this file is taken:
 //
 //  1. the signature, ES256 alone, against the JWK Set portal-api publishes at
@@ -77,6 +80,11 @@ const passRefused = "a pass of this platform's portal-api is required"
 type Pass struct {
 	Subject string `json:"sub"`
 	Role    string `json:"role"`
+	// Made is when it was made (iat): zero where it does not say.
+	Made time.Time `json:"-"`
+	// Limit is the person's limit, nil for none, where LimitKnown (passLimit).
+	Limit      *katalog.Limit `json:"-"`
+	LimitKnown bool           `json:"-"`
 }
 
 // passChecker checks passes for acquire.
@@ -133,8 +141,9 @@ func (c *passChecker) check(raw string) (Pass, error) {
 	var (
 		std jwt.Claims
 		p   Pass
+		all map[string]json.RawMessage
 	)
-	if err := tok.Claims(key.Key, &std, &p); err != nil {
+	if err := tok.Claims(key.Key, &std, &p, &all); err != nil {
 		return Pass{}, err
 	}
 	want := jwt.Expected{AnyAudience: jwt.Audience{c.aud}, Issuer: c.iss, Time: c.now()}
@@ -147,6 +156,10 @@ func (c *passChecker) check(raw string) (Pass, error) {
 	if p.Subject == "" || (p.Role != "user" && p.Role != "admin") {
 		return Pass{}, errors.New("a pass names a person and their role, user or admin")
 	}
+	if std.IssuedAt != nil {
+		p.Made = std.IssuedAt.Time()
+	}
+	p.Limit, p.LimitKnown = passLimit(all)
 	return p, nil
 }
 

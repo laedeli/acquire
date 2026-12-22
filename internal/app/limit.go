@@ -17,8 +17,8 @@ package app
 // admin reads that the library holds it, and in which library. A title the
 // library does not hold is approved for them as for anyone.
 //
-// The apps' routes name no limit (portal-api's pass carries none): they are
-// not held to one here (docs/acquire.md).
+// The apps' routes are not held to a limit here (docs/acquire.md): what a
+// pass says of one is kept for the notices alone (KeepPassLimit).
 
 import (
 	"context"
@@ -458,56 +458,96 @@ func (s *Service) ShowsItem(ctx context.Context, itemID string, by Requester) bo
 	return by.Limit == nil || s.visible(ctx, by.Limit, []string{itemID})[itemID]
 }
 
-// How long keeping a person's limit may hold up their call, and how long what
-// was kept is remembered: within it the database is not asked again.
+// What is kept of a person's limit is ordered by when a token of theirs said
+// it: the token's issue time (iat). The time of the sign-in (auth_time) does
+// not order it: it stays the same as a token is renewed, and a changed limit
+// arrives with a renewal; a pass does not name it either.
+//
+// A pass's own iat is when portal-api made it, for the call, from a token
+// that may have been issued well before. So what a pass says was true at some
+// time in the passTokenAge before it, and where that leaves open whether it
+// is newer than what is kept, the stricter of both holds (store.KeepLimit).
 const (
+	// limitKeepWithin is how long keeping a limit may hold up a call.
 	limitKeepWithin = 1500 * time.Millisecond
+	// limitRemembered is how long a replica remembers what it kept: a call
+	// that says the same of the same time is not written again within it.
 	limitRemembered = time.Minute
+	// passTokenAge is the oldest a token is taken to be when a pass is made
+	// from it: 5 minutes with the bundled realm, more elsewhere.
+	passTokenAge = 2 * time.Hour
+	// limitClocks is how far the clocks that date a pass and a token may
+	// differ.
+	limitClocks = 5 * time.Second
+	// PassLimitKept is how long what a pass said is kept: somebody limited
+	// later is answered nothing of acquire in the apps, so no call says so.
+	PassLimitKept = 24 * time.Hour
 )
 
-// limitMemory is, by person, the limit known to be the one kept of them.
+// limitMemory is, by person, what was last kept as this replica was told it.
 type limitMemory struct {
 	mu   sync.Mutex
 	kept map[string]rememberedLimit
 }
 
 type rememberedLimit struct {
-	limit string
+	said  string // the limit, and the times it was said for
 	until time.Time
 }
 
 // KeepLimit keeps by's limit, or that they have none, for what is told to
 // them when they are not calling (the "ready" notices). It is for a call made
-// with their own token alone: one of the apps names no limit whatever theirs
-// is. A token older than the one that said what is kept changes nothing. It
-// holds the call up no longer than limitKeepWithin, and never fails it.
+// with their own token; one of the apps carries a pass (KeepPassLimit). A
+// token that does not say when it was issued may be as old as a pass's.
 func (s *Service) KeepLimit(ctx context.Context, by Requester) {
-	if s.st == nil || by.Sub == "" || by.Apps {
+	if by.Apps {
 		return
 	}
-	body, err := json.Marshal(by.Limit)
+	said := store.SaidLimit{From: by.Issued, To: by.Issued}
+	if by.Issued.IsZero() {
+		said.From, said.To = s.now().Add(-passTokenAge), s.now()
+	}
+	s.keepLimit(ctx, by.Sub, by.Limit, said)
+}
+
+// KeepPassLimit keeps what a pass made at made said of sub's limit, nil for
+// none, for PassLimitKept. It is for a pass that says it: one that does not
+// is no word of any limit.
+func (s *Service) KeepPassLimit(ctx context.Context, sub string, l *katalog.Limit, made time.Time) {
+	s.keepLimit(ctx, sub, l, store.SaidLimit{From: made.Add(-passTokenAge), To: made.Add(limitClocks),
+		Until: made.Add(PassLimitKept)})
+}
+
+// keepLimit keeps the limit l of sub as said has its times. It holds the call
+// up no longer than limitKeepWithin, and never fails it.
+func (s *Service) keepLimit(ctx context.Context, sub string, l *katalog.Limit, said store.SaidLimit) {
+	if s.st == nil || sub == "" {
+		return
+	}
+	if l != nil {
+		// In one order, so that the same libraries read as the same limit.
+		in := *l
+		in.Libraries = slices.Clone(l.Libraries)
+		slices.Sort(in.Libraries)
+		in.Libraries = slices.Compact(in.Libraries)
+		l = &in
+	}
+	said.Limit = l
+	body, err := json.Marshal(said)
 	if err != nil {
 		return
 	}
-	m, now, limit := &s.limits, s.now(), string(body)
+	m, now := &s.limits, s.now()
 	m.mu.Lock()
-	known, ok := m.kept[by.Sub]
+	known, ok := m.kept[sub]
 	m.mu.Unlock()
-	if ok && known.limit == limit && now.Before(known.until) {
+	if ok && known.said == string(body) && now.Before(known.until) {
 		return
-	}
-	issued := by.Issued
-	if issued.IsZero() {
-		issued = now
 	}
 	ctx, cancel := context.WithTimeout(ctx, limitKeepWithin)
 	defer cancel()
-	kept, err := s.st.KeepLimit(ctx, by.Sub, by.Limit, issued)
-	if err != nil {
+	if err := s.st.KeepLimit(ctx, sub, said); err != nil {
 		log.Printf("acquire: a person's limit was not kept: %v", err)
-		return
-	}
-	if !kept {
 		return
 	}
 	m.mu.Lock()
@@ -515,5 +555,5 @@ func (s *Service) KeepLimit(ctx context.Context, by Requester) {
 	if m.kept == nil {
 		m.kept = map[string]rememberedLimit{}
 	}
-	m.kept[by.Sub] = rememberedLimit{limit: limit, until: now.Add(limitRemembered)}
+	m.kept[sub] = rememberedLimit{said: string(body), until: now.Add(limitRemembered)}
 }

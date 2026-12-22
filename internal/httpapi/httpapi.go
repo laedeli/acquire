@@ -388,7 +388,7 @@ func (s *Server) Handler() http.Handler {
 	// for one person, with a pass it signs for the call (pass.go) — never a
 	// person's token, which these routes do not take.
 	r.Group(func(r chi.Router) {
-		r.Use(s.requirePass)
+		r.Use(s.requirePass, s.keepsPassLimit)
 		r.Get("/api/apps/find", s.appsFind)
 		r.Get("/api/apps/library/{kind}/{tmdb}", s.appsLibrary)
 		r.Get("/api/apps/discover/{list}", s.appsDiscover)

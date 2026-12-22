@@ -786,22 +786,26 @@ func TestALimitIsKeptFromEveryCallWithOnesOwnToken(t *testing.T) {
 	r := newLimitRig(t)
 	kept := func() (bool, katalog.Limit) {
 		var l katalog.Limit
-		ok, err := r.st.KeptLimit(context.Background(), "sub-kids", &l)
+		ok, err := r.st.KeptLimit(context.Background(), "sub-kids", time.Now(), &l)
 		r.check(err)
 		return ok, l
 	}
 	if ok, _ := kept(); ok {
 		t.Fatal("kept before any call")
 	}
-	r.get(limitedKids, "/api/counts")
+	issued := func(ago time.Duration, claims map[string]any) string {
+		claims["iat"] = time.Now().Add(-ago).Unix()
+		return bearer("sub-kids", "acquire-user", claims)
+	}
+	r.get(issued(time.Minute, map[string]any{"libraries": []string{"kids"}}), "/api/counts")
 	if ok, l := kept(); !ok || !slices.Equal(l.Libraries, []string{"kids"}) {
 		t.Errorf("after a limited call: %v %+v", ok, l)
 	}
-	r.get(bearer("sub-kids", "acquire-user", nil), "/api/clients")
+	r.get(issued(30*time.Second, map[string]any{}), "/api/clients")
 	if ok, l := kept(); !ok || l.Libraries != nil || l.MaxRating != nil {
 		t.Errorf("after a call without a limit: %v %+v", ok, l)
 	}
-	r.get(bearer("sub-kids", "acquire-user", map[string]any{"libraries": []string{}}), "/api/counts")
+	r.get(issued(0, map[string]any{"libraries": []string{}}), "/api/counts")
 	if ok, l := kept(); !ok || l.Libraries == nil || len(l.Libraries) != 0 {
 		t.Errorf("after a call with no library: %v %+v", ok, l)
 	}

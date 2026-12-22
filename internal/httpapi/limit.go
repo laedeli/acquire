@@ -15,6 +15,8 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/sse"
@@ -64,6 +66,12 @@ func wholeYears(raw json.RawMessage) int {
 	if len(raw) == 0 || raw[0] == '"' || json.Unmarshal(raw, &n) != nil {
 		return 0
 	}
+	// An exponent far from any age is not worked out.
+	if _, exp, ok := strings.Cut(strings.ToLower(n.String()), "e"); ok {
+		if e, err := strconv.Atoi(exp); err != nil || e < -64 || e > 64 {
+			return 0
+		}
+	}
 	v, ok := new(big.Rat).SetString(n.String())
 	if !ok || !v.IsInt() || v.Sign() < 0 || v.Num().Cmp(big.NewInt(math.MaxInt32)) > 0 {
 		return 0
@@ -83,6 +91,37 @@ func (s *Server) keepsLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.svc != nil {
 			s.svc.KeepLimit(r.Context(), s.requester(r.Context()))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// passLimit is what a pass says of its person's limits: known is false where
+// it leaves limited out, which is never "no limit". limited false is none, and
+// true is those named beside it, each read as from a token. What does not fit
+// together counts as the strictest: a limited that is neither true nor false,
+// true with no limit beside it, and false with one, which then holds.
+func passLimit(claims map[string]json.RawMessage) (l *katalog.Limit, known bool) {
+	raw, ok := claims["limited"]
+	if !ok {
+		return nil, false
+	}
+	l = limitOf(claims)
+	switch said := string(raw); {
+	case said == "false", said == "true" && l != nil:
+		return l, true
+	}
+	return &katalog.Limit{Libraries: []string{}, MaxRating: new(int)}, true
+}
+
+// keepsPassLimit keeps what the pass of a call of the apps says of its
+// person's limit (app.Service.KeepPassLimit), where it says it. What it names
+// is kept for an admin too: a pass's role is the platform's, and who is an
+// admin here is acquire's to say (ACQUIRE_ADMIN_ROLE).
+func (s *Server) keepsPassLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := passFrom(r.Context()); s.svc != nil && p.LimitKnown && !p.Made.IsZero() {
+			s.svc.KeepPassLimit(r.Context(), p.Subject, p.Limit, p.Made)
 		}
 		next.ServeHTTP(w, r)
 	})

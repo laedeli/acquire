@@ -1,0 +1,112 @@
+package store
+
+// What is kept of a person's limit, or that they have none, for what is told
+// to them when they are not calling: the "ready" notices.
+//
+// It is one document of acquire_settings for each person:
+//
+//	limit   the limit, null for none
+//	issued  the latest it was true, in seconds: where a token of their own said
+//	        it, that token's issue time
+//	from    the earliest it was true; left out, the same as issued
+//	until   when it is not known any more; null or left out, never
+//
+// A document without issued says nothing: how old it is cannot be told.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const limitKeyPrefix = "limit:"
+
+// SaidLimit is what a call said of its person's limit. It was true at some
+// time from From to To: one moment for a person's own token, which names it,
+// and a span for a pass, which is made later than the token it was made from.
+type SaidLimit struct {
+	Limit    any // as JSON null for no limit, else {"libraries": …, "maxRating": …}, the libraries in order
+	From, To time.Time
+	// Until is when it counts as not known; zero for never.
+	Until time.Time
+}
+
+// KeepLimit keeps what a call said of sub's limit beside what is kept of it:
+//
+//   - said later than all that is kept, it takes its place;
+//   - said earlier, it changes nothing;
+//   - where neither is sure, the stricter of both is kept: the libraries both
+//     name and the lower age. It stays until something surely newer is said.
+//
+// The same limit said again moves its times on. It is one statement, decided
+// on the row as it is when written, so replicas that write at once lose
+// nothing, whichever comes first.
+func (s *Store) KeepLimit(ctx context.Context, sub string, said SaidLimit) error {
+	doc := map[string]any{"limit": said.Limit, "from": said.From.Unix(), "issued": said.To.Unix(), "until": nil}
+	if !said.Until.IsZero() {
+		doc["until"] = said.Until.Unix()
+	}
+	body, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO acquire_settings AS kept (key, value) VALUES ($1, $2::jsonb)
+		ON CONFLICT (key) DO UPDATE SET updated_at = now(), value = (
+			SELECT CASE WHEN n.lo > k.hi THEN EXCLUDED.value ELSE jsonb_build_object(
+				'limit', m.lim,
+				'from', GREATEST(k.lo, n.lo),
+				-- a looser one that adds nothing does not make what is kept newer
+				'issued', CASE WHEN m.lim = k.lim AND n.lim <> k.lim THEN k.hi ELSE GREATEST(k.hi, n.hi) END,
+				'until', CASE
+					WHEN n.lim = k.lim AND n.hi < k.hi THEN k.until
+					WHEN m.lim = n.lim THEN n.until
+					WHEN m.lim = k.lim THEN k.until
+					ELSE LEAST(k.until, n.until) END) END
+			FROM (SELECT COALESCE(kept.value->'limit', 'null') AS lim,
+			             COALESCE((kept.value->>'from')::bigint, (kept.value->>'issued')::bigint, 0) AS lo,
+			             COALESCE((kept.value->>'issued')::bigint, 0) AS hi,
+			             (kept.value->>'until')::bigint AS until) k,
+			     (SELECT EXCLUDED.value->'limit' AS lim,
+			             (EXCLUDED.value->>'from')::bigint AS lo,
+			             (EXCLUDED.value->>'issued')::bigint AS hi,
+			             (EXCLUDED.value->>'until')::bigint AS until) n,
+			     LATERAL (SELECT CASE
+			         WHEN k.lim = 'null' THEN n.lim
+			         WHEN n.lim = 'null' THEN k.lim
+			         ELSE jsonb_build_object('libraries', CASE
+			                  WHEN COALESCE(k.lim->'libraries', 'null') = 'null' THEN COALESCE(n.lim->'libraries', 'null')
+			                  WHEN COALESCE(n.lim->'libraries', 'null') = 'null' THEN k.lim->'libraries'
+			                  ELSE (SELECT COALESCE(jsonb_agg(id ORDER BY id COLLATE "C"), '[]')
+			                          FROM jsonb_array_elements_text(k.lim->'libraries') id
+			                         WHERE n.lim->'libraries' ? id) END)
+			              || CASE WHEN k.lim ? 'maxRating' OR n.lim ? 'maxRating'
+			                  THEN jsonb_build_object('maxRating',
+			                      LEAST((k.lim->>'maxRating')::bigint, (n.lim->>'maxRating')::bigint))
+			                  ELSE '{}' END
+			         END AS lim) m)
+		WHERE (EXCLUDED.value->>'issued')::bigint >=
+		      COALESCE((kept.value->>'from')::bigint, (kept.value->>'issued')::bigint, 0)`,
+		limitKeyPrefix+sub, string(body))
+	return err
+}
+
+// KeptLimit reads what is kept of sub's limit into value, as it is known at
+// now; false where nothing is.
+func (s *Store) KeptLimit(ctx context.Context, sub string, now time.Time, value any) (bool, error) {
+	var body []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT value->'limit' FROM acquire_settings
+		 WHERE key = $1 AND value ? 'limit' AND value->>'issued' IS NOT NULL
+		   AND COALESCE((value->>'until')::bigint > $2, true)`, limitKeyPrefix+sub, now.Unix()).Scan(&body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal(body, value)
+}

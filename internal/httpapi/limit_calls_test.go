@@ -53,15 +53,17 @@ func TestAnOlderTokenLeavesANewerLimit(t *testing.T) {
 	if !strings.Contains(limit, "kids") {
 		t.Fatalf("kept %s", limit)
 	}
-	// the same limit again, from a newer token too: nothing is written
-	r.get(token(time.Minute, kids()), "/api/profiles")
-	if _, again := keptOf(t, pool, "sub-kids"); !again.Equal(written) {
-		t.Errorf("written again: %s, then %s", written, again)
-	}
-	// a token from before the limit, still valid, says none
+	// a token from before the limit, still valid, says none: nothing is written
 	r.get(token(4*time.Minute, map[string]any{}), "/api/profiles")
-	if got, _ := keptOf(t, pool, "sub-kids"); got != limit {
+	if got, again := keptOf(t, pool, "sub-kids"); got != limit || !again.Equal(written) {
 		t.Errorf("an older token changed the limit to %s", got)
+	}
+	// the same limit again, from a newer token: its time is kept, so one
+	// issued between the two that says none changes nothing
+	r.get(token(time.Minute, kids()), "/api/profiles")
+	r.get(token(90*time.Second, map[string]any{}), "/api/profiles")
+	if got, _ := keptOf(t, pool, "sub-kids"); got != limit {
+		t.Errorf("a token older than the last that said the limit changed it to %s", got)
 	}
 	// a newer one that says none lifts it
 	r.get(token(0, map[string]any{}), "/api/profiles")
@@ -74,6 +76,8 @@ func TestKeepingALimitNeverHoldsACallUp(t *testing.T) {
 	ctx := context.Background()
 	r := newLimitRig(t)
 	pool := limitPool(t)
+	now := time.Now().Unix()
+	limitedKids := bearer("sub-kids", "acquire-user", map[string]any{"iat": now, "libraries": []string{"kids"}})
 	r.get(limitedKids, "/api/profiles")
 
 	tx, err := pool.Begin(ctx)
@@ -99,7 +103,7 @@ func TestKeepingALimitNeverHoldsACallUp(t *testing.T) {
 		t.Errorf("the limit kept already held the call up %s", d)
 	}
 	// another limit waits for it, and not for long
-	if d := took(bearer("sub-kids", "acquire-user", map[string]any{"libraries": []string{"films"}})); d > 3*time.Second {
+	if d := took(bearer("sub-kids", "acquire-user", map[string]any{"iat": now, "libraries": []string{"films"}})); d > 3*time.Second {
 		t.Errorf("a changed limit held the call up %s", d)
 	}
 	// what was kept is remembered: the database is not asked for it again

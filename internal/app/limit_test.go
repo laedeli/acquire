@@ -68,10 +68,10 @@ func TestAReadyNoticeOfATitleInAnotherLibraryIsNotPosted(t *testing.T) {
 	// The limit is lifted, and the next call with their own token says so: a
 	// request made before is told of like anyone's, with nothing asked anew.
 	old.Store(false)
-	r.ask(t, "movie", 990202, "Example Mirror Film", Requester{Sub: "sub-lifted", Limit: kids})
-	r.svc.KeepLimit(ctx, Requester{Sub: "sub-lifted"})
-	// Of a person no call ever carried the token of — an app's asker — nothing
-	// is known: told that a title is ready, and not which.
+	r.ask(t, "movie", 990202, "Example Mirror Film", Requester{Sub: "sub-lifted", Limit: kids, Issued: r.now.Add(-time.Minute)})
+	r.svc.KeepLimit(ctx, Requester{Sub: "sub-lifted", Issued: r.now})
+	// Of a person no call named the limit of nothing is known: told that a
+	// title is ready, and not which.
 	if _, _, err := r.svc.Request(ctx, store.Wanted{TMDBID: 990555, MediaType: "movie", Title: "Example Unnamed Film"},
 		Requester{Sub: "sub-apps", Apps: true}); err != nil {
 		t.Fatal(err)
@@ -88,5 +88,53 @@ func TestAReadyNoticeOfATitleInAnotherLibraryIsNotPosted(t *testing.T) {
 	if got := r.poster.to("sub-apps"); len(got) != 1 || got[0].Title != "A title you asked for is ready" ||
 		got[0].ItemID != "" || got[0].Open != nil {
 		t.Errorf("one of whom no limit was ever kept was told %+v", got)
+	}
+}
+
+// Somebody who only uses the apps: a pass said that they have no limit, so
+// their notice names its title. A day later that is not known any more, and
+// the notice names none. One a pass said a limit of is told nothing of a
+// title in another library.
+func TestAReadyNoticeOfSomebodyWhoOnlyUsesTheApps(t *testing.T) {
+	r := newNoticeRig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Katalog-Held-To", "libraries")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ids": []string{}})
+	}))
+	t.Cleanup(srv.Close)
+	r.svc.kc = katalog.New("", srv.URL, nil)
+	ctx := context.Background()
+	ask := func(sub string, tmdbID int64, title string) {
+		t.Helper()
+		if _, _, err := r.svc.Request(ctx, store.Wanted{TMDBID: tmdbID, MediaType: "movie", Title: title},
+			Requester{Sub: sub, Apps: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready := func(item, tmdbID string) {
+		t.Helper()
+		if err := r.svc.OnPackaged(ctx, movieEvent(item, tmdbID)); err != nil {
+			t.Fatal(err)
+		}
+		r.later(2 * time.Minute)
+	}
+	r.svc.KeepPassLimit(ctx, "sub-free", nil, r.now)
+	r.svc.KeepPassLimit(ctx, "sub-kids", &katalog.Limit{Libraries: []string{"kids"}}, r.now)
+	ask("sub-free", 990202, "Example Mirror Film")
+	ask("sub-kids", 990202, "Example Mirror Film")
+	ready("item-mirror", "990202")
+	if got := r.poster.to("sub-free"); len(got) != 1 || got[0].ItemID != "item-mirror" {
+		t.Errorf("one a pass said has no limit was told %+v", got)
+	}
+	if got := r.poster.to("sub-kids"); len(got) != 0 {
+		t.Errorf("one a pass said a limit of was told %+v", got)
+	}
+
+	ask("sub-free", 990555, "Example Unnamed Film")
+	r.now = r.now.Add(PassLimitKept)
+	ready("item-unnamed", "990555")
+	if got := r.poster.to("sub-free"); len(got) != 2 || got[1].Title != "A title you asked for is ready" ||
+		got[1].ItemID != "" || got[1].Open != nil {
+		t.Errorf("a day after the pass: told %+v", got)
 	}
 }

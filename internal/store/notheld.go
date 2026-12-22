@@ -20,11 +20,8 @@ package store
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -410,51 +407,4 @@ func (s *Store) SubtitleItems(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
-}
-
-// A person's limit — or that they have none — is kept as the newest of their
-// own tokens said it, under their subject, for what is told to them when they
-// are not calling: the "ready" notices. The value is {"limit": …, "issued": the
-// token's issue time in seconds}.
-const limitKeyPrefix = "limit:"
-
-// KeepLimit keeps sub's limit, value as JSON, as a token issued at issued said
-// it, and reports whether that is what is kept now. Where it is kept already,
-// or a newer token said otherwise, nothing is written and no row locked.
-func (s *Store) KeepLimit(ctx context.Context, sub string, value any, issued time.Time) (bool, error) {
-	body, err := json.Marshal(value)
-	if err != nil {
-		return false, err
-	}
-	key := limitKeyPrefix + sub
-	var same, older bool
-	err = s.pool.QueryRow(ctx, `
-		SELECT value->'limit' = $2::jsonb, COALESCE((value->>'issued')::bigint > $3, false)
-		  FROM acquire_settings WHERE key = $1`, key, string(body), issued.Unix()).Scan(&same, &older)
-	switch {
-	case err != nil && !errors.Is(err, pgx.ErrNoRows):
-		return false, err
-	case err == nil && (same || older):
-		return same, nil
-	}
-	tag, err := s.pool.Exec(ctx, `
-		INSERT INTO acquire_settings (key, value)
-		VALUES ($1, jsonb_build_object('limit', $2::jsonb, 'issued', $3::bigint))
-		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
-		 WHERE COALESCE((acquire_settings.value->>'issued')::bigint, 0) <= $3`, key, string(body), issued.Unix())
-	return err == nil && tag.RowsAffected() > 0, err
-}
-
-// KeptLimit reads what was kept of sub's limit into value; false where
-// nothing ever was.
-func (s *Store) KeptLimit(ctx context.Context, sub string, value any) (bool, error) {
-	var body []byte
-	err := s.pool.QueryRow(ctx, `SELECT value->'limit' FROM acquire_settings WHERE key = $1`, limitKeyPrefix+sub).Scan(&body)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, json.Unmarshal(body, value)
 }

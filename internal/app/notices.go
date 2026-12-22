@@ -337,12 +337,12 @@ func (s *Service) postReady(ctx context.Context, n store.ReadyNotice, pass notic
 // title, by what is kept of the person's limit (limit.go). Without a limit
 // both, asked nothing. A limited person is told once the catalog shows them
 // the title; a notice of one it does not show them is given up, and one the
-// catalog cannot say of waits, as long as a notice does. Of a person nothing
-// was ever kept of — they made no call with their own token — it is sent and
-// names no title.
+// catalog cannot say of waits, as long as a notice does. Of a person whose
+// limit is not known — no call said it, or a pass did longer than
+// PassLimitKept ago — it is sent and names no title.
 func (s *Service) mayTell(ctx context.Context, n store.ReadyNotice, item string, age time.Duration) (send, names bool) {
 	var l katalog.Limit
-	kept, err := s.st.KeptLimit(ctx, n.Sub, &l)
+	kept, err := s.st.KeptLimit(ctx, n.Sub, s.now(), &l)
 	switch {
 	case err != nil:
 		s.noticeLater(ctx, n, s.now().Add(noticePause(age)), "the person's limit could not be read", false)

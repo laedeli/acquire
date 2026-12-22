@@ -76,7 +76,7 @@ type Requester struct {
 	Apps  bool
 	// Limit is what the person may be told of the catalog (limit.go): nil
 	// for all of it — an admin, a person without a limit, and a call of the
-	// apps, whose pass names none.
+	// apps, which is not held to one.
 	Limit *katalog.Limit
 	// Issued is when the person's own token was issued, zero where it does
 	// not say.
