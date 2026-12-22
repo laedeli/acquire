@@ -221,9 +221,15 @@ To them, a title the library holds and they may not be told of **reads like
 one it does not hold**: on the requests, the title pages, the library,
 missing, calendar and history lists and their counts, the downloads and their
 live events, the subtitles and the status route. A title nobody asked for is
-not listed at all; one a request was made for reads as that request left it,
-with nothing held. A "ready" notice is posted to them only of a title they may
-be told of.
+not listed at all; one a request was made for reads as one just asked for,
+whatever acquire knew of it before, and has no episodes until TMDB has been
+read for it since its approval.
+
+Of the history, a limited person reads the entries of titles they may be told
+of; an entry that stands for no tracked title is left out. Of the downloads
+that stand for no tracked title they read those of their own requests, and not
+of one whose title they may not be told of: that request reads as waiting, on
+the requests and on the status route.
 
 Their request for such a title is taken like any other and **awaits an
 admin**: neither `requests.autoApprove` nor a rule approves it, then or later,
@@ -232,19 +238,35 @@ the catalog could not say whether it holds the title. The admin reads, on the
 request, that the library holds it (`wait.code` `heldHidden`) and in which
 library (`wait.library`): the name is asked of katalog-manager
 (`KATALOG_MANAGER_URL`, GraphQL `item.inLibrary`) with the admin's own token,
-which therefore reaches katalog-manager.
+which therefore reaches katalog-manager. It is asked for waiting requests
+alone, 50 items at a time, and kept for five minutes.
+
+**The two can differ in one thing: who approves.** A request for a title
+nobody holds is approved by `requests.autoApprove` or a rule where one speaks
+for the person; one for a title held in another library always waits. Where
+requests are approved automatically, a limited person can tell from that wait.
 
 The catalog says that it held an answer to a person's libraries with the
 header `X-Katalog-Held-To: libraries`. Behind a catalog that does not (one from
 before the libraries), or one that does not answer, a limited person is told
-nothing of what the library holds.
+nothing of what the library holds. For a person with an age cap and no list of
+libraries, what a title search finds is asked about again
+(`GET /api/v1/visible`).
 
-A limited person's limit is kept as their last call gave it
-(`acquire_settings`, `limit:<subject>`), for the "ready" notices, which are
-posted while they are not calling.
+A title the library holds as an item without an identity says so on the series
+and missing lists; which item, and its name, are an admin's alone to read.
+
+**The "ready" notice** is posted while nobody is calling, so acquire keeps what
+every call with a person's own token said of their limit, a limit or none
+(`acquire_settings`, `limit:<subject>`). A person with no limit is told the
+title; a limited one only of a title they may be told of. Of a person no such
+call was ever made for, the notice is posted and **names no title**: "A title
+you asked for is ready", opening nothing. That holds for someone who only ever
+used the apps' routes, and for everyone until their first call.
 
 **Not held to a limit:** the apps' routes (`/api/apps/…`). portal-api's pass
-names a person and a role and no limit, so acquire cannot know one there.
+names a person and a role and no limit, so acquire cannot know one there, and
+keeps none from it.
 
 ### Who asked for a request
 
@@ -2522,7 +2544,10 @@ title (`itemId`) where the catalog's id of it is known — always for a movie �
 and otherwise opens acquire's page of the title (`open`: `title` with its kind
 and TMDB id); a series waits up to fifteen minutes for its id. A declined
 request tells nobody, and neither does one an admin handed over on someone's
-behalf. The notices are queued in `request_notices` a minute after the event
+behalf. What a notice may name follows what is kept of the person's limit
+([a person limited to some libraries](#a-person-limited-to-some-libraries)):
+of a person nothing is kept of, it names no title and opens nothing. The
+notices are queued in `request_notices` a minute after the event
 and posted from there. A notice is called by the name its request kept from
 TMDB; of a request that kept its writer's words, by TMDB's name read as it is
 posted. Where TMDB has none (off, not knowing the id, a name with nothing to
