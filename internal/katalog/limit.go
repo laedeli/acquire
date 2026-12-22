@@ -75,19 +75,19 @@ func (l *Limit) heldTo(resp *http.Response) error {
 // namesTimeout is how long the catalog has to name the libraries of titles.
 const namesTimeout = 5 * time.Second
 
-// librariesBatch is the most items one question for libraries names.
-const librariesBatch = 50
+// LibrariesBatch is the most items one question for libraries names.
+const LibrariesBatch = 50
 
 // LibraryNames are the names of the libraries the items are in, by item, as
 // katalog-manager gives them (GraphQL item.inLibrary, at /query). Only an
 // admin may ask it, so it is asked with token, the admin's own, never with
-// acquire's service account. An item the catalog has no library for is left
-// out.
+// acquire's service account. At most LibrariesBatch items; one the catalog
+// has no library for is left out.
 func (c *Client) LibraryNames(ctx context.Context, token string, items []string) (map[string]string, error) {
 	if c.ManagerURL == "" {
 		return nil, errors.New("katalog-manager URL not configured")
 	}
-	items = items[:min(len(items), librariesBatch)]
+	items = items[:min(len(items), LibrariesBatch)]
 	var params, fields []string
 	vars := map[string]any{}
 	for i, id := range items {

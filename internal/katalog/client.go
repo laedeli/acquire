@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -308,18 +309,38 @@ func (c *Client) InLibraryFor(ctx context.Context, title string, l *Limit) (Avai
 	}
 	var raw struct {
 		Items []struct {
+			ID    string `json:"id"`
 			Title string `json:"title"`
 		} `json:"items"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
 		return AvailabilityUnknown, fmt.Errorf("katalog search: decode: %w", err)
 	}
+	var found []string
 	for _, it := range raw.Items {
 		if strings.EqualFold(strings.TrimSpace(it.Title), strings.TrimSpace(title)) {
-			return InLibraryYes, nil
+			found = append(found, it.ID)
 		}
 	}
-	return NotInLibrary, nil
+	switch {
+	case len(found) == 0:
+		return NotInLibrary, nil
+	case l == nil || l.Libraries != nil:
+		return InLibraryYes, nil
+	}
+	// A search held to an age alone says nothing of whether the catalog knew
+	// the parameter: what it found is asked about again, of the route that is
+	// only there where it does. Without its answer the title reads as one the
+	// search did not find, as any other would.
+	shown, err := c.Visible(ctx, found, l)
+	if err != nil {
+		log.Printf("acquire: whether a capped person may be told what a title search found is not known: %v", err)
+		return NotInLibrary, nil
+	}
+	if len(shown) == 0 {
+		return NotInLibrary, nil
+	}
+	return InLibraryYes, nil
 }
 
 // videoExts are the container extensions the pipeline can ingest.

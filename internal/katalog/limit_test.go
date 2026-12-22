@@ -18,6 +18,10 @@ type limitedCatalog struct {
 	mu    sync.Mutex
 	asked []string
 	old   bool
+	// capless is a catalog from before /api/v1/visible: it has no such route.
+	// found is the id of the title its search finds.
+	capless bool
+	found   string
 }
 
 func (c *limitedCatalog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +32,10 @@ func (c *limitedCatalog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Katalog-Held-To", "libraries")
 	}
 	if r.URL.Path == "/api/v1/visible" {
+		if c.capless {
+			http.NotFound(w, r)
+			return
+		}
 		out := []string{}
 		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
 			if strings.HasPrefix(id, "open-") {
@@ -37,7 +45,7 @@ func (c *limitedCatalog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ids": out})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"title": "Example Lantern Film"}}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": c.found, "title": "Example Lantern Film"}}})
 }
 
 func limitedClient(t *testing.T, c *limitedCatalog) *Client {
@@ -86,6 +94,27 @@ func TestAnOlderCatalogTellsALimitedPersonNothing(t *testing.T) {
 	}
 	if got, err := c.Visible(context.Background(), []string{"open-1"}, l); err == nil || got["open-1"] {
 		t.Errorf("Visible = %v, %v", got, err)
+	}
+}
+
+// A title search held to an age cap alone says nothing of whether the catalog
+// knew the parameter: what it found is told only where the catalog says so of
+// the id.
+func TestATitleSearchHeldToAnAgeAloneIsAskedAgain(t *testing.T) {
+	age := 12
+	l := &Limit{MaxRating: &age}
+	for name, tc := range map[string]struct {
+		cat  *limitedCatalog
+		want Availability
+	}{
+		"within the cap":   {&limitedCatalog{found: "open-1"}, InLibraryYes},
+		"over the cap":     {&limitedCatalog{found: "shut-1"}, NotInLibrary},
+		"an older catalog": {&limitedCatalog{found: "open-1", capless: true}, NotInLibrary},
+	} {
+		c := limitedClient(t, tc.cat)
+		if a, err := c.InLibraryFor(context.Background(), "Example Lantern Film", l); err != nil || a != tc.want {
+			t.Errorf("%s: InLibraryFor = %v, %v, want %v", name, a, err, tc.want)
+		}
 	}
 }
 
