@@ -198,6 +198,52 @@ func TestWhatAPassSaidRunsOut(t *testing.T) {
 	}
 }
 
+// The clocks that date a pass and a token may differ by five seconds: a token
+// that seems issued two seconds after a pass was made does not lift its limit,
+// one issued ten seconds after does.
+func TestTheClocksOfAPassAndATokenMayDiffer(t *testing.T) {
+	r := newLimitRig(t)
+	p := newPortal(t)
+	h := r.replica(p)
+	byPass(t, h, p, "sub-a", 20*time.Second, map[string]any{"limited": true, "libraries": []string{"kids"}})
+	byToken(t, h, "sub-a", 18*time.Second, nil)
+	if got := r.knownOf("sub-a", 0); got != limitKids {
+		t.Errorf("two seconds after the pass: %s", got)
+	}
+	byToken(t, h, "sub-a", 10*time.Second, nil)
+	if got := r.knownOf("sub-a", 0); got != limitNone {
+		t.Errorf("ten seconds after the pass: %s", got)
+	}
+}
+
+// A token dated ahead is not the newest until its date: a limit said now
+// holds, before it and after it.
+func TestATokenDatedAheadLiftsNoLimit(t *testing.T) {
+	r := newLimitRig(t)
+	h := r.replica(newPortal(t))
+	kids := map[string]any{"libraries": []string{"kids"}}
+	for _, ahead := range []time.Duration{time.Minute, 365 * 24 * time.Hour} {
+		before, after := "before "+ahead.String(), "after "+ahead.String()
+		byToken(t, h, before, -ahead, nil)
+		byToken(t, h, before, 0, kids)
+		byToken(t, h, after, 0, kids)
+		byToken(t, h, after, -ahead, nil)
+		for _, sub := range []string{before, after} {
+			if got := r.knownOf(sub, 0); got != limitKids {
+				t.Errorf("a limit said now, none dated ahead, %s: kept %s", sub, got)
+			}
+		}
+	}
+	// and a limit dated ahead is lifted by what is said once now has passed it
+	byToken(t, h, "sub-a", -time.Hour, kids)
+	var issued int64
+	r.check(limitPool(t).QueryRow(context.Background(),
+		`SELECT (value->>'issued')::bigint FROM acquire_settings WHERE key = 'limit:sub-a'`).Scan(&issued))
+	if most := time.Now().Add(5 * time.Second).Unix(); issued > most {
+		t.Errorf("kept as said %d seconds after now", issued-most+5)
+	}
+}
+
 // A token that does not say when it was issued is not taken for the newest.
 func TestATokenWithoutATimeLiftsNoLimit(t *testing.T) {
 	r := newLimitRig(t)

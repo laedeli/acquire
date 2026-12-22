@@ -498,14 +498,15 @@ type rememberedLimit struct {
 // KeepLimit keeps by's limit, or that they have none, for what is told to
 // them when they are not calling (the "ready" notices). It is for a call made
 // with their own token; one of the apps carries a pass (KeepPassLimit). A
-// token that does not say when it was issued may be as old as a pass's.
+// token that does not say when it was issued, or that is dated ahead by more
+// than limitClocks, may be as old as a pass's, and is no newer than now.
 func (s *Service) KeepLimit(ctx context.Context, by Requester) {
 	if by.Apps {
 		return
 	}
-	said := store.SaidLimit{From: by.Issued, To: by.Issued}
-	if by.Issued.IsZero() {
-		said.From, said.To = s.now().Add(-passTokenAge), s.now()
+	said, latest := store.SaidLimit{From: by.Issued, To: by.Issued}, s.now().Add(limitClocks)
+	if by.Issued.IsZero() || by.Issued.After(latest) {
+		said.From, said.To = s.now().Add(-passTokenAge), latest
 	}
 	s.keepLimit(ctx, by.Sub, by.Limit, said)
 }

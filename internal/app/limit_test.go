@@ -137,4 +137,14 @@ func TestAReadyNoticeOfSomebodyWhoOnlyUsesTheApps(t *testing.T) {
 		got[1].ItemID != "" || got[1].Open != nil {
 		t.Errorf("a day after the pass: told %+v", got)
 	}
+
+	// What counts is what is known as the notice is sent, not as it is made.
+	r.svc.KeepPassLimit(ctx, "sub-late", nil, r.now)
+	ask("sub-late", 990556, "Example Late Film")
+	r.now = r.now.Add(PassLimitKept - 30*time.Second)
+	ready("item-late", "990556")
+	if got := r.poster.to("sub-late"); len(got) != 1 || got[0].Title != "A title you asked for is ready" ||
+		got[0].ItemID != "" || got[0].Open != nil {
+		t.Errorf("a notice made within the day and sent after it: told %+v", got)
+	}
 }

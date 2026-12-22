@@ -10,6 +10,8 @@ package store
 //	        it, that token's issue time
 //	from    the earliest it was true; left out, the same as issued
 //	until   when it is not known any more; null or left out, never
+//	looser  a limit said since that may be newer and shows more, with its
+//	        issued and until; null or left out for none
 //
 // A document without issued says nothing: how old it is cannot be told.
 
@@ -40,6 +42,9 @@ type SaidLimit struct {
 //   - said earlier, it changes nothing;
 //   - where neither is sure, the stricter of both is kept: the libraries both
 //     name and the lower age. It stays until something surely newer is said.
+//     A limit that adds nothing to it is kept beside it (looser): what is
+//     newer than the stricter one may still be older than that one, and is
+//     held to it.
 //
 // The same limit said again moves its times on. It is one statement, decided
 // on the row as it is when written, so replicas that write at once lose
@@ -65,15 +70,30 @@ func (s *Store) KeepLimit(ctx context.Context, sub string, said SaidLimit) error
 					WHEN n.lim = k.lim AND n.hi < k.hi THEN k.until
 					WHEN m.lim = n.lim THEN n.until
 					WHEN m.lim = k.lim THEN k.until
-					ELSE LEAST(k.until, n.until) END) END
+					ELSE LEAST(k.until, n.until) END,
+				-- of two different looser ones, the limit itself is within both
+				'looser', CASE WHEN m.lim = k.lim AND n.lim <> k.lim AND n.lim <> 'null'
+					THEN jsonb_build_object(
+						'limit', CASE WHEN COALESCE(k.looser->'limit', n.lim) = n.lim THEN n.lim ELSE k.lim END,
+						'issued', GREATEST((k.looser->>'issued')::bigint, n.hi),
+						'until', n.until)
+					ELSE k.looser END) END
 			FROM (SELECT COALESCE(kept.value->'limit', 'null') AS lim,
 			             COALESCE((kept.value->>'from')::bigint, (kept.value->>'issued')::bigint, 0) AS lo,
 			             COALESCE((kept.value->>'issued')::bigint, 0) AS hi,
-			             (kept.value->>'until')::bigint AS until) k,
+			             (kept.value->>'until')::bigint AS until,
+			             NULLIF(kept.value->'looser', 'null') AS looser) r,
 			     (SELECT EXCLUDED.value->'limit' AS lim,
 			             (EXCLUDED.value->>'from')::bigint AS lo,
 			             (EXCLUDED.value->>'issued')::bigint AS hi,
 			             (EXCLUDED.value->>'until')::bigint AS until) n,
+			     -- what is newer than the limit is weighed against the looser one
+			     LATERAL (SELECT r.lim, r.lo, r.hi, r.until, r.looser
+			               WHERE r.looser IS NULL OR n.lo <= r.hi
+			              UNION ALL
+			              SELECT r.looser->'limit', r.lo, (r.looser->>'issued')::bigint,
+			                     (r.looser->>'until')::bigint, NULL
+			               WHERE r.looser IS NOT NULL AND n.lo > r.hi) k (lim, lo, hi, until, looser),
 			     LATERAL (SELECT CASE
 			         WHEN k.lim = 'null' THEN n.lim
 			         WHEN n.lim = 'null' THEN k.lim

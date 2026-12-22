@@ -295,8 +295,17 @@ asked for is ready", opening nothing.
   the stricter holds: the libraries both name, and the lower age. So a limit
   that is lifted holds for the notices until the person's next own token, or a
   pass made two hours after the limit was last said.
+- **A token dated ahead** by more than five seconds, or without an `iat`, counts
+  as said at some time in the last two hours, as a pass does.
 - **A kept limit without a time** is not known, and anything said takes its
   place.
+- **Going back to an older release:** it does not know `until`, so what a pass
+  said would hold for good. Once it runs, delete those rows; each person's next
+  call at the console keeps their limit anew:
+
+  ```sql
+  DELETE FROM acquire_settings WHERE key LIKE 'limit:%' AND value->>'until' IS NOT NULL;
+  ```
 
 What a person's own token said has no end: somebody limited later, whose last
 call was at the console, keeps "no limit" until their next call there.

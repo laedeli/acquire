@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -74,6 +76,14 @@ func TestTheLimitKeptIsTheNewestSaid(t *testing.T) {
 		"until surely newer":     {[]SaidLimit{token(kids, 10), pass(films, 50), pass(films, 90), pass(films, 151)}, 151, films},
 		"an age and libraries":   {[]SaidLimit{token(twelve, 10), pass(kids, 50)}, 50, `{"libraries": ["kids"], "maxRating": 12}`},
 		"the mixed one runs out": {[]SaidLimit{token(kids, 10), pass(films, 50)}, 1050, notKnown},
+
+		// a looser limit, which may be the newest, is not forgotten
+		"none, maybe older than a looser limit":       {[]SaidLimit{token(kids, 0), pass(both, 80), pass(none, 101)}, 101, both},
+		"a token's none, maybe older than it":         {[]SaidLimit{token(kids, 0), pass(both, 80), token(none, 1)}, 80, both},
+		"none, surely newer than it":                  {[]SaidLimit{token(kids, 0), pass(both, 80), pass(none, 181)}, 181, none},
+		"another limit, maybe older than it":          {[]SaidLimit{token(`{"libraries": []}`, 0), pass(kids, 80), pass(films, 101)}, 101, `{"libraries": []}`},
+		"a looser limit said again and again":         {[]SaidLimit{token(kids, 0), pass(both, 50), pass(both, 90), pass(both, 101)}, 101, both},
+		"a looser limit, then an older token's limit": {[]SaidLimit{token(kids, 0), pass(both, 80), token(kids, 1)}, 80, kids},
 
 		// what a pass said runs out
 		"a pass's word":                     {[]SaidLimit{pass(none, 0)}, 999, none},
@@ -186,6 +196,92 @@ func TestAKeptLimitFromBeforeItsTimes(t *testing.T) {
 	}
 	if got := read(); got != "null" {
 		t.Errorf("one said after a document without a time: %s", got)
+	}
+}
+
+// Random histories of one person: what is true changes each minute, tokens and
+// passes say it, and are used in any order. Whatever the order, what is kept
+// shows nothing that the newest said does not, and one said surely later than
+// all of it takes its place in the end.
+func TestAKeptLimitIsNeverLooserThanTheNewestSaid(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	if err := migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := &Store{pool: pool}
+	type limit struct {
+		Libraries []string `json:"libraries"`
+		MaxRating *int     `json:"maxRating,omitempty"`
+	}
+	six, twelve := 6, 12
+	limits := []*limit{nil, nil, {Libraries: []string{"a"}}, {Libraries: []string{"a", "b"}}, {Libraries: []string{"a", "b", "c"}},
+		{Libraries: []string{"b", "c"}}, {MaxRating: &six}, {MaxRating: &twelve}}
+	within := func(a, b *limit) bool {
+		switch {
+		case b == nil:
+			return true
+		case a == nil:
+			return false
+		case b.MaxRating != nil && (a.MaxRating == nil || *a.MaxRating > *b.MaxRating):
+			return false
+		case b.Libraries == nil:
+			return true
+		case a.Libraries == nil:
+			return false
+		}
+		for _, id := range a.Libraries {
+			if !slices.Contains(b.Libraries, id) {
+				return false
+			}
+		}
+		return true
+	}
+	base := time.Unix(1_800_000_000, 0)
+	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
+	text := func(l *limit) string { b, _ := json.Marshal(l); return string(b) }
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for n := range 1500 {
+		sub := fmt.Sprint("sub-", n)
+		truth := map[int]*limit{}
+		for minute := range 7 {
+			truth[minute] = limits[rnd.IntN(len(limits))]
+		}
+		newest, history := -1, ""
+		// every other history within three minutes, where the order is open more often
+		span := 180 + 220*(n%2)
+		for range 3 + rnd.IntN(8) {
+			sec := rnd.IntN(span)
+			l := truth[sec/60]
+			said := SaidLimit{Limit: l, From: at(sec), To: at(sec)}
+			if rnd.IntN(2) == 0 {
+				made := sec + rnd.IntN(100)
+				said.From, said.To, said.Until = at(made-100), at(made), at(100_000)
+			}
+			if err := st.KeepLimit(ctx, sub, said); err != nil {
+				t.Fatal(err)
+			}
+			history += fmt.Sprintf(" %s@%d[%d,%d]", text(l), sec, said.From.Unix()-base.Unix(), said.To.Unix()-base.Unix())
+			newest = max(newest, sec)
+			var got *limit
+			if known, err := st.KeptLimit(ctx, sub, base, &got); err != nil || !known {
+				t.Fatalf("known %t, %v", known, err)
+			}
+			if !within(got, truth[newest/60]) {
+				t.Fatalf("kept %s, the newest said %s; said:%s", text(got), text(truth[newest/60]), history)
+			}
+		}
+		// passes in a row that say one thing: it is kept once they have for long enough
+		last := limits[rnd.IntN(len(limits))]
+		for made := 510; made <= 810; made += 50 {
+			if err := st.KeepLimit(ctx, sub, SaidLimit{Limit: last, From: at(made - 100), To: at(made), Until: at(100_000)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got *limit
+		if _, err := st.KeptLimit(ctx, sub, base, &got); err != nil || text(got) != text(last) {
+			t.Fatalf("kept %s after passes that said %s (%v); said:%s", text(got), text(last), err, history)
+		}
 	}
 }
 
