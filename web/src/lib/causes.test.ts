@@ -6,7 +6,7 @@ import { causeFacts, causeTerm } from './causes'
 import { requestFacts } from './requests'
 import { detailItems } from './tracked'
 import {
-  causeVolumeWords, gatewayStatusWords, grabOutcomeWords, noAnswerWords, requestStatusWords, sourceHealthWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words,
+  causeVolumeWords, gatewayStatusWords, grabOutcomeWords, libraryFileWords, noAnswerWords, requestStatusWords, sourceHealthWords, targetCauseFactWords, targetCauseWords, titleStatusWords, words,
 } from './words'
 
 const reason = { id: 'reason', name: 'reason' }
@@ -36,6 +36,7 @@ describe('the term of a target’s cause', () => {
       handOverStopped: 'hand-over stopped',
       catalogNotReady: 'catalog not ready',
       fileRefused: 'file refused',
+      fileNameTaken: 'file name taken',
       tooManyEpisodes: 'too many episodes',
       noMatchingFile: 'no matching file',
       noVideoFile: 'no video file',
@@ -98,7 +99,7 @@ describe('the term of a target’s cause', () => {
     expect(targetCauseWords.grabbed).toBe(words.missing.grab.grabbed)
   })
   test('no term is a sentence: lowercase, no stop, no colon, no joined phrase', () => {
-    for (const w of [...Object.values(targetCauseWords), ...Object.values(targetCauseFactWords), ...Object.values(grabOutcomeWords), ...Object.values(causeVolumeWords)]) {
+    for (const w of [...Object.values(targetCauseWords), ...Object.values(targetCauseFactWords), ...Object.values(grabOutcomeWords), ...Object.values(causeVolumeWords), ...Object.values(libraryFileWords)]) {
       expect(w, w).toBe(w.toLowerCase())
       expect(w, w).not.toMatch(/[.:;·,]| and | or /)
       expect(w.split(' ').length, w).toBeLessThanOrEqual(4)
@@ -127,6 +128,11 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'copyStopped', tries: 5, text: 'no space left' })).toEqual([['reason', 'copy stopped'], ['tries', '5'], ['reason text', 'no space left']])
     expect(pairs({ code: 'handOverStopped', tries: 5 })).toEqual([['reason', 'hand-over stopped'], ['tries', '5']])
     expect(pairs({ code: 'fileRefused', file: 'Example.S01E02.mkv', text: 'not a video' })).toEqual([['reason', 'file refused'], ['file', 'Example.S01E02.mkv'], ['reason text', 'not a video']])
+    // why its copy stayed, beside the reason: one term of two, one of a later server left out
+    expect(pairs({ code: 'fileRefused', file: 'A.mkv', libraryFile: 'notChecked', text: 'held already' })).toEqual([['reason', 'file refused'], ['file', 'A.mkv'], ['library file', 'not checked'], ['reason text', 'held already']])
+    expect(pairs({ code: 'fileRefused', file: 'A.mkv', libraryFile: 'same' })).toEqual([['reason', 'file refused'], ['file', 'A.mkv'], ['library file', 'same file']])
+    expect(pairs({ code: 'fileRefused', file: 'A.mkv', libraryFile: 'aLaterWord' })).toEqual([['reason', 'file refused'], ['file', 'A.mkv']])
+    expect(pairs({ code: 'fileNameTaken', file: 'A.mkv' })).toEqual([['reason', 'file name taken'], ['file', 'A.mkv']])
     expect(pairs({ code: 'tooManyEpisodes', episodesCovered: 9, episodesAllowed: 4 })).toEqual([['reason', 'too many episodes'], ['episodes covered', '9'], ['episodes allowed', '4']])
     expect(pairs({ code: 'notInPack', release: 'Example.Show.S01.1080p' })).toEqual([['reason', 'not in the pack'], ['release', 'Example.Show.S01.1080p']])
     expect(pairs({ code: 'fileNotTakenIn', file: 'A.mkv', text: 'HTTP 409' })).toEqual([['reason', 'file not taken in'], ['file', 'A.mkv'], ['reason text', 'HTTP 409']])

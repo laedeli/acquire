@@ -1145,6 +1145,7 @@ export const targetCauseWords = {
   handOverStopped: 'hand-over stopped',
   catalogNotReady: 'catalog not ready',
   fileRefused: 'file refused',
+  fileNameTaken: 'file name taken',
   tooManyEpisodes: 'too many episodes',
   noMatchingFile: 'no matching file',
   noVideoFile: 'no video file',
@@ -1193,6 +1194,9 @@ export const targetCauseWords = {
 /** What the sentence around the reason of a grab that was not made says, by the code the server sends (`cause.outcome`): the status of the fact `grab`. */
 export const grabOutcomeWords = { searchedLater: 'searched again later', releaseBlocked: 'release blocked' } as const
 
+/** What acquire saw of the file the library plays, by the code the server sends (`cause.libraryFile`). */
+export const libraryFileWords = { notChecked: 'not checked', same: 'same file' } as const
+
 /** The volume a cause is about, by the code the server sends (`cause.volume`). */
 export const causeVolumeWords = { downloads: 'downloads' } as const
 
@@ -1206,6 +1210,8 @@ export const targetCauseFactWords = {
   tooEarly: 'too early',
   tries: 'tries',
   file: 'file',
+  /** The file the library plays the title from. */
+  libraryFile: 'library file',
   episodesCovered: 'episodes covered',
   episodesAllowed: 'episodes allowed',
   release: 'release',

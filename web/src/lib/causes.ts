@@ -2,7 +2,7 @@
 // own. The one function of the missing view, a title page's targets and a request's movie. Nothing here is a sentence.
 import { formatCount } from '@nalet/design-system'
 import type { TargetCause } from './api'
-import { causeVolumeWords, grabOutcomeWords, targetCauseFactWords as F, targetCauseWords } from './words'
+import { causeVolumeWords, grabOutcomeWords, libraryFileWords, targetCauseFactWords as F, targetCauseWords } from './words'
 
 /** One fact of a cause: its id, its name and its value as text. */
 export type CauseFact = { id: string; name: string; value: string }
@@ -33,7 +33,8 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   copyStopped: ['tries', 'text'],
   handOverStopped: ['tries', 'text'],
   catalogNotReady: ['text'],
-  fileRefused: ['file', 'text'],
+  fileRefused: ['file', 'libraryFile', 'text'],
+  fileNameTaken: ['file'],
   tooManyEpisodes: ['episodesCovered', 'episodesAllowed'],
   noMatchingFile: [],
   noVideoFile: [],
@@ -85,6 +86,7 @@ const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
   tooEarly: F.tooEarly,
   tries: F.tries,
   file: F.file,
+  libraryFile: F.libraryFile,
   episodesCovered: F.episodesCovered,
   episodesAllowed: F.episodesAllowed,
   release: F.release,
@@ -106,6 +108,7 @@ const NAMES: Record<keyof Omit<TargetCause, 'code'>, string> = {
 function valueText(key: keyof Omit<TargetCause, 'code'>, v: string | number): string | null {
   if (typeof v === 'number') return key === 'httpStatus' ? String(v) : formatCount(v)
   if (key === 'outcome') return Object.hasOwn(grabOutcomeWords, v) ? grabOutcomeWords[v as keyof typeof grabOutcomeWords] : null
+  if (key === 'libraryFile') return Object.hasOwn(libraryFileWords, v) ? libraryFileWords[v as keyof typeof libraryFileWords] : null
   if (key === 'volume') return Object.hasOwn(causeVolumeWords, v) ? causeVolumeWords[v as keyof typeof causeVolumeWords] : null
   return v
 }

@@ -50,6 +50,11 @@ export const CAUSE_SAMPLES: CauseSample[] = [
     detail: 'in the library as item it-1; pipeline running; not taken over: the title keeps the name a person gave it',
     cause: { code: 'packaging', text: 'the title keeps the name a person gave it' }, tracked: 'onTheWay',
   },
+  {
+    name: 'file-refused-not-checked', request: false, state: 'failed',
+    detail: `the catalog refused Invented.S01E03.mkv, the library's file not checked: held as another item${tail}`,
+    cause: { code: 'fileRefused', file: 'Invented.S01E03.mkv', libraryFile: 'notChecked', text: 'held as another item' }, tracked: 'failed',
+  },
   { name: 'nothing-usable', state: 'wanted', detail: 'searched: no releases found for Invented Show S01E02', cause: { code: 'nothingUsable' }, tracked: 'missing' },
   { name: 'started-again', state: 'downloaded', detail: 'downloaded; started again by an admin', cause: { code: 'startedAgain' }, tracked: 'onTheWay' },
   { name: 'text-only', state: 'failed', detail: 'the download client answered with a text no rule knows', tracked: 'failed' },

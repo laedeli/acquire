@@ -97,6 +97,8 @@ export interface TargetCause {
   tooEarly?: number
   tries?: number
   file?: string
+  /** What acquire saw of the file the library plays, of a file the catalog refused as held already: notChecked, same. */
+  libraryFile?: string
   episodesCovered?: number
   episodesAllowed?: number
   release?: string
