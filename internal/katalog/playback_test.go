@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+type oneToken struct{}
+
+func (oneToken) Token(context.Context) (string, error) { return "a-token", nil }
+func (oneToken) Enabled() bool                         { return true }
+
 // What an item is played from is its original's path, else its package's
 // record; any answer that does not say it of that item is an error, or no file.
 func TestPlayback(t *testing.T) {
@@ -19,6 +24,7 @@ func TestPlayback(t *testing.T) {
 	}{
 		{name: "an original", body: `{"itemId":"a/1","original":{"path":"/m/a.mkv"},"package":{"dir":"/p/a","record":"r.json"}}`, file: "/m/a.mkv"},
 		{name: "a package alone", body: `{"itemId":"a/1","original":null,"package":{"dir":"/p/a","record":"r.json"}}`, file: "/p/a/r.json"},
+		{name: "a package without a folder", body: `{"itemId":"a/1","package":{"record":"r.json"}}`},
 		{name: "a package without a record", body: `{"itemId":"a/1","package":{"dir":"/p/a"}}`},
 		{name: "neither", body: `{"itemId":"a/1"}`},
 		{name: "another item", body: `{"itemId":"b","original":{"path":"/m/b.mkv"}}`, err: "about item"},
@@ -27,18 +33,18 @@ func TestPlayback(t *testing.T) {
 		{name: "no JSON", body: `<html>`, err: "decode"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			asked := ""
+			asked, bearer := "", ""
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				asked = r.URL.EscapedPath()
+				asked, bearer = r.URL.EscapedPath(), r.Header.Get("Authorization")
 				if c.code != 0 {
 					w.WriteHeader(c.code)
 				}
 				_, _ = w.Write([]byte(c.body))
 			}))
 			defer srv.Close()
-			p, err := New("", srv.URL, nil).Playback(context.Background(), "a/1")
-			if asked != "/api/v1/items/a%2F1/playback" {
-				t.Errorf("asked %s", asked)
+			p, err := New("", srv.URL, oneToken{}).Playback(context.Background(), "a/1")
+			if asked != "/api/v1/items/a%2F1/playback" || bearer != "Bearer a-token" {
+				t.Errorf("asked %s as %q", asked, bearer)
 			}
 			if (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
 				t.Fatalf("error %v, want %q", err, c.err)

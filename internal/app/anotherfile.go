@@ -7,10 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/laedeli/acquire/internal/arrivals"
+	"github.com/laedeli/acquire/internal/katalog"
 )
 
 // Whether the library plays another file.
@@ -20,15 +24,24 @@ import (
 // title of its name. The file deleted then, or the download released, would
 // be the one the library plays. So a copy is deleted, and a download
 // released, for a 409 only once acquire has seen for itself that the item
-// plays another file, and that this file is there: it asks katalog-api what
-// the item is played from (katalog.Playback) and compares the files. Anything
-// it can't see — the catalog not answering, a path that is not there as
-// acquire sees the storage, two files that may be one — is no such sight.
+// plays another file, and that this file is there and can be read: it asks
+// katalog-api what the item is played from (katalog.Playback) and compares the
+// files. Anything it can't see — the catalog not answering, a path that is not
+// there as acquire sees the storage, two files that may be one — is no such
+// sight.
+
+// errSameFile: the library plays the item from the file handed over, or from
+// a file of its download.
+var errSameFile = errors.New("the library plays this very file")
 
 // playsAnotherFile is nil once it is certain that the library plays the item
 // from a file that is there, and that is neither the one handed over nor any
 // file of the download — its reported paths, and all that lies in a folder of
-// them, samples and extras too —, and says why it is not certain otherwise.
+// them, samples and extras too. Otherwise it says why it is not certain:
+// errSameFile when it is one of them.
+//
+// The catalog is asked twice, before the files are looked at and after: only
+// the same answer both times counts. What is deleted for it is deleted next.
 func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, download []string) error {
 	if itemID == "" {
 		return errors.New("the catalog names no item that holds it")
@@ -40,36 +53,72 @@ func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, d
 	if err != nil {
 		return fmt.Errorf("what item %s is played from is not known: %w", itemID, err)
 	}
+	if err := playsNoneOf(ctx, p, handed, download); err != nil {
+		return fmt.Errorf("item %s: %w", itemID, err)
+	}
+	again, err := s.kc.Playback(ctx, itemID)
+	if err != nil {
+		return fmt.Errorf("what item %s is played from is not known, asked again: %w", itemID, err)
+	}
+	if !reflect.DeepEqual(p, again) {
+		return fmt.Errorf("what item %s is played from changed meanwhile", itemID)
+	}
+	return nil
+}
+
+// playsNoneOf is nil when what p says is there, and is none of ours. That it
+// is one of them goes before any doubt.
+func playsNoneOf(ctx context.Context, p katalog.Playback, handed string, download []string) error {
 	theirs := p.File()
 	if theirs == "" {
-		return fmt.Errorf("the catalog names no file of item %s", itemID)
+		return errors.New("the catalog names no file of it")
 	}
-	if err := anotherFile(theirs, handed); err != nil {
-		return fmt.Errorf("item %s: %w", itemID, err)
+	doubt := anotherFile(theirs, handed)
+	if errors.Is(doubt, errSameFile) {
+		return doubt
 	}
 	for _, root := range download {
 		if err := filepath.WalkDir(root, func(own string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+			switch {
+			case err != nil:
+				return err // a folder that can't be read may hold it
+			case d.IsDir():
+				return ctx.Err()
+			}
+			err = anotherFile(theirs, own)
+			if errors.Is(err, errSameFile) {
 				return err
 			}
-			return anotherFile(theirs, own)
+			if doubt == nil {
+				doubt = err
+			}
+			return nil
 		}); err != nil {
-			return fmt.Errorf("item %s: %w", itemID, err)
+			return err
 		}
+	}
+	if doubt != nil {
+		return doubt
+	}
+	if err := arrivals.Readable(theirs); err != nil {
+		return fmt.Errorf("its file can't be read: %w", err) // nobody plays it then
+	}
+	if p.Original == nil {
+		return hasMedia(p.Package.Dir)
 	}
 	return nil
 }
 
 // anotherFile is nil when the file at theirs, as the catalog names it, is
-// there and is certainly not the one at own; else it says why not. The catalog
-// may see the storage under other folders than acquire: a path that is not
-// there says nothing of its file.
+// there and is certainly not the one at own; else it says why not: errSameFile
+// when they are one. The catalog may see the storage under other folders than
+// acquire: a path that is not there says nothing of its file.
 func anotherFile(theirs, own string) error {
 	if !filepath.IsAbs(theirs) {
 		return fmt.Errorf("its path %s is no absolute one", theirs)
 	}
 	if samePath(theirs, own) {
-		return fmt.Errorf("%s is its own file", own)
+		return fmt.Errorf("%s: %w", own, errSameFile)
 	}
 	a, err := os.Stat(theirs)
 	switch {
@@ -79,45 +128,125 @@ func anotherFile(theirs, own string) error {
 		return fmt.Errorf("%s is no file it is played from", theirs)
 	}
 	b, err := os.Stat(own)
-	if err != nil {
-		return fmt.Errorf("the file handed over can't be seen: %w", err)
+	switch {
+	case err != nil:
+		return fmt.Errorf("a file of the download can't be seen: %w", err)
+	case b.IsDir():
+		// A link to a folder, which is not gone through: it may hold it.
+		return fmt.Errorf("%s leads to a folder outside the download", own)
+	case oneFile(a, b):
+		return fmt.Errorf("%s: %w", own, errSameFile)
+	case a.Size() != b.Size():
+		return nil
 	}
-	x, ok := idOf(a)
-	y, ok2 := idOf(b)
-	if !ok || !ok2 || x.maybe(y) {
-		return fmt.Errorf("its file %s may be %s", theirs, own)
+	// Of one size, another device or number does not tell two files apart:
+	// storage may be mounted twice, and a network share need not keep the
+	// numbers of its files. Only other contents do.
+	same, err := arrivals.Same(theirs, own)
+	switch {
+	case err != nil:
+		return fmt.Errorf("its file and %s can't be compared: %w", own, err)
+	case same:
+		return fmt.Errorf("its file %s may be %s: their size and both their ends are the same", theirs, own)
 	}
 	return nil
+}
+
+// mediaExts are the files a package plays from: the segments of its
+// renditions, or a whole rendition in one file.
+var mediaExts = map[string]bool{".m4s": true, ".mp4": true, ".m4v": true, ".m4a": true, ".ts": true, ".mkv": true, ".webm": true}
+
+// errFound ends a walk that found what it looks for.
+var errFound = errors.New("found")
+
+// hasMedia is nil when a package's folder holds media that can be read: a
+// record alone plays nothing. A rendition's header (init.mp4) is no media.
+func hasMedia(dir string) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() || !mediaExts[strings.ToLower(filepath.Ext(p))] || strings.HasPrefix(strings.ToLower(d.Name()), "init") {
+			return nil
+		}
+		if info, err := d.Info(); err != nil || info.Size() == 0 {
+			return err
+		}
+		if err := arrivals.Readable(p); err != nil {
+			return err
+		}
+		return errFound
+	})
+	switch {
+	case errors.Is(err, errFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("its package can't be read: %w", err)
+	}
+	return fmt.Errorf("its package %s holds no media", dir)
 }
 
 // samePath reports whether two paths are one, letter case and the form its
 // letters are written in aside: on some storage such names are one file.
 func samePath(a, b string) bool {
-	form := func(p string) string { return norm.NFC.String(filepath.Clean(p)) }
-	return strings.EqualFold(form(a), form(b))
+	return pathKey(a) == pathKey(b)
 }
 
-// fileID is what tells one file from another: its device, its number on it,
-// and its size.
-type fileID struct {
-	dev, ino uint64
-	size     int64
+// pathKey is what two paths, or names, that may be one share.
+func pathKey(p string) string {
+	return strings.ToLower(norm.NFC.String(filepath.Clean(p)))
 }
 
-func idOf(info os.FileInfo) (fileID, bool) {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return fileID{}, false
+// oneFile reports whether two are one file: one number on one device.
+func oneFile(a, b os.FileInfo) bool {
+	x, ok := a.Sys().(*syscall.Stat_t)
+	y, ok2 := b.Sys().(*syscall.Stat_t)
+	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino
+}
+
+// ── where a copy goes ──────────────────────────────────────────────────────
+
+// placeTakenError: another file lies where a copy would go.
+type placeTakenError struct{ path string }
+
+func (e *placeTakenError) Error() string {
+	return "another file lies in the arrivals where " + filepath.Base(e.path) + " goes"
+}
+
+// notThere are the files of a copy that are not in their places yet. One that
+// is there with what the file holds is left as it is; where another file lies
+// in one's place nothing is copied over it — the library may play it —: a
+// placeTakenError.
+func notThere(files []string, place func(string) string) ([]string, error) {
+	var out []string
+	for _, f := range files {
+		to := place(f)
+		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
+			out = append(out, f)
+			continue
+		}
+		if same, err := arrivals.Same(f, to); err != nil || !same {
+			if err := arrivals.Readable(f); err != nil {
+				return nil, err // the download's own file is what can't be read
+			}
+			return nil, &placeTakenError{path: to}
+		}
 	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino), size: info.Size()}, true
+	return out, nil
 }
 
-// maybe reports whether two may be one file. On one device its number tells.
-// Storage mounted twice shows one file on two devices: there only another
-// size tells two files apart.
-func (f fileID) maybe(o fileID) bool {
-	if f.dev == o.dev {
-		return f.ino == o.ino
+// sharesItsName reports, for each video of a download, whether another one of
+// it, in another folder, is named the same, its extension aside: their copies,
+// or the subtitles beside them, would go to one place. It is read from all the
+// download holds, so that every try answers alike.
+func sharesItsName(videos []videoFile) func(path string) bool {
+	stem := func(p string) string {
+		base := filepath.Base(p)
+		return pathKey(strings.TrimSuffix(base, filepath.Ext(base)))
 	}
-	return f.size == o.size
+	n := map[string]int{}
+	for _, v := range videos {
+		n[stem(v.Path)]++
+	}
+	return func(path string) bool { return n[stem(path)] > 1 }
 }

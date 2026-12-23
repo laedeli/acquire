@@ -221,7 +221,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	// The grab's id first: two downloads a client gave one job id never share
 	// a folder.
 	dir := filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID), safeName(im.Adapter+"-"+im.ClientJobID))
-	used := map[string]bool{}
+	shared := sharesItsName(videos)
 	var pass importPass
 	for _, f := range plan.Files {
 		var answer []store.Target
@@ -246,20 +246,24 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		}
 		copied := false
 		if s.copiesIntoArrivals(path) {
-			// Of a pack whose seasons share file names, each one in a folder
-			// of its own.
-			name := filepath.Base(path)
-			dst := filepath.Join(dir, name)
-			if used[name] {
-				dst = filepath.Join(dir, safeName(f.Coverage.String()), name)
+			// Of files that share a name — a pack whose seasons, or whose
+			// episodes' folders, do —, each one in a folder of its own: the
+			// same one at every try.
+			dst := filepath.Join(dir, filepath.Base(path))
+			if shared(path) {
+				dst = filepath.Join(dir, safeName(f.Coverage.String()), filepath.Base(path))
 			}
-			used[name] = true
 			if arrivals.Verify(path, dst) != nil {
-				// Subtitles first, so the video never lies in the arrivals
-				// without them.
-				if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(path), path), func(side string) string {
-					return filepath.Join(filepath.Dir(dst), filepath.Base(side))
-				}); err != nil {
+				err := s.copyBeside(ctx, &im, path, dst)
+				var taken *placeTakenError
+				if errors.As(err, &taken) {
+					why := clip(taken.Error(), 300)
+					s.failByRelease(ctx, g, im, answer, f, path, why)
+					pass.refused++
+					pass.keep(why)
+					continue
+				}
+				if err != nil {
 					retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, path)))
 					return
 				}
@@ -277,11 +281,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		}
 		im.Steps.HandOver = store.Took(time.Since(handing))
 		var ie *katalog.IngestError
-		another := false
+		another, seen := false, ""
 		if holder := ingestHolder(err); holder != "" {
 			doubt := s.playsAnotherFile(ctx, holder, path, files)
 			if another = doubt == nil; !another {
 				log.Printf("acquire: grab %s: %s stays, the catalog refused it (409): %v", g.ID, path, doubt)
+				seen = store.LibraryFileSaid(errors.Is(doubt, errSameFile))
 			}
 		}
 		switch {
@@ -295,10 +300,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			// by is the holdings' to say.
 			pass.reconcile = pass.reconcile || f.Coverage.Multi()
 		case errors.As(err, &ie) && another:
-			s.conflicted(ctx, g, im, f, answer, path, ie, &pass)
+			// Deleted next to the catalog's second word on it. Stopped before
+			// the answer is recorded, the next try copies it again and asks again.
 			if copied {
 				removeCopy(path, filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID)))
 			}
+			s.conflicted(ctx, g, im, f, answer, path, ie, &pass)
 		case errors.As(err, &ie) && ie.Unsupported():
 			pass.waiting++
 			pass.waitingWhy = clip("waiting for the catalog: it does not take episodes by identity yet ("+ie.Message()+")", 300)
@@ -308,7 +315,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 					TargetID: t.ID, State: "waiting", Path: path, EpisodeEnd: episodeEnd(f.Coverage), Detail: pass.waitingWhy})
 			}
 		case errors.As(err, &ie) && ie.Refused():
-			why := clip("the catalog refused "+filepath.Base(path)+": "+ie.Message(), 300)
+			why := clip("the catalog refused "+filepath.Base(path)+seen+": "+ie.Message(), 300)
 			s.failByRelease(ctx, g, im, answer, f, path, why)
 			pass.refused++
 			pass.keep(why)
@@ -327,7 +334,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		if pack {
 			// A season pack that holds no file for an episode is just not that
 			// episode's: it is wanted again, the pack blocked for it.
-			s.letGo(ctx, g, im, t, "the pack "+g.ReleaseTitle+" held no file for it; wanted again, the pack blocked for it")
+			s.letGo(ctx, g, im, t, "", "the pack "+g.ReleaseTitle+" held no file for it; wanted again, the pack blocked for it")
 			pass.letGo++
 			continue
 		}
@@ -335,12 +342,6 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		s.failByRelease(ctx, g, im, []store.Target{t}, fileFor{}, "", why)
 		pass.missing++
 		pass.keep(why)
-	}
-	if pass.letGo > 0 && len(plan.Unnamed) > 0 {
-		// The files that name no episode may be the ones the pack seemed to
-		// lack: the client keeps the download for someone to look at.
-		pass.keep(clip(fmt.Sprintf("%d episode(s) of the pack have no file, and %d of its files name no episode (%s)",
-			pass.letGo, len(plan.Unnamed), strings.Join(plan.Unnamed, ", ")), 300))
 	}
 	if pass.already > 0 || pass.reconcile {
 		// "Held already" is the catalog's word for one file — the item it names
@@ -359,7 +360,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabDownloaded, clip(summary, 300))
 		return
 	}
-	if why := s.notAllHeld(ctx, g.ID, pass); why != "" {
+	if why := s.notAllHeld(ctx, g.ID, pass, plan.Unnamed); why != "" {
 		// The library does not have all of it: the client keeps the download,
 		// for someone to look at, and the grab fails saying why.
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabFailed, clip(why+" · "+summary, 300))
@@ -381,10 +382,14 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	}
 }
 
-// notAllHeld says why the library does not have all a grab holds — a file
+// notAllHeld says why the library does not have all a grab brought — a file
 // refused, a target without a file, any target the grab still holds that is
-// not held — or "" when it has.
-func (s *Service) notAllHeld(ctx context.Context, grabID string, pass importPass) string {
+// not held — or "" when it has. What an earlier try left is read from what it
+// recorded of each target's file, the targets the grab let go of too: the
+// download may be the only place that has them. unnamed are the download's
+// files that name no episode: where the pack seemed to lack one, one of them
+// may be it.
+func (s *Service) notAllHeld(ctx context.Context, grabID string, pass importPass, unnamed []string) string {
 	if len(pass.kept) > 0 {
 		why := pass.kept[0]
 		if n := len(pass.kept) - 1; n > 0 {
@@ -408,7 +413,37 @@ func (s *Service) notAllHeld(ctx context.Context, grabID string, pass importPass
 	if len(targets) < len(g.TargetIDs) {
 		return "a target it holds is gone"
 	}
+	files, err := s.st.GrabFiles(ctx, grabID)
+	if err != nil {
+		return "what became of its files could not be read: " + err.Error()
+	}
+	lacking := 0
+	for _, f := range files {
+		switch f.State {
+		case "failed":
+			return f.Detail
+		case "missing":
+			lacking++
+		}
+	}
+	if lacking > 0 && len(unnamed) > 0 {
+		return clip(fmt.Sprintf("%d episode(s) of the pack have no file, and %d of its files name no episode (%s)",
+			lacking, len(unnamed), strings.Join(unnamed, ", ")), 300)
+	}
 	return ""
+}
+
+// copyBeside copies a video to dst, and its subtitles beside it: subtitles
+// first, so the video never lies in the arrivals without them. What is there
+// already stays; another file in the way is a placeTakenError, and nothing is
+// copied.
+func (s *Service) copyBeside(ctx context.Context, im *store.Import, video, dst string) error {
+	place := func(side string) string { return filepath.Join(filepath.Dir(dst), filepath.Base(side)) }
+	files, err := notThere(append(arrivals.Sidecars(video), video), place)
+	if err != nil {
+		return err
+	}
+	return s.copyFiles(ctx, im, files, place)
 }
 
 // failByRelease fails targets of a grab its release failed — a file refused,
@@ -439,16 +474,27 @@ func (s *Service) failByRelease(ctx context.Context, g store.TargetGrab, im stor
 }
 
 // letGo takes a target off a grab whose release turned out not to bring it:
-// wanted again, the release blocked for it, nothing failed.
-func (s *Service) letGo(ctx context.Context, g store.TargetGrab, im store.Import, t store.Target, why string) {
+// wanted again, the release blocked for it, nothing failed. path is the
+// download's file that holds it all the same, which the catalog did not take:
+// recorded as refused, it keeps the download in its client at every later try
+// (notAllHeld). "" where the download has no file for it. Where that can't be
+// recorded the grab keeps the target, and so the download.
+func (s *Service) letGo(ctx context.Context, g store.TargetGrab, im store.Import, t store.Target, path, why string) {
 	why = clip(why, 300)
 	if ok, err := s.st.MoveGrabTarget(ctx, g.ID, t.ID, inFlight, store.TargetWanted, why); err != nil || !ok {
 		return // held meanwhile, or no longer this grab's
 	}
-	_ = s.st.UnbindGrabTarget(ctx, g.ID, t.ID)
 	_ = s.BlockFailedRelease(ctx, t.ID, g.ReleaseTitle, g.Indexer, clip(why, 200))
-	_ = s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID,
-		TargetID: t.ID, State: "missing", Detail: why})
+	state := "missing"
+	if path != "" {
+		state = "failed"
+	}
+	if err := s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID,
+		TargetID: t.ID, State: state, Path: path, Detail: why}); err != nil {
+		log.Printf("acquire: grab %s keeps %s, what became of its file could not be recorded: %v", g.ID, t.ID, err)
+		return
+	}
+	_ = s.st.UnbindGrabTarget(ctx, g.ID, t.ID)
 }
 
 // codeRE finds an episode's coordinates in the catalog's words (S01E07).
@@ -497,7 +543,7 @@ func (s *Service) conflicted(ctx context.Context, g store.TargetGrab, im store.I
 		}
 		why := clip(fmt.Sprintf("%s was not taken in (%s); %s is not in the library by it: wanted again, the release blocked for it",
 			base, ie.Message(), coords(t)), 300)
-		s.letGo(ctx, g, im, t, why)
+		s.letGo(ctx, g, im, t, f.File.Path, why)
 		pass.refused++
 		pass.keep(why)
 	}
@@ -537,14 +583,14 @@ func (s *Service) dropCopies(grabID string, paths []string) {
 	}
 	root := filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(grabID))
 	for _, p := range paths {
-		if under(p, root) && (s.cfg.ArrivalsRoot == "" || !under(p, s.cfg.ArrivalsRoot)) {
+		if s.cfg.ArrivalsRoot == "" || !under(p, s.cfg.ArrivalsRoot) {
 			removeCopy(p, root)
 		}
 	}
 }
 
 // removeCopy deletes a copy under root, with the subtitles copied next to it,
-// and the folders up to root they leave empty.
+// and the folders up to root they leave empty. A path elsewhere is left alone.
 func removeCopy(p, root string) {
 	if !under(p, root) {
 		return
@@ -568,11 +614,17 @@ func under(p, dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// What comes before the catalog's own words on a request's line.
+const (
+	ingestFailed = "ingest failed: "
+	notTakenOver = "; not taken over: "
+)
+
 // takenIn is the line of a file the catalog took in, with what it did not
 // take over of the hand-over, and why, where it says so.
 func takenIn(line string, res katalog.IngestResult) string {
 	if why := strings.TrimSpace(string(res.NotTakenOver)); why != "" {
-		return line + "; not taken over: " + why
+		return line + notTakenOver + why
 	}
 	return line
 }

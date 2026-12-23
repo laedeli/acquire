@@ -35,6 +35,8 @@ type holdingsAPI struct {
 	// playback is what an item is played from, by its id: the JSON answered,
 	// or, with a status, that status. An item it does not name is not found.
 	playback map[string]playbackAnswer
+	// then is what it is played from when asked again.
+	then map[string]playbackAnswer
 }
 
 type playbackAnswer struct {
@@ -98,6 +100,9 @@ func (h *holdingsAPI) server(t *testing.T) *httptest.Server {
 				w.WriteHeader(code)
 			}
 			_, _ = w.Write([]byte(h.playback[item].body))
+			if then, ok := h.then[item]; ok {
+				h.playback[item] = then
+			}
 			return
 		case h.mode == "unsupported" || r.URL.Path != "/api/v1/holdings":
 			http.NotFound(w, r)

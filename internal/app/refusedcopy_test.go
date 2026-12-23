@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,8 @@ const (
 type conflictCase struct {
 	name    string
 	certain bool
+	// same: it is seen to be the file handed over, or one of the download.
+	same bool
 	// plays tells the catalog's read side, once the file is handed over at
 	// handed; download is the client's own file.
 	plays func(t *testing.T, api *holdingsAPI, handed, download string)
@@ -49,41 +52,102 @@ func conflictCases() []conflictCase {
 			api.plays(heldBy, p)
 		}
 	}
-	return []conflictCase{
-		{"another file, which is there", true, func(t *testing.T, api *holdingsAPI, _, _ string) {
-			api.plays(heldBy, write(t, "Held.mkv", "another file"))
-		}},
-		{"a package without its original", true, func(t *testing.T, api *holdingsAPI, _, _ string) {
+	// packaged makes the library play it from a package alone: its record, and
+	// the files named beside it.
+	packaged := func(files ...string) func(*testing.T, *holdingsAPI, string, string) {
+		return func(t *testing.T, api *holdingsAPI, _, _ string) {
 			dir := filepath.Dir(write(t, "package.json", "{}"))
+			for _, f := range files {
+				p := filepath.Join(dir, f)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Error(err)
+				}
+				if err := os.WriteFile(p, []byte("media"), 0o644); err != nil {
+					t.Error(err)
+				}
+			}
 			body, _ := json.Marshal(map[string]any{"itemId": heldBy, "original": nil,
 				"package": map[string]any{"dir": dir, "record": "package.json"}})
 			api.answers(heldBy, 0, string(body))
+		}
+	}
+	// as makes it play a file made of the contents handed over.
+	as := func(change func(string) string) func(*testing.T, *holdingsAPI, string, string) {
+		return func(t *testing.T, api *holdingsAPI, handed, _ string) {
+			body, err := os.ReadFile(handed)
+			if err != nil {
+				t.Error(err)
+			}
+			api.plays(heldBy, write(t, "Held.mkv", change(string(body))))
+		}
+	}
+	cases := []conflictCase{
+		{"another file, which is there", true, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+			api.plays(heldBy, write(t, "Held.mkv", "another file"))
 		}},
-		{"the same path", false, func(_ *testing.T, api *holdingsAPI, handed, _ string) { api.plays(heldBy, handed) }},
-		{"the same path in other letters", false, func(_ *testing.T, api *holdingsAPI, handed, _ string) {
+		{"another file of its size", true, false, as(strings.ToUpper)},
+		{"a file with the same contents", false, false, as(func(body string) string { return body })},
+		{"a package without its original", true, false, packaged("hls/v0/init.mp4", "hls/v0/seg-00001.m4s")},
+		{"a package of its record alone", false, false, packaged()},
+		{"a package without a segment", false, false, packaged("hls/v0/init.mp4", "hls/v0/index.m3u8")},
+		{"the same path", false, true, func(_ *testing.T, api *holdingsAPI, handed, _ string) { api.plays(heldBy, handed) }},
+		{"a relative path", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+			here, err := os.Getwd()
+			if err != nil {
+				t.Error(err)
+			}
+			p, err := filepath.Rel(here, write(t, "Held.mkv", "another file"))
+			if err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Stat(p); err != nil {
+				t.Error(err)
+			}
+			api.plays(heldBy, p)
+		}},
+		{"another file, and another one when asked again", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+			api.plays(heldBy, write(t, "Held.mkv", "another file"))
+			body, _ := json.Marshal(map[string]any{"itemId": heldBy, "original": map[string]any{"path": write(t, "Next.mkv", "one more file")}, "package": nil})
+			api.set(func(h *holdingsAPI) { h.then = map[string]playbackAnswer{heldBy: {body: string(body)}} })
+		}},
+		{"another file, and no answer when asked again", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+			api.plays(heldBy, write(t, "Held.mkv", "another file"))
+			api.set(func(h *holdingsAPI) { h.then = map[string]playbackAnswer{heldBy: {503, "down"}} })
+		}},
+		{"the same path in other letters", false, true, func(_ *testing.T, api *holdingsAPI, handed, _ string) {
 			api.plays(heldBy, filepath.Join(filepath.Dir(handed), strings.ToUpper(filepath.Base(handed))))
 		}},
-		{"a symbolic link to it", false, linked(os.Symlink)},
-		{"a hard link of it", false, linked(os.Link)},
-		{"the download itself", false, func(_ *testing.T, api *holdingsAPI, _, download string) { api.plays(heldBy, download) }},
-		{"another file, which is gone", false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+		{"a symbolic link to it", false, true, linked(os.Symlink)},
+		{"a hard link of it", false, true, linked(os.Link)},
+		{"the download itself", false, true, func(_ *testing.T, api *holdingsAPI, _, download string) { api.plays(heldBy, download) }},
+		{"another file, which is gone", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
 			api.plays(heldBy, filepath.Join(t.TempDir(), "Gone.mkv"))
 		}},
-		{"a path under another mount", false, func(_ *testing.T, api *holdingsAPI, handed, _ string) {
+		{"a path under another mount", false, false, func(_ *testing.T, api *holdingsAPI, handed, _ string) {
 			api.plays(heldBy, "/seen/elsewhere"+handed)
 		}},
-		{"another file, which is empty", false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+		{"another file, which is empty", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
 			api.plays(heldBy, write(t, "Empty.mkv", ""))
 		}},
-		{"a folder", false, func(t *testing.T, api *holdingsAPI, _, _ string) { api.plays(heldBy, t.TempDir()) }},
-		{"no file", false, answers(0, `{"itemId":"`+heldBy+`","original":null,"package":null}`)},
-		{"an answer about another item", false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+		{"a folder", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) { api.plays(heldBy, t.TempDir()) }},
+		{"no file", false, false, answers(0, `{"itemId":"`+heldBy+`","original":null,"package":null}`)},
+		{"an answer about another item", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
 			body, _ := json.Marshal(map[string]any{"itemId": "it-other", "original": map[string]any{"path": write(t, "Other.mkv", "other")}})
 			api.answers(heldBy, 0, string(body))
 		}},
-		{"the read side away", false, answers(503, "down")},
-		{"an item the read side does not know", false, func(*testing.T, *holdingsAPI, string, string) {}},
+		{"the read side away", false, false, answers(503, "down")},
+		{"an item the read side does not know", false, false, func(*testing.T, *holdingsAPI, string, string) {}},
 	}
+	if os.Geteuid() != 0 { // root reads everything
+		cases = append(cases, conflictCase{"another file, which can't be read", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
+			p := write(t, "Closed.mkv", "another file")
+			if err := os.Chmod(p, 0); err != nil {
+				t.Error(err)
+			}
+			api.plays(heldBy, p)
+		}})
+	}
+	return cases
 }
 
 // grabOne tracks a series and grabs its second episode.
@@ -142,9 +206,10 @@ func TestAConflictDeletesTheCopyOnlyWhenTheLibraryPlaysAnotherFile(t *testing.T)
 			if left := treeOf(t, r.arrivals); len(left) != 2 || !exists(*handed) {
 				t.Errorf("the copy and its subtitles: %v", left)
 			}
-			if st.State != store.TargetFailed || !strings.HasPrefix(st.Detail,
-				"the catalog refused "+refusedRel+".mkv: the library holds it as another item") {
-				t.Errorf("target %s: %q", st.State, st.Detail)
+			seen := map[bool]string{false: store.LibraryFileNotChecked, true: store.LibraryFileSame}[c.same]
+			if cause := store.ClassifyTarget(st.Detail); st.State != store.TargetFailed || cause == nil || cause.Code != store.CauseFileRefused ||
+				cause.File != refusedRel+".mkv" || cause.LibraryFile != seen || !strings.HasPrefix(cause.Text, "the library holds it as another item") {
+				t.Errorf("target %s %q: %+v", st.State, st.Detail, cause)
 			}
 			if got.State != store.GrabFailed || r.released() != 0 {
 				t.Errorf("grab %s, released %d times", got.State, r.released())
@@ -367,25 +432,9 @@ func TestAWaitingCopyStaysWhenItsGrabIsGivenUp(t *testing.T) {
 	}
 }
 
-// Two files may be one: on one device its number tells; on two — storage
-// mounted twice — only another size tells them apart.
-func TestWhetherTwoFilesMayBeOne(t *testing.T) {
-	f := fileID{dev: 1, ino: 10, size: 100}
-	for _, c := range []struct {
-		name string
-		o    fileID
-		want bool
-	}{
-		{"the same", fileID{1, 10, 100}, true},
-		{"the same, grown meanwhile", fileID{1, 10, 200}, true},
-		{"another of its size on its device", fileID{1, 11, 100}, false},
-		{"one of its size on another device", fileID{2, 11, 100}, true},
-		{"one of another size on another device", fileID{2, 10, 200}, false},
-	} {
-		if got := f.maybe(c.o); got != c.want {
-			t.Errorf("%s: %v", c.name, got)
-		}
-	}
+// One path is one file, letter case and letter forms aside, before anything is
+// looked at.
+func TestWhetherTwoPathsAreOne(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		want bool
@@ -398,8 +447,7 @@ func TestWhetherTwoFilesMayBeOne(t *testing.T) {
 			t.Errorf("%s and %s: %v", c.a, c.b, got)
 		}
 	}
-	// One path is one file, before anything is looked at.
-	if err := anotherFile("/not/there/Film.mkv", "/not/there/film.mkv"); err == nil || !strings.Contains(err.Error(), "is its own file") {
+	if err := anotherFile("/not/there/Film.mkv", "/not/there/film.mkv"); !errors.Is(err, errSameFile) {
 		t.Errorf("one path: %v", err)
 	}
 }

@@ -597,7 +597,8 @@ func requestPolicy(p store.Progress, now time.Time, pol SearchSettings) (exactAi
 //
 // Another system's own error text — of a read of the title's data or of its
 // air times, or of a movie's target (its cause) — is an admin's to see alone:
-// anyone else gets the code.
+// anyone else gets the code. A request that follows no title has no code: its
+// line loses that text (withoutOthersText).
 func (v RequestView) SeenBy(by Requester) RequestView {
 	// That someone who may not be told of it asked for a title the library
 	// holds is an admin's to see alone; to the admin such a request awaits,
@@ -612,6 +613,9 @@ func (v RequestView) SeenBy(by Requester) RequestView {
 	}
 	if !by.Admin {
 		v.RequestedByName, v.RequestedVia = "", ""
+		if v.Progress == nil {
+			v.Detail = withoutOthersText(v.Detail)
+		}
 		if p := v.Progress; p != nil && (p.ReadError != nil || p.AirTimesError != nil || (p.Movie != nil && p.Movie.Cause != nil && p.Movie.Cause.Text != "")) {
 			c := *p
 			if c.Movie != nil && c.Movie.Cause != nil {
@@ -633,6 +637,24 @@ func (v RequestView) SeenBy(by Requester) RequestView {
 		}
 	}
 	return v
+}
+
+// withoutOthersText is a request's line without what another system said in
+// it: the catalog's answer to a hand-over, which names its items, and the text
+// of any other sentence a code is known for.
+func withoutOthersText(detail string) string {
+	if strings.HasPrefix(detail, ingestFailed) {
+		return strings.TrimSuffix(ingestFailed, ": ")
+	}
+	if at := strings.Index(detail, notTakenOver); at >= 0 {
+		return detail[:at]
+	}
+	if c := store.ClassifyTarget(detail); c != nil && c.Text != "" {
+		if at := strings.Index(detail, c.Text); at >= 0 {
+			return strings.TrimRight(detail[:at], ": (")
+		}
+	}
+	return detail
 }
 
 // DetailCause is the cause of the sentence a request's detail is, where the

@@ -273,6 +273,28 @@ func Verify(src, dst string) error {
 	return nil
 }
 
+// Same reports whether two files hold the same as far as Verify looks: one
+// size, and one hash over the first and the last MiB. An error says that one
+// of them could not be read.
+func Same(a, b string) (bool, error) {
+	x, err := fingerprint(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := fingerprint(b)
+	if err != nil {
+		return false, err
+	}
+	return x.size == y.size && bytes.Equal(x.sum, y.sum), nil
+}
+
+// Readable reads the first and the last MiB of a file and says what kept it
+// from it.
+func Readable(path string) error {
+	_, err := fingerprint(path)
+	return err
+}
+
 type print struct {
 	size int64
 	sum  []byte

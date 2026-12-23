@@ -446,7 +446,7 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 		log.Printf("acquire: request %s: the catalog refused %s (409): %v", w.ID, video, doubt)
 	}
 	if err != nil {
-		s.setStatus(ctx, w.ID, "failed", "ingest failed: "+err.Error())
+		s.setStatus(ctx, w.ID, "failed", ingestFailed+err.Error())
 		return nil
 	}
 	_ = s.st.SetItemID(ctx, w.ID, res.ItemID)

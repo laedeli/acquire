@@ -85,6 +85,8 @@ const (
 	CauseCatalogNotReady TargetCode = "catalogNotReady"
 	// CauseFileRefused: the catalog refused a file.
 	CauseFileRefused TargetCode = "fileRefused"
+	// CauseFileNameTaken: another file lies in the arrivals where its copy goes.
+	CauseFileNameTaken TargetCode = "fileNameTaken"
 	// CauseTooManyEpisodes: a file covers more episodes in a row than the catalog takes.
 	CauseTooManyEpisodes TargetCode = "tooManyEpisodes"
 	// CauseNoMatchingFile: the download holds no file for the target.
@@ -179,7 +181,7 @@ var targetCodes = []TargetCode{
 	CauseSearchFailed, CauseNothingUsable, CauseReleasesTooEarly, CauseStartedAgain,
 	CauseImportWaits, CauseHandingOver, CauseCopying, CauseRecordsUnreadable, CauseFolderMissing,
 	CauseCopyFailed, CauseHandOverFailed, CauseCopyStopped, CauseHandOverStopped,
-	CauseCatalogNotReady, CauseFileRefused, CauseTooManyEpisodes, CauseNoMatchingFile,
+	CauseCatalogNotReady, CauseFileRefused, CauseFileNameTaken, CauseTooManyEpisodes, CauseNoMatchingFile,
 	CauseNoVideoFile, CauseDownloadCancelled, CauseDownloadLost, CauseDownloadFailed,
 	CausePackaging, CauseInLibrary, CauseNotInPack, CauseFileNotTakenIn,
 	CauseLinkRefused, CauseLinkInvalid, CauseSourceRefusedFile, CauseFileTooLarge,
@@ -202,6 +204,28 @@ const (
 	// OutcomeReleaseBlocked: "not grabbed: …; that release is blocked for it".
 	OutcomeReleaseBlocked = "releaseBlocked"
 )
+
+// What acquire saw of the file the library plays, of a file the catalog refused
+// as held already (TargetCause.LibraryFile).
+const (
+	// LibraryFileNotChecked: it could not be told from the download's.
+	LibraryFileNotChecked = "notChecked"
+	// LibraryFileSame: it is the file handed over, or one of its download.
+	LibraryFileSame = "same"
+)
+
+const (
+	libraryFileNotChecked = ", the library's file not checked"
+	libraryFileSame       = ", the library's file is this one"
+)
+
+// LibraryFileSaid is how a refusal's sentence says it, after the file's name.
+func LibraryFileSaid(same bool) string {
+	if same {
+		return libraryFileSame
+	}
+	return libraryFileNotChecked
+}
 
 // The volume a cause names (TargetCause.Volume): only a sentence that says "the
 // downloads volume" in its own words names one. The storage guard's sentences
@@ -230,8 +254,12 @@ type TargetCause struct {
 	TooEarly      *int `json:"tooEarly,omitempty"`
 	// Tries is how often the step failed (CauseCopyStopped, CauseHandOverStopped).
 	Tries *int `json:"tries,omitempty"`
-	// File is the file's name as it is (CauseFileRefused, CauseFileNotTakenIn).
+	// File is the file's name as it is (CauseFileRefused, CauseFileNotTakenIn,
+	// CauseFileNameTaken).
 	File string `json:"file,omitempty"`
+	// LibraryFile is why the copy of a refused file stayed: LibraryFileNotChecked,
+	// LibraryFileSame, absent where the catalog named no item (CauseFileRefused).
+	LibraryFile string `json:"libraryFile,omitempty"`
 	// EpisodesCovered is how many episodes in a row the file covers,
 	// EpisodesAllowed the most the catalog takes in one (CauseTooManyEpisodes).
 	EpisodesCovered *int `json:"episodesCovered,omitempty"`
@@ -292,7 +320,7 @@ func (c TargetCause) data() string {
 // notGrabbedOf and what they read): it is part of every proof, so what other
 // rules stored is not used. Change it with any change of what the rules give
 // for a sentence (TestTheRulesVersionFollowsTheRules fails until it is).
-const targetRulesVersion = "2"
+const targetRulesVersion = "3"
 
 // targetProof is the proof stored beside a sentence's code and data
 // (acquisition_targets.detail_proof): a fingerprint of the rules' version, the
@@ -437,6 +465,8 @@ var (
 	handOverStopText  = regexp.MustCompile(`(?s)^downloaded, not in the library: the hand-over to the catalog failed (\d+) times, so acquire stopped trying; start it again once that is fixed \((.*?)\)?` + clipped + `$`)
 	catalogWaitText   = regexp.MustCompile(`(?s)^waiting for the catalog: it does not take episodes by identity yet \((.*?)\)?` + clipped + `$`)
 	fileRefusedText   = regexp.MustCompile(`(?s)^the catalog refused (.+?): (.*?)` + keptInClient + clipped + `$`)
+	fileSeenText      = regexp.MustCompile(`(?s)^the catalog refused (.+?)(` + libraryFileNotChecked + `|` + libraryFileSame + `): (.*?)` + keptInClient + clipped + `$`)
+	nameTakenText     = regexp.MustCompile(`^another file lies in the arrivals where (.+?) goes` + keptInClient + clipped + `$`)
 	tooManyText       = regexp.MustCompile(`^.+ covers (\d+) episodes in a row \(.*\); the catalog takes at most (\d+) in one file` + keptInClient + clipped + `$`)
 	noFileText        = regexp.MustCompile(`^the download holds no file for (?:movie|S\d+E\d+)` + keptInClient + clipped + `$`)
 	noVideoText       = regexp.MustCompile(`^no video file in the completed download` + keptInClient + clipped + `$`)
@@ -534,8 +564,18 @@ func ClassifyTarget(text string) *TargetCause {
 	if m := catalogWaitText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseCatalogNotReady, Text: m[1]}
 	}
+	if m := fileSeenText.FindStringSubmatch(text); m != nil {
+		seen := LibraryFileNotChecked
+		if m[2] == libraryFileSame {
+			seen = LibraryFileSame
+		}
+		return &TargetCause{Code: CauseFileRefused, File: m[1], LibraryFile: seen, Text: m[3]}
+	}
 	if m := fileRefusedText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseFileRefused, File: m[1], Text: m[2]}
+	}
+	if m := nameTakenText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseFileNameTaken, File: m[1]}
 	}
 	if m := packagingText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CausePackaging, Text: m[1]}

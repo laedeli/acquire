@@ -220,8 +220,19 @@ var ErrImportNotStopped = errors.New("the import is not stopped")
 // RestartImport makes the stopped import of a client job — failed — due
 // now, its tries counted from none, and returns it. ErrNotFound for a job
 // without an import, ErrImportNotStopped for one not failed.
+//
+// A grab that ended with its import — a file refused, a target without one —
+// goes on with it: downloaded again, and so are the targets it failed that no
+// other grab has taken since, whose failures stay counted. A grab that
+// replaces a held title's file stays ended: its copy is gone, and it is picked
+// again.
 func (s *Store) RestartImport(ctx context.Context, adapter, clientJobID string) (Import, error) {
-	im, err := scanImport(s.pool.QueryRow(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Import{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	im, err := scanImport(tx.QueryRow(ctx, `
 		UPDATE imports SET state = 'pending', attempts = 0, next_at = now(), updated_at = now(),
 		       detail = 'started again by an admin'
 		 WHERE adapter = $1 AND client_job_id = $2 AND state = 'failed'
@@ -232,5 +243,23 @@ func (s *Store) RestartImport(ctx context.Context, adapter, clientJobID string) 
 		}
 		return Import{}, ErrImportNotStopped
 	}
-	return im, err
+	if err != nil {
+		return Import{}, err
+	}
+	const again = "downloaded; started again by an admin"
+	code, data, proof := targetCauseStored(again)
+	if _, err := tx.Exec(ctx, `
+		WITH g AS (
+			UPDATE target_grabs SET state = 'downloaded', detail = $2, updated_at = now()
+			 WHERE id = $1 AND state = 'failed' AND replaces_item_id = ''
+			RETURNING id, target_ids)
+		UPDATE acquisition_targets a
+		   SET state = 'downloaded', retry_at = NULL, grab_requested_at = NULL, grab_claimed_until = NULL,
+		       detail = $2, detail_code = $3, detail_data = $4::jsonb, detail_proof = $5, updated_at = now()
+		  FROM g
+		 WHERE a.grab_id = g.id AND a.id = ANY(g.target_ids) AND a.state IN ('wanted','failed') AND a.reserved_by = ''`,
+		im.WantedID, again, code, data, proof); err != nil {
+		return Import{}, err
+	}
+	return im, tx.Commit(ctx)
 }

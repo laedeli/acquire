@@ -187,7 +187,8 @@ var ErrNotStopped = errors.New("its import is not stopped: nothing to start agai
 
 // RestartImport starts again an import of a client job that stopped — it
 // failed stepTries times, or the catalog refused it —: due now, its tries
-// counted from none, the download's row and what it was for saying so.
+// counted from none, the download's row and what it was for saying so. The
+// catalog is asked again for each target it still answers for.
 // store.ErrNotFound for a job without an import, ErrNotStopped for one not
 // stopped.
 func (s *Service) RestartImport(ctx context.Context, adapter, jobID, actor string) error {
@@ -450,16 +451,20 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	dst := filepath.Join(dir, filepath.Base(video))
 	// A copy made by an attempt whose hand-over failed is still good: check it
 	// rather than write it again.
-	if im.Arrival != dst || arrivals.Verify(video, dst) != nil {
-		// Subtitles first, so the video never lies in the arrivals without them.
-		if err := s.copyFiles(ctx, &im, append(arrivals.Sidecars(video), video), func(side string) string {
-			return filepath.Join(dir, filepath.Base(side))
-		}); err != nil {
+	if arrivals.Verify(video, dst) != nil {
+		err := s.copyBeside(ctx, &im, video, dst)
+		var taken *placeTakenError
+		if errors.As(err, &taken) {
+			finish(store.ImportFailed, "kept in the client: "+taken.Error())
+			s.setStatus(ctx, w.ID, "failed", taken.Error())
+			return
+		}
+		if err != nil {
 			retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, video)))
 			return
 		}
-		im.Arrival = dst
 	}
+	im.Arrival = dst
 
 	handing := time.Now()
 	res, err := s.ingestMovie(ctx, movieIngest(dst, w))
@@ -491,7 +496,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		return
 	case errors.As(err, &refusal) && refusal.Refused():
 		finish(store.ImportFailed, "the catalog refused the copy: "+err.Error())
-		s.setStatus(ctx, w.ID, "failed", "ingest failed: "+err.Error())
+		s.setStatus(ctx, w.ID, "failed", ingestFailed+err.Error())
 		return
 	case err != nil:
 		retry("the hand-over to the catalog failed", err, stepLasting(err))

@@ -602,7 +602,8 @@ Then, file by file:
    fails by its release — except of a season pack, which only lets it go: it
    is wanted again, the pack blocked for it, nothing failed. When files of
    such a pack's download name no episode, one of them may be it: the client
-   keeps the download.
+   keeps the download. Files that share a name, in folders of their own, are
+   copied into a folder each, the same one at every try.
 2. **By identity.** Each file goes to `POST /api/ingest` as an episode of its
    series, named by every identity acquire holds of it — TMDB first, then TVDB
    and IMDb, since the catalog tries them in that order and the first that
@@ -637,7 +638,9 @@ Then, file by file:
    by that item, with nothing recorded of the quality of a file acquire did not
    bring, and a reconcile of the series checks it. Every other episode of that
    file is not in the library by it: it is wanted again, with the release
-   blocked for it, so the same release is not grabbed for it once more.
+   blocked for it, so the same release is not grabbed for it once more. The
+   download may be the only place that has it: its file is recorded as refused,
+   and the client keeps the download, at every later try too.
 5. **A catalog without the contract.** The catalog from before ingest by
    identity answers an episode with `400` asking for its parent's catalog id;
    that, or a `422`, leaves the targets **waiting**. The copy stays, the
@@ -660,15 +663,22 @@ found it first and made a title of its name. Its copy is the file the library
 plays then. So no file goes for an answer alone. acquire asks katalog-api what
 the item is played from (`GET /api/v1/items/{id}/playback`: its original, or
 the package of an item whose original is retired) and compares that file with
-the copy and with every file of the download:
+the copy and with every file of the download. Once that shows another file, it
+asks a second time, directly before the copy is deleted: only the same answer
+counts.
 
-| What acquire sees | The copy | The target | The download |
-|---|---|---|---|
-| another file, and it is there | deleted | held by the item | released |
-| the copy or a file of the download: the same path, letter case aside, or a link to it | stays | failed: file refused | kept |
-| a file that is not there, or lies under a folder only the catalog sees | stays | failed: file refused | kept |
-| a file of the same size on another device: the storage may be mounted twice | stays | failed: file refused | kept |
-| nothing: katalog-api does not answer, or not for this item | stays | failed: file refused | kept |
+| What acquire sees | *library file* | The copy | The target | The download |
+|---|---|---|---|---|
+| another file that is there and can be read; of a package, media beside its record | — | deleted | held by the item | released |
+| the copy or a file of the download: the same path, letter case aside, or a link to it | same file | stays | failed: file refused | kept |
+| a file that is not there, is empty or can't be read, lies under a folder only the catalog sees, or is named by a relative path; a package of its record alone | not checked | stays | failed: file refused | kept |
+| a file of the same size, its first and last MiB the same: storage may be mounted twice, and a network share need not keep its files' numbers | not checked | stays | failed: file refused | kept |
+| a download with a folder that can't be read, or a link to one outside it | not checked | stays | failed: file refused | kept |
+| nothing: katalog-api does not answer, not for this item, or not the same twice | not checked | stays | failed: file refused | kept |
+
+*Library file* is shown at the title beside the reason. Nothing is copied over
+another file either: where one lies in a copy's place, the target fails (*file
+name taken*), and both files stay.
 
 Every other refusal, and a grab given up while its hand-over waited, names no
 item, so its copy stays in the arrivals too. A copy in the replace folder, which
@@ -958,7 +968,10 @@ tried again a minute after the first failure, the gap doubling to an hour
 from the 7th try on, and stops at the 24th try: the import's record, the history, the request and the
 download's row in the console's downloads say why, and the row offers an
 admin *start again* (`POST /api/downloads/{adapter}/{id}/import`), which makes
-it due now with its tries counted from none. The storage not answering or full
+it due now with its tries counted from none. A target grab that ended by a
+refusal goes on with it, from the download its client still has: the catalog
+is asked again for its targets that failed and that no other grab took since.
+A grab that [replaces](#replacing-a-held-titles-file) a file stays ended. The storage not answering or full
 (an I/O error, a lost mount, no room, a time-out), the catalog not answering
 (out of reach, 502, 503, 504, 429, a time-out), `ACQUIRE_ARRIVALS_ROOT` not
 set and the download client gone from the settings count no try: tried again
@@ -1775,7 +1788,9 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 (each target, and `request.progress.movie`), `GET /api/wanted` and the answer of
 `POST /api/wanted` (`progress.movie`), `GET /api/status`, and `GET
 /api/targets/{id}` (admins only). `detail` itself is unchanged. The other system's own error text is the value
-`text`, sent to an admin alone and clipped as the stored text is.
+`text`, sent to an admin alone and clipped as the stored text is. A request
+that follows no title has no `cause`: its `detail` is sent without that text to
+anyone but an admin.
 
 | `code` | values |
 |---|---|
@@ -1793,7 +1808,8 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `recordsUnreadable`, `copyFailed`, `handOverFailed`, `catalogNotReady` | `text` |
 | `folderMissing` | none |
 | `copyStopped`, `handOverStopped` | `tries`, `text` |
-| `fileRefused` | `file`, `text` |
+| `fileRefused` | `file`, `libraryFile` (what acquire saw of the file the library plays, where the catalog holds the title already: `notChecked`, `same`), `text` |
+| `fileNameTaken` | `file` (another file lies in the arrivals where it goes) |
 | `tooManyEpisodes` | `episodesCovered`, `episodesAllowed` |
 | `noMatchingFile`, `noVideoFile`, `downloadCancelled`, `downloadLost` | none |
 | `downloadFailed` | `text` |
