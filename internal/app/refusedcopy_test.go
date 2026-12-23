@@ -62,7 +62,11 @@ func conflictCases() []conflictCase {
 				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 					t.Error(err)
 				}
-				if err := os.WriteFile(p, []byte("media"), 0o644); err != nil {
+				media := "media"
+				if strings.Contains(f, "empty") {
+					media = ""
+				}
+				if err := os.WriteFile(p, []byte(media), 0o644); err != nil {
 					t.Error(err)
 				}
 			}
@@ -90,6 +94,7 @@ func conflictCases() []conflictCase {
 		{"a package without its original", true, false, packaged("hls/v0/init.mp4", "hls/v0/seg-00001.m4s")},
 		{"a package of its record alone", false, false, packaged()},
 		{"a package without a segment", false, false, packaged("hls/v0/init.mp4", "hls/v0/index.m3u8")},
+		{"a package of an empty segment", false, false, packaged("hls/v0/seg-empty.m4s")},
 		{"the same path", false, true, func(_ *testing.T, api *holdingsAPI, handed, _ string) { api.plays(heldBy, handed) }},
 		{"a relative path", false, false, func(t *testing.T, api *holdingsAPI, _, _ string) {
 			here, err := os.Getwd()
