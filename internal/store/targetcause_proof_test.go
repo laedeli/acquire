@@ -12,8 +12,8 @@ import (
 // (targetRulesCorpus), as they stood when the version was set: a change of
 // either is made together with the other.
 const (
-	provenRulesVersion = "1"
-	provenRulesDigest  = "6a7325ccc40d74a75e8d431ba8aa2f2fde090079c521f23bc3a7a00e79b2a5af"
+	provenRulesVersion = "2"
+	provenRulesDigest  = "f08f6fe16224ba979557d28eec5705d9dc6de7a44fa8d1cbde2f0339e159a63f"
 )
 
 // targetRulesCorpus are the sentences the tests hold: the table of the codes,

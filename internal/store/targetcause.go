@@ -292,7 +292,7 @@ func (c TargetCause) data() string {
 // notGrabbedOf and what they read): it is part of every proof, so what other
 // rules stored is not used. Change it with any change of what the rules give
 // for a sentence (TestTheRulesVersionFollowsTheRules fails until it is).
-const targetRulesVersion = "1"
+const targetRulesVersion = "2"
 
 // targetProof is the proof stored beside a sentence's code and data
 // (acquisition_targets.detail_proof): a fingerprint of the rules' version, the
@@ -443,7 +443,7 @@ var (
 	cancelledText     = regexp.MustCompile(`^cancelled: its download was removed from the client; (?:wanted again|the library keeps the file it holds), that release blocked for it$`)
 	lostText          = regexp.MustCompile(`^nothing was heard of its download for two days and the gateway does not know it: given up, (?:wanted again|the library keeps the file it holds)$`)
 	downloadFailText  = regexp.MustCompile(`(?s)^download failed: (.*)$`)
-	packagingText     = regexp.MustCompile(`^in the library as item \S+; pipeline running$`)
+	packagingText     = regexp.MustCompile(`(?s)^in the library as item \S+; pipeline running(?:; not taken over: (.*?)` + clipped + `)?$`)
 	inLibraryText     = regexp.MustCompile(`^the library holds it already, as item \S+$`)
 	notInPackText     = regexp.MustCompile(`^the pack (.+) held no file for it; wanted again, the pack blocked for it$`)
 	notTakenInText    = regexp.MustCompile(`(?s)^(.+?) was not taken in \((.*?)\)?(?:; (?:S\d+E\d+|movie) is not in the library by it: wanted again, the release blocked for it)?` + clipped + `$`)
@@ -537,6 +537,9 @@ func ClassifyTarget(text string) *TargetCause {
 	if m := fileRefusedText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseFileRefused, File: m[1], Text: m[2]}
 	}
+	if m := packagingText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CausePackaging, Text: m[1]}
+	}
 	if m := tooManyText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseTooManyEpisodes, EpisodesCovered: countOf(m[1]), EpisodesAllowed: countOf(m[2])}
 	}
@@ -549,8 +552,6 @@ func ClassifyTarget(text string) *TargetCause {
 		return &TargetCause{Code: CauseDownloadCancelled}
 	case lostText.MatchString(text):
 		return &TargetCause{Code: CauseDownloadLost}
-	case packagingText.MatchString(text):
-		return &TargetCause{Code: CausePackaging}
 	case inLibraryText.MatchString(text):
 		return &TargetCause{Code: CauseInLibrary}
 	}

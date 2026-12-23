@@ -97,6 +97,9 @@ func targetSentenceCases() []targetSentenceCase {
 		{"download failed: not enough space", &TargetCause{Code: CauseDownloadFailed, Text: "not enough space"}},
 		{"download failed: download failed", &TargetCause{Code: CauseDownloadFailed}},
 		{"in the library as item it-1; pipeline running", &TargetCause{Code: CausePackaging}},
+		{"in the library as item it-1; pipeline running; not taken over: the title keeps its name; the year is another",
+			&TargetCause{Code: CausePackaging, Text: "the title keeps its name; the year is another"}},
+		{"in the library as item it-1; pipeline running; not taken over: the title kee…", &TargetCause{Code: CausePackaging, Text: "the title kee"}},
 		{"the library holds it already, as item it-1", &TargetCause{Code: CauseInLibrary}},
 		// a failure's wrappers: the cause's own code stays, with how many times it failed
 		{LeftForAHuman + "download failed: not enough space", &TargetCause{Code: CauseDownloadFailed, Text: "not enough space", Failures: n(5)}},

@@ -130,6 +130,9 @@ describe('the facts of a target’s cause', () => {
     expect(pairs({ code: 'tooManyEpisodes', episodesCovered: 9, episodesAllowed: 4 })).toEqual([['reason', 'too many episodes'], ['episodes covered', '9'], ['episodes allowed', '4']])
     expect(pairs({ code: 'notInPack', release: 'Example.Show.S01.1080p' })).toEqual([['reason', 'not in the pack'], ['release', 'Example.Show.S01.1080p']])
     expect(pairs({ code: 'fileNotTakenIn', file: 'A.mkv', text: 'HTTP 409' })).toEqual([['reason', 'file not taken in'], ['file', 'A.mkv'], ['reason text', 'HTTP 409']])
+    // taken in by the catalog: with what it did not take over of the title, where it said so
+    expect(pairs({ code: 'packaging' })).toEqual([['reason', 'packaging']])
+    expect(pairs({ code: 'packaging', text: 'a person named the title' })).toEqual([['reason', 'packaging'], ['reason text', 'a person named the title']])
   })
   test('why a grab was not made: the term, then each value as a fact of its own, as the code shows them', () => {
     expect(pairs({ code: 'linkRefused', text: 'the address is not allowed' })).toEqual([['reason', 'link refused'], ['reason text', 'the address is not allowed']])

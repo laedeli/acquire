@@ -40,7 +40,7 @@ const VALUES: Record<keyof typeof targetCauseWords, readonly (keyof Omit<TargetC
   downloadCancelled: [],
   downloadLost: [],
   downloadFailed: ['text'],
-  packaging: [],
+  packaging: ['text'],
   inLibrary: [],
   notInPack: ['release'],
   fileNotTakenIn: ['file', 'text'],
