@@ -130,12 +130,31 @@ func (r IngestRequest) ByIdentity() bool {
 
 // IngestResult is the catalog's ids for what it took in: the item, whether it
 // made it, the series it linked an episode to, and the items of the episodes
-// the file covers after its first (in episode order).
+// the file covers after its first (in episode order). NotTakenOver says what
+// of the hand-over the item did not take over, and why — a title a scan made
+// that keeps a name a person gave it —: the file is in the library all the
+// same.
 type IngestResult struct {
-	ItemID   string   `json:"itemId"`
-	Created  bool     `json:"created"`
-	SeriesID string   `json:"seriesId,omitempty"`
-	Covered  []string `json:"covered,omitempty"`
+	ItemID       string   `json:"itemId"`
+	Created      bool     `json:"created"`
+	SeriesID     string   `json:"seriesId,omitempty"`
+	Covered      []string `json:"covered,omitempty"`
+	NotTakenOver Words    `json:"notTakenOver,omitempty"`
+}
+
+// Words is a text of the catalog's, for people to read. One in a form that is
+// no text reads as its JSON: the answer it comes with counts all the same.
+type Words string
+
+func (w *Words) UnmarshalJSON(b []byte) error {
+	var text *string
+	switch {
+	case json.Unmarshal(b, &text) != nil:
+		*w = Words(b)
+	case text != nil:
+		*w = Words(*text)
+	}
+	return nil
 }
 
 // IngestError is an answer of the ingest other than 200.
