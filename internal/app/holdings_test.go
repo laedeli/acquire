@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +32,41 @@ type holdingsAPI struct {
 	listing     map[string][]map[string]any
 	listingDown bool
 	asked       []string
+	// playback is what an item is played from, by its id: the JSON answered,
+	// or, with a status, that status. An item it does not name is not found.
+	playback map[string]playbackAnswer
+}
+
+type playbackAnswer struct {
+	code int // 200 when 0
+	body string
+}
+
+// plays makes the library play an item from its original at path.
+func (h *holdingsAPI) plays(item, path string) {
+	body, _ := json.Marshal(map[string]any{"itemId": item, "original": map[string]any{"path": path}, "package": nil})
+	h.answers(item, 0, string(body))
+}
+
+func (h *holdingsAPI) answers(item string, code int, body string) {
+	h.set(func(h *holdingsAPI) {
+		if h.playback == nil {
+			h.playback = map[string]playbackAnswer{}
+		}
+		h.playback[item] = playbackAnswer{code, body}
+	})
+}
+
+// playsAnotherFile makes the library play an item from a file of its own that
+// is there, and returns it.
+func (h *holdingsAPI) playsAnotherFile(t *testing.T, item string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "Held.mkv")
+	if err := os.WriteFile(path, []byte("the file the library plays already"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.plays(item, path)
+	return path
 }
 
 func newHoldingsAPI() *holdingsAPI {
@@ -48,10 +85,19 @@ func (h *holdingsAPI) server(t *testing.T) *httptest.Server {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		q := r.URL.Query()
-		h.asked = append(h.asked, r.URL.RawQuery)
+		item, playback := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/items/"), "/playback")
+		if !playback {
+			h.asked = append(h.asked, r.URL.RawQuery)
+		}
 		switch {
 		case h.mode == "down":
 			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		case playback && h.mode == "" && h.playback[item].body != "":
+			if code := h.playback[item].code; code != 0 {
+				w.WriteHeader(code)
+			}
+			_, _ = w.Write([]byte(h.playback[item].body))
 			return
 		case h.mode == "unsupported" || r.URL.Path != "/api/v1/holdings":
 			http.NotFound(w, r)

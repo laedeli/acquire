@@ -127,7 +127,7 @@ func TestAManagedDownloadIsReleasedOnlyWhenTheLibraryHasAllOfIt(t *testing.T) {
 			t.Errorf("import: %+v", im)
 		}
 	})
-	t.Run("refused by the catalog: kept, the copy gone", func(t *testing.T) {
+	t.Run("refused by the catalog: kept, the copy too", func(t *testing.T) {
 		r := newManagedRig(t, rel)
 		r.cat.set("refuse")
 		g := grab(t, r)
@@ -137,8 +137,9 @@ func TestAManagedDownloadIsReleasedOnlyWhenTheLibraryHasAllOfIt(t *testing.T) {
 		if r.released() != 0 || st.State != store.TargetFailed || !strings.Contains(st.Detail, "the catalog refused") {
 			t.Fatalf("released %d, target %+v", r.released(), st)
 		}
-		if left := treeOf(t, r.arrivals); len(left) != 0 {
-			t.Errorf("the refused copy stayed in the arrivals: %v", left)
+		// A scan may have made a title of it meanwhile, which plays it.
+		if left := treeOf(t, r.arrivals); len(left) != 2 {
+			t.Errorf("the refused copy and its subtitles: %v", left)
 		}
 		if _, err := os.Stat(filepath.Join(r.downloads, "nzbget", "complete", file)); err != nil {
 			t.Errorf("the client's own file: %v", err)
@@ -268,6 +269,7 @@ func TestAConflictOnAFileOfSeveralEpisodesDoesNotLoop(t *testing.T) {
 	}
 	held := func(r *managedRig) {
 		r.cat.mode, r.cat.holder = "conflict", "own-S01E07"
+		r.api.playsAnotherFile(t, "own-S01E07")
 		r.api.set(func(h *holdingsAPI) {
 			h.series["tmdb:4711"] = season1(katalog.EpisodeHolding{Episode: 7, ItemID: "own-S01E07", HasFile: true})
 		})

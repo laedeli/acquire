@@ -40,6 +40,9 @@ type identityCatalog struct {
 	// held are episodes (S01E06) the library holds already with a file of
 	// their own: a file of several covering one leaves it out of covered.
 	held map[string]bool
+	// answer, when set, is the whole answer to every hand-over.
+	code   int
+	answer string
 	// onIngest, when set, runs before the catalog answers a hand-over.
 	onIngest func(req katalog.IngestRequest)
 }
@@ -77,6 +80,10 @@ func (f *identityCatalog) server(t *testing.T) *httptest.Server {
 			f.mu.Unlock()
 			f.onIngest(req)
 			f.mu.Lock()
+		}
+		if f.answer != "" {
+			refuse(f.code, f.answer)
+			return
 		}
 		switch f.mode {
 		case "refuse":
@@ -585,6 +592,7 @@ func TestAConflictNamingTheHolderIsHeld(t *testing.T) {
 	ctx := context.Background()
 	title, eps := track(t, r.svc, 4711, "Show Name", 1, true)
 	r.cat.mode, r.cat.holder = "conflict", "x9"
+	r.api.playsAnotherFile(t, "x9")
 	g, err := r.svc.GrabTarget(ctx, eps[0].ID, "missing")
 	if err != nil {
 		t.Fatal(err)

@@ -465,9 +465,17 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	res, err := s.ingestMovie(ctx, movieIngest(dst, w))
 	im.Steps.HandOver = store.Took(time.Since(handing))
 	var refusal *katalog.IngestError
+	another := false
+	if holder := ingestHolder(err); holder != "" {
+		doubt := s.playsAnotherFile(ctx, holder, dst, files)
+		if another = doubt == nil; !another {
+			log.Printf("acquire: request %s: %s stays, the catalog refused it (409): %v", w.ID, dst, doubt)
+		}
+	}
 	switch {
-	case errors.As(err, &refusal) && refusal.Holder() != "":
-		// The library holds the movie already: the request is served.
+	case errors.As(err, &refusal) && another:
+		// The library holds the movie already, and plays another file of it
+		// (anotherfile.go): the request is served.
 		res.ItemID = refusal.Holder()
 		_ = s.st.SetItemID(ctx, w.ID, res.ItemID)
 		s.setStatus(ctx, w.ID, "fulfilled", "the library holds it already, as item "+res.ItemID)
@@ -490,7 +498,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		return
 	}
 	_ = s.st.SetItemID(ctx, w.ID, res.ItemID)
-	s.setStatus(ctx, w.ID, "packaging", "copied into the library and ingested; pipeline running")
+	s.setStatus(ctx, w.ID, "packaging", clip(takenIn("copied into the library and ingested; pipeline running", res), 300))
 
 	im.Attempts = 0
 	if !releases(c) {

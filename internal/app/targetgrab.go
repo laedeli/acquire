@@ -736,7 +736,8 @@ func (s *Service) failTargetGrab(ctx context.Context, g store.TargetGrab, ev eve
 // at once, instead of on a gateway event that may never come: the grab fails
 // (cancelled), its targets are wanted again with the release blocked for them
 // — whoever cancelled the download did not want it — and a hand-over still
-// waiting for the catalog stops, its copies deleted.
+// waiting for the catalog stops. A replacement's copy is deleted; one in the
+// arrivals stays (dropCopies).
 func (s *Service) cancelTargetGrab(ctx context.Context, adapter, jobID string) {
 	g, err := s.st.FindTargetGrabByJob(ctx, adapter, jobID)
 	if err != nil || (g.State != store.GrabPending && g.State != store.GrabGrabbed && g.State != store.GrabDownloaded) {

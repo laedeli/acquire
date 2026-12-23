@@ -435,16 +435,22 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 	}
 	res, err := s.ingestMovie(ctx, movieIngest(video, w))
 	if holder := ingestHolder(err); holder != "" {
-		_ = s.st.SetItemID(ctx, w.ID, holder)
-		s.setStatus(ctx, w.ID, "fulfilled", "the library holds it already, as item "+holder)
-		return nil
+		// The file handed over is the download itself: the request is served
+		// only when the library plays another one (anotherfile.go).
+		doubt := s.playsAnotherFile(ctx, holder, video, files)
+		if doubt == nil {
+			_ = s.st.SetItemID(ctx, w.ID, holder)
+			s.setStatus(ctx, w.ID, "fulfilled", "the library holds it already, as item "+holder)
+			return nil
+		}
+		log.Printf("acquire: request %s: the catalog refused %s (409): %v", w.ID, video, doubt)
 	}
 	if err != nil {
 		s.setStatus(ctx, w.ID, "failed", "ingest failed: "+err.Error())
 		return nil
 	}
 	_ = s.st.SetItemID(ctx, w.ID, res.ItemID)
-	s.setStatus(ctx, w.ID, "packaging", "ingested; pipeline running")
+	s.setStatus(ctx, w.ID, "packaging", clip(takenIn("ingested; pipeline running", res), 300))
 	return nil
 }
 

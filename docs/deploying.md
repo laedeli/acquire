@@ -1003,7 +1003,9 @@ over by identity for the episodes its name holds (the series' ids, the season,
 the episode, `episodeEnd` for a file of several), and files that hold none of
 the grab's episodes are left out, with a note on the grab. A download that
 lies in the arrivals already is handed over in place, and its client keeps it:
-its files are the library's. A copy the catalog did not take is deleted. The
+its files are the library's. A copy the catalog did not take is deleted only
+when acquire sees that the library plays another file; any other stays in the
+arrivals ([a 409 and the files it is about](./acquire.md#a-409-and-the-files-it-is-about)). The
 download is released in its client only when the library has all the grab
 holds; a refused file, or an episode the download holds no file for, keeps it
 in the client for you to look at, and the grab's detail says why — so mind the

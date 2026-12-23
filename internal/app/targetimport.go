@@ -33,11 +33,13 @@ import (
 //     names, and for the episodes a file covers after its first, theirs; a
 //     reconcile in the next half hour does not take them back, as katalog-api
 //     may not list them yet;
-//   - a 409 says the file was not taken in. The episode it names — the
-//     file's first, by which the catalog refuses a file of several — or the
-//     movie is held by the item that holds it, with nothing recorded of a
+//   - a 409 says the file was not taken in. Once acquire has seen that the
+//     item it names is played from another file (anotherfile.go), the episode
+//     it names — the file's first, by which the catalog refuses a file of
+//     several — or the movie is held by that item, with nothing recorded of a
 //     file acquire did not bring; every other episode of the file is wanted
-//     again, the release blocked for it;
+//     again, the release blocked for it. Not seen, it is a refusal like any
+//     other: the item may be the title of the very file handed over;
 //   - a catalog that does not take ingest by identity yet (a 422, or a 400
 //     on those fields) leaves the targets waiting: the copy stays, the
 //     download is kept, and the hand-over is tried again, half an hour after
@@ -49,9 +51,12 @@ import (
 //     episode only lets go of it — wanted again, the pack blocked for it,
 //     nothing failed.
 //
-// A copy the catalog did not take is deleted from the arrivals. The download
-// is released in its managed client only when every target the grab still
-// holds is held — its file handed over and taken, or held already — and
+// A copy is deleted from the arrivals for one answer alone: a 409 whose item
+// is seen to be played from another file. Every other copy stays — one the
+// catalog refused, one waiting for it when the grab was given up —, as a scan
+// of the arrivals may have made a title of it meanwhile, which plays it. The
+// download is released in its managed client only when every target the grab
+// still holds is held — its file handed over and taken, or held already — and
 // nothing of it went over in place, where the client's file is the library's.
 // Otherwise the grab fails, saying why, and the client keeps the download.
 
@@ -218,7 +223,6 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	dir := filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID), safeName(im.Adapter+"-"+im.ClientJobID))
 	used := map[string]bool{}
 	var pass importPass
-	var drop []string // copies the catalog did not take
 	for _, f := range plan.Files {
 		var answer []store.Target
 		for _, t := range f.Targets {
@@ -273,20 +277,27 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		}
 		im.Steps.HandOver = store.Took(time.Since(handing))
 		var ie *katalog.IngestError
+		another := false
+		if holder := ingestHolder(err); holder != "" {
+			doubt := s.playsAnotherFile(ctx, holder, path, files)
+			if another = doubt == nil; !another {
+				log.Printf("acquire: grab %s: %s stays, the catalog refused it (409): %v", g.ID, path, doubt)
+			}
+		}
 		switch {
 		case err == nil:
 			s.holdFile(ctx, g, im, title, f, answer, path, res.ItemID,
-				"in the library as item "+res.ItemID+"; pipeline running")
+				takenIn("in the library as item "+res.ItemID+"; pipeline running", res))
 			pass.handed++
 			// The items of the episodes a file covers after its first are its
 			// answer's covered, but not in an order that names them: one the
 			// library held already is left out of it. What each episode is held
 			// by is the holdings' to say.
 			pass.reconcile = pass.reconcile || f.Coverage.Multi()
-		case errors.As(err, &ie) && ie.Holder() != "":
+		case errors.As(err, &ie) && another:
 			s.conflicted(ctx, g, im, f, answer, path, ie, &pass)
 			if copied {
-				drop = append(drop, path)
+				removeCopy(path, filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID)))
 			}
 		case errors.As(err, &ie) && ie.Unsupported():
 			pass.waiting++
@@ -301,9 +312,9 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			s.failByRelease(ctx, g, im, answer, f, path, why)
 			pass.refused++
 			pass.keep(why)
-			if copied {
-				drop = append(drop, path)
-			}
+			// The item a 409 names may be this file's own title: what the
+			// library holds is the reconcile's to say.
+			pass.reconcile = pass.reconcile || ie.Holder() != ""
 		default:
 			retry("the hand-over to the catalog failed", err, stepLasting(err))
 			return
@@ -331,7 +342,6 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		pass.keep(clip(fmt.Sprintf("%d episode(s) of the pack have no file, and %d of its files name no episode (%s)",
 			pass.letGo, len(plan.Unnamed), strings.Join(plan.Unnamed, ", ")), 300))
 	}
-	s.dropCopies(g.ID, drop)
 	if pass.already > 0 || pass.reconcile {
 		// "Held already" is the catalog's word for one file — the item it names
 		// may hold another episode, or contradict the name — and a file of
@@ -354,7 +364,6 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		// for someone to look at, and the grab fails saying why.
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabFailed, clip(why+" · "+summary, 300))
 		finish(store.ImportFailed, clip("kept in the client: "+why+" · "+summary, 300))
-		s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
 		return
 	}
 	_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabImported, clip(summary, 300))
@@ -445,12 +454,12 @@ func (s *Service) letGo(ctx context.Context, g store.TargetGrab, im store.Import
 // codeRE finds an episode's coordinates in the catalog's words (S01E07).
 var codeRE = regexp.MustCompile(`(?i)\bS(\d{1,3})E(\d{1,4})\b`)
 
-// conflicted records a 409: the catalog did not take the file in, because
-// the library holds what it is already, as the item the answer names. That
-// item holds the episode the answer names — the file's first, by which the
-// catalog refuses a file of several, unless its words name another — or the
-// movie; acquire did not bring its file, so nothing of a quality or a release
-// is recorded with it. Every other episode the file covers is not in the
+// conflicted records a 409 whose item is played from another file: the
+// catalog did not take the file in, because the library holds what it is
+// already, as the item the answer names. That item holds the episode the
+// answer names — the file's first, by which the catalog refuses a file of
+// several, unless its words name another — or the movie; acquire did not bring
+// its file, so nothing of a quality or a release is recorded with it. Every other episode the file covers is not in the
 // library by this file: wanted again, the release blocked for it, and the
 // client keeps the download.
 func (s *Service) conflicted(ctx context.Context, g store.TargetGrab, im store.Import, f fileFor, answer []store.Target,
@@ -494,8 +503,8 @@ func (s *Service) conflicted(ctx context.Context, g store.TargetGrab, im store.I
 	}
 }
 
-// untakenCopies are the copies of a grab's files in the arrivals that the
-// catalog did not take — refused, waiting — as its hand-over recorded them.
+// untakenCopies are the files of a grab that the catalog did not take —
+// refused, waiting — as its hand-over recorded them.
 func (s *Service) untakenCopies(ctx context.Context, grabID string) []string {
 	files, err := s.st.GrabFiles(ctx, grabID)
 	if err != nil {
@@ -516,45 +525,56 @@ func (s *Service) untakenCopies(ctx context.Context, grabID string) []string {
 	return out
 }
 
-// dropCopies deletes copies the catalog did not take from the arrivals, with
-// the subtitles copied next to each, and the grab's folders they leave empty —
-// and the copy of a replacement the catalog did not take from the replace
-// folder. Only copies under the grab's own folders are touched: a file handed
-// over in place is the client's, and one the catalog took into the arrivals
-// is the library's.
+// dropCopies deletes the copies of a replacement the catalog did not take from
+// the replace folder, with the subtitles next to each, and the grab's folders
+// they leave empty. No scan reads that folder, and the catalog takes a file out
+// of it before it plays it. Only copies under the grab's own folder there are
+// touched, and none in the arrivals: a scan reads those, and what lies there
+// may be what the library plays (anotherfile.go).
 func (s *Service) dropCopies(grabID string, paths []string) {
-	if len(paths) == 0 {
+	if !filepath.IsAbs(s.cfg.ReplaceRoot) {
 		return
 	}
-	var roots []string
-	for _, base := range []string{s.cfg.ArrivalsRoot, s.cfg.ReplaceRoot} {
-		if filepath.IsAbs(base) {
-			roots = append(roots, filepath.Join(base, "acquire", safeName(grabID)))
-		}
-	}
+	root := filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(grabID))
 	for _, p := range paths {
-		root := ""
-		for _, r := range roots {
-			rel, err := filepath.Rel(r, filepath.Clean(p))
-			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				root = r
-			}
-		}
-		if root == "" {
-			continue
-		}
-		for _, side := range arrivals.Sidecars(p) {
-			_ = os.Remove(side)
-		}
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("acquire: remove the copy %s: %v", p, err)
-		}
-		for dir := filepath.Dir(p); strings.HasPrefix(dir, root); dir = filepath.Dir(dir) {
-			if os.Remove(dir) != nil {
-				break // not empty
-			}
+		if under(p, root) && (s.cfg.ArrivalsRoot == "" || !under(p, s.cfg.ArrivalsRoot)) {
+			removeCopy(p, root)
 		}
 	}
+}
+
+// removeCopy deletes a copy under root, with the subtitles copied next to it,
+// and the folders up to root they leave empty.
+func removeCopy(p, root string) {
+	if !under(p, root) {
+		return
+	}
+	for _, side := range arrivals.Sidecars(p) {
+		_ = os.Remove(side)
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("acquire: remove the copy %s: %v", p, err)
+	}
+	for dir := filepath.Dir(p); dir == filepath.Clean(root) || under(dir, root); dir = filepath.Dir(dir) {
+		if os.Remove(dir) != nil {
+			break // not empty
+		}
+	}
+}
+
+// under reports whether a path lies below a folder.
+func under(p, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// takenIn is the line of a file the catalog took in, with what it did not
+// take over of the hand-over, and why, where it says so.
+func takenIn(line string, res katalog.IngestResult) string {
+	if why := strings.TrimSpace(string(res.NotTakenOver)); why != "" {
+		return line + "; not taken over: " + why
+	}
+	return line
 }
 
 // holdFile records the catalog's answer for one file it took on the targets

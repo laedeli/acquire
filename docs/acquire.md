@@ -41,7 +41,9 @@ stateDiagram-v2
   the library` meanwhile, still *downloading*).
 - **fulfilled** — the pipeline packaged the item; it now plays in chino. A
   request whose movie the library holds already — the catalog answers `409`
-  naming the item — is fulfilled by that item.
+  naming the item, and acquire sees that the item
+  [plays another file](#a-409-and-the-files-it-is-about) — is fulfilled by that
+  item.
 - **failed** — any of: grab error, no releases (naming the sources that did not
   answer), download failed, no video file in the completed download, or ingest
   error. The detail line carries the reason. `pending` and `failed` requests are
@@ -520,7 +522,8 @@ Nothing else fails a target. A grab that cannot happen leaves it wanted
 ([a grab bound to targets](#a-grab-bound-to-targets)). **Cancelling** a target
 grab's download in the downloads view gives the grab up at once: its targets
 are wanted again with the release blocked for them, and a hand-over still
-waiting for the catalog stops, its copy deleted. A grab in flight that
+waiting for the catalog stops. Its copy stays in the arrivals: a scan may have
+made a title of it meanwhile. A grab in flight that
 **nothing is heard of for two days** — no event of its download, no import
 working on it — and that the gateway does not know, by the grab's id or by its
 client job, is given up and its targets are wanted again: a hand-over that died
@@ -627,7 +630,9 @@ Then, file by file:
    hand-over does not want its episodes again for not being listed:
    katalog-api may not list them yet.
 4. **Held already.** A `409` naming an item says the file was not taken in:
-   the library holds what it is already. The episode it names — the file's
+   the library holds what it is already — once acquire has seen that the item
+   [plays another file](#a-409-and-the-files-it-is-about); until then it is a
+   refusal, with the catalog's reason. The episode it names — the file's
    first, by which the catalog refuses a file of several — or the movie is held
    by that item, with nothing recorded of the quality of a file acquire did not
    bring, and a reconcile of the series checks it. Every other episode of that
@@ -640,11 +645,34 @@ Then, file by file:
    half an hour after the first refusal and up to six hours apart. Any other
    refusal — a path outside the arrivals, an id in the wrong form — fails the
    targets by their release, with the catalog's reason.
+6. **Taken in, in part.** A `200` is taken in, `created: false` too: the title
+   was there, made by a scan that found the file first. What the catalog did
+   not take over of the title (`notTakenOver`) is shown at it as the *reason
+   text*, to an admin.
 
 The import moves only targets that are still the grab's and in flight: one a
-reconcile held meanwhile stays held. A copy the catalog did not take — refused,
-or held already — is deleted from the arrivals; only a hand-over waiting for
-the catalog keeps its copy.
+reconcile held meanwhile stays held.
+
+#### A 409 and the files it is about
+
+The item a `409` names may be the title of the very file handed over: a scan
+found it first and made a title of its name. Its copy is the file the library
+plays then. So no file goes for an answer alone. acquire asks katalog-api what
+the item is played from (`GET /api/v1/items/{id}/playback`: its original, or
+the package of an item whose original is retired) and compares that file with
+the copy and with every file of the download:
+
+| What acquire sees | The copy | The target | The download |
+|---|---|---|---|
+| another file, and it is there | deleted | held by the item | released |
+| the copy or a file of the download: the same path, letter case aside, or a link to it | stays | failed: file refused | kept |
+| a file that is not there, or lies under a folder only the catalog sees | stays | failed: file refused | kept |
+| a file of the same size on another device: the storage may be mounted twice | stays | failed: file refused | kept |
+| nothing: katalog-api does not answer, or not for this item | stays | failed: file refused | kept |
+
+Every other refusal, and a grab given up while its hand-over waited, names no
+item, so its copy stays in the arrivals too. A copy in the replace folder, which
+no scan reads, is deleted as [replacing](#replacing-a-held-titles-file) says.
 
 The download is **released** in its client — for the clients the deployment
 runs, as a request's is — only when every target the grab still holds is held,
@@ -1769,7 +1797,8 @@ It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 | `tooManyEpisodes` | `episodesCovered`, `episodesAllowed` |
 | `noMatchingFile`, `noVideoFile`, `downloadCancelled`, `downloadLost` | none |
 | `downloadFailed` | `text` |
-| `packaging`, `inLibrary` | none |
+| `packaging` | `text` (what the catalog did not take over of the title, where it says so) |
+| `inLibrary` | none |
 | `notInPack` | `release` |
 | `fileNotTakenIn` | `file`, `text` |
 | `linkRefused` | `text` |

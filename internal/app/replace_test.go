@@ -1105,10 +1105,11 @@ func TestAReplacementCountsTwiceOnTheMediaStorage(t *testing.T) {
 	}
 }
 
-// dropCopies deletes the copies under the grab's own folders alone: another
-// grab's copy, the library's files in the arrivals and a file the client
-// keeps stay, whatever the grab's files list.
-func TestDropCopiesTouchesTheGrabsOwnFoldersAlone(t *testing.T) {
+// dropCopies deletes the copies under the grab's own replace folder alone:
+// another grab's copy, whatever lies in the arrivals — the grab's own folder
+// there too, as the library may play it — and a file the client keeps stay,
+// whatever the grab's files list.
+func TestDropCopiesTouchesTheGrabsOwnReplaceFolderAlone(t *testing.T) {
 	r := newReplaceRig(t)
 	own := filepath.Join(r.replace, "acquire", "tg_own", "Own.mkv")
 	other := filepath.Join(r.replace, "acquire", "tg_other", "Other.mkv")
@@ -1123,15 +1124,21 @@ func TestDropCopiesTouchesTheGrabsOwnFoldersAlone(t *testing.T) {
 		}
 	}
 	r.svc.dropCopies("tg_own", []string{own, other, ownArrival, client, r.old, filepath.Join(r.replace, "acquire", "tg_own")})
-	for _, gone := range []string{own, ownArrival, filepath.Dir(own)} {
+	for _, gone := range []string{own, filepath.Dir(own)} {
 		if exists(gone) {
 			t.Errorf("%s stays", gone)
 		}
 	}
-	for _, kept := range []string{other, client, r.old} {
+	for _, kept := range []string{other, ownArrival, client, r.old} {
 		if !exists(kept) {
 			t.Errorf("%s went", kept)
 		}
+	}
+	// A replace folder set to the arrivals themselves is the arrivals.
+	r.svc.cfg.ReplaceRoot = r.arrivals
+	r.svc.dropCopies("tg_own", []string{ownArrival})
+	if !exists(ownArrival) {
+		t.Errorf("%s went", ownArrival)
 	}
 }
 
