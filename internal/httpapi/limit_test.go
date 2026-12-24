@@ -704,8 +704,9 @@ func TestDownloadsAndAStatusWithoutATrackedTitle(t *testing.T) {
 		{ID: "own-open", TMDBID: 990202, RequestedBy: "sub-kids", Title: "Example Plain Film"},
 	} {
 		w.MediaType, w.Status, w.TitleSource = "movie", "fulfilled", store.TitleSourceTMDB
+		w.Detail = "the library holds it already, as item item-films"
 		if w.ID == "own-open" {
-			w.Status = "downloading"
+			w.Status, w.Detail = "downloading", ""
 		}
 		r.check(r.st.CreateWanted(ctx, w))
 		if w.ID != "own-open" {
@@ -735,6 +736,9 @@ func TestDownloadsAndAStatusWithoutATrackedTitle(t *testing.T) {
 		got := r.get(who, "/api/status?tmdbId=990201")
 		if !strings.Contains(got, `"state":"`+want+`"`) {
 			t.Errorf("the status of the older request: %s, want %s", got, want)
+		}
+		if told := strings.Contains(got, string(store.CauseInLibrary)); told != (who == limitFree) {
+			t.Errorf("that the library holds it is told %v: %s", told, got)
 		}
 	}
 }

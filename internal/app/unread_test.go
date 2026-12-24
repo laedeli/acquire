@@ -267,6 +267,28 @@ func TestAFolderOfTheDownloadThatCantBeReadKeepsIt(t *testing.T) {
 	})
 }
 
+// What a download reported that can't be seen: a folder, for all that is known,
+// is an error; a video is kept by its name; what is not there holds nothing.
+func TestTheVideosOfWhatCantBeSeen(t *testing.T) {
+	root := t.TempDir()
+	shut := filepath.Join(root, "shut")
+	film := put(t, filepath.Join(shut, "Film", "Film.mkv"), "the film")
+	closed(t, shut)
+	for _, c := range []struct {
+		path   string
+		videos int
+		unread bool
+	}{
+		{filepath.Dir(film), 0, true},
+		{film, 1, false},
+		{filepath.Join(root, "gone"), 0, false},
+	} {
+		if got, err := listVideos([]string{c.path}); len(got) != c.videos || (err != nil) != c.unread {
+			t.Errorf("%s: %+v %v", c.path, got, err)
+		}
+	}
+}
+
 // What became of a grab's files can't be read: not all of it is known to be in
 // the library, so the client keeps the download.
 func TestADownloadWhoseRecordsCantBeReadIsKept(t *testing.T) {
