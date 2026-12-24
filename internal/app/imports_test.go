@@ -918,6 +918,13 @@ func TestStepLasting35(t *testing.T) {
 		{&os.PathError{Op: "open", Path: "/x", Err: syscall.EROFS}, true},
 		{context.DeadlineExceeded, false},
 		{errors.New("the copy of x differs from the download"), true},
+		// The place of a copy: why it can't be looked at decides, and one gone
+		// meanwhile, as a root that is away reads, is no answer.
+		{&placeUnseenError{&os.PathError{Op: "lstat", Path: "/x", Err: syscall.EACCES}}, true},
+		{&placeUnseenError{&os.PathError{Op: "lstat", Path: "/x", Err: syscall.ENAMETOOLONG}}, true},
+		{&placeUnseenError{&os.PathError{Op: "lstat", Path: "/x", Err: syscall.ENOTDIR}}, true},
+		{&placeUnseenError{&os.PathError{Op: "lstat", Path: "/x", Err: syscall.ESTALE}}, false},
+		{&placeUnseenError{&os.PathError{Op: "open", Path: "/x", Err: syscall.ENOENT}}, false},
 	} {
 		if got := stepLasting(c.err); got != c.lasting {
 			t.Errorf("%v: lasting %v, want %v", c.err, got, c.lasting)

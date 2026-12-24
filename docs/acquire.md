@@ -684,9 +684,10 @@ no title goes the same way, and says the same.
 
 Nothing is copied over another file either: where one lies in a copy's place,
 the target fails (*file name taken*), and both files stay. Only two files that
-were compared and differ count as that. A place that can't be looked at — no
-rights, an I/O error, a mount that is away — says nothing of what lies there:
-the copy is tried again, and no try is counted.
+were compared and differ count as that. A place that can't be looked at says
+nothing of what lies there: the copy is tried again. No rights, a name too long
+for the arrivals and a file where a folder should be count a try, and stop the
+import at the 24th; an I/O error or a mount that is away counts none.
 
 A copy that was damaged after it was made is another file as well, and stays.
 To have it made again, an admin
@@ -979,7 +980,8 @@ renamed into place), and hands the copy over through the same
 `POST /api/ingest`. A failed copy or hand-over leaves the download where it is
 and is tried again, by the rule a release keeps. What won't get better by
 trying again — a file gone or not to be read, a folder of the download without
-the rights to read it, a copy that differs from the
+the rights to read it, a copy's place in the arrivals without the rights to look
+at it, with a name too long or under a file, a copy that differs from the
 download, the catalog failing in itself (a 5xx but 502, 503 and 504) — is
 tried again a minute after the first failure, the gap doubling to an hour
 from the 7th try on, and stops at the 24th try: the import's record, the history, the request and the
@@ -990,7 +992,7 @@ refusal goes on with it, from the download its client still has: the catalog
 is asked again for its targets that failed and that no other grab took since.
 A grab that [replaces](#replacing-a-held-titles-file) a file stays ended. The storage not answering or full
 (an I/O error, a lost mount, no room, a time-out), a copy's place in the
-arrivals that can't be looked at, for whatever reason, the catalog not answering
+arrivals that can't be looked at for any other reason, the catalog not answering
 (out of reach, 502, 503, 504, 429, a time-out), `ACQUIRE_ARRIVALS_ROOT` not
 set and the download client gone from the settings count no try: tried again
 for as long as it takes, a quarter of the import's age apart (six hours at the

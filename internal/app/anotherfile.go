@@ -227,8 +227,8 @@ func (e *placeTakenError) Error() string {
 }
 
 // placeUnseenError: what lies where a copy would go could not be looked at. It
-// says nothing of what lies there, so the copy is tried again, and no try is
-// counted (stepLasting): the arrivals may be away for a moment.
+// says nothing of what lies there, so the copy is tried again; whether a try is
+// counted is up to why (stepLasting): the arrivals may be away for a moment.
 type placeUnseenError struct{ err error }
 
 func (e *placeUnseenError) Error() string {

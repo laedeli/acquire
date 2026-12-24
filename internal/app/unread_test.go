@@ -36,23 +36,101 @@ func closed(t *testing.T, path string) (open func()) {
 	return open
 }
 
-// awayKinds are the errors of a storage that is away for a moment.
-var awayKinds = map[string]error{"no rights": syscall.EACCES, "an I/O error": syscall.EIO, "a stale mount": syscall.ESTALE,
-	"no answer in time": syscall.ETIMEDOUT, "a lost connection": syscall.ENOTCONN}
+// awayKinds are the errors of a storage that is away for a moment, lastingKinds
+// those of a place that stays as it is.
+var (
+	awayKinds = map[string]error{"an I/O error": syscall.EIO, "a stale mount": syscall.ESTALE, "no answer in time": syscall.ETIMEDOUT,
+		"a lost connection": syscall.ENOTCONN}
+	lastingKinds = map[string]error{"no rights": syscall.EACCES, "not permitted": syscall.EPERM, "a name too long": syscall.ENAMETOOLONG,
+		"not a folder": syscall.ENOTDIR}
+)
 
-// The place of a copy that can't be looked at, by any error, at the first try
-// and at every later one: nothing is said of what lies there, no try is
-// counted, nothing is blocked or released; once it can be, the import goes on.
-func TestAPlaceThatCantBeLookedAtIsTriedAgain(t *testing.T) {
-	stop := func(look string, err error) {
+// unseenPlaces makes every look at a copy's place fail, seeing it or comparing
+// it, until goOn or the test's end.
+func unseenPlaces(t *testing.T) (stop func(look string, err error), goOn func()) {
+	stop = func(look string, err error) {
 		if look == "seeing it" {
 			lookAt = func(p string) (os.FileInfo, error) { return nil, &fs.PathError{Op: "lstat", Path: p, Err: err} }
 			return
 		}
 		sameFile = func(_, p string) (bool, error) { return false, &fs.PathError{Op: "read", Path: p, Err: err} }
 	}
-	goOn := func() { lookAt, sameFile = os.Lstat, arrivals.Same }
+	goOn = func() { lookAt, sameFile = os.Lstat, arrivals.Same }
 	t.Cleanup(goOn)
+	return stop, goOn
+}
+
+// The place of a copy that will never be looked at as it is: each try counts,
+// the stepTries-th stops the import and says why, the client keeps the
+// download, and started again once that is mended it goes on.
+func TestAPlaceThatNeverCanBeLookedAtStopsTheImport(t *testing.T) {
+	ctx := context.Background()
+	stop, goOn := unseenPlaces(t)
+	// kept looks at what is there once the import stopped
+	tries := func(t *testing.T, r *importRig, job string, kept func()) {
+		t.Helper()
+		for try := 1; try <= stepTries; try++ {
+			r.due(t, "nzbget", job)
+			r.svc.importNext(ctx)
+			im, want := r.importOf(t, "nzbget", job), store.ImportPending
+			if try == stepTries {
+				want = store.ImportFailed
+			}
+			if im.State != want || im.Attempts != try {
+				t.Fatalf("try %d: import %s after %d tries: %s", try, im.State, im.Attempts, im.Detail)
+			}
+		}
+		if im := r.importOf(t, "nzbget", job); !strings.Contains(im.Detail, "stopped trying") || !strings.Contains(im.Detail, "the place of the copy") {
+			t.Errorf("the import says %q", im.Detail)
+		}
+		kept()
+		goOn()
+		if err := r.svc.RestartImport(ctx, "nzbget", job, "admin"); err != nil {
+			t.Fatal(err)
+		}
+		r.svc.importNext(ctx)
+	}
+	for kind, lasting := range lastingKinds {
+		for _, look := range []string{"seeing it", "comparing it"} {
+			t.Run("a target, "+look+", "+kind, func(t *testing.T) {
+				r := newManagedRig(t, refusedRel)
+				g := grabOne(t, r)
+				put(t, filepath.Join(r.arrivals, "acquire", g.ID, "nzbget-"+g.ClientJobID, refusedRel+".en.srt"), "subs")
+				r.done(t, g, map[string]string{refusedFile: "the episode", refusedRel + "/" + refusedRel + ".en.srt": "subs"}, refusedRel)
+				stop(look, lasting)
+				tries(t, r.importRig, g.ClientJobID, func() {
+					if n := r.released(); n != 0 || len(r.cat.bodies()) != 0 {
+						t.Errorf("stopped: released %d times, handed over %d times", n, len(r.cat.bodies()))
+					}
+				})
+				if st := target(t, r.svc, g.TargetIDs[0]); st.State != store.TargetHeld || r.released() != 1 {
+					t.Errorf("started again: target %s %q, released %d times", st.State, st.Detail, r.released())
+				}
+			})
+			t.Run("a request, "+look+", "+kind, func(t *testing.T) {
+				r := newImportRig(t)
+				w := r.finished(t, "nzbget", "42", map[string]string{"Film.2020/Film.2020.mkv": "the film", "Film.2020/Film.2020.en.srt": "subs"}, "Film.2020")
+				put(t, filepath.Join(r.arrivals, "acquire", w.ID, "nzbget-42", "Film.2020.en.srt"), "subs")
+				stop(look, lasting)
+				tries(t, r, "42", func() {
+					if got := r.wanted(t, w.ID); got.Status != "failed" || len(r.clients.editqueue) != 0 {
+						t.Errorf("stopped: request %s %q, released %d times", got.Status, got.Detail, len(r.clients.editqueue))
+					}
+				})
+				if got := r.wanted(t, w.ID); got.Status != "packaging" || len(r.clients.editqueue) != 1 {
+					t.Errorf("started again: request %s %q, released %d times", got.Status, got.Detail, len(r.clients.editqueue))
+				}
+			})
+		}
+	}
+}
+
+// The place of a copy that can't be looked at because the storage is away, at
+// the first try and at every later one: nothing is said of what lies there, no
+// try is counted, nothing is blocked or released; once it is back, the import
+// goes on.
+func TestAPlaceThatCantBeLookedAtIsTriedAgain(t *testing.T) {
+	stop, goOn := unseenPlaces(t)
 	for kind, away := range awayKinds {
 		for _, look := range []string{"seeing it", "comparing it"} {
 			t.Run("a target, "+look+", "+kind, func(t *testing.T) {
@@ -102,7 +180,8 @@ func TestAPlaceThatCantBeLookedAtIsTriedAgain(t *testing.T) {
 	}
 }
 
-// The arrivals closed for a moment once the copy is there whole.
+// The arrivals closed for a moment once the copy is there whole: one try is
+// counted, and the next one finds the copy as it was.
 func TestArrivalsClosedAfterTheCopyAreTriedAgain(t *testing.T) {
 	r := newManagedRig(t, refusedRel)
 	r.cat.set("down")
@@ -114,7 +193,7 @@ func TestArrivalsClosedAfterTheCopyAreTriedAgain(t *testing.T) {
 	r.due(t, "nzbget", g.ClientJobID)
 	r.svc.importNext(context.Background())
 	if im, st := r.importOf(t, "nzbget", g.ClientJobID), target(t, r.svc, g.TargetIDs[0]); im.State != store.ImportPending ||
-		im.Attempts != 0 || st.State != store.TargetDownloaded || r.released() != 0 {
+		im.Attempts != 1 || st.State != store.TargetDownloaded || r.released() != 0 {
 		t.Errorf("closed: import %s after %d tries, target %s %q", im.State, im.Attempts, st.State, st.Detail)
 	}
 	open()
@@ -414,7 +493,7 @@ func TestAPlaceIsTakenOnlyWhenTheFilesWereCompared(t *testing.T) {
 	}
 	closed(t, there)
 	var unseen *placeUnseenError
-	if _, err := notThere([]string{own}, place); errors.As(err, &taken) || !errors.As(err, &unseen) || stepLasting(err) {
+	if _, err := notThere([]string{own}, place); errors.As(err, &taken) || !errors.As(err, &unseen) || !stepLasting(err) {
 		t.Errorf("a file that can't be read: %v", err)
 	}
 }
