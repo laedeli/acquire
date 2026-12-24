@@ -70,6 +70,33 @@ func TestResolveVideoLeavesUnreadExtrasOut(t *testing.T) {
 	}
 }
 
+// A file whose size can't be read, in a folder that may be listed and not
+// entered, is an error, of the kind its folder's own would be.
+func TestWalkFilesSaysWhichFileItCouldNotSee(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for _, name := range []string{"Second", "Sample"} {
+		dir := t.TempDir()
+		folder := filepath.Join(dir, name)
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "a.mkv"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(folder, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
+		seen := 0
+		extras, unread := WalkFiles(dir, func(string, int64) { seen++ })
+		if seen != 0 || (extras != nil) != (name == "Sample") || (unread != nil) != (name == "Second") {
+			t.Errorf("%s: saw %d, %v, %v", name, seen, extras, unread)
+		}
+	}
+}
+
 // The largest file is not known while a part of the download can't be read,
 // whether that is a folder in it or the folder itself.
 func TestResolveVideoOfWhatCannotBeRead(t *testing.T) {

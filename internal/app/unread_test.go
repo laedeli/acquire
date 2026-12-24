@@ -412,6 +412,30 @@ func TestOnlyAFolderWhoseFilesCountHoldsADownloadUp(t *testing.T) {
 	}
 }
 
+// A file whose name is seen and whose size can't be read — its folder may be
+// listed and not entered — is not left out as if it were not there: the pack
+// waits for it, and does not call its episode missing.
+func TestAFileWhoseSizeCantBeReadIsNotMissing(t *testing.T) {
+	ctx := context.Background()
+	r := newManagedRig(t, packRel)
+	g, eps, folder := packWithAFolder(t, r)
+	open := closed(t, folder)
+	if err := os.Chmod(folder, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.importNext(ctx)
+	im, st := r.importOf(t, "nzbget", g.ClientJobID), target(t, r.svc, eps[1].ID)
+	if im.State != store.ImportPending || r.released() != 0 || st.State != store.TargetDownloaded {
+		t.Errorf("import %s %q, released %d times, target %s %q", im.State, im.Detail, r.released(), st.State, st.Detail)
+	}
+	open()
+	r.due(t, "nzbget", g.ClientJobID)
+	r.svc.importNext(ctx)
+	if st := target(t, r.svc, eps[1].ID); st.State != store.TargetHeld || r.released() != 1 {
+		t.Errorf("read: target %s %q, released %d times", st.State, st.Detail, r.released())
+	}
+}
+
 // What a download reported that can't be seen: a folder, for all that is known,
 // is an error; a video is kept by its name; what is not there holds nothing.
 func TestTheVideosOfWhatCantBeSeen(t *testing.T) {
