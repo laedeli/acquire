@@ -44,13 +44,26 @@ func downloadWords(name string, w store.Wanted, by *Requester) string {
 	return neutralTitleTheirs
 }
 
+// DownloadSeenBy is a download with its error as by may read it: the
+// catalog's words in it are an admin's to see alone (store.PlainLine).
+func DownloadSeenBy(d store.Download, by Requester) store.Download {
+	if !by.Admin {
+		d.Error = store.PlainLine(d.Error)
+	}
+	return d
+}
+
 // DownloadsSeenBy are the downloads as by may read them (Downloads): one
 // named after the words its request was made with reads neutral words to
-// anyone but their writer and an admin.
+// anyone but their writer and an admin, and why one failed is told in plain
+// words to anyone but an admin (DownloadSeenBy).
 func (s *Service) DownloadsSeenBy(ctx context.Context, limit int, by Requester) ([]store.Download, error) {
 	out, err := s.Downloads(ctx, limit)
 	if err != nil || by.Admin {
 		return out, err
+	}
+	for i := range out {
+		out[i] = DownloadSeenBy(out[i], by)
 	}
 	// a title by may not be told the library holds has no downloads to them
 	if out, err = s.downloadsOf(ctx, out, by); err != nil {

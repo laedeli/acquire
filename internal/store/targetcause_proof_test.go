@@ -13,7 +13,7 @@ import (
 // either is made together with the other.
 const (
 	provenRulesVersion = "3"
-	provenRulesDigest  = "1478f047fa1bddc3d33da3df7e39ea0c5c62808990064580bb59149505c26a13"
+	provenRulesDigest  = "7e7f32e4fc3afdbfb3573771f2fed3876b2918bcb7d191007f5b922611ecf5b1"
 )
 
 // targetRulesCorpus are the sentences the tests hold: the table of the codes,

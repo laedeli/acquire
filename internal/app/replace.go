@@ -289,7 +289,11 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	place := func(name string) (dst, arrival string) {
 		return filepath.Join(folder, name), filepath.Join(s.cfg.ArrivalsRoot, name)
 	}
-	videos := listVideos(files)
+	videos, err := listVideos(files)
+	if err != nil {
+		retry("copying it for the replacement failed", err)
+		return
+	}
 	var plan episodePlan
 	if title.Kind == "movie" {
 		plan = planMovie(videos, []store.Target{t})
@@ -483,7 +487,11 @@ func (s *Service) dropOwnCopy(g store.TargetGrab, path string) {
 	case s.cfg.ArrivalsRoot != "" && (dir == filepath.Clean(s.cfg.ArrivalsRoot) || strings.HasPrefix(dir, filepath.Clean(s.cfg.ArrivalsRoot)+"/")):
 		return
 	}
-	for _, side := range arrivals.Sidecars(path) {
+	sides, err := arrivals.Sidecars(path)
+	if err != nil {
+		log.Printf("acquire: grab %s: the subtitles beside the copy %s: %v", g.ID, path, err)
+	}
+	for _, side := range sides {
 		_ = os.Remove(side)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

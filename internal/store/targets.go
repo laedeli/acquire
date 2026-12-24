@@ -122,6 +122,13 @@ type Target struct {
 	ScheduleHold      string     `json:"scheduleHold,omitempty"`
 }
 
+// WithoutText is a target as someone who is no admin reads it: why it is in its
+// state in plain words (PlainLine), its cause without another system's text.
+func (t Target) WithoutText() Target {
+	t.Detail, t.Cause = PlainLine(t.Detail), t.Cause.WithoutText()
+	return t
+}
+
 // targetCols are the columns scanTarget reads, under the alias a.
 const targetCols = `a.id, a.title_id, a.kind, a.season_number, a.episode_number, a.air_date, a.monitored, a.state,
 	a.detail, a.grab_id, a.reserved_by, a.grab_failures, a.retry_at, a.handed_over_at,

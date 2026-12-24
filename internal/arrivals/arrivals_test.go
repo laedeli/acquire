@@ -138,7 +138,11 @@ func TestSidecars(t *testing.T) {
 		write(t, filepath.Join(dir, name), []byte("x"))
 	}
 	var got []string
-	for _, p := range Sidecars(filepath.Join(dir, "Film.2020.mkv")) {
+	sides, err := Sidecars(filepath.Join(dir, "Film.2020.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range sides {
 		got = append(got, filepath.Base(p))
 	}
 	sort.Strings(got)
@@ -146,6 +150,21 @@ func TestSidecars(t *testing.T) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sidecars %v, want %v", got, want)
+	}
+
+	// a folder that is not there has none; one that can't be read is no answer
+	if sides, err := Sidecars(filepath.Join(dir, "gone", "Film.2020.mkv")); err != nil || len(sides) != 0 {
+		t.Errorf("a folder that is not there: %v, %v", sides, err)
+	}
+	if os.Geteuid() == 0 {
+		return // root reads everything
+	}
+	if err := os.Chmod(dir, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o755) }()
+	if sides, err := Sidecars(filepath.Join(dir, "Film.2020.mkv")); err == nil {
+		t.Errorf("a folder that can't be read: %v", sides)
 	}
 }
 

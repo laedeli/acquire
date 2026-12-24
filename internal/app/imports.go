@@ -84,9 +84,14 @@ const stepTries = releaseTries
 // 504). What may get better is not: the storage not answering or full — an
 // I/O error, a stale or a lost mount, no room, a time-out —, the catalog not
 // answering — out of reach, 502, 503, 504, a time-out, 429 —, the work cut
-// short.
+// short. Nor is any failure to look at a copy's place in the arrivals,
+// whatever it is: nothing is known of the place then (placeUnseenError).
 func stepLasting(err error) bool {
 	if err == nil {
+		return false
+	}
+	var unseen *placeUnseenError
+	if errors.As(err, &unseen) {
 		return false
 	}
 	var ie *katalog.IngestError
@@ -432,7 +437,12 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		return
 	}
 	files := mapClientPaths(im.Files, c.RemotePath, c.LocalPath)
-	video := katalog.ResolveVideo(files)
+	video, err := katalog.ResolveVideo(files)
+	if err != nil {
+		// Part of the download is not known: the movie may lie there.
+		retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, files[0])))
+		return
+	}
 	if video == "" && len(files) > 0 && placeGone(downloadsPlace(c.LocalPath, files[0])) {
 		// Nothing found where the place it lies in is not there — a volume
 		// not mounted —: tried again, no try counted.
@@ -470,11 +480,12 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	res, err := s.ingestMovie(ctx, movieIngest(dst, w))
 	im.Steps.HandOver = store.Took(time.Since(handing))
 	var refusal *katalog.IngestError
-	another := false
+	another, seen := false, ""
 	if holder := ingestHolder(err); holder != "" {
 		doubt := s.playsAnotherFile(ctx, holder, dst, files)
 		if another = doubt == nil; !another {
 			log.Printf("acquire: request %s: %s stays, the catalog refused it (409): %v", w.ID, dst, doubt)
+			seen = librarysFileSaid(doubt)
 		}
 	}
 	switch {
@@ -495,8 +506,9 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		}
 		return
 	case errors.As(err, &refusal) && refusal.Refused():
-		finish(store.ImportFailed, "the catalog refused the copy: "+err.Error())
-		s.setStatus(ctx, w.ID, "failed", ingestFailed+err.Error())
+		why := refusedLine(dst, seen, refusal)
+		finish(store.ImportFailed, clip("kept in the client: "+why, 300))
+		s.setStatus(ctx, w.ID, "failed", why)
 		return
 	case err != nil:
 		retry("the hand-over to the catalog failed", err, stepLasting(err))

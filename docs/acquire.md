@@ -603,7 +603,10 @@ Then, file by file:
    is wanted again, the pack blocked for it, nothing failed. When files of
    such a pack's download name no episode, one of them may be it: the client
    keeps the download. Files that share a name, in folders of their own, are
-   copied into a folder each, the same one at every try.
+   copied into a folder each, the same one at every try. While a folder of the
+   download can't be read, an episode may lie in it: none is said to be missing
+   and no file goes over, and the import is tried again. A file recorded as
+   refused is never recorded as missing later.
 2. **By identity.** Each file goes to `POST /api/ingest` as an episode of its
    series, named by every identity acquire holds of it — TMDB first, then TVDB
    and IMDb, since the catalog tries them in that order and the first that
@@ -672,13 +675,26 @@ counts.
 | another file that is there and can be read; of a package, media beside its record | — | deleted | held by the item | released |
 | the copy or a file of the download: the same path, letter case aside, or a link to it | same file | stays | failed: file refused | kept |
 | a file that is not there, is empty or can't be read, lies under a folder only the catalog sees, or is named by a relative path; a package of its record alone | not checked | stays | failed: file refused | kept |
-| a file of the same size, its first and last MiB the same: storage may be mounted twice, and a network share need not keep its files' numbers | not checked | stays | failed: file refused | kept |
+| a file of the same size, its first and last MiB the same: a copy of it, or the file itself, as storage may be mounted twice and a network share need not keep its files' numbers | same file | stays | failed: file refused | kept |
 | a download with a folder that can't be read, or a link to one outside it | not checked | stays | failed: file refused | kept |
 | nothing: katalog-api does not answer, not for this item, or not the same twice | not checked | stays | failed: file refused | kept |
 
-*Library file* is shown at the title beside the reason. Nothing is copied over
-another file either: where one lies in a copy's place, the target fails (*file
-name taken*), and both files stay.
+*Library file* is shown at the title beside the reason. A request that follows
+no title goes the same way, and says the same.
+
+Nothing is copied over another file either: where one lies in a copy's place,
+the target fails (*file name taken*), and both files stay. Only two files that
+were compared and differ count as that. A place that can't be looked at — no
+rights, an I/O error, a mount that is away — says nothing of what lies there:
+the copy is tried again, and no try is counted.
+
+A copy that was damaged after it was made is another file as well, and stays.
+To have it made again, an admin
+
+1. sees that the library plays no title from it: a scan may have made one of it;
+2. deletes it, with the subtitles beside it, from
+   `<arrivals>/acquire/<grab>/<client>-<job>/`;
+3. starts the import again at the download.
 
 Every other refusal, and a grab given up while its hand-over waited, names no
 item, so its copy stays in the arrivals too. A copy in the replace folder, which
@@ -962,7 +978,8 @@ into a temporary dot name, synced, checked by size and a SHA-256 of both ends,
 renamed into place), and hands the copy over through the same
 `POST /api/ingest`. A failed copy or hand-over leaves the download where it is
 and is tried again, by the rule a release keeps. What won't get better by
-trying again — a file gone or not to be read, a copy that differs from the
+trying again — a file gone or not to be read, a folder of the download without
+the rights to read it, a copy that differs from the
 download, the catalog failing in itself (a 5xx but 502, 503 and 504) — is
 tried again a minute after the first failure, the gap doubling to an hour
 from the 7th try on, and stops at the 24th try: the import's record, the history, the request and the
@@ -972,7 +989,8 @@ it due now with its tries counted from none. A target grab that ended by a
 refusal goes on with it, from the download its client still has: the catalog
 is asked again for its targets that failed and that no other grab took since.
 A grab that [replaces](#replacing-a-held-titles-file) a file stays ended. The storage not answering or full
-(an I/O error, a lost mount, no room, a time-out), the catalog not answering
+(an I/O error, a lost mount, no room, a time-out), a copy's place in the
+arrivals that can't be looked at, for whatever reason, the catalog not answering
 (out of reach, 502, 503, 504, 429, a time-out), `ACQUIRE_ARRIVALS_ROOT` not
 set and the download client gone from the settings count no try: tried again
 for as long as it takes, a quarter of the import's age apart (six hours at the
@@ -1786,11 +1804,22 @@ The answers carry a typed member **`cause`** (`code`, and the values of the
 code, each beside its name; a number is sent as the number, `0` included).
 It is on these routes: `GET /api/missing` (each row), `GET /api/titles/{id}`
 (each target, and `request.progress.movie`), `GET /api/wanted` and the answer of
-`POST /api/wanted` (`progress.movie`), `GET /api/status`, and `GET
-/api/targets/{id}` (admins only). `detail` itself is unchanged. The other system's own error text is the value
-`text`, sent to an admin alone and clipped as the stored text is. A request
-that follows no title has no `cause`: its `detail` is sent without that text to
-anyone but an admin.
+`POST /api/wanted` (`progress.movie`; of a request that follows no title,
+`cause` at the request itself), `GET /api/discover/...` (`request`, the same
+two), `GET /api/status`, and `GET /api/targets/{id}` (admins only). The other
+system's own error text is the value `text`, sent to an admin alone and clipped
+as the stored text is.
+
+An admin reads `detail` as it is stored. Anyone else reads it in plain words,
+from one function (`store.PlainLine`): a file refused is `file refused`, a name
+taken `file name taken`, a title in the library `in the library`, and any other
+line ends where another system's own words begin. So no such line names an item
+of the catalog, a path or the arrivals. It holds for every answer with a line of
+a target, a request, a download or a history entry: `/api/wanted`,
+`/api/status`, `/api/missing`, `/api/titles/{id}`, `/api/discover/...`,
+`/api/downloads`, `/api/history` and `/api/events`. An error a download client
+gave of its own download, with no sentence of acquire around it, is shown as
+the client gave it.
 
 | `code` | values |
 |---|---|

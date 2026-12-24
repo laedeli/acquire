@@ -15,6 +15,7 @@ import (
 
 	"github.com/laedeli/acquire/internal/arrivals"
 	"github.com/laedeli/acquire/internal/katalog"
+	"github.com/laedeli/acquire/internal/store"
 )
 
 // Whether the library plays another file.
@@ -34,11 +35,23 @@ import (
 // a file of its download.
 var errSameFile = errors.New("the library plays this very file")
 
+// errSameContents: the library plays the item from a file of the same size and
+// with the same ends as one of ours: a copy of it, or the same one seen through
+// another mount.
+var errSameContents = errors.New("they hold the same")
+
+// librarysFileSaid is how a refusal's sentence says what the look at the
+// library's file came to (playsAnotherFile): the same file, or not checked.
+func librarysFileSaid(doubt error) string {
+	return store.LibraryFileSaid(errors.Is(doubt, errSameFile) || errors.Is(doubt, errSameContents))
+}
+
 // playsAnotherFile is nil once it is certain that the library plays the item
 // from a file that is there, and that is neither the one handed over nor any
 // file of the download — its reported paths, and all that lies in a folder of
 // them, samples and extras too. Otherwise it says why it is not certain:
-// errSameFile when it is one of them.
+// errSameFile when it is one of them, errSameContents when it holds what one of
+// them holds.
 //
 // The catalog is asked twice, before the files are looked at and after: only
 // the same answer both times counts. What is deleted for it is deleted next.
@@ -147,7 +160,7 @@ func anotherFile(theirs, own string) error {
 	case err != nil:
 		return fmt.Errorf("its file and %s can't be compared: %w", own, err)
 	case same:
-		return fmt.Errorf("its file %s may be %s: their size and both their ends are the same", theirs, own)
+		return fmt.Errorf("its file %s and %s: %w", theirs, own, errSameContents)
 	}
 	return nil
 }
@@ -213,22 +226,47 @@ func (e *placeTakenError) Error() string {
 	return "another file lies in the arrivals where " + filepath.Base(e.path) + " goes"
 }
 
+// placeUnseenError: what lies where a copy would go could not be looked at. It
+// says nothing of what lies there, so the copy is tried again, and no try is
+// counted (stepLasting): the arrivals may be away for a moment.
+type placeUnseenError struct{ err error }
+
+func (e *placeUnseenError) Error() string {
+	return "the place of the copy can't be looked at: " + e.err.Error()
+}
+func (e *placeUnseenError) Unwrap() error { return e.err }
+
+// How the place of a copy is looked at; the tests put a storage that fails in
+// their place.
+var (
+	lookAt   = os.Lstat
+	sameFile = arrivals.Same
+)
+
 // notThere are the files of a copy that are not in their places yet. One that
-// is there with what the file holds is left as it is; where another file lies
-// in one's place nothing is copied over it — the library may play it —: a
-// placeTakenError.
+// is there with what the file holds is left as it is; where another file is
+// seen to lie in one's place nothing is copied over it — the library may play
+// it —: a placeTakenError. A place that can't be looked at is neither: a
+// placeUnseenError.
 func notThere(files []string, place func(string) string) ([]string, error) {
 	var out []string
 	for _, f := range files {
 		to := place(f)
-		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
+		switch _, err := lookAt(to); {
+		case errors.Is(err, fs.ErrNotExist):
 			out = append(out, f)
 			continue
+		case err != nil:
+			return nil, &placeUnseenError{err: err}
 		}
-		if same, err := arrivals.Same(f, to); err != nil || !same {
+		same, err := sameFile(f, to)
+		switch {
+		case err != nil:
 			if err := arrivals.Readable(f); err != nil {
 				return nil, err // the download's own file is what can't be read
 			}
+			return nil, &placeUnseenError{err: err}
+		case !same:
 			return nil, &placeTakenError{path: to}
 		}
 	}

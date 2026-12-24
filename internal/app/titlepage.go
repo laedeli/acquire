@@ -166,13 +166,13 @@ func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester,
 		}
 		grabs = grabsByTarget(all, recentGrabs)
 	}
-	out.Targets = trackedTargets(targets, progress, grabs, s.searchStarts(ctx, id))
 	if !by.Admin {
-		// another system's own error text is an admin's to see alone
-		for i := range out.Targets {
-			out.Targets[i].Cause = out.Targets[i].Cause.WithoutText()
+		// another system's own text is an admin's to see alone
+		for i := range targets {
+			targets[i].Target = targets[i].Target.WithoutText()
 		}
 	}
+	out.Targets = trackedTargets(targets, progress, grabs, s.searchStarts(ctx, id))
 
 	var listed []tmdb.SeasonInfo
 	switch {

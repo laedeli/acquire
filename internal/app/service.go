@@ -410,8 +410,8 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 	if c, err := s.st.GetDownloadClient(ctx, ev.Adapter); err == nil {
 		files = mapClientPaths(files, c.RemotePath, c.LocalPath)
 	}
-	video := katalog.ResolveVideo(files)
-	if video == "" {
+	video, unread := katalog.ResolveVideo(files)
+	if video == "" && unread == nil {
 		s.setStatus(ctx, w.ID, "failed", "no video file in the completed download")
 		return nil
 	}
@@ -427,13 +427,21 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 			"a series request cannot be handed over: grab its episodes from the missing view, where each file goes to the catalog by identity")
 		return nil
 	}
-	if s.copiesIntoArrivals(video) {
+	if unread != nil && !s.copiesIntoArrivals(files[0]) {
+		// The movie may lie in the part that can't be read; nothing of the
+		// download goes over, and nothing of it is deleted.
+		s.setStatus(ctx, w.ID, "failed", clip(downloadUnread+unread.Error(), 300))
+		return nil
+	}
+	if unread != nil || s.copiesIntoArrivals(video) {
 		// Not where the catalog takes files from: the import worker copies it
-		// into the arrivals first (imports.go).
+		// into the arrivals first (imports.go), and tries again what can't be
+		// read.
 		s.queueImport(ctx, eventRef{adapter: ev.Adapter, jobID: ev.ClientID, files: ev.Files}, w.ID)
 		return nil
 	}
 	res, err := s.ingestMovie(ctx, movieIngest(video, w))
+	seen := ""
 	if holder := ingestHolder(err); holder != "" {
 		// The file handed over is the download itself: the request is served
 		// only when the library plays another one (anotherfile.go).
@@ -444,6 +452,12 @@ func (s *Service) OnCompleted(ctx context.Context, ev events.DownloadEvent) erro
 			return nil
 		}
 		log.Printf("acquire: request %s: the catalog refused %s (409): %v", w.ID, video, doubt)
+		seen = librarysFileSaid(doubt)
+	}
+	var refusal *katalog.IngestError
+	if errors.As(err, &refusal) && refusal.Refused() {
+		s.setStatus(ctx, w.ID, "failed", refusedLine(video, seen, refusal))
+		return nil
 	}
 	if err != nil {
 		s.setStatus(ctx, w.ID, "failed", ingestFailed+err.Error())

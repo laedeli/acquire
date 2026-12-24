@@ -371,10 +371,13 @@ func IsVideo(path string) bool { return videoExts[strings.ToLower(filepath.Ext(p
 // ResolveVideo turns a download's reported paths into the single video file to
 // ingest: if a path is a file with a video extension, use it; if it's a
 // directory, pick the LARGEST video file within (skips samples/extras by size).
-// Requires the media NFS mounted into acquire. Returns "" when none found.
-func ResolveVideo(paths []string) string {
+// Requires the media NFS mounted into acquire. Returns "" when none found. A
+// path or a folder of it that is there and can't be read is an error (Unread):
+// the largest file may lie in it.
+func ResolveVideo(paths []string) (string, error) {
 	var best string
 	var bestSize int64 = -1
+	var unread error
 	consider := func(p string, size int64) {
 		if videoExts[strings.ToLower(filepath.Ext(p))] && size > bestSize {
 			best, bestSize = p, size
@@ -385,24 +388,61 @@ func ResolveVideo(paths []string) string {
 		if err != nil {
 			// Path not directly stat-able (e.g. reported by the client but not
 			// mounted here) — fall back to extension-only match.
-			if videoExts[strings.ToLower(filepath.Ext(p))] && bestSize < 0 {
-				best = p
+			switch {
+			case IsVideo(p):
+				if bestSize < 0 {
+					best = p
+				}
+			case unread == nil:
+				unread = Unread(err) // a folder, for all that is known
 			}
 			continue
 		}
 		if info.IsDir() {
-			_ = filepath.WalkDir(p, func(fp string, d os.DirEntry, err error) error {
-				if err != nil || d.IsDir() {
-					return nil
-				}
-				if fi, err := d.Info(); err == nil {
-					consider(fp, fi.Size())
-				}
-				return nil
-			})
+			if err := WalkFiles(p, consider); err != nil && unread == nil {
+				unread = err
+			}
 			continue
 		}
 		consider(p, info.Size())
 	}
-	return best
+	return best, unread
+}
+
+// WalkFiles calls each for every file under a download's folder that can be
+// seen, with its size. What is there and can't be read — a folder, a file —
+// does not end the walk: the first such error is the answer (Unread).
+func WalkFiles(root string, each func(path string, size int64)) error {
+	var unread error
+	keep := func(err error) {
+		if unread == nil {
+			unread = Unread(err)
+		}
+	}
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			keep(err)
+			return nil
+		case d.IsDir():
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			keep(err)
+			return nil
+		}
+		each(p, info.Size())
+		return nil
+	})
+	return unread
+}
+
+// Unread is the error of a part of a download that could not be read; nil for
+// one that is not there, which holds nothing.
+func Unread(err error) error {
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("a part of the download can't be read: %w", err)
 }

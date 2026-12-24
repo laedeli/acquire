@@ -19,8 +19,8 @@ func TestResolveVideoDir(t *testing.T) {
 	write("sample.mkv", 100)
 	big := write("feature.mkv", 5000)
 
-	if got := ResolveVideo([]string{dir}); got != big {
-		t.Errorf("ResolveVideo dir = %q, want %q", got, big)
+	if got, err := ResolveVideo([]string{dir}); got != big || err != nil {
+		t.Errorf("ResolveVideo dir = %q %v, want %q", got, err, big)
 	}
 }
 
@@ -29,11 +29,42 @@ func TestResolveVideoFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "movie.mp4")
 	_ = os.WriteFile(p, []byte("x"), 0o644)
-	if got := ResolveVideo([]string{p}); got != p {
-		t.Errorf("ResolveVideo file = %q, want %q", got, p)
+	if got, err := ResolveVideo([]string{p}); got != p || err != nil {
+		t.Errorf("ResolveVideo file = %q %v, want %q", got, err, p)
 	}
 	// A non-existent, non-video path yields "".
-	if got := ResolveVideo([]string{filepath.Join(dir, "notes.txt")}); got != "" {
-		t.Errorf("expected empty for non-video, got %q", got)
+	if got, err := ResolveVideo([]string{filepath.Join(dir, "notes.txt")}); got != "" || err != nil {
+		t.Errorf("expected empty for non-video, got %q %v", got, err)
+	}
+}
+
+// The largest file is not known while a part of the download can't be read,
+// whether that is a folder in it or the folder itself.
+func TestResolveVideoOfWhatCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir := t.TempDir()
+	closed := filepath.Join(dir, "closed")
+	for _, d := range []string{closed, filepath.Join(closed, "in")} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sample.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(closed, 0o755) }()
+	for name, path := range map[string]string{"a folder in it": dir, "the folder itself": filepath.Join(closed, "in")} {
+		if got, err := ResolveVideo([]string{path}); err == nil {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// A video the client names is left to the hand-over to try: the catalog may read it.
+	if got, err := ResolveVideo([]string{filepath.Join(closed, "movie.mkv")}); got == "" || err != nil {
+		t.Errorf("a file named: %q %v", got, err)
 	}
 }

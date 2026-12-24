@@ -387,13 +387,17 @@ var (
 
 // Sidecars lists the subtitle files beside video that the catalog pairs with
 // it: in its folder, named as the video (Film.srt, Film.en.srt beside
-// Film.mkv), letter case aside.
-func Sidecars(video string) []string {
+// Film.mkv), letter case aside. A folder that can't be read is an error, not a
+// video without subtitles; one that is not there has none.
+func Sidecars(video string) ([]string, error) {
 	dir := filepath.Dir(video)
 	stem := strings.TrimSuffix(filepath.Base(video), filepath.Ext(video))
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
 	}
 	var out []string
 	for _, e := range entries {
@@ -410,5 +414,5 @@ func Sidecars(video string) []string {
 			out = append(out, filepath.Join(dir, name))
 		}
 	}
-	return out
+	return out, nil
 }

@@ -24,7 +24,8 @@ const (
 type conflictCase struct {
 	name    string
 	certain bool
-	// same: it is seen to be the file handed over, or one of the download.
+	// same: it is seen to be the file handed over or one of the download, or to
+	// hold what one of them holds.
 	same bool
 	// plays tells the catalog's read side, once the file is handed over at
 	// handed; download is the client's own file.
@@ -90,7 +91,7 @@ func conflictCases() []conflictCase {
 			api.plays(heldBy, write(t, "Held.mkv", "another file"))
 		}},
 		{"another file of its size", true, false, as(strings.ToUpper)},
-		{"a file with the same contents", false, false, as(func(body string) string { return body })},
+		{"a file with the same contents", false, true, as(func(body string) string { return body })},
 		{"a package without its original", true, false, packaged("hls/v0/init.mp4", "hls/v0/seg-00001.m4s")},
 		{"a package of its record alone", false, false, packaged()},
 		{"a package without a segment", false, false, packaged("hls/v0/init.mp4", "hls/v0/index.m3u8")},

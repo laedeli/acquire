@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,7 +110,7 @@ func TestAnyDoubtAboutTheLibrarysFile(t *testing.T) {
 			put(t, s.handed, big(3<<20-1, 'b'))
 			return []string{s.download}
 		}},
-		{"of one size, other in the middle alone", false, false, func(t *testing.T, s sight) []string {
+		{"of one size, other in the middle alone", false, true, func(t *testing.T, s sight) []string {
 			put(t, s.held, big(3<<19, 'a'))
 			put(t, s.handed, big(3<<19, 'b'))
 			return []string{s.download}
@@ -130,8 +129,9 @@ func TestAnyDoubtAboutTheLibrarysFile(t *testing.T) {
 			api.plays(heldBy, s.held)
 			svc := &Service{kc: katalog.New("", api.server(t).URL, nil)}
 			err := svc.playsAnotherFile(context.Background(), heldBy, s.handed, files)
-			if (err == nil) != c.certain || errors.Is(err, errSameFile) != c.same {
-				t.Errorf("certain %v, the same file %v: %v", err == nil, errors.Is(err, errSameFile), err)
+			same := librarysFileSaid(err) == store.LibraryFileSaid(true)
+			if (err == nil) != c.certain || same != c.same {
+				t.Errorf("certain %v, the same file %v: %v", err == nil, same, err)
 			}
 		})
 	}
@@ -349,8 +349,8 @@ func TestAGrabThatEndedByARefusalIsStartedAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, _ := r.svc.st.GetTargetGrab(ctx, g.ID)
-			if st := target(t, r.svc, g.TargetIDs[0]); st.State != store.TargetDownloaded || got.State != store.GrabDownloaded {
-				t.Errorf("started again: target %s %q, grab %s", st.State, st.Detail, got.State)
+			if st := target(t, r.svc, g.TargetIDs[0]); st.State != store.TargetDownloaded || st.RetryAt != nil || got.State != store.GrabDownloaded {
+				t.Errorf("started again: target %s %q, wanted again at %v, grab %s", st.State, st.Detail, st.RetryAt, got.State)
 			}
 			r.svc.importNext(ctx)
 			got, _ = r.svc.st.GetTargetGrab(ctx, g.ID)
@@ -390,10 +390,11 @@ func TestWhatIsNotStartedAgain(t *testing.T) {
 // another system said in it is an admin's to read.
 func TestARequestsLineWithoutAnotherSystemsText(t *testing.T) {
 	for _, c := range []struct{ detail, reads string }{
-		{`ingest failed: ingest 409: {"error":"is in the library already: item it-1","itemId":"it-1"}`, "ingest failed"},
+		{`ingest failed: ingest 409: {"error":"is in the library already: item it-1","itemId":"it-1"}`, "file refused"},
+		{"ingest failed: no answer from the catalog", "ingest failed"},
 		{"ingested; pipeline running; not taken over: the title keeps its name", "ingested; pipeline running"},
 		{"search failed: the source said it-1", "search failed"},
-		{"another file lies in the arrivals where Film.mkv goes", "another file lies in the arrivals where Film.mkv goes"},
+		{"another file lies in the arrivals where Film.mkv goes", "file name taken"},
 		{"downloading", "downloading"},
 	} {
 		v := RequestView{Wanted: store.Wanted{ID: "w1", Detail: c.detail}}

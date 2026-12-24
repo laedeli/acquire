@@ -186,7 +186,7 @@ func (s *Service) toldViews(ctx context.Context, views []RequestView, by Request
 		case v.TitleID != "" && store.Hides(ctx, v.TitleID):
 			v.ItemID, v.Wait, v.WaitReason = "", nil, ""
 		case v.TitleID == "" && v.ItemID != "" && !shown[v.ItemID]:
-			v.ItemID, v.Status, v.Detail = "", "pending", ""
+			v.ItemID, v.Status, v.Detail, v.Cause = "", "pending", "", nil
 		}
 	}
 	return views
@@ -423,8 +423,22 @@ func (s *Service) ShowsDownload(ctx context.Context, d store.Download, by Reques
 // History is the newest entries of the history as by may read them, limit at
 // the most: a limited person reads those of titles they may be told of; one
 // that stands for no title acquire tracks is left out for them, since nothing
-// says what it may tell.
+// says what it may tell. An entry's reason is in plain words to anyone but an
+// admin (store.PlainLine).
 func (s *Service) History(ctx context.Context, by Requester, limit int) ([]map[string]any, error) {
+	out, err := s.history(ctx, by, limit)
+	if err != nil || by.Admin {
+		return out, err
+	}
+	for _, h := range out {
+		if reason, ok := h["reason"].(string); ok {
+			h["reason"] = store.PlainLine(reason)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) history(ctx context.Context, by Requester, limit int) ([]map[string]any, error) {
 	if by.Limit == nil {
 		return s.st.RecentHistory(ctx, limit)
 	}

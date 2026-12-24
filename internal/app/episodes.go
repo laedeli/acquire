@@ -1,7 +1,6 @@
 package app
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,10 +64,13 @@ func isExtra(path string) bool {
 
 // listVideos lists the video files of a finished download — the paths it
 // reported and the files in any of them that is a folder — without samples
-// and extras, in path order.
-func listVideos(paths []string) []videoFile {
+// and extras, in path order. A path or a folder of it that is there and can't
+// be read is an error (katalog.Unread): what lies in it is not known, so no
+// episode may be said to be missing, and no file to be the largest.
+func listVideos(paths []string) ([]videoFile, error) {
 	seen := map[string]bool{}
 	var out []videoFile
+	var unread error
 	add := func(p string, size int64) {
 		if seen[p] || !katalog.IsVideo(p) || isExtra(p) {
 			return
@@ -82,24 +84,21 @@ func listVideos(paths []string) []videoFile {
 			// Reported by the client but not readable here: kept by its name,
 			// as ResolveVideo keeps one, so the hand-over can say what failed.
 			add(p, -1)
+			if !katalog.IsVideo(p) && unread == nil {
+				unread = katalog.Unread(err) // a folder, for all that is known
+			}
 			continue
 		}
 		if !info.IsDir() {
 			add(p, info.Size())
 			continue
 		}
-		_ = filepath.WalkDir(p, func(fp string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			if fi, err := d.Info(); err == nil {
-				add(fp, fi.Size())
-			}
-			return nil
-		})
+		if err := katalog.WalkFiles(p, add); err != nil && unread == nil {
+			unread = err
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
+	return out, unread
 }
 
 // fileCoverage reads the episodes a file holds from its name, or — a file

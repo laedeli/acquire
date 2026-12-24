@@ -338,6 +338,32 @@ describe('a request’s movie', () => {
   })
 })
 
+describe('a request that follows no title', () => {
+  const none = (more: Partial<Wanted>) => named(want({ approval: undefined, progress: undefined, ...more }))
+  test('failed, with a known code: the reason and each value, never the sentence', () => {
+    const detail = 'the catalog refused Example.mkv, the library’s file is the same: held as another item'
+    const cause = { code: 'fileRefused', file: 'Example.mkv', libraryFile: 'same', text: 'held as another item' }
+    expect(none({ detail, cause })).toEqual([
+      ['reason', 'reason', 'file refused'],
+      ['file', 'file', 'Example.mkv'],
+      ['libraryFile', 'library file', 'same file'],
+      ['reasonText', 'reason text', 'held as another item'],
+    ])
+  })
+  test('a person who is no admin reads the reason and the file', () => {
+    expect(none({ detail: 'file name taken', cause: { code: 'fileNameTaken', file: 'Example.mkv' } })).toEqual([
+      ['reason', 'reason', 'file name taken'],
+      ['file', 'file', 'Example.mkv'],
+    ])
+  })
+  test('on the way, it is a note; with no code, or one the list does not know, the sentence', () => {
+    expect(none({ status: 'downloading', detail: 'downloaded; copying into the library', cause: { code: 'copying' } })).toEqual([['note', 'note', 'copying']])
+    for (const cause of [undefined, { code: 'a code of a later version' }]) {
+      expect(none({ detail: 'the download could not be read', cause })).toEqual([['reason', 'reason', 'the download could not be read']])
+    }
+  })
+})
+
 const missingRow = (more: Partial<MissingRow> = {}): MissingRow => ({
   targetId: 't1', titleId: 'series:1', title: 'Example Show', kind: 'series', season: 1, episode: 2, airDate: '2020-01-01T00:00:00Z', state: 'wanted', detail: '',
   searchOutcome: '', searchDetail: '', lastSearchAt: null, searchFailures: 0, backoffUntil: null, grabQueued: false, searchable: true, ...more,

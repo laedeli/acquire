@@ -705,7 +705,10 @@ type GrabFile struct {
 
 // RecordGrabFile records it on the grab's grab_targets row (010). The row is
 // keyed by the client job: one an earlier grab left on a job id the client
-// gave again becomes the grab's whose import writes it.
+// gave again becomes the grab's whose import writes it. A file the catalog
+// refused stays recorded where a later try does not find it: the grab's own
+// "failed" is not replaced by "missing", which would let the download go that
+// brought it.
 func (s *Store) RecordGrabFile(ctx context.Context, f GrabFile) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO grab_targets (adapter, client_job_id, target_id, grab_id, state, file_path, episode_end, item_id, detail)
@@ -713,7 +716,8 @@ func (s *Store) RecordGrabFile(ctx context.Context, f GrabFile) error {
 		ON CONFLICT (adapter, client_job_id, target_id) DO UPDATE
 		   SET grab_id = EXCLUDED.grab_id, state = EXCLUDED.state, file_path = EXCLUDED.file_path,
 		       episode_end = EXCLUDED.episode_end, item_id = EXCLUDED.item_id, detail = EXCLUDED.detail,
-		       updated_at = now()`,
+		       updated_at = now()
+		 WHERE NOT (grab_targets.grab_id = EXCLUDED.grab_id AND grab_targets.state = 'failed' AND EXCLUDED.state = 'missing')`,
 		f.Adapter, f.ClientJobID, f.TargetID, f.GrabID, f.State, f.Path, f.EpisodeEnd, f.ItemID, clipText(f.Detail))
 	return err
 }

@@ -210,13 +210,14 @@ const (
 const (
 	// LibraryFileNotChecked: it could not be told from the download's.
 	LibraryFileNotChecked = "notChecked"
-	// LibraryFileSame: it is the file handed over, or one of its download.
+	// LibraryFileSame: it is the file handed over, or one of its download, or
+	// holds what one of them holds.
 	LibraryFileSame = "same"
 )
 
 const (
 	libraryFileNotChecked = ", the library's file not checked"
-	libraryFileSame       = ", the library's file is this one"
+	libraryFileSame       = ", the library's file is the same"
 )
 
 // LibraryFileSaid is how a refusal's sentence says it, after the file's name.
@@ -466,6 +467,8 @@ var (
 	catalogWaitText   = regexp.MustCompile(`(?s)^waiting for the catalog: it does not take episodes by identity yet \((.*?)\)?` + clipped + `$`)
 	fileRefusedText   = regexp.MustCompile(`(?s)^the catalog refused (.+?): (.*?)` + keptInClient + clipped + `$`)
 	fileSeenText      = regexp.MustCompile(`(?s)^the catalog refused (.+?)(` + libraryFileNotChecked + `|` + libraryFileSame + `): (.*?)` + keptInClient + clipped + `$`)
+	// how a request's line said a refusal before it was the sentence of a target
+	ingestRefusedText = regexp.MustCompile(`(?s)^ingest failed: ingest (?:4[013-9]\d|42[0-8]): (.*)$`)
 	nameTakenText     = regexp.MustCompile(`^another file lies in the arrivals where (.+?) goes` + keptInClient + clipped + `$`)
 	tooManyText       = regexp.MustCompile(`^.+ covers (\d+) episodes in a row \(.*\); the catalog takes at most (\d+) in one file` + keptInClient + clipped + `$`)
 	noFileText        = regexp.MustCompile(`^the download holds no file for (?:movie|S\d+E\d+)` + keptInClient + clipped + `$`)
@@ -573,6 +576,9 @@ func ClassifyTarget(text string) *TargetCause {
 	}
 	if m := fileRefusedText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseFileRefused, File: m[1], Text: m[2]}
+	}
+	if m := ingestRefusedText.FindStringSubmatch(text); m != nil {
+		return &TargetCause{Code: CauseFileRefused, Text: m[1]}
 	}
 	if m := nameTakenText.FindStringSubmatch(text); m != nil {
 		return &TargetCause{Code: CauseFileNameTaken, File: m[1]}

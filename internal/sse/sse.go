@@ -56,9 +56,10 @@ func (b *Broker) publish(ev Event) {
 // every 20s (under the router's 30s idle timeout).
 func (b *Broker) Handler(w http.ResponseWriter, r *http.Request) { b.Serve(w, r, nil) }
 
-// Serve is Handler for a client that is sent only the events keep holds for
-// (nil: every one). keep runs as this client's own, never the publisher's.
-func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, keep func(Event) bool) {
+// Serve is Handler for a client that is sent each event as told makes it, and
+// none told holds back with false (nil: every one as it is). told runs as this
+// client's own, never the publisher's, and changes no event it is given.
+func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, told func(Event) (Event, bool)) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -92,8 +93,11 @@ func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, keep func(Event) 
 		case <-r.Context().Done():
 			return
 		case ev := <-ch:
-			if keep != nil && !keep(ev) {
-				continue
+			if told != nil {
+				var ok bool
+				if ev, ok = told(ev); !ok {
+					continue
+				}
 			}
 			payload := []byte("1")
 			if ev.Data != nil {

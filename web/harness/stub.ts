@@ -24,7 +24,7 @@ import type {
   Wanted,
 } from '../src/lib/api'
 import { makeBacklog, makeLibrary, makeLibraryStatuses, mockSubtitlesApi, type LibraryScenario, type SubtitleScenario } from './mock'
-import { CAUSE_TITLE, causeRequests, causeRows, causeTargets } from './causes'
+import { CAUSE_TITLE, causeRequests, causeRows, causeTargets, untitledRequests } from './causes'
 import { discoverHits, titlePage } from './titles'
 import { trackedFor } from './tracked'
 
@@ -265,7 +265,8 @@ function wanted(causes = true, admin = true): Wanted[] {
     }),
     admin,
   )
-  out.splice(7, 0, ...sample, ...causeSamples)
+  const untitled = untitledRequests(causes, (i, title, detail, cause) => base(i, title, 'movie', 'failed', detail, cause ? { cause } : {}), admin)
+  out.splice(7, 0, ...sample, ...causeSamples, ...untitled)
   return out
 }
 

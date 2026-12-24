@@ -33,6 +33,8 @@ export interface Wanted {
   /** For a request that follows its title: following, waiting, pending, downloading, packaging, fulfilled, failed, awaiting (an admin's approval), declined. */
   status: string
   detail: string
+  /** Of a request that follows no title: the reason as a code with its values, where the server knows the sentence. */
+  cause?: TargetCause
   itemId: string
   updatedAt: string
   /** The title the request follows: a series' episodes or a movie acquire tracks because it was asked for. */
@@ -386,6 +388,8 @@ export interface PageRequest {
   id: string
   status: string
   detail: string
+  /** As the requests view has it (Wanted). */
+  cause?: TargetCause
   approval?: 'awaiting' | 'approved' | 'declined'
   requestedAt: string
   /** This person asked for it. */

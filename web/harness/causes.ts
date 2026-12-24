@@ -190,6 +190,25 @@ export function causeTargets(base: TrackedTarget[], causes: boolean, admin = tru
   return CAUSE_SAMPLES.map((s, i) => ({ ...base[i % base.length], status: s.tracked, detail: s.detail, cause: without(causes, admin, s.cause) }))
 }
 
+/**
+ * Requests that follow no title, whose file was not taken in: the sentence for an admin, its plain words for anyone else
+ * (store.PlainLine), and the cause.
+ */
+const UNTITLED: { name: string; detail: string; plain: string; cause: TargetCause }[] = [
+  {
+    name: 'refused', plain: 'file refused',
+    detail: "the catalog refused Invented.Film.2020.mkv, the library's file is the same: held as another item",
+    cause: { code: 'fileRefused', file: 'Invented.Film.2020.mkv', libraryFile: 'same', text: 'held as another item' },
+  },
+  {
+    name: 'name taken', plain: 'file name taken', detail: 'another file lies in the arrivals where Invented.Film.2021.mkv goes',
+    cause: { code: 'fileNameTaken', file: 'Invented.Film.2021.mkv' },
+  },
+]
+export function untitledRequests(causes: boolean, make: (i: number, name: string, detail: string, cause?: TargetCause) => Wanted, admin = true): Wanted[] {
+  return UNTITLED.map((s, i) => make(85 + i, `Untitled sample ${s.name}`, admin ? s.detail : s.plain, without(causes, admin, s.cause)))
+}
+
 /** The samples as requests (movies): id request-90 and on. */
 export function causeRequests(causes: boolean, make: (i: number, s: CauseSample, cause?: TargetCause) => Wanted, admin = true): Wanted[] {
   return CAUSE_SAMPLES.filter((s) => s.request !== false).map((s, i) => make(90 + i, s, without(causes, admin, s.cause)))

@@ -181,7 +181,13 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		s.runReplaceImport(ctx, im, g, title, targets, c, files)
 		return
 	}
-	videos := listVideos(files)
+	videos, err := listVideos(files)
+	if err != nil {
+		// Part of the download is not known: no episode may be said to be
+		// missing from it, and none is handed over before all of it is.
+		retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, files[0])))
+		return
+	}
 	if len(videos) == 0 && len(files) > 0 && placeGone(downloadsPlace(c.LocalPath, files[0])) {
 		// Nothing found where the place it lies in is not there — a volume
 		// not mounted —: tried again, no try counted, as runImport does.
@@ -286,7 +292,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			doubt := s.playsAnotherFile(ctx, holder, path, files)
 			if another = doubt == nil; !another {
 				log.Printf("acquire: grab %s: %s stays, the catalog refused it (409): %v", g.ID, path, doubt)
-				seen = store.LibraryFileSaid(errors.Is(doubt, errSameFile))
+				seen = librarysFileSaid(doubt)
 			}
 		}
 		switch {
@@ -315,7 +321,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 					TargetID: t.ID, State: "waiting", Path: path, EpisodeEnd: episodeEnd(f.Coverage), Detail: pass.waitingWhy})
 			}
 		case errors.As(err, &ie) && ie.Refused():
-			why := clip("the catalog refused "+filepath.Base(path)+seen+": "+ie.Message(), 300)
+			why := refusedLine(path, seen, ie)
 			s.failByRelease(ctx, g, im, answer, f, path, why)
 			pass.refused++
 			pass.keep(why)
@@ -439,7 +445,11 @@ func (s *Service) notAllHeld(ctx context.Context, grabID string, pass importPass
 // copied.
 func (s *Service) copyBeside(ctx context.Context, im *store.Import, video, dst string) error {
 	place := func(side string) string { return filepath.Join(filepath.Dir(dst), filepath.Base(side)) }
-	files, err := notThere(append(arrivals.Sidecars(video), video), place)
+	sides, err := arrivals.Sidecars(video)
+	if err != nil {
+		return err // without its subtitles it is not copied
+	}
+	files, err := notThere(append(sides, video), place)
 	if err != nil {
 		return err
 	}
@@ -595,7 +605,11 @@ func removeCopy(p, root string) {
 	if !under(p, root) {
 		return
 	}
-	for _, side := range arrivals.Sidecars(p) {
+	sides, err := arrivals.Sidecars(p)
+	if err != nil {
+		log.Printf("acquire: the subtitles beside the copy %s: %v", p, err)
+	}
+	for _, side := range sides {
 		_ = os.Remove(side)
 	}
 	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -614,11 +628,20 @@ func under(p, dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// What comes before the catalog's own words on a request's line.
+// What comes before another system's own words on a request's line
+// (store.PlainLine cuts them there).
 const (
-	ingestFailed = "ingest failed: "
-	notTakenOver = "; not taken over: "
+	ingestFailed   = store.IngestFailedLead
+	downloadUnread = store.DownloadUnreadLead
+	notTakenOver   = store.NotTakenOverLead
 )
+
+// refusedLine is the sentence of a file the catalog refused, at path. seen is
+// what acquire saw of the file the library plays (librarysFileSaid), "" where
+// the catalog named none.
+func refusedLine(path, seen string, ie *katalog.IngestError) string {
+	return clip("the catalog refused "+filepath.Base(path)+seen+": "+ie.Message(), 300)
+}
 
 // takenIn is the line of a file the catalog took in, with what it did not
 // take over of the hand-over, and why, where it says so.

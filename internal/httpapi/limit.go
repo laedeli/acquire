@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/laedeli/acquire/internal/app"
 	"github.com/laedeli/acquire/internal/katalog"
 	"github.com/laedeli/acquire/internal/sse"
 	"github.com/laedeli/acquire/internal/store"
@@ -128,8 +129,9 @@ func (s *Server) keepsPassLimit(next http.Handler) http.Handler {
 }
 
 // events streams the live events. A limited person is sent no download of a
-// title they may not be told the library holds; the "changed" ping names
-// nothing. A stream keeps the limit it started with — a limit or none —, so
+// title they may not be told the library holds, and only an admin another
+// system's text in one (app.DownloadSeenBy); the "changed" ping names nothing.
+// A stream keeps the limit it started with — a limit or none —, so
 // it ends when its token expires and the client connects again with a new
 // one; an admin's has no limit to change.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -139,16 +141,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		r = r.WithContext(ctx)
 	}
-	if by.Limit == nil {
+	if by.Admin {
 		s.br.Handler(w, r)
 		return
 	}
-	s.br.Serve(w, r, func(ev sse.Event) bool {
+	s.br.Serve(w, r, func(ev sse.Event) (sse.Event, bool) {
 		if ev.Data == nil {
-			return true
+			return ev, true
 		}
 		// An event with data that is not known here is not sent.
 		d, ok := ev.Data.(store.Download)
-		return ok && s.svc.ShowsDownload(r.Context(), d, by)
+		if !ok || (by.Limit != nil && !s.svc.ShowsDownload(r.Context(), d, by)) {
+			return ev, false
+		}
+		ev.Data = app.DownloadSeenBy(d, by)
+		return ev, true
 	})
 }
