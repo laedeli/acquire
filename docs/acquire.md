@@ -1812,14 +1812,15 @@ as the stored text is.
 
 An admin reads `detail` as it is stored. Anyone else reads it in plain words,
 from one function (`store.PlainLine`): a file refused is `file refused`, a name
-taken `file name taken`, a title in the library `in the library`, and any other
-line ends where another system's own words begin. So no such line names an item
-of the catalog, a path or the arrivals. It holds for every answer with a line of
-a target, a request, a download or a history entry: `/api/wanted`,
-`/api/status`, `/api/missing`, `/api/titles/{id}`, `/api/discover/...`,
-`/api/downloads`, `/api/history` and `/api/events`. An error a download client
-gave of its own download, with no sentence of acquire around it, is shown as
-the client gave it.
+taken `file name taken`, a title in the library `in the library`, and a line
+about a grab, a download or a hand-over ends where another system's own words
+begin. So no such line names an item of the catalog, a path or the arrivals. It
+holds for every answer with a line of a target, a request, a download or a
+history entry: `/api/wanted`, `/api/status`, `/api/missing`,
+`/api/titles/{id}`, `/api/discover/...`, `/api/downloads`, `/api/history` and
+`/api/events`. Two lines are shown to everyone as they are: an error a download
+client gave of its own download, with no sentence of acquire around it, and why
+what TMDB says of a title could not be read.
 
 | `code` | values |
 |---|---|
