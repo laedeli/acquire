@@ -346,6 +346,72 @@ func TestAFolderOfTheDownloadThatCantBeReadKeepsIt(t *testing.T) {
 	})
 }
 
+// A folder that can't be read holds a download up only where its files would
+// count once read: samples and extras would not. A system's own folder is no
+// such kind: an episode or a movie in one is taken like any other.
+func TestOnlyAFolderWhoseFilesCountHoldsADownloadUp(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"Sample", "extras", "Behind the Scenes"} {
+		t.Run("a pack, "+name, func(t *testing.T) {
+			r := newManagedRig(t, packRel)
+			g, eps := grabPack(t, r, 2)
+			closed(t, filepath.Dir(put(t, filepath.Join(r.downloads, "nzbget", "complete", packRel, name, "clip.mkv"), "a clip")))
+			r.done(t, g, map[string]string{packRel + "/Show.Name.S01E01.1080p.mkv": "one", packRel + "/Show.Name.S01E02.1080p.mkv": "two"}, packRel)
+			r.svc.importNext(ctx)
+			for _, e := range eps {
+				if st := target(t, r.svc, e.ID); st.State != store.TargetHeld {
+					t.Errorf("target %s %q", st.State, st.Detail)
+				}
+			}
+			if r.released() != 1 {
+				t.Errorf("released %d times", r.released())
+			}
+		})
+		t.Run("a request's movie, "+name, func(t *testing.T) {
+			r := newImportRig(t)
+			closed(t, filepath.Dir(put(t, filepath.Join(r.downloads, "nzbget", "complete", "Film.2020", name, "clip.mkv"), "a clip")))
+			w := r.finished(t, "nzbget", "42", map[string]string{"Film.2020/Film.2020.mkv": "the film"}, "Film.2020")
+			r.svc.importNext(ctx)
+			if got := r.wanted(t, w.ID); got.Status != "packaging" || len(r.clients.editqueue) != 1 {
+				t.Errorf("request %s %q, released %d times", got.Status, got.Detail, len(r.clients.editqueue))
+			}
+		})
+	}
+	for _, name := range []string{"@eaDir", "#recycle", ".hidden", "Second"} {
+		t.Run("a pack, "+name, func(t *testing.T) {
+			r := newManagedRig(t, packRel)
+			g, eps := grabPack(t, r, 2)
+			open := closed(t, filepath.Dir(put(t, filepath.Join(r.downloads, "nzbget", "complete", packRel, name, "Show.Name.S01E02.1080p.mkv"), "two")))
+			r.done(t, g, map[string]string{packRel + "/Show.Name.S01E01.1080p.mkv": "one"}, packRel)
+			r.svc.importNext(ctx)
+			if im := r.importOf(t, "nzbget", g.ClientJobID); im.State != store.ImportPending || r.released() != 0 || len(r.cat.bodies()) != 0 {
+				t.Errorf("closed: import %s %q, released %d times", im.State, im.Detail, r.released())
+			}
+			open()
+			r.due(t, "nzbget", g.ClientJobID)
+			r.svc.importNext(ctx)
+			if st := target(t, r.svc, eps[1].ID); st.State != store.TargetHeld || r.released() != 1 {
+				t.Errorf("read: target %s %q, released %d times", st.State, st.Detail, r.released())
+			}
+		})
+		t.Run("a request's movie, "+name, func(t *testing.T) {
+			r := newImportRig(t)
+			open := closed(t, filepath.Dir(put(t, filepath.Join(r.downloads, "nzbget", "complete", "Film.2020", name, "Film.2020.mkv"), "the whole film")))
+			w := r.finished(t, "nzbget", "42", map[string]string{"Film.2020/Clip.mkv": "a clip"}, "Film.2020")
+			r.svc.importNext(ctx)
+			if got := r.wanted(t, w.ID); got.Status != "downloading" || len(r.catalog.paths) != 0 {
+				t.Errorf("closed: request %s %q, handed over %v", got.Status, got.Detail, r.catalog.paths)
+			}
+			open()
+			r.due(t, "nzbget", "42")
+			r.svc.importNext(ctx)
+			if len(r.catalog.paths) != 1 || filepath.Base(r.catalog.paths[0]) != "Film.2020.mkv" {
+				t.Errorf("read: handed over %v", r.catalog.paths)
+			}
+		})
+	}
+}
+
 // What a download reported that can't be seen: a folder, for all that is known,
 // is an error; a video is kept by its name; what is not there holds nothing.
 func TestTheVideosOfWhatCantBeSeen(t *testing.T) {

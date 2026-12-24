@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -47,32 +46,18 @@ type episodePlan struct {
 	Missing []store.Target
 }
 
-var (
-	// sampleRE finds a release's sample by its file name.
-	sampleRE = regexp.MustCompile(`(?i)(^|[^a-z])sample([^a-z]|$)`)
-	// extrasDirRE finds the folders samples and extras sit in. Only whole
-	// folder names: words such as "trailer" are in shows' titles too.
-	extrasDirRE = regexp.MustCompile(`(?i)^(samples?|extras?|featurettes?|trailers?|bonus|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes)$`)
-)
-
-// isExtra reports whether a video is a sample or an extra, by its name or the
-// folder it is in.
-func isExtra(path string) bool {
-	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	return sampleRE.MatchString(base) || extrasDirRE.MatchString(filepath.Base(filepath.Dir(path)))
-}
-
 // listVideos lists the video files of a finished download — the paths it
 // reported and the files in any of them that is a folder — without samples
 // and extras, in path order. A path or a folder of it that is there and can't
 // be read is an error (katalog.Unread): what lies in it is not known, so no
-// episode may be said to be missing, and no file to be the largest.
+// episode may be said to be missing, and no file to be the largest. Only a
+// folder of samples or extras is left out unread, as its files are when read.
 func listVideos(paths []string) ([]videoFile, error) {
 	seen := map[string]bool{}
 	var out []videoFile
 	var unread error
 	add := func(p string, size int64) {
-		if seen[p] || !katalog.IsVideo(p) || isExtra(p) {
+		if seen[p] || !katalog.IsVideo(p) || katalog.IsExtra(p) {
 			return
 		}
 		seen[p] = true
@@ -93,7 +78,7 @@ func listVideos(paths []string) ([]videoFile, error) {
 			add(p, info.Size())
 			continue
 		}
-		if err := katalog.WalkFiles(p, add); err != nil && unread == nil {
+		if _, err := katalog.WalkFiles(p, add); err != nil && unread == nil {
 			unread = err
 		}
 	}

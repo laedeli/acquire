@@ -373,11 +373,12 @@ func IsVideo(path string) bool { return videoExts[strings.ToLower(filepath.Ext(p
 // directory, pick the LARGEST video file within (skips samples/extras by size).
 // Requires the media NFS mounted into acquire. Returns "" when none found. A
 // path or a folder of it that is there and can't be read is an error (Unread):
-// the largest file may lie in it.
+// the largest file may lie in it. Only a folder of samples or extras is left
+// out unread, and only beside a video that is none itself.
 func ResolveVideo(paths []string) (string, error) {
 	var best string
 	var bestSize int64 = -1
-	var unread error
+	var unread, extras error
 	consider := func(p string, size int64) {
 		if videoExts[strings.ToLower(filepath.Ext(p))] && size > bestSize {
 			best, bestSize = p, size
@@ -399,43 +400,70 @@ func ResolveVideo(paths []string) (string, error) {
 			continue
 		}
 		if info.IsDir() {
-			if err := WalkFiles(p, consider); err != nil && unread == nil {
+			left, err := WalkFiles(p, consider)
+			if unread == nil {
 				unread = err
+			}
+			if extras == nil {
+				extras = left
 			}
 			continue
 		}
 		consider(p, info.Size())
 	}
+	if unread == nil && (best == "" || IsExtra(best)) {
+		unread = extras // what is looked for may lie there after all
+	}
 	return best, unread
+}
+
+var (
+	// sampleRE finds a release's sample by its file name.
+	sampleRE = regexp.MustCompile(`(?i)(^|[^a-z])sample([^a-z]|$)`)
+	// extrasDirRE finds the folders samples and extras sit in. Only whole
+	// folder names: words such as "trailer" are in shows' titles too.
+	extrasDirRE = regexp.MustCompile(`(?i)^(samples?|extras?|featurettes?|trailers?|bonus|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes)$`)
+)
+
+// IsExtra reports whether a video is a sample or an extra, by its name or the
+// folder it is in.
+func IsExtra(path string) bool {
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	return sampleRE.MatchString(base) || extrasDirRE.MatchString(filepath.Base(filepath.Dir(path)))
 }
 
 // WalkFiles calls each for every file under a download's folder that can be
 // seen, with its size. What is there and can't be read — a folder, a file —
-// does not end the walk: the first such error is the answer (Unread).
-func WalkFiles(root string, each func(path string, size int64)) error {
-	var unread error
-	keep := func(err error) {
-		if unread == nil {
-			unread = Unread(err)
+// does not end the walk: the first such error is the answer (Unread), and that
+// of a folder of samples or extras in it, or of a file in one, apart from the
+// others (extras).
+func WalkFiles(root string, each func(path string, size int64)) (extras, unread error) {
+	keep := func(dir string, err error) {
+		of := &unread
+		if dir != root && extrasDirRE.MatchString(filepath.Base(dir)) {
+			of = &extras
+		}
+		if *of == nil {
+			*of = Unread(err)
 		}
 	}
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		switch {
 		case err != nil:
-			keep(err)
+			keep(p, err)
 			return nil
 		case d.IsDir():
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
-			keep(err)
+			keep(filepath.Dir(p), err)
 			return nil
 		}
 		each(p, info.Size())
 		return nil
 	})
-	return unread
+	return extras, unread
 }
 
 // Unread is the error of a part of a download that could not be read; nil for

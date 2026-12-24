@@ -605,8 +605,11 @@ Then, file by file:
    keeps the download. Files that share a name, in folders of their own, are
    copied into a folder each, the same one at every try. While a folder of the
    download can't be read, an episode may lie in it: none is said to be missing
-   and no file goes over, and the import is tried again. A file recorded as
-   refused is never recorded as missing later.
+   and no file goes over, and the import is tried again. A folder of samples or
+   extras (`Sample`, `Extras`, `Featurettes`, `Trailers`, `Bonus`, …) holds
+   nothing up: it is left out unread too. A folder whose name starts with a dot,
+   `@eaDir` and `#recycle` are read like any other, so they do. A file recorded
+   as refused is never recorded as missing later.
 2. **By identity.** Each file goes to `POST /api/ingest` as an episode of its
    series, named by every identity acquire holds of it — TMDB first, then TVDB
    and IMDb, since the catalog tries them in that order and the first that
@@ -969,8 +972,10 @@ acquire reacts to these consumed events:
 
 **Resolving the video file** from a completed download: acquire walks the download
 folder as it sees it and picks the **largest** file with a video extension
-(`.mkv .mp4 .m4v .avi .mov .ts .webm`). A file inside the library's arrivals it
-ingests *in place*. With `ACQUIRE_ARRIVALS_ROOT` set, a file outside them — the
+(`.mkv .mp4 .m4v .avi .mov .ts .webm`). While a folder of it can't be read the
+largest is not known, and nothing goes over; a folder of samples or extras is
+left out unread where another video was found. A file inside the library's
+arrivals it ingests *in place*. With `ACQUIRE_ARRIVALS_ROOT` set, a file outside them — the
 download clients the chart runs work on a volume of their own — is **copied in
 first**: a worker takes one import at a time, copies the video and the
 subtitle files the catalog pairs with it into

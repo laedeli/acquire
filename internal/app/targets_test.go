@@ -412,7 +412,7 @@ func TestPlanEpisodes(t *testing.T) {
 	if len(folder.Files) != 1 || folder.Files[0].Targets[0].ID != "e3" {
 		t.Errorf("a file named by its folder: %+v", folder)
 	}
-	if isExtra("/d/Trailer.Park.Show.S01E01.mkv") || !isExtra("/d/Show.S01E01.sample.mkv") || !isExtra("/d/Featurettes/making.of.mkv") {
+	if katalog.IsExtra("/d/Trailer.Park.Show.S01E01.mkv") || !katalog.IsExtra("/d/Show.S01E01.sample.mkv") || !katalog.IsExtra("/d/Featurettes/making.of.mkv") {
 		t.Error("samples and extras are told by their name and folder, not by a word in a show's title")
 	}
 }

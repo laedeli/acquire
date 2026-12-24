@@ -38,6 +38,38 @@ func TestResolveVideoFile(t *testing.T) {
 	}
 }
 
+// A folder of samples or extras that can't be read is left out beside a film,
+// and only there: with nothing else found, or a sample alone, the film may lie
+// in it, and in a download that is itself named so.
+func TestResolveVideoLeavesUnreadExtrasOut(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for _, c := range []struct {
+		beside string
+		left   bool
+	}{{"Film.mkv", true}, {"film-sample.mkv", false}, {"notes.txt", false}} {
+		dir := t.TempDir()
+		extras := filepath.Join(dir, "Extras")
+		if err := os.MkdirAll(extras, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, c.beside), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(extras, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(extras, 0o755) })
+		if got, err := ResolveVideo([]string{dir}); (err == nil) != c.left || (c.left && filepath.Base(got) != c.beside) {
+			t.Errorf("beside %s: %q %v", c.beside, got, err)
+		}
+		if left, unread := WalkFiles(extras, func(string, int64) {}); left != nil || unread == nil {
+			t.Errorf("a download named so: %v %v", left, unread)
+		}
+	}
+}
+
 // The largest file is not known while a part of the download can't be read,
 // whether that is a folder in it or the folder itself.
 func TestResolveVideoOfWhatCannotBeRead(t *testing.T) {
