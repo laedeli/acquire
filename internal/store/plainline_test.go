@@ -47,6 +47,29 @@ func TestALineInPlainWords(t *testing.T) {
 	}
 }
 
+// What a target's last search said, by its outcome: acquire's own words stay,
+// an error and another system's words do not.
+func TestASearchNoteInPlainWords(t *testing.T) {
+	const theirs = `Post "http://gateway.example:8080/add": connection refused`
+	for _, c := range []struct{ outcome, note, reads string }{
+		{SearchError, "indexer K: " + theirs, "search failed"},
+		{SearchError, "", ""},
+		{SearchFound, "3 release(s); best Example.Film.2021-G via K (score 5)", "3 release(s); best Example.Film.2021-G via K (score 5)"},
+		{SearchNone, "nothing found", "nothing found"},
+		{SearchFound, FoundNotGrabbedLead + "1 download(s) already in flight (cap 1)", FoundNotGrabbedLead + "1 download(s) already in flight (cap 1)"},
+		{SearchFound, FoundNotGrabbedLead + "the download gateway cannot be reached: " + theirs, FoundNotGrabbedLead + "the download gateway cannot be reached"},
+		{SearchFound, FoundNotGrabbedLead + theirs, "found; not grabbed yet"},
+		{SearchFound, FoundNotGrabbedLead + "in a source's newest releases; " + theirs, "found; not grabbed yet"},
+	} {
+		if got := PlainSearchNote(c.outcome, c.note); got != c.reads {
+			t.Errorf("%s %q reads %q, want %q", c.outcome, c.note, got, c.reads)
+		}
+		if got := (Target{SearchOutcome: c.outcome, SearchDetail: c.note}).WithoutText().SearchDetail; got != c.reads {
+			t.Errorf("a target's %q reads %q, want %q", c.note, got, c.reads)
+		}
+	}
+}
+
 // Every sentence the tests hold: neither another system's words, nor an item,
 // nor the arrivals.
 func TestNoLineTellsAnothersWords(t *testing.T) {

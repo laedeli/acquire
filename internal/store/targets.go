@@ -123,9 +123,11 @@ type Target struct {
 }
 
 // WithoutText is a target as someone who is no admin reads it: why it is in its
-// state in plain words (PlainLine), its cause without another system's text.
+// state and what its last search said in plain words (PlainLine), its cause
+// without another system's text.
 func (t Target) WithoutText() Target {
 	t.Detail, t.Cause = PlainLine(t.Detail), t.Cause.WithoutText()
+	t.SearchDetail = PlainSearchNote(t.SearchOutcome, t.SearchDetail)
 	return t
 }
 

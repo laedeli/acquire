@@ -19,6 +19,8 @@ const (
 	DownloadUnreadLead = "the download could not be read: "
 	// NotTakenOverLead: what the catalog did not take over of a hand-over.
 	NotTakenOverLead = "; not taken over: "
+	// FoundNotGrabbedLead: a target's search note, why what it found waits.
+	FoundNotGrabbedLead = "found; not grabbed yet: "
 )
 
 // othersWordsAfter are those, and the ones other lines use.
@@ -70,6 +72,14 @@ func PlainLine(line string) string {
 	if m := failuresText.FindStringSubmatch(line); m != nil {
 		return m[1] + PlainLine(m[2])
 	}
+	if why, ok := strings.CutPrefix(line, FoundNotGrabbedLead); ok {
+		// the reasons are those of a grab not made
+		own, ok := strings.CutPrefix(PlainLine(notGrabbedNow+why), notGrabbedNow)
+		if !ok {
+			return strings.TrimRight(FoundNotGrabbedLead, ": ")
+		}
+		return FoundNotGrabbedLead + own
+	}
 	if c := ClassifyTarget(line); c != nil {
 		if words, ok := plainWords[c.Code]; ok {
 			return words
@@ -98,4 +108,14 @@ func PlainLine(line string) string {
 		return first + lineParts + PlainLine(rest)
 	}
 	return fileOfItemText.ReplaceAllString(line, "the file of ")
+}
+
+// PlainSearchNote is what a target's last search said (search_detail) as
+// someone who is no admin reads it: a PlainLine, and of a search that failed,
+// whose note is the error alone, that it did.
+func PlainSearchNote(outcome, note string) string {
+	if outcome == SearchError && note != "" {
+		return "search failed"
+	}
+	return PlainLine(note)
 }

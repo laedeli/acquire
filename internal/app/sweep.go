@@ -331,7 +331,7 @@ func (s *Service) autoGrabAllowed(ctx context.Context, t store.Target) (store.Ti
 // for now, and makes it due again on the next sweep.
 func (s *Service) foundButWaiting(ctx context.Context, t store.Target, why string) {
 	_ = s.st.RecordSearch(ctx, t.ID, store.SearchRecord{Outcome: store.SearchFound, Again: backoffBase,
-		Detail: clip("found; not grabbed yet: "+why, 300)})
+		Detail: clip(store.FoundNotGrabbedLead+why, 300)})
 }
 
 // BlockFailedRelease is called when a download fails. It is the difference

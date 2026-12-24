@@ -41,8 +41,8 @@ func searchWaiters(rows []store.MissingRow, now time.Time, pol SearchSettings) (
 }
 
 // MissingSeenBy is the backlog's rows as by may read them: another system's
-// own text, in a row's detail and its cause, is an admin's to see alone
-// (store.PlainLine). The rows given are left as they are.
+// own text, in a row's detail, its cause and its search note, is an admin's to
+// see alone (store.PlainLine). The rows given are left as they are.
 func MissingSeenBy(rows []store.MissingRow, by Requester) []store.MissingRow {
 	if by.Admin {
 		return rows
@@ -51,6 +51,7 @@ func MissingSeenBy(rows []store.MissingRow, by Requester) []store.MissingRow {
 	copy(out, rows)
 	for i := range out {
 		out[i].Detail, out[i].Cause = store.PlainLine(out[i].Detail), out[i].Cause.WithoutText()
+		out[i].SearchDetail = store.PlainSearchNote(out[i].SearchOutcome, out[i].SearchDetail)
 	}
 	return out
 }

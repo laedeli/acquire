@@ -1825,9 +1825,11 @@ begin. So no such line names an item of the catalog, a path or the arrivals. It
 holds for every answer with a line of a target, a request, a download or a
 history entry: `/api/wanted`, `/api/status`, `/api/missing`,
 `/api/titles/{id}`, `/api/discover/...`, `/api/downloads`, `/api/history` and
-`/api/events`. Two lines are shown to everyone as they are: an error a download
-client gave of its own download, with no sentence of acquire around it, and why
-what TMDB says of a title could not be read.
+`/api/events`. What a target's last search said (`searchDetail`) is read the same
+way: of a search that failed, only that it did. Two texts are shown to everyone as
+they are: an error a download client gave of its own download, with no sentence
+of acquire around it, and, in a request's `detail`, why TMDB or the schedule
+source could not be read (issue #120).
 
 | `code` | values |
 |---|---|

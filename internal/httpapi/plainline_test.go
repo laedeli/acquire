@@ -100,6 +100,42 @@ func TestWhoIsNoAdminReadsAReasonInPlainWords(t *testing.T) {
 	}
 }
 
+// What a movie's last search said, on each route that sends it: an admin reads
+// it whole; anyone else reads neither the error of a search that failed nor the
+// address of a gateway that could not be reached, and the page still names the
+// best release a search found.
+func TestTheSearchNoteIsReadInPlainWords(t *testing.T) {
+	const secret = "gateway.example:8080"
+	r, _ := lineRig(t, refusedText)
+	routes := []string{"/api/wanted", "/api/missing", "/api/titles/movie:990201", "/api/discover/movie/990201"}
+	note := func(outcome, text string) {
+		t.Helper()
+		if _, err := limitPool(t).Exec(context.Background(),
+			`UPDATE acquisition_targets SET search_outcome = $1, search_detail = $2 WHERE title_id = 'movie:990201'`, outcome, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ outcome, note, says string }{
+		{store.SearchError, `indexer K: Get "http://` + secret + `/api": no such host`, `"searchDetail":"search failed"`},
+		{store.SearchFound, store.FoundNotGrabbedLead + `the download gateway cannot be reached: Post "http://` + secret + `/add": refused`,
+			`"searchDetail":"found; not grabbed yet: the download gateway cannot be reached"`},
+	} {
+		note(c.outcome, c.note)
+		for _, route := range routes {
+			if got := r.get(limitAdmin, route); !strings.Contains(got, secret) {
+				t.Errorf("%s carries no such note: an admin reads %s", route, got)
+			}
+			if got := r.get(limitFree, route); strings.Contains(got, secret) || !strings.Contains(got, c.says) {
+				t.Errorf("%s: a person reads %s", route, got)
+			}
+		}
+	}
+	note(store.SearchFound, "3 release(s); best Example.Held.Film.2021-G via K (score 5)")
+	if got := r.get(limitFree, "/api/titles/movie:990201"); !strings.Contains(got, `"bestRelease":"Example.Held.Film.2021-G"`) {
+		t.Errorf("the page names no best release: %s", got)
+	}
+}
+
 // liveDownload is what someone's stream of live events says of a download that
 // changes.
 func (r *limitRig) liveDownload(who string, d store.Download) string {
