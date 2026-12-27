@@ -53,6 +53,9 @@ const (
 	// ReplaceForbidden: acquire's account may not replace a title's file:
 	// the catalog's library.replace.clients does not name its client (yet).
 	ReplaceForbidden = "FORBIDDEN"
+	// ReplaceStorageOther: the title is kept on another storage than the file
+	// lies on (its sentence names the folder, StorageOther).
+	ReplaceStorageOther = "STORAGE_OTHER"
 )
 
 // ReplaceRequest is one replaceSource: the title by its catalog id, the new
