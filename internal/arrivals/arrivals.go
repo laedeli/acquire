@@ -68,6 +68,13 @@ func (s Stats) Add(o Stats) Stats {
 	return Stats{Bytes: s.Bytes + o.Bytes, Copy: s.Copy + o.Copy, Sync: s.Sync + o.Sync, Check: s.Check + o.Check}
 }
 
+// How what a copy wrote is synced and its file closed; the tests put a storage
+// that fails, or does not answer, in their place.
+var (
+	syncFile  = (*os.File).Sync
+	closeFile = (*os.File).Close
+)
+
 // Progress is told how far a copy is: the bytes copied of the file's size,
 // every progressEvery bytes and once at the end.
 type Progress func(copied, size int64)
@@ -130,7 +137,8 @@ func CopyWith(ctx context.Context, src, dst string, progress Progress) (Stats, e
 	if err := pump(ctx, in, out, info.Size(), progress, &st); err != nil {
 		return st, err
 	}
-	if err := out.Close(); err != nil {
+	// A network storage may say only here that a write did not get there.
+	if err := closeFile(out); err != nil {
 		return st, err
 	}
 	st.Copy = time.Since(start)
@@ -226,7 +234,7 @@ func pump(ctx context.Context, in io.Reader, out *os.File, size int64, progress 
 		}
 		if syncing == nil && written-synced >= syncEvery {
 			syncing, syncTo = make(chan error, 1), written
-			go func(c chan error) { c <- out.Sync() }(syncing)
+			go func(c chan error) { c <- syncFile(out) }(syncing)
 		}
 		if errors.Is(b.err, io.EOF) {
 			break
@@ -243,7 +251,7 @@ func pump(ctx context.Context, in io.Reader, out *os.File, size int64, progress 
 		return err
 	}
 	t := time.Now()
-	if err := out.Sync(); err != nil {
+	if err := syncFile(out); err != nil {
 		return err
 	}
 	st.Sync += time.Since(t)
@@ -346,6 +354,13 @@ var leftoverRE = regexp.MustCompile(`^\..+\.[0-9a-f]{12}\.copying$`)
 // paths it removed and the bytes they held; a root that does not exist holds
 // none.
 func RemoveLeftovers(root string, olderThan time.Duration, now time.Time) ([]string, int64, error) {
+	return RemoveLeftoversIf(root, olderThan, now, nil)
+}
+
+// RemoveLeftoversIf is RemoveLeftovers that asks may, where it is given, right
+// before each removal, and ends at the first no: a storage that went away
+// meanwhile is left as it is.
+func RemoveLeftoversIf(root string, olderThan time.Duration, now time.Time, may func() error) ([]string, int64, error) {
 	var removed []string
 	var bytes int64
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -361,6 +376,11 @@ func RemoveLeftovers(root string, olderThan time.Duration, now time.Time) ([]str
 		info, err := d.Info()
 		if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < olderThan {
 			return nil
+		}
+		if may != nil {
+			if err := may(); err != nil {
+				return err
+			}
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
