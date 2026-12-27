@@ -1026,6 +1026,42 @@ most). A torrent still
 fetching its metadata an hour after it started reads *stuck* in the
 console's downloads, with what to do: cancel it and grab another release.
 
+### Several storages
+
+A catalog that keeps titles on several storages says where each new file goes.
+Before a finished download is copied, acquire asks it (`takePlace`, at
+`/query`): a `movie` or an `episode` for `new`, or the held item for `replace`,
+and the file's size. The answer is a folder, and the copy is written and handed
+over there. A replacement's copy goes to that storage's `.work/replace`. A
+catalog without `takePlace`, or with one storage, changes nothing: the arrivals
+and the replace folder are the ones the settings name.
+
+acquire writes to a further storage only where `ACQUIRE_STORAGE_ROOTS` names
+its top (`/var/lib/katalog-volumes/<name>`, a comma list; empty by default),
+into its `.work/incoming` and `.work/replace`. The place is kept with the
+import: a copy cut short is made again there, and the place is renewed.
+
+| the request says | when | then |
+|---|---|---|
+| `downloaded; waiting: no-room` | the catalog has no room for it, or the storage filled up while it was copied | asked again later |
+| `downloaded; waiting: storage-away` | the storage is away, its mount is empty, it stopped answering, or the setting does not name it | asked again later |
+| `downloaded; waiting: catalog` | further storages are named and the catalog could not be asked | asked again later |
+
+A wait counts no try; the gap grows to fifteen minutes at the most. A target
+grab's line says the same.
+
+A further storage may be a network share that answers nothing while its server
+is off. So an import for it runs beside the others, one at a time per storage;
+each look at it ends after a time limit; a copy that stops says
+`storage-away` after two minutes and ends when the storage is back. Imports for
+the first storage go on meanwhile. acquire writes there only after it read the
+storage's mark, `.storage.json`, and found the folder, and removes nothing
+there unless it read the mark right before.
+
+A hand-over or a replace the catalog refuses because the title is kept on
+another storage is copied into the folder the catalog names, once. Refused
+there again, it is a refusal as any other.
+
 ### TMDB, read again
 
 The episodes acquire hunts are TMDB's. The import's derivation read them once;
@@ -2912,6 +2948,7 @@ new download the client gave that job id: it replaces the row.
 | `ACQUIRE_DOWNLOADS_ROOT` | `/var/lib/katalog/packages/_downloads` | where downloads are visible to acquire when a client names no folder of its own |
 | `ACQUIRE_ARRIVALS_ROOT` | unset | the library's arrivals as acquire and the catalog see it, writable: finished downloads outside it are copied in before the hand-over; unset hands every download over in place |
 | `ACQUIRE_REPLACE_ROOT` | unset | the catalog's folder of the files handed to its `replaceSource` (the library's `.work/replace`), as acquire and the catalog see it, an absolute path, writable: where a grab that replaces a held title's file waits for the catalog ([replacing a held title's file](#replacing-a-held-titles-file)); unset, or no absolute path, replaces no title's file. Needs `ACQUIRE_ARRIVALS_ROOT` |
+| `ACQUIRE_STORAGE_ROOTS` | unset | the tops of the library's further storages acquire may write to, a comma list, as acquire and the catalog see them (`/var/lib/katalog-volumes/<name>`), each with its `.work/incoming` — and `.work/replace` where titles' files are replaced — writable ([several storages](#several-storages)). Needs `ACQUIRE_ARRIVALS_ROOT` |
 | `ACQUIRE_DOWNLOADS_RESERVE` | `0` | bytes kept free on the volume the managed clients work on: a release for one of them waits until that volume holds twice its size for an NZB, its size for a torrent, plus this |
 | `ACQUIRE_MANAGED_CLIENTS` | unset | the download clients the deployment runs: a JSON list in the shape the console writes a client in (`id`, `type`, `baseUrl`, `auth`, `username`, `secret`, `protocols`, `category`, `remotePath`, `localPath`), stored as managed clients at start; set but empty declares none |
 | `ACQUIRE_SUBTITLES` | `true` | `false` turns [subtitles](#subtitles) off |

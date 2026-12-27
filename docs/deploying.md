@@ -215,6 +215,7 @@ The inputs, declared in the chart's `values.schema.json`:
 | `downloadsRoot` | `/var/lib/katalog` | `ACQUIRE_DOWNLOADS_ROOT` |
 | `clients.qbittorrent.*`, `clients.nzbget.*` | off | the download clients the chart runs (see [download clients and the VPN](#download-clients-and-the-vpn)); their passwords are secret and generated |
 | `replace.enabled` | `false` | `ACQUIRE_REPLACE_ROOT` — with a download client the chart runs, acquire mounts the catalog's replace folder `.work/replace` of the media claim writable and replaces a held title's file when an admin asks ([replacing a held title's file](./acquire.md#replacing-a-held-titles-file)). Needs the library's v2 layout, a catalog whose `replaceSource` lets acquire's service account replace a title's file — its setting `library.replace.clients` names `oidc.serviceClientId` — with the old file kept superseded, a key and only while the title is idle, and the folder writable for acquire's group as the arrivals are. Off: a pick with replace is refused, and one picked before ends, its copy deleted |
+| `storages` | `[]` | further storages of the library, `{name, claimName}` each, as `spec.storage.libraryVolumes` names them: with a download client the chart runs, acquire mounts each at `/var/lib/katalog-volumes/<name>`, read-only but for `.work/incoming` (and `.work/replace` with `replace.enabled`), and sets `ACQUIRE_STORAGE_ROOTS` ([several storages](./acquire.md#several-storages)) |
 
 Secret inputs are rendered into the Secret `acquire-secrets` and reach the
 containers through `secretKeyRef` only: no value appears in a Deployment.
@@ -1043,6 +1044,29 @@ and the hand-over is tried again half an hour after the first refusal and up to
 six hours apart. See
 [from download to catalog](./acquire.md#from-download-to-catalog).
 
+### Further storages
+
+Where the catalog keeps titles on several storages, a download goes to the one
+it names ([several storages](./acquire.md#several-storages)). For each further
+one:
+
+1. Make its volume a storage in the catalog, so that it has its folders and its
+   mark.
+2. Give its claim to acquire:
+
+   ```yaml
+   storages:
+     - name: fast
+       claimName: library-fast
+   ```
+
+The claim has to be mountable by acquire's node beside the media claim
+(ReadWriteMany). The platform's operator has to allow an addon these claims:
+its guardrails allow an addon the media claim and the claims its own chart
+renders, and refuse the chart with an entry here until they allow the library's
+volumes. Without an entry nothing changes, and such files stay on the first
+storage, where an addon that does not ask puts them.
+
 ### Room on the downloads volume
 
 A local volume has no quota, and the disk is shared with other volumes, so
@@ -1290,6 +1314,7 @@ these from its values and the platform's.
 | `ACQUIRE_MANAGED_CLIENTS` | the download clients the deployment runs, stored as managed clients at start (see [what acquire does with them](#what-acquire-does-with-them)) |
 | `ACQUIRE_ARRIVALS_ROOT` | the library's arrivals, writable: finished downloads outside it are copied in before the hand-over (see [from download to library](#from-download-to-library)) |
 | `ACQUIRE_REPLACE_ROOT` | the catalog's replace folder (`.work/replace`), writable: where the copy of a grab that replaces a held title's file waits for the catalog's `replaceSource` (the chart's `replace.enabled`) |
+| `ACQUIRE_STORAGE_ROOTS` | the tops of the library's further storages, a comma list: where the catalog names one for a file, it is copied there (the chart's `storages`) |
 | `ACQUIRE_DOWNLOADS_RESERVE` | bytes kept free on the downloads volume (see [room on it](#room-on-the-downloads-volume)) |
 | `ACQUIRE_CONFIG_KEY`, `ACQUIRE_CONFIG_KEY_PREVIOUS` | credential encryption (above) |
 | `ACQUIRE_ENDPOINT_DENY` | hosts acquire must never be pointed at (below) |

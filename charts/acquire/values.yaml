@@ -121,6 +121,18 @@ downloadsRoot: /var/lib/katalog
 replace:
   enabled: false
 
+# The library's further storages, for a catalog that keeps titles on several:
+# one entry each, {name, claimName}, as the platform's library volumes name
+# them (spec.storage.libraryVolumes). acquire mounts each at
+# /var/lib/katalog-volumes/<name>, read-only but for its arrivals
+# (.work/incoming) and, with replace.enabled, its replace folder
+# (.work/replace), and copies a finished download to the storage the catalog
+# names for it. Make the volume a storage in the catalog first. Takes effect
+# with a download client the chart runs. The platform's operator has to allow
+# an addon these claims: one that allows the media claim alone refuses the
+# chart with an entry here. Empty: the media claim alone, as before.
+storages: []
+
 # The download clients the addon can run itself, each optional. acquire stores
 # the enabled ones as managed clients (it needs no setup for them). They work on
 # the downloads claim below, not on the media storage; acquire copies each

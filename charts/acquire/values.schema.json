@@ -192,6 +192,30 @@
         }
       }
     },
+    "storages": {
+      "type": "array",
+      "title": "Further storages of the library",
+      "description": "For a catalog that keeps titles on several storages: each further one's name and claim, as the platform's library volumes name them (spec.storage.libraryVolumes). acquire mounts each at /var/lib/katalog-volumes/<name>, writes its arrivals (and its replace folder, with replace.enabled) and copies a finished download to the storage the catalog names. Takes effect with a download client the chart runs; the platform's operator has to allow an addon these claims.",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["name", "claimName"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name of the storage",
+            "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$",
+            "not": { "const": "media" }
+          },
+          "claimName": {
+            "type": "string",
+            "title": "Its claim",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "clients": {
       "type": "object",
       "title": "Download clients",

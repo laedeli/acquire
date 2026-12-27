@@ -24,6 +24,10 @@ anything an install or the chart gives.
      arrivals the catalog's scan walks. */}}
 {{- define "acquire.replace" -}}.work/replace{{- end -}}
 
+{{/* acquire.storagesMount — under which the further storages' claims are
+     mounted, each at <it>/<the storage's name>, as the catalog sees them. */}}
+{{- define "acquire.storagesMount" -}}/var/lib/katalog-volumes{{- end -}}
+
 {{/* acquire.downloadsClaim — the claim the download clients work on (the
      release is always acquire). */}}
 {{- define "acquire.downloadsClaim" -}}acquire-downloads{{- end -}}

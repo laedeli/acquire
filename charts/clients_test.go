@@ -754,6 +754,71 @@ func TestChartDownloadsTolerations(t *testing.T) {
 	}
 }
 
+// TestChartFurtherStorages: every further storage of the library is mounted at
+// /var/lib/katalog-volumes/<name> from its claim, read-only but for its
+// arrivals — and its replace folder where files are replaced —, and acquire is
+// told of them; without the value, or with no client to copy from, nothing of
+// the chart changes. The operator's guardrails, as copied here, refuse a claim
+// besides the media one.
+func TestChartFurtherStorages(t *testing.T) {
+	const value = `storages=[{"name":"fast","claimName":"library-fast"},{"name":"bulk","claimName":"library-bulk"}]`
+	const volumes = "/var/lib/katalog-volumes/"
+	for name, args := range map[string][]string{
+		"none":       nil,
+		"empty":      {"--set-json", "storages=[]"},
+		"no clients": {"--set-json", value, "--set", "clients.qbittorrent.enabled=false", "--set", "clients.nzbget.enabled=false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dep := mustFind(t, mustRender(t, args...), "Deployment", "acquire")
+			ac := containerOf(t, dep)
+			if envOf(ac, "ACQUIRE_STORAGE_ROOTS") != nil {
+				t.Error("acquire is told of further storages")
+			}
+			for _, m := range ac.VolumeMounts {
+				if strings.HasPrefix(m.MountPath, volumes) {
+					t.Errorf("acquire mounts %s", m.MountPath)
+				}
+			}
+		})
+	}
+
+	for _, replace := range []bool{false, true} {
+		args := []string{"--set-json", value}
+		if replace {
+			args = append(args, "--set", "replace.enabled=true")
+		}
+		objs := mustRender(t, args...)
+		acquire := mustFind(t, objs, "Deployment", "acquire")
+		aw, ac := workloadOf(t, acquire), containerOf(t, acquire)
+		wantEnv(t, "acquire", ac, map[string]string{"ACQUIRE_STORAGE_ROOTS": volumes + "fast," + volumes + "bulk"})
+		for _, n := range []string{"fast", "bulk"} {
+			wantMountOf(t, aw, ac, volumes+n, "library-"+n, "", true)
+			wantMountOf(t, aw, ac, volumes+n+"/.work/incoming", "library-"+n, ".work/incoming", false)
+			replaced := false
+			for _, m := range ac.VolumeMounts {
+				replaced = replaced || m.MountPath == volumes+n+"/.work/replace"
+			}
+			if replaced != replace {
+				t.Errorf("replace %v: the replace folder of %s is mounted: %v", replace, n, replaced)
+			}
+			if replace {
+				wantMountOf(t, aw, ac, volumes+n+"/.work/replace", "library-"+n, ".work/replace", false)
+			}
+		}
+		refused := strings.Join(violations(objs, platformGuard(t, values(t), chartMeta(t))), "\n")
+		if !strings.Contains(refused, "persistentVolumeClaim library-fast not allowed") {
+			t.Errorf("the operator's copied guardrails say: %q", refused)
+		}
+	}
+
+	for _, bad := range []string{`storages=[{"name":"media","claimName":"c"}]`, `storages=[{"name":"Fast","claimName":"c"}]`,
+		`storages=[{"name":"fast"}]`} {
+		if _, err := helmTemplateOutput(t, release, testValues, "--set-json", bad); err == nil || !strings.Contains(err.Error(), "schema") {
+			t.Errorf("%s: %v, want the schema to refuse it", bad, err)
+		}
+	}
+}
+
 // TestChartReplaceFolder: with replace.enabled, acquire mounts the catalog's
 // replace folder of the media claim writable and is told where it is — the
 // one writable mount of the claim besides the arrivals —, and the operator

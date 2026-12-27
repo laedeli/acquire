@@ -187,6 +187,12 @@ spec:
             - name: ACQUIRE_REPLACE_ROOT
               value: {{ printf "%s/%s" $media (include "acquire.replace" .) | quote }}
             {{- end }}
+            {{- with .Values.storages }}
+            # The library's further storages: a finished download goes to the
+            # one the catalog names.
+            - name: ACQUIRE_STORAGE_ROOTS
+              value: {{ $roots := list }}{{ range . }}{{ $roots = append $roots (printf "%s/%s" (include "acquire.storagesMount" $) .name) }}{{ end }}{{ join "," $roots | quote }}
+            {{- end }}
             - name: ACQUIRE_DOWNLOADS_RESERVE
               value: {{ include "acquire.downloadsReserve" . | quote }}
             {{- end }}
@@ -234,6 +240,21 @@ spec:
             {{- end }}
             {{- end }}
             {{- if $clients }}
+            {{- range .Values.storages }}
+            # A further storage, as the media storage: read, with its arrivals
+            # writable, and its replace folder where files are replaced.
+            - name: storage-{{ .name }}
+              mountPath: {{ printf "%s/%s" (include "acquire.storagesMount" $) .name }}
+              readOnly: true
+            - name: storage-{{ .name }}
+              mountPath: {{ printf "%s/%s/%s" (include "acquire.storagesMount" $) .name (include "acquire.arrivals" $) }}
+              subPath: {{ include "acquire.arrivals" $ }}
+            {{- if $.Values.replace.enabled }}
+            - name: storage-{{ .name }}
+              mountPath: {{ printf "%s/%s/%s" (include "acquire.storagesMount" $) .name (include "acquire.replace" $) }}
+              subPath: {{ include "acquire.replace" $ }}
+            {{- end }}
+            {{- end }}
             # The volume the chart's download clients work on, to copy from.
             - name: downloads
               mountPath: {{ include "acquire.downloadsMount" . }}
@@ -272,6 +293,11 @@ spec:
             {{- end }}
         {{- end }}
         {{- if $clients }}
+        {{- range .Values.storages }}
+        - name: storage-{{ .name }}
+          persistentVolumeClaim:
+            claimName: {{ .claimName | quote }}
+        {{- end }}
         - name: downloads
           persistentVolumeClaim:
             claimName: {{ include "acquire.downloadsClaim" . }}
