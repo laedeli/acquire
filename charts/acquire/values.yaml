@@ -233,7 +233,7 @@ downloadGateway:
     # repository's shas, not this one's, and the appVersion fallback does not
     # apply to it. Pinned to a gateway commit this acquire speaks with; bump it
     # together with the chart version.
-    tag: da8e3df4d2a0051a3672f49e72c8e6d73320fac6
+    tag: 9841ca8512cf5a011dd13adc0e9b9266ffea3888
     pullPolicy: ""
   # How often the gateway polls its download clients for job state.
   pollInterval: 5s

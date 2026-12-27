@@ -297,7 +297,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.14/acquire-0.6.14.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.15/acquire-0.6.15.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -816,11 +816,39 @@ age between tries, up to six hours, where it waited an hour at the most.
 What acquire adds to the apps now gives a request on its way a progress
 (19.C21): its numbers, drawn as a bar under its row and its page's status,
 where the row's note and the page's facts *how far* and *speed* gave them as
-words. Release this acquire only together with or after a platform release
-that has 19.C21. A portal from before 19.C21 (v0.6.6 and earlier) still
-installs acquire as before, but leaves the progress out: with it, a request on
-its way would show its step and not its numbers on the requests page and its
-page. The library title's section says them as before. Nothing to set.
+words. Upgrade to this acquire once the platform is at v0.6.7 or later. From
+v0.6.9 on, portal-api also passes on how many episodes failed, when a download
+last reported and how many more people asked; the web app of v0.6.9 draws the
+bar and not yet those three. A portal from before 19.C21 (v0.6.6 and earlier)
+still installs acquire as before, but leaves the progress out: a request on its
+way then shows its step and not its numbers on the requests page and its page.
+The library title's section says them as before. Nothing to set.
+
+The words in the apps change too: a request's state and the words after it are
+terms of one list, *film* reads *movie*, and asking and taking back answer
+*Requested* and *Withdrawn*. A person can take back their own request, in the
+apps and at the console.
+
+A "ready" notice now follows the limit of the person it goes to. acquire learns
+the limit from that person's calls of the console, or from an app's pass that
+says it. Of a person whose limit it does not know, the notice says *A title you
+asked for is ready*, names no title and opens nothing. Nothing is kept at the
+upgrade, and the passes of portal-api v0.6.9 and earlier do not say a limit:
+behind one, a person who uses only the apps gets that notice until they open
+acquire's console once ([a person limited to some
+libraries](./acquire.md#a-person-limited-to-some-libraries)).
+
+The chart takes a newer download gateway (`downloadGateway.image.tag`). It
+reports a download its client holds paused as `paused`, where it read as queued
+or downloading before, and the console shows it paused, with *resume*. An
+earlier console offers no *resume* for such a download: going back to an
+earlier acquire, take the gateway back with it.
+
+Migrations 033, 045, 046 and 047 only add columns too: why a request waits, why
+a title or a series' air times could not be read, and why a target is as it is,
+each kept as a code beside its sentence. Rows from before are read by their
+sentence; nothing is rewritten, and an earlier version leaves the columns
+unread. Nothing to set.
 
 ### Moving an existing deployment to the chart
 
