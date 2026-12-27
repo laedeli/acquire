@@ -482,10 +482,15 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		return
 	}
 	dst := filepath.Join(folder, rel)
+	s.writtenAgain(ctx, dst)
 	// A copy made by an attempt whose hand-over failed is still good: check it
 	// rather than write it again.
 	if !whole {
 		further := s.furtherRoot(folder)
+		if wait := s.roomFor(further, im.Places[video].Storage, video); wait != nil {
+			s.waitForStorage(&im, wait, say, save)
+			return
+		}
 		s.onStorage(further, func() { say(waitingLine(katalog.WaitAway)) },
 			func() { err = s.copyBeside(ctx, &im, video, dst) })
 		var taken *placeTakenError
@@ -528,6 +533,9 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 		res.ItemID = refusal.Holder()
 		_ = s.st.SetItemID(ctx, w.ID, res.ItemID)
 		s.setStatus(ctx, w.ID, "fulfilled", "the library holds it already, as item "+res.ItemID)
+		// What it plays holds other than dst, and so other than a copy left
+		// elsewhere: that one is no title's.
+		s.dropLeft(ctx, &im, video, im.WantedID, save)
 		im.Attempts = 0
 		if !releases(c) {
 			finish(store.ImportDone, "held already; the client keeps the download")
@@ -549,6 +557,7 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	}
 	_ = s.st.SetItemID(ctx, w.ID, res.ItemID)
 	s.setStatus(ctx, w.ID, "packaging", clip(takenIn("copied into the library and ingested; pipeline running", res), 300))
+	s.dropLeft(ctx, &im, video, im.WantedID, save)
 
 	im.Attempts = 0
 	if !releases(c) {

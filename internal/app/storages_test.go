@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,6 +31,7 @@ import (
 type catalogFront struct {
 	mu    sync.Mutex
 	asked []string // the takePlace queries
+	sent  []string // the hand-overs' bodies
 	// place answers takePlace; unset is a catalog without takePlace (404).
 	place func(query string) (int, string)
 	// ingest and replace refuse a hand-over, and a replaceSource; a status of
@@ -82,6 +84,7 @@ func (f *catalogFront) server(t *testing.T, behind string) *httptest.Server {
 			answer = f.replace
 			about, _ = body.Variables["path"].(string)
 		case r.URL.Path == "/api/ingest":
+			f.sent = append(f.sent, strings.TrimSpace(string(raw)))
 			answer, about = f.ingest, body.Path
 		}
 		f.mu.Unlock()
@@ -130,7 +133,8 @@ func furtherStorage(t *testing.T) string {
 
 func mark(t *testing.T, root string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, storageMark), []byte(`{"storage":"fast"}`), 0o644); err != nil {
+	// As the catalog writes it: the platform's id, the storage's, its name.
+	if err := os.WriteFile(filepath.Join(root, storageMark), []byte(`{"platform":"p","storage":"s","name":"fast"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -262,14 +266,27 @@ func (r *storageRig) waiting(t *testing.T, w store.Wanted, job, reason string) {
 
 // With one storage — whatever its catalog: from before takePlace, or one that
 // answers it for the one storage there is, or not at all — the same files lie
-// in the same places, the same path is handed over and the same is said as
-// without takePlace.
+// in the same places, the same hand-over and release are asked for and the
+// same is said as before takePlace. What acquire did before is written out
+// here, as main gave it at 2836d20.
 func TestOneStorageIsAsBefore_L_C21(t *testing.T) {
 	type outcome struct {
-		Files, Handed               []string
+		Files, Sent                 []string
+		Released                    string
 		Status, Detail, State, Said string
 		Arrival                     string
 		Attempts                    int
+	}
+	before := outcome{
+		Files: []string{"acquire/ID/nzbget-42/Film.2020.en.srt", "acquire/ID/nzbget-42/Film.2020.mkv"},
+		Sent: []string{
+			`{"path":"ROOT/arrivals/acquire/ID/nzbget-42/Film.2020.mkv","type":"movie","title":"Film","year":2020}`},
+		Released: `[["HistorySetParameter",0,"acquire:release=yes",[42]]]`,
+		Status:   "packaging",
+		Detail:   "copied into the library and ingested; pipeline running",
+		State:    "done",
+		Said:     "copied, handed over and released in nzbget, which removes it with its files",
+		Arrival:  "ROOT/arrivals/acquire/ID/nzbget-42/Film.2020.mkv",
 	}
 	run := func(t *testing.T, place func(string) (int, string)) outcome {
 		rig := newImportRig(t)
@@ -283,21 +300,19 @@ func TestOneStorageIsAsBefore_L_C21(t *testing.T) {
 		root := filepath.Dir(rig.arrivals)
 		plain := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, w.ID, "ID"), root, "ROOT") }
 		im, got := rig.importOf(t, "nzbget", "42"), rig.wanted(t, w.ID)
-		out := outcome{Status: got.Status, Detail: plain(got.Detail), State: im.State, Said: plain(im.Detail),
-			Arrival: plain(im.Arrival), Attempts: im.Attempts}
+		released, _ := json.Marshal(rig.clients.editqueue)
+		out := outcome{Released: string(released), Status: got.Status, Detail: plain(got.Detail), State: im.State,
+			Said: plain(im.Detail), Arrival: plain(im.Arrival), Attempts: im.Attempts}
 		for _, f := range treeOf(t, rig.arrivals) {
 			out.Files = append(out.Files, plain(f))
 		}
-		for _, p := range rig.catalog.paths {
-			out.Handed = append(out.Handed, plain(p))
+		for _, b := range front.sent {
+			out.Sent = append(out.Sent, plain(b))
 		}
 		return out
 	}
-	before := run(t, nil)
-	if before.State != store.ImportDone && before.State != store.ImportImported || len(before.Files) != 2 || len(before.Handed) != 1 {
-		t.Fatalf("without takePlace: %+v", before)
-	}
 	for name, place := range map[string]func(string) (int, string){
+		"no takePlace": nil,
 		"no takePlace in its schema": func(string) (int, string) {
 			return 422, `{"errors":[{"message":"Cannot query field \"takePlace\" on type \"Mutation\"."}],"data":null}`
 		},
@@ -309,7 +324,9 @@ func TestOneStorageIsAsBefore_L_C21(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := run(t, place); !reflect.DeepEqual(got, before) {
+			got := run(t, place)
+			sort.Strings(got.Files)
+			if !reflect.DeepEqual(got, before) {
 				t.Errorf("got  %+v\nwant %+v", got, before)
 			}
 		})
@@ -337,7 +354,7 @@ func TestANewTitleIsCopiedToItsStorage_L_C21(t *testing.T) {
 	if got := treeOf(t, r.arrivals); len(got) != 0 {
 		t.Errorf("written on the first storage: %v", got)
 	}
-	if q := r.front.queries(); len(q) != 1 || !strings.Contains(q[0], "takePlace(kind: MOVIE, use: NEW, bytes: 8)") {
+	if q := r.front.queries(); len(q) != 1 || !strings.Contains(q[0], "takePlace(kind: MOVIE, use: NEW, bytes: 8.0)") {
 		t.Errorf("asked %v", q)
 	}
 	im := r.importOf(t, "nzbget", "42")
@@ -378,7 +395,7 @@ func TestAnEpisodeIsCopiedToItsStorage_L_C21(t *testing.T) {
 	if bodies := r.cat.bodies(); len(bodies) != 1 || bodies[0]["path"] != want {
 		t.Fatalf("hand-overs: %v", bodies)
 	}
-	if q := front.queries(); len(q) != 1 || !strings.Contains(q[0], "takePlace(kind: EPISODE, use: NEW, bytes: 11)") {
+	if q := front.queries(); len(q) != 1 || !strings.Contains(q[0], "takePlace(kind: EPISODE, use: NEW, bytes: 11.0)") {
 		t.Errorf("asked %v", q)
 	}
 	if got := treeOf(t, first); len(got) != 0 {
@@ -404,6 +421,11 @@ func TestAFileWaitsForItsStorage_L_C21(t *testing.T) {
 			}, nil},
 		{"its mount is empty", "storage-away", func(t *testing.T, r *storageRig) {
 			if err := os.Remove(filepath.Join(r.fast, storageMark)); err != nil {
+				t.Fatal(err)
+			}
+		}, func(t *testing.T, r *storageRig) { mark(t, r.fast) }},
+		{"another storage's mark is at its path", "storage-away", func(t *testing.T, r *storageRig) {
+			if err := os.WriteFile(filepath.Join(r.fast, storageMark), []byte(`{"platform":"p","storage":"o","name":"slow"}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}, func(t *testing.T, r *storageRig) { mark(t, r.fast) }},
@@ -463,16 +485,54 @@ func TestAFileWaitsForItsStorage_L_C21(t *testing.T) {
 }
 
 // Room that runs out while the copy is written is a wait too: no try counted,
-// nothing of it left.
+// nothing of it left. Each try writes the whole file, so the next one is hours
+// away.
 func TestAStorageThatFillsUpWhileCopied_L_C21(t *testing.T) {
+	for name, errno := range map[string]syscall.Errno{"no space": syscall.ENOSPC, "over quota": syscall.EDQUOT} {
+		t.Run(name, func(t *testing.T) {
+			r := newStorageRig(t)
+			r.front.place = placed("fast", filepath.Join(r.fast, storageArrivals))
+			r.svc.copyWith = func(_ context.Context, _, dst string, _ arrivals.Progress) (arrivals.Stats, error) {
+				return arrivals.Stats{}, &os.PathError{Op: "write", Path: dst, Err: errno}
+			}
+			w := r.film(t, "42", "Film.2020", "the film")
+			r.run(t)
+			r.waiting(t, w, "42", "no-room")
+			if next := time.Until(r.importOf(t, "nzbget", "42").NextAt); next < 3*time.Hour {
+				t.Errorf("copied again in %s", next)
+			}
+		})
+	}
+}
+
+// A storage that has less room than the file is large is not written to: the
+// file waits, and goes once there is room.
+func TestAStorageWithoutRoomIsNotCopiedTo_L_C21(t *testing.T) {
 	r := newStorageRig(t)
 	r.front.place = placed("fast", filepath.Join(r.fast, storageArrivals))
-	r.svc.copyWith = func(_ context.Context, _, dst string, _ arrivals.Progress) (arrivals.Stats, error) {
-		return arrivals.Stats{}, &os.PathError{Op: "write", Path: dst, Err: syscall.ENOSPC}
+	free, copies := int64(7), 0
+	r.svc.freeSpace = func(path string) (int64, error) {
+		if path == r.fast {
+			return free, nil
+		}
+		return 1 << 40, nil
 	}
-	w := r.film(t, "42", "Film.2020", "the film")
+	r.svc.copyWith = func(ctx context.Context, src, dst string, p arrivals.Progress) (arrivals.Stats, error) {
+		copies++
+		return arrivals.CopyWith(ctx, src, dst, p)
+	}
+	w := r.film(t, "42", "Film.2020", "the film") // 8 bytes
 	r.run(t)
 	r.waiting(t, w, "42", "no-room")
+	if next := time.Until(r.importOf(t, "nzbget", "42").NextAt); copies != 0 || next > storageWaitMax {
+		t.Errorf("%d copies, asked again in %s", copies, next)
+	}
+	free = 8
+	r.due(t, "nzbget", "42")
+	r.run(t)
+	if got := r.handed(); copies != 1 || !reflect.DeepEqual(got, []string{r.onFast(w, "42", "Film.2020")}) {
+		t.Errorf("%d copies, handed over %v", copies, got)
+	}
 }
 
 // An import cut short halfway on the second storage goes on there: the place it
@@ -631,9 +691,14 @@ func TestACopyThatHangsHoldsUpNothingElse_L_C20(t *testing.T) {
 	})
 	r.waiting(t, three, "3", "storage-away")
 
-	// Claimed again while it still hangs, it is left alone.
+	// Claimed again while it still hangs, it is left alone: not run a second
+	// time, its claim holds it.
+	was := r.importOf(t, "nzbget", "1").Detail
 	r.due(t, "nzbget", "1")
 	within(t, 5*time.Second, "claiming the hanging import again", func() { r.svc.importNext(context.Background()) })
+	if im := r.importOf(t, "nzbget", "1"); im.Detail != was || time.Until(im.NextAt) < 30*time.Minute {
+		t.Errorf("run again: next in %s, %q", time.Until(im.NextAt), im.Detail)
+	}
 
 	restore()
 	let()
@@ -710,21 +775,38 @@ func TestNothingIsRemovedFromAStorageThatIsAway_L_C20(t *testing.T) {
 		r.svc.dropCopies(ctx, "tg_a", []string{a})
 		r.svc.dropOwnCopy(ctx, store.TargetGrab{ID: "tg_b"}, b)
 	}
+	there := func(when string) {
+		t.Helper()
+		for _, p := range []string{a, b} {
+			if _, err := os.Lstat(p); err != nil {
+				t.Errorf("removed %s: %v", when, err)
+			}
+		}
+	}
 	if err := os.Remove(filepath.Join(r.fast, storageMark)); err != nil {
 		t.Fatal(err)
 	}
 	drop()
-	for _, p := range []string{a, b} {
-		if _, err := os.Lstat(p); err != nil {
-			t.Errorf("removed while the storage is away: %v", err)
-		}
+	there("while the storage is away")
+	if err := os.WriteFile(filepath.Join(r.fast, storageMark), []byte(`{"name":"slow"}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	mark(t, r.fast)
 	drop()
+	r.svc.removeLeftovers(time.Now())
+	r.svc.storages.wg.Wait()
+	there("with another storage's mark there")
+
+	// What was to be removed is owed, and done once the storage is back.
+	mark(t, r.fast)
+	r.svc.removeLeftovers(time.Now())
+	r.svc.storages.wg.Wait()
 	for _, p := range []string{a, b} {
-		if _, err := os.Lstat(p); err == nil {
+		if _, err := os.Lstat(filepath.Dir(p)); err == nil {
 			t.Errorf("%s stays", p)
 		}
+	}
+	if owed, err := r.svc.st.OwedRemovals(ctx); err != nil || len(owed) != 0 {
+		t.Errorf("still owed: %v %v", owed, err)
 	}
 }
 
@@ -758,12 +840,22 @@ func TestALibraryFileOnAStorageThatIsAway_L_C20(t *testing.T) {
 
 // A hand-over refused because the title is kept on another storage has the
 // file copied into the folder the catalog names, once; refused again it is a
-// refusal.
+// refusal. The first copy goes once the new one is taken in, and only then.
 func TestAHandOverForATitleOnAnotherStorage_L_C21(t *testing.T) {
-	for _, again := range []bool{false, true} {
-		t.Run(map[bool]string{false: "taken there", true: "refused there too"}[again], func(t *testing.T) {
+	for name, c := range map[string]struct{ again, noID bool }{
+		"taken there":           {},
+		"refused there too":     {again: true},
+		"the first place no id": {noID: true},
+	} {
+		again := c.again
+		t.Run(name, func(t *testing.T) {
 			r := newStorageRig(t)
 			r.front.place = placed("media", r.arrivals)
+			if c.noID {
+				r.front.place = func(string) (int, string) {
+					return 200, `{"data":{"takePlace":{"id":null,"storage":null,"folder":"` + r.arrivals + `","waits":null}}}`
+				}
+			}
 			folder := filepath.Join(r.fast, storageArrivals)
 			said := "This title is kept on the storage “fast”. Put the file into its folder “" + folder + "”."
 			r.front.ingest = func(path string) (int, string) {
@@ -788,10 +880,16 @@ func TestAHandOverForATitleOnAnotherStorage_L_C21(t *testing.T) {
 				if im.State != store.ImportFailed {
 					t.Errorf("refused again: %s (%s)", im.State, im.Detail)
 				}
+				if _, err := os.Lstat(r.onFirst(w, "42", "Film.2020")); err != nil {
+					t.Errorf("a refused copy is gone: %v", err)
+				}
 				return
 			}
 			if got := r.handed(); !reflect.DeepEqual(got, []string{r.onFast(w, "42", "Film.2020")}) {
 				t.Errorf("handed over %v", got)
+			}
+			if got := treeOf(t, r.arrivals); len(got) != 0 {
+				t.Errorf("the first copy stays: %v", got)
 			}
 		})
 	}
@@ -856,7 +954,7 @@ func TestAReplacementOnTheTitlesStorage_L_C21(t *testing.T) {
 	if len(calls) != 1 || calls[0]["path"] != want {
 		t.Fatalf("replaceSource: %v (%s)", calls, r.importOf(t, "nzbget", g.ClientJobID).Detail)
 	}
-	if q := front.queries(); len(q) != 1 || !strings.Contains(q[0], `takePlace(itemId: "item-film", use: REPLACE, bytes: 12)`) {
+	if q := front.queries(); len(q) != 1 || !strings.Contains(q[0], `takePlace(itemId: "item-film", use: REPLACE, bytes: 12.0)`) {
 		t.Errorf("asked %v", q)
 	}
 	if got := r.grab(t, g.ID); got.State != store.GrabImported {
@@ -906,7 +1004,7 @@ func TestAReplacementWaitsForItsStorage_L_C21(t *testing.T) {
 }
 
 // A replaceSource refused because the title is kept on another storage has the
-// copy made anew there, the first one deleted.
+// copy made anew there; the first one is deleted once the new one is there.
 func TestAReplacementRefusedForItsStorage_L_C21(t *testing.T) {
 	r, front, fast := fastReplaceRig(t)
 	front.place = placed("media", r.arrivals) // the catalog's first word
@@ -926,13 +1024,16 @@ func TestAReplacementRefusedForItsStorage_L_C21(t *testing.T) {
 	r.finished(t, g)
 	r.svc.storages.wg.Wait()
 	first := filepath.Join(r.replace, "acquire", g.ID, replaceRelease+".mkv")
-	if _, err := os.Lstat(first); err == nil {
-		t.Errorf("the copy on the first storage stays")
+	if _, err := os.Lstat(first); err != nil {
+		t.Errorf("the copy on the first storage is gone before there is another: %v", err)
 	}
 	if !r.svc.importNext(context.Background()) {
 		t.Fatalf("not taken again: %s", r.importOf(t, "nzbget", g.ClientJobID).Detail)
 	}
 	r.svc.storages.wg.Wait()
+	if _, err := os.Lstat(filepath.Dir(first)); err == nil {
+		t.Errorf("the copy on the first storage stays: %v", treeOf(t, r.replace))
+	}
 	want := filepath.Join(fast, storageReplace, "acquire", g.ID, replaceRelease+".mkv")
 	if calls := r.kat.calls(); len(calls) != 1 || calls[0]["path"] != want {
 		t.Fatalf("replaceSource: %v (%s)", calls, r.importOf(t, "nzbget", g.ClientJobID).Detail)

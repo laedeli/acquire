@@ -36,7 +36,7 @@ func TestTakePlaceAsksTheCatalog(t *testing.T) {
 	if err != nil || got != (Place{ID: "p1", Storage: "fast", Folder: "/v/fast/.work/incoming"}) {
 		t.Fatalf("a place: %+v %v", got, err)
 	}
-	if want := "mutation { takePlace(kind: MOVIE, use: NEW, bytes: 123) { id storage folder waits } }"; query != want {
+	if want := "mutation { takePlace(kind: MOVIE, use: NEW, bytes: 123.0) { id storage folder waits } }"; query != want {
 		t.Errorf("query %q, want %q", query, want)
 	}
 	if auth != "Bearer svc-token" {
@@ -48,7 +48,7 @@ func TestTakePlaceAsksTheCatalog(t *testing.T) {
 	if err != nil || got != (Place{Storage: "fast", Waits: WaitNoRoom}) {
 		t.Fatalf("a wait: %+v %v", got, err)
 	}
-	if want := `mutation { takePlace(itemId: "it\"em", use: REPLACE, bytes: 5, renew: "p1") { id storage folder waits } }`; query != want {
+	if want := `mutation { takePlace(itemId: "it\"em", use: REPLACE, bytes: 5.0, renew: "p1") { id storage folder waits } }`; query != want {
 		t.Errorf("query %q, want %q", query, want)
 	}
 	answer = `{"data":{"takePlace":{"waits":"storage-away"}}}`

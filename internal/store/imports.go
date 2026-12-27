@@ -42,14 +42,54 @@ type Import struct {
 	// it: kept before the file is copied, so that a try after one that was
 	// cut short goes on there.
 	Places map[string]ImportPlace
+	// StorageSince is when the import began to wait for a storage (nil while
+	// it does not), StorageWaited how long it waited for storages before
+	// that: time a replacement's waits are not counted in (migration 067).
+	StorageSince  *time.Time
+	StorageWaited time.Duration
 }
 
-// ImportPlace is a place the catalog gave a file: its id, the storage's name
-// and the folder of its kind.
+// ImportPlace is a place of a file: the id the catalog promised it under, the
+// storage's name and the folder of its kind, "" for a folder acquire may not
+// write into.
 type ImportPlace struct {
 	ID      string `json:"id,omitempty"`
 	Storage string `json:"storage,omitempty"`
 	Folder  string `json:"folder"`
+	// Named is set for a folder a refusal named (STORAGE_OTHER), Left the
+	// copy that lies where the file was before, until the file is where it
+	// belongs.
+	Named bool   `json:"named,omitempty"`
+	Left  string `json:"left,omitempty"`
+}
+
+// Removal is a copy on a further storage that is to be removed, owed while
+// the storage is away (migration 067): Path, and the folder the removal stays
+// under; "" for a folder that is removed once it is empty.
+type Removal struct{ Path, Below string }
+
+// OweRemoval keeps a removal to be done once its storage is there.
+func (s *Store) OweRemoval(ctx context.Context, r Removal) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO storage_removals (path, below) VALUES ($1, $2)
+		ON CONFLICT (path) DO UPDATE SET below = EXCLUDED.below`, r.Path, r.Below)
+	return err
+}
+
+// OwedRemovals are the removals still to be done, the oldest first.
+func (s *Store) OwedRemovals(ctx context.Context) ([]Removal, error) {
+	rows, err := s.pool.Query(ctx, `SELECT path, below FROM storage_removals ORDER BY created_at, path`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Removal])
+}
+
+// ForgetRemoval forgets the removal of path: done, or the path is written to
+// again.
+func (s *Store) ForgetRemoval(ctx context.Context, path string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM storage_removals WHERE path = $1`, path)
+	return err
 }
 
 // ImportSteps is what each step of an import's last attempt that ran it
@@ -79,14 +119,16 @@ func fromMillis(ms *int64) *time.Duration {
 }
 
 const importCols = `adapter, client_job_id, wanted_id, files, state, attempts, detail, arrival, next_at, created_at, updated_at,
-	bytes_total, bytes_copied, copy_ms, sync_ms, check_ms, handover_ms, release_ms, places`
+	bytes_total, bytes_copied, copy_ms, sync_ms, check_ms, handover_ms, release_ms, places, storage_since, storage_ms`
 
 func scanImport(r interface{ Scan(...any) error }) (Import, error) {
 	var im Import
 	var copyMs, syncMs, checkMs, handMs, relMs *int64
+	var storageMs int64
 	err := r.Scan(&im.Adapter, &im.ClientJobID, &im.WantedID, &im.Files, &im.State, &im.Attempts,
 		&im.Detail, &im.Arrival, &im.NextAt, &im.CreatedAt, &im.UpdatedAt,
-		&im.BytesTotal, &im.BytesCopied, &copyMs, &syncMs, &checkMs, &handMs, &relMs, &im.Places)
+		&im.BytesTotal, &im.BytesCopied, &copyMs, &syncMs, &checkMs, &handMs, &relMs, &im.Places, &im.StorageSince, &storageMs)
+	im.StorageWaited = time.Duration(storageMs) * time.Millisecond
 	im.Steps = ImportSteps{Copy: fromMillis(copyMs), Sync: fromMillis(syncMs), Check: fromMillis(checkMs),
 		HandOver: fromMillis(handMs), Release: fromMillis(relMs)}
 	if im.Files == nil {
@@ -129,7 +171,7 @@ func (s *Store) EnqueueImport(ctx context.Context, im Import) (created bool, err
 			   SET wanted_id = EXCLUDED.wanted_id, files = EXCLUDED.files, state = 'pending', attempts = 0,
 			       detail = '', arrival = '', next_at = now(), created_at = now(), updated_at = now(),
 			       bytes_total = 0, bytes_copied = 0, copy_ms = NULL, sync_ms = NULL, check_ms = NULL,
-			       handover_ms = NULL, release_ms = NULL, places = '{}'
+			       handover_ms = NULL, release_ms = NULL, places = '{}', storage_since = NULL, storage_ms = 0
 			 WHERE imports.wanted_id <> EXCLUDED.wanted_id AND imports.state IN ('done', 'failed')`,
 			im.Adapter, im.ClientJobID, im.WantedID, nonNil(im.Files))
 		if err != nil {
@@ -193,11 +235,11 @@ func (s *Store) SaveImport(ctx context.Context, im Import) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE imports SET state = $3, attempts = $4, detail = $5, arrival = $6, next_at = $7, updated_at = now(),
 		       bytes_total = $9, bytes_copied = $10, copy_ms = $11, sync_ms = $12, check_ms = $13, handover_ms = $14, release_ms = $15,
-		       places = $16
+		       places = $16, storage_since = $17, storage_ms = $18
 		 WHERE adapter = $1 AND client_job_id = $2 AND wanted_id = $8`,
 		im.Adapter, im.ClientJobID, im.State, im.Attempts, im.Detail, im.Arrival, im.NextAt, im.WantedID,
 		im.BytesTotal, im.BytesCopied, millis(im.Steps.Copy), millis(im.Steps.Sync), millis(im.Steps.Check),
-		millis(im.Steps.HandOver), millis(im.Steps.Release), places(im.Places))
+		millis(im.Steps.HandOver), millis(im.Steps.Release), places(im.Places), im.StorageSince, im.StorageWaited.Milliseconds())
 	if err != nil {
 		return err
 	}

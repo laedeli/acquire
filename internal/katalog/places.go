@@ -77,7 +77,8 @@ func (e *PlaceError) Error() string {
 }
 
 // mutation is the request. Its arguments are written into it, so that it
-// names no type of the catalog's schema.
+// names no type of the catalog's schema. bytes is a Float there, written with
+// a point: a whole number over 2147483647 is none to GraphQL.
 func (r PlaceRequest) mutation() string {
 	quoted := func(v string) string { b, _ := json.Marshal(v); return string(b) }
 	enum := func(v string) string { return strings.ToUpper(strings.ReplaceAll(v, "-", "_")) }
@@ -87,7 +88,7 @@ func (r PlaceRequest) mutation() string {
 	} else if r.Kind != "" {
 		args = append(args, "kind: "+enum(r.Kind))
 	}
-	args = append(args, "use: "+enum(r.Use), fmt.Sprintf("bytes: %d", r.Bytes))
+	args = append(args, "use: "+enum(r.Use), fmt.Sprintf("bytes: %d.0", r.Bytes))
 	if r.Renew != "" {
 		args = append(args, "renew: "+quoted(r.Renew))
 	}

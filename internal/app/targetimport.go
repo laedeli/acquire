@@ -276,8 +276,13 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 				return
 			}
 			dst := filepath.Join(folder, rel)
+			s.writtenAgain(ctx, dst)
 			if !whole {
 				further := s.furtherRoot(folder)
+				if wait := s.roomFor(further, im.Places[path].Storage, path); wait != nil {
+					s.waitForStorage(&im, wait, say, save)
+					return
+				}
 				var err error
 				s.onStorage(further, func() { say(waitingLine(katalog.WaitAway)) },
 					func() { err = s.copyBeside(ctx, &im, path, dst) })
@@ -329,6 +334,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		case err == nil:
 			s.holdFile(ctx, g, im, title, f, answer, path, res.ItemID,
 				takenIn("in the library as item "+res.ItemID+"; pipeline running", res))
+			s.dropLeft(ctx, &im, src, g.ID, save)
 			pass.handed++
 			// The items of the episodes a file covers after its first are its
 			// answer's covered, but not in an order that names them: one the
@@ -340,6 +346,8 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			// the answer is recorded, the next try copies it again and asks again.
 			if copied {
 				s.dropCopy(ctx, path, filepath.Join(copyFolder, "acquire", safeName(g.ID)))
+				// And so one left elsewhere, which holds the same.
+				s.dropLeft(ctx, &im, src, g.ID, save)
 			}
 			s.conflicted(ctx, g, im, f, answer, path, ie, &pass)
 		case errors.As(err, &ie) && ie.Unsupported():

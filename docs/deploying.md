@@ -298,7 +298,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.15/acquire-0.6.15.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.16/acquire-0.6.16.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -775,6 +775,14 @@ A request made before keeps the words it was made with: the apps show them
 to its writer and to the admins, and anyone else who asked for it reads
 neutral words until TMDB names the title.
 
+**To 0.6.16.** Migration 067 runs at start and only adds: what an import
+keeps of where its files go and how long it waited for a storage (`places`,
+`storage_since`, `storage_ms`), and the table `storage_removals`. Nothing to
+set, and with one storage nothing changes. A catalog that keeps titles on
+several storages needs the value `storages` ([further
+storages](#further-storages)). Going back keeps the new columns and table,
+unread.
+
 **To 0.6.15.** Migration 066 runs at start and only adds columns: an import
 records what each of its steps took (`copy_ms`, of it `sync_ms` waiting for
 the storage, `check_ms`, `handover_ms`, `release_ms`) and how far its copy is
@@ -1061,7 +1069,11 @@ one:
    ```
 
 The claim has to be mountable by acquire's node beside the media claim
-(ReadWriteMany). The platform's operator has to allow an addon these claims:
+(ReadWriteMany). While a storage's server is off, an acquire pod that restarts
+does not start, as the volume cannot be mounted: until the server is back, take
+its entry out of `storages`.
+
+The platform's operator has to allow an addon these claims:
 its guardrails allow an addon the media claim and the claims its own chart
 renders, and refuse the chart with an entry here until they allow the library's
 volumes. Without an entry nothing changes, and such files stay on the first

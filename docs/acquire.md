@@ -1043,24 +1043,35 @@ import: a copy cut short is made again there, and the place is renewed.
 
 | the request says | when | then |
 |---|---|---|
-| `downloaded; waiting: no-room` | the catalog has no room for it, or the storage filled up while it was copied | asked again later |
-| `downloaded; waiting: storage-away` | the storage is away, its mount is empty, it stopped answering, or the setting does not name it | asked again later |
+| `downloaded; waiting: no-room` | the catalog has no room for it, or the storage has less free than the file is large | asked again later |
+| `downloaded; waiting: no-room` | the storage filled up, or its quota did, while the file was copied | copied again in four hours |
+| `downloaded; waiting: storage-away` | the storage is away, its mount is empty or bears another storage's mark, it stopped answering, or the setting does not name it | asked again later |
 | `downloaded; waiting: catalog` | further storages are named and the catalog could not be asked | asked again later |
 
-A wait counts no try; the gap grows to fifteen minutes at the most. A target
-grab's line says the same.
+A wait counts no try; where no time is named, the gap grows to fifteen minutes
+at the most. A target grab's line says the same. What a replacement waits for a
+storage does not count towards the three days it may wait for the catalog.
 
 A further storage may be a network share that answers nothing while its server
 is off. So an import for it runs beside the others, one at a time per storage;
 each look at it ends after a time limit; a copy that stops says
 `storage-away` after two minutes and ends when the storage is back. Imports for
 the first storage go on meanwhile. acquire writes there only after it read the
-storage's mark, `.storage.json`, and found the folder, and removes nothing
-there unless it read the mark right before.
+storage's mark, `.storage.json`, which names the storage as its folder does,
+and found the folder. It removes nothing there unless it read the mark right
+before; a removal it cannot do stays owed, and is done once the storage is
+back.
+
+While a storage's server is off, an acquire pod that restarts does not start:
+its volume cannot be mounted. Until the server is back, take the storage's
+entry out of `storages`; its files wait.
 
 A hand-over or a replace the catalog refuses because the title is kept on
-another storage is copied into the folder the catalog names, once. Refused
-there again, it is a refusal as any other.
+another storage is copied into the folder the catalog names, once. The copy
+made first stays until the catalog took the file in from there (a
+replacement: until the new copy is verified), and is then removed. Refused
+there again, it is a refusal as any other; a replacement whose download is
+gone from its client keeps its copy and waits.
 
 ### TMDB, read again
 

@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -40,9 +43,10 @@ import (
 //     (storageWork.call); a copy that no longer moves because the storage does
 //     not answer says so on its request;
 //   - nothing is written there before the storage's mark, .storage.json at its
-//     top, was read, nor where the folder to write into is not there: an empty
-//     mount point is never written into;
-//   - nothing is removed there unless the mark was read right before.
+//     top, was read and names that storage, nor where the folder to write into
+//     is not there: an empty mount point is never written into;
+//   - nothing is removed there unless the mark was read right before; a
+//     removal that cannot be done stays owed (store.Removal) until it is.
 
 const (
 	// storageMark is the file at a storage's top that says it is there.
@@ -56,6 +60,9 @@ const (
 	// storageWaitMax is the longest gap between two asks for a file that
 	// waits for a storage.
 	storageWaitMax = 15 * time.Minute
+	// storageFullPause is the wait after a copy to a further storage ended for
+	// want of room: each try writes the whole file.
+	storageFullPause = 4 * time.Hour
 )
 
 // storageTimes are the time limits on a further storage; the tests shorten
@@ -76,6 +83,8 @@ var defaultStorageTimes = storageTimes{answer: 10 * time.Second, away: 2 * time.
 // storageWork is what acquire has under way on the further storages.
 type storageWork struct {
 	times storageTimes
+	// readMark is readMark; the tests put a storage that changes in its place.
+	readMark func(root string) error
 
 	mu sync.Mutex
 	// calls holds one place for each kind of look at each storage: what does
@@ -92,7 +101,7 @@ type storageWork struct {
 }
 
 func newStorageWork() *storageWork {
-	return &storageWork{times: defaultStorageTimes, calls: map[string]chan struct{}{}, lanes: map[string]bool{},
+	return &storageWork{times: defaultStorageTimes, readMark: readMark, calls: map[string]chan struct{}{}, lanes: map[string]bool{},
 		stuck: map[string]bool{}, sweeping: map[string]bool{}, held: map[string]bool{}}
 }
 
@@ -170,9 +179,12 @@ func (s *Service) arrivalsOf(folder string) string {
 	return s.cfg.ArrivalsRoot
 }
 
-// readMark reads a storage's mark: there, a file, and readable.
+// readMark reads a storage's mark and says that it is this storage's: a file
+// that names it as its folder does (the volume's name). Another storage's mark
+// is no mark: the wrong volume is mounted there.
 func readMark(root string) error {
-	f, err := os.Open(filepath.Join(root, storageMark))
+	p := filepath.Join(root, storageMark)
+	f, err := os.Open(p)
 	if err != nil {
 		return err
 	}
@@ -182,16 +194,52 @@ func readMark(root string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is no file", filepath.Join(root, storageMark))
+		return fmt.Errorf("%s is no file", p)
 	}
-	var b [1]byte
-	_, err = f.Read(b[:])
-	return err
+	raw, err := io.ReadAll(io.LimitReader(f, 1<<16))
+	if err != nil {
+		return err
+	}
+	var mark struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &mark); err != nil {
+		return fmt.Errorf("%s is no mark: %w", p, err)
+	}
+	if want := filepath.Base(filepath.Clean(root)); mark.Name != want {
+		return fmt.Errorf("%s is the mark of the storage %q, not of %q", p, mark.Name, want)
+	}
+	return nil
 }
 
 // markSeen reads a further storage's mark in time.
 func (s *Service) markSeen(root string) error {
-	return s.storages.call("mark "+root, s.storages.times.answer, func() error { return readMark(root) })
+	w := s.storages
+	return w.call("mark "+root, w.times.answer, func() error { return w.readMark(root) })
+}
+
+// roomFor looks at the room of a further storage before a file is copied
+// there, so that one that cannot hold it is not filled for nothing. nil on the
+// first storage, and where the storage cannot be asked: the copy finds out.
+func (s *Service) roomFor(root, name, file string) *storageWait {
+	if root == "" || s.freeSpace == nil {
+		return nil
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return nil // the copy says what is wrong with it
+	}
+	var free int64
+	ask := s.freeSpace
+	if err := s.storages.call("room "+root, s.storages.times.answer, func() error {
+		n, err := ask(root)
+		free = n
+		return err
+	}); err != nil || free >= info.Size() {
+		return nil
+	}
+	return &storageWait{reason: katalog.WaitNoRoom, storage: name,
+		why: fmt.Sprintf("%d bytes to copy, %d free", info.Size(), free)}
 }
 
 // folderSeen says that the folder a file is to be written into is there:
@@ -289,6 +337,8 @@ type storageWait struct {
 	// turn: another import copies to the storage. moves: the catalog said the
 	// file belongs on another storage, where it is copied next.
 	turn, moves bool
+	// pause, when set, is the wait before the next try.
+	pause time.Duration
 }
 
 const waitsCatalog = "catalog"
@@ -305,7 +355,16 @@ func (s *Service) waitForStorage(im *store.Import, w *storageWait, say func(stri
 		im.Detail = "its title is kept on another storage: copied there next"
 	default:
 		wait = min(releasePause(time.Since(im.CreatedAt)), storageWaitMax)
+		if w.pause > 0 {
+			wait = w.pause
+		}
 		im.Detail = "waiting: " + w.reason
+	}
+	// A storage's wait is timed (Import.StorageSince): a replacement's waits
+	// for the catalog do not count it.
+	if (w.turn || w.reason == katalog.WaitAway || w.reason == katalog.WaitNoRoom) && im.StorageSince == nil {
+		now := time.Now()
+		im.StorageSince = &now
 	}
 	if w.storage != "" {
 		im.Detail += ", storage " + w.storage
@@ -412,7 +471,7 @@ func (s *Service) storageFailed(root, name string, err error) *storageWait {
 	}
 	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
 		// What was written of it is gone already (arrivals.CopyWith).
-		return &storageWait{reason: katalog.WaitNoRoom, storage: name, why: err.Error()}
+		return &storageWait{reason: katalog.WaitNoRoom, storage: name, why: err.Error(), pause: storageFullPause}
 	}
 	if seen := s.markSeen(root); seen != nil {
 		return &storageWait{reason: katalog.WaitAway, storage: name, why: seen.Error()}
@@ -467,11 +526,11 @@ func (s *Service) placeFor(ctx context.Context, im *store.Import, f placeFile, s
 		return err == nil
 	}
 	p, known := im.Places[f.key]
-	if known && p.Folder != f.def && s.furtherRoot(p.Folder) == "" {
-		known = false // its storage is named no more
-	}
+	// A place whose folder acquire does not write into — its storage is named
+	// no more — keeps its id alone.
+	usable := known && p.Folder != "" && (p.Folder == f.def || s.furtherRoot(p.Folder) != "")
 	folder = f.def
-	if known {
+	if usable {
 		folder = p.Folder
 	}
 	if root := s.furtherRoot(folder); root != "" {
@@ -482,7 +541,7 @@ func (s *Service) placeFor(ctx context.Context, im *store.Import, f placeFile, s
 	if lies(folder) {
 		return folder, true, nil
 	}
-	if known && p.ID == "" {
+	if usable && p.ID == "" {
 		return folder, false, nil // the catalog's refusal named it (ingestStorageWait)
 	}
 	info, err := os.Stat(f.src)
@@ -491,9 +550,7 @@ func (s *Service) placeFor(ctx context.Context, im *store.Import, f placeFile, s
 	}
 	ask := f.ask
 	ask.Bytes = info.Size()
-	if known {
-		ask.Renew = p.ID
-	}
+	ask.Renew = p.ID
 	got, err := s.takePlace(ctx, ask)
 	var refused *katalog.PlaceError
 	if ask.Renew != "" && errors.As(err, &refused) && refused.Code == katalog.PlaceNotFound {
@@ -508,7 +565,7 @@ func (s *Service) placeFor(ctx context.Context, im *store.Import, f placeFile, s
 	case err != nil:
 		// Without a further storage there is one place it can go; and one
 		// with a place goes there.
-		if known || len(s.cfg.StorageRoots) == 0 {
+		if usable || len(s.cfg.StorageRoots) == 0 {
 			log.Printf("acquire: import %s/%s: where %s goes could not be asked: %v", im.Adapter, im.ClientJobID,
 				filepath.Base(f.src), err)
 			return folder, false, nil
@@ -519,13 +576,16 @@ func (s *Service) placeFor(ctx context.Context, im *store.Import, f placeFile, s
 	}
 	to, ok := s.folderOf(got, f.def)
 	if !ok {
+		// Kept without a folder, so that the next try renews this place
+		// rather than have the room promised anew.
+		s.keepPlace(im, f.key, store.ImportPlace{ID: got.ID, Storage: got.Storage, Named: p.Named, Left: p.Left}, save)
 		return "", false, &storageWait{reason: katalog.WaitAway, storage: got.Storage,
 			why: "its folder " + got.Folder + " is on no storage of ACQUIRE_STORAGE_ROOTS"}
 	}
 	if root := s.furtherRoot(to); root != "" && f.sub != "" {
 		to = filepath.Join(root, f.sub)
 	}
-	s.keepPlace(im, f.key, store.ImportPlace{ID: got.ID, Storage: got.Storage, Folder: to}, save)
+	s.keepPlace(im, f.key, store.ImportPlace{ID: got.ID, Storage: got.Storage, Folder: to, Named: p.Named, Left: p.Left}, save)
 	if to != folder {
 		if root := s.furtherRoot(to); root != "" {
 			if wait = s.enterStorage(ctx, root, to, got.Storage); wait != nil {
@@ -572,8 +632,9 @@ func (s *Service) onFirst(folder string) bool {
 // ingestStorageWait reads a hand-over the catalog did not take for a storage's
 // sake: away or full, or — STORAGE_OTHER — another storage than its title's.
 // Then the file is copied into the folder the catalog names, once (def when it
-// names the first storage); dst is where it was handed over from. nil for any
-// other refusal.
+// names the first storage); dst is where it was handed over from, and stays
+// until the file is taken in from there (dropLeft). nil for any other
+// refusal.
 func (s *Service) ingestStorageWait(im *store.Import, key, dst, def string, err error, save func()) *storageWait {
 	var ie *katalog.IngestError
 	if !errors.As(err, &ie) {
@@ -598,34 +659,120 @@ func (s *Service) ingestStorageWait(im *store.Import, key, dst, def string, err 
 		return &storageWait{reason: katalog.WaitAway, storage: name,
 			why: "its folder " + folder + " is on no storage of ACQUIRE_STORAGE_ROOTS"}
 	}
-	if p, told := im.Places[key]; under(dst, to) || (told && p.ID == "") {
+	if under(dst, to) || im.Places[key].Named {
 		return nil // handed over from there already, or told before: a refusal
 	}
-	s.keepPlace(im, key, store.ImportPlace{Storage: name, Folder: to}, save)
+	s.keepPlace(im, key, store.ImportPlace{Storage: name, Folder: to, Named: true, Left: dst}, save)
 	return &storageWait{moves: true, storage: name}
+}
+
+// dropLeft removes the copy a file left where it was before (STORAGE_OTHER),
+// once the library has it from where it belongs. id is the request's or the
+// grab's, whose folder the copy lies in.
+func (s *Service) dropLeft(ctx context.Context, im *store.Import, key, id string, save func()) {
+	p := im.Places[key]
+	if p.Left == "" {
+		return
+	}
+	s.dropCopy(ctx, p.Left, filepath.Join(s.arrivalsOf(p.Left), "acquire", safeName(id)))
+	p.Left = ""
+	s.keepPlace(im, key, p, save)
 }
 
 // ── removals ───────────────────────────────────────────────────────────────
 
-// removeOn runs a removal on a further storage, its mark read right before.
-// On one that is away nothing is removed, and the log says so.
-func (s *Service) removeOn(ctx context.Context, root string, remove func()) {
-	leaveLoop(ctx)
-	if err := s.storages.call("remove "+root, s.storages.times.answer, func() error {
-		if err := readMark(root); err != nil {
+// removeNow removes a copy on a further storage, its mark read right before:
+// path with the subtitles beside it, staying under below; or, below "", the
+// folder path once it is empty.
+func (s *Service) removeNow(root, path, below string) error {
+	w := s.storages
+	return w.call("remove "+root, w.times.answer, func() error {
+		if err := w.readMark(root); err != nil {
 			return err
 		}
-		remove()
+		switch {
+		case below == "":
+			_ = os.Remove(path) // it stays while it holds something
+		case under(path, below):
+			removeCopy(path, below)
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s stays", path)
+			}
+		}
 		return nil
-	}); err != nil {
-		log.Printf("acquire: a copy on the storage at %s stays, the storage is away: %v", root, err)
+	})
+}
+
+// removeOn is removeNow from an import's work. Where it cannot be done now —
+// the storage is away — the removal stays owed, and nothing is removed.
+func (s *Service) removeOn(ctx context.Context, root, path, below string) {
+	leaveLoop(ctx)
+	err := s.removeNow(root, path, below)
+	if err == nil {
+		return
+	}
+	log.Printf("acquire: %s stays for now, its removal is owed: %v", path, err)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.st.OweRemoval(sctx, store.Removal{Path: path, Below: below}); err != nil {
+		log.Printf("acquire: the removal of %s could not be recorded: %v", path, err)
+	}
+}
+
+// removeOwed does the removals owed on a further storage, while no import
+// works on it.
+func (s *Service) removeOwed(root string) {
+	w := s.storages
+	w.mu.Lock()
+	taken := w.lanes[root]
+	if !taken {
+		w.lanes[root] = true
+	}
+	w.mu.Unlock()
+	if taken {
+		return
+	}
+	defer func() {
+		w.set(w.lanes, root, false)
+		s.wakeImports()
+	}()
+	ctx := context.Background()
+	owed, err := s.st.OwedRemovals(ctx)
+	if err != nil {
+		log.Printf("acquire: the removals owed could not be read: %v", err)
+		return
+	}
+	for _, r := range owed {
+		if s.furtherRoot(r.Path) != root {
+			continue
+		}
+		if err := s.removeNow(root, r.Path, r.Below); err != nil {
+			log.Printf("acquire: the removal of %s stays owed: %v", r.Path, err)
+			if errors.Is(err, errNoAnswer) {
+				return
+			}
+			continue
+		}
+		if err := s.st.ForgetRemoval(ctx, r.Path); err != nil {
+			log.Printf("acquire: the removal of %s, done, could not be forgotten: %v", r.Path, err)
+		}
+	}
+}
+
+// writtenAgain forgets a removal owed of path: a file is put there again.
+func (s *Service) writtenAgain(ctx context.Context, path string) {
+	if s.furtherRoot(path) == "" {
+		return
+	}
+	if err := s.st.ForgetRemoval(ctx, path); err != nil {
+		log.Printf("acquire: the removal owed of %s could not be forgotten: %v", path, err)
 	}
 }
 
 // dropCopy is removeCopy on whichever storage the copy lies.
 func (s *Service) dropCopy(ctx context.Context, p, below string) {
 	if root := s.furtherRoot(p); root != "" {
-		s.removeOn(ctx, root, func() { removeCopy(p, below) })
+		s.removeOn(ctx, root, p, below)
 		return
 	}
 	removeCopy(p, below)
@@ -640,8 +787,9 @@ func (s *Service) inArrivals(p string) bool {
 	return root != "" && under(p, filepath.Join(root, storageArrivals))
 }
 
-// sweepStorage removes the abandoned temporary files of copies on a further
-// storage, beside the loop, while no import works on it.
+// sweepStorage does the removals owed on a further storage and removes the
+// abandoned temporary files of copies there, beside the loop, while no import
+// works on it.
 func (s *Service) sweepStorage(root string, now time.Time) {
 	w := s.storages
 	w.mu.Lock()
@@ -661,9 +809,10 @@ func (s *Service) sweepStorage(root string, now time.Time) {
 			log.Printf("acquire: the storage at %s is away, nothing on it is cleaned up: %v", root, err)
 			return
 		}
+		s.removeOwed(root)
 		for _, dir := range []string{storageArrivals, storageReplace} {
 			under := filepath.Join(root, dir, "acquire")
-			removed, n, err := arrivals.RemoveLeftoversIf(under, leftoverAge, now, func() error { return readMark(root) })
+			removed, n, err := arrivals.RemoveLeftoversIf(under, leftoverAge, now, func() error { return w.readMark(root) })
 			if len(removed) > 0 {
 				log.Printf("acquire: removed %d abandoned temporary file(s) under %s, %d bytes: %s", len(removed), under, n,
 					strings.Join(removed, ", "))
