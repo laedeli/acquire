@@ -37,6 +37,19 @@ type Import struct {
 	BytesTotal  int64
 	BytesCopied int64
 	Steps       ImportSteps
+	// Places is where each file of the import goes, on a catalog with
+	// several storages (migration 067), by the file's path as acquire sees
+	// it: kept before the file is copied, so that a try after one that was
+	// cut short goes on there.
+	Places map[string]ImportPlace
+}
+
+// ImportPlace is a place the catalog gave a file: its id, the storage's name
+// and the folder of its kind.
+type ImportPlace struct {
+	ID      string `json:"id,omitempty"`
+	Storage string `json:"storage,omitempty"`
+	Folder  string `json:"folder"`
 }
 
 // ImportSteps is what each step of an import's last attempt that ran it
@@ -66,14 +79,14 @@ func fromMillis(ms *int64) *time.Duration {
 }
 
 const importCols = `adapter, client_job_id, wanted_id, files, state, attempts, detail, arrival, next_at, created_at, updated_at,
-	bytes_total, bytes_copied, copy_ms, sync_ms, check_ms, handover_ms, release_ms`
+	bytes_total, bytes_copied, copy_ms, sync_ms, check_ms, handover_ms, release_ms, places`
 
 func scanImport(r interface{ Scan(...any) error }) (Import, error) {
 	var im Import
 	var copyMs, syncMs, checkMs, handMs, relMs *int64
 	err := r.Scan(&im.Adapter, &im.ClientJobID, &im.WantedID, &im.Files, &im.State, &im.Attempts,
 		&im.Detail, &im.Arrival, &im.NextAt, &im.CreatedAt, &im.UpdatedAt,
-		&im.BytesTotal, &im.BytesCopied, &copyMs, &syncMs, &checkMs, &handMs, &relMs)
+		&im.BytesTotal, &im.BytesCopied, &copyMs, &syncMs, &checkMs, &handMs, &relMs, &im.Places)
 	im.Steps = ImportSteps{Copy: fromMillis(copyMs), Sync: fromMillis(syncMs), Check: fromMillis(checkMs),
 		HandOver: fromMillis(handMs), Release: fromMillis(relMs)}
 	if im.Files == nil {
@@ -116,7 +129,7 @@ func (s *Store) EnqueueImport(ctx context.Context, im Import) (created bool, err
 			   SET wanted_id = EXCLUDED.wanted_id, files = EXCLUDED.files, state = 'pending', attempts = 0,
 			       detail = '', arrival = '', next_at = now(), created_at = now(), updated_at = now(),
 			       bytes_total = 0, bytes_copied = 0, copy_ms = NULL, sync_ms = NULL, check_ms = NULL,
-			       handover_ms = NULL, release_ms = NULL
+			       handover_ms = NULL, release_ms = NULL, places = '{}'
 			 WHERE imports.wanted_id <> EXCLUDED.wanted_id AND imports.state IN ('done', 'failed')`,
 			im.Adapter, im.ClientJobID, im.WantedID, nonNil(im.Files))
 		if err != nil {
@@ -179,11 +192,12 @@ func (s *Store) ClaimImport(ctx context.Context, lease time.Duration) (Import, b
 func (s *Store) SaveImport(ctx context.Context, im Import) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE imports SET state = $3, attempts = $4, detail = $5, arrival = $6, next_at = $7, updated_at = now(),
-		       bytes_total = $9, bytes_copied = $10, copy_ms = $11, sync_ms = $12, check_ms = $13, handover_ms = $14, release_ms = $15
+		       bytes_total = $9, bytes_copied = $10, copy_ms = $11, sync_ms = $12, check_ms = $13, handover_ms = $14, release_ms = $15,
+		       places = $16
 		 WHERE adapter = $1 AND client_job_id = $2 AND wanted_id = $8`,
 		im.Adapter, im.ClientJobID, im.State, im.Attempts, im.Detail, im.Arrival, im.NextAt, im.WantedID,
 		im.BytesTotal, im.BytesCopied, millis(im.Steps.Copy), millis(im.Steps.Sync), millis(im.Steps.Check),
-		millis(im.Steps.HandOver), millis(im.Steps.Release))
+		millis(im.Steps.HandOver), millis(im.Steps.Release), places(im.Places))
 	if err != nil {
 		return err
 	}
@@ -191,6 +205,14 @@ func (s *Store) SaveImport(ctx context.Context, im Import) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// places is an import's places as the column takes them: never null.
+func places(p map[string]ImportPlace) map[string]ImportPlace {
+	if p == nil {
+		return map[string]ImportPlace{}
+	}
+	return p
 }
 
 // ImportProgress records how far an import's copy is: copied of total

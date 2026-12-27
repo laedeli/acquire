@@ -262,10 +262,10 @@ func importBackoff(n int) time.Duration {
 
 // copiesIntoArrivals reports whether a finished file is copied into the
 // arrivals before it is handed over: imports are copies, and the file lies
-// outside the arrivals.
+// outside the arrivals of every storage.
 func (s *Service) copiesIntoArrivals(path string) bool {
 	root := s.cfg.ArrivalsRoot
-	if root == "" || path == "" {
+	if root == "" || path == "" || s.inArrivals(path) {
 		return false
 	}
 	rel, err := filepath.Rel(root, filepath.Clean(path))
@@ -356,6 +356,14 @@ func (s *Service) removeLeftovers(now time.Time) {
 			log.Printf("acquire: look for abandoned temporary files under %s: %v", root, err)
 		}
 	}
+	if s.cfg.ArrivalsRoot == "" {
+		return
+	}
+	for _, root := range s.cfg.StorageRoots {
+		if further := s.furtherRoot(root); further != "" {
+			s.sweepStorage(further, now)
+		}
+	}
 }
 
 // importNext works on the import due first, if any, and reports whether there
@@ -371,14 +379,16 @@ func (s *Service) importNext(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	switch {
-	case im.State == store.ImportPending && store.IsTargetGrab(im.WantedID):
-		s.runTargetImport(ctx, im)
-	case im.State == store.ImportPending:
-		s.runImport(ctx, im)
-	case im.State == store.ImportImported:
-		s.releaseImport(ctx, im)
-	}
+	s.workImport(ctx, im, func(ctx context.Context) {
+		switch {
+		case im.State == store.ImportPending && store.IsTargetGrab(im.WantedID):
+			s.runTargetImport(ctx, im)
+		case im.State == store.ImportPending:
+			s.runImport(ctx, im)
+		case im.State == store.ImportImported:
+			s.releaseImport(ctx, im)
+		}
+	})
 	return true
 }
 
@@ -459,12 +469,25 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 
 	// The request's id first: two downloads a client gave one job id never
 	// share a folder.
-	dir := filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(im.WantedID), safeName(im.Adapter+"-"+im.ClientJobID))
-	dst := filepath.Join(dir, filepath.Base(video))
+	rel := filepath.Join("acquire", safeName(im.WantedID), safeName(im.Adapter+"-"+im.ClientJobID), filepath.Base(video))
+	say := func(line string) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		s.setStatus(sctx, w.ID, "downloading", line)
+	}
+	folder, whole, wait := s.placeFor(ctx, &im, placeFile{key: video, src: video, rel: rel, def: s.cfg.ArrivalsRoot,
+		ask: katalog.PlaceRequest{Kind: katalog.PlaceMovie, Use: katalog.PlaceNew}}, say, save)
+	if wait != nil {
+		s.waitForStorage(&im, wait, say, save)
+		return
+	}
+	dst := filepath.Join(folder, rel)
 	// A copy made by an attempt whose hand-over failed is still good: check it
 	// rather than write it again.
-	if arrivals.Verify(video, dst) != nil {
-		err := s.copyBeside(ctx, &im, video, dst)
+	if !whole {
+		further := s.furtherRoot(folder)
+		s.onStorage(further, func() { say(waitingLine(katalog.WaitAway)) },
+			func() { err = s.copyBeside(ctx, &im, video, dst) })
 		var taken *placeTakenError
 		if errors.As(err, &taken) {
 			finish(store.ImportFailed, "kept in the client: "+taken.Error())
@@ -472,6 +495,10 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 			return
 		}
 		if err != nil {
+			if failed := s.storageFailed(further, im.Places[video].Storage, err); failed != nil {
+				s.waitForStorage(&im, failed, say, save)
+				return
+			}
 			retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, video)))
 			return
 		}
@@ -481,6 +508,10 @@ func (s *Service) runImport(ctx context.Context, im store.Import) {
 	handing := time.Now()
 	res, err := s.ingestMovie(ctx, movieIngest(dst, w))
 	im.Steps.HandOver = store.Took(time.Since(handing))
+	if wait := s.ingestStorageWait(&im, video, dst, s.cfg.ArrivalsRoot, err, save); wait != nil {
+		s.waitForStorage(&im, wait, say, save)
+		return
+	}
 	var refusal *katalog.IngestError
 	another, seen := false, ""
 	if holder := ingestHolder(err); holder != "" {
@@ -549,7 +580,7 @@ func (s *Service) copyFiles(ctx context.Context, im *store.Import, files []strin
 	}()
 	for _, f := range files {
 		before := all.Bytes
-		st, err := arrivals.CopyWith(ctx, f, dst(f), func(copied, _ int64) {
+		st, err := s.copyWith(ctx, f, dst(f), func(copied, _ int64) {
 			if err := s.st.ImportProgress(ctx, *im, before+copied, total); err != nil {
 				log.Printf("acquire: import %s/%s, how far its copy is: %v", im.Adapter, im.ClientJobID, err)
 			}

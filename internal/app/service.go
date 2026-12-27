@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/laedeli/acquire/internal/arrivals"
 	"github.com/laedeli/acquire/internal/config"
 	"github.com/laedeli/acquire/internal/configsync"
 	"github.com/laedeli/acquire/internal/endpoint"
@@ -85,6 +86,10 @@ type Service struct {
 	// is read where a client downloads (storage.Guard by default; tests swap it).
 	importWake chan struct{}
 	freeSpace  func(path string) (int64, error)
+	// The further storages of the library (storages.go), and the copy into
+	// the library (arrivals.CopyWith; tests stand one in that stops halfway).
+	storages *storageWork
+	copyWith func(ctx context.Context, src, dst string, progress arrivals.Progress) (arrivals.Stats, error)
 
 	// The grab queue's worker (targetgrab.go) and the holdings reconcile
 	// (holdings.go): their wake-ups, and the titles a reconcile is asked for.
@@ -156,7 +161,7 @@ func New(cfg config.Config, st *store.Store, gw *gateway.Client, kc *katalog.Cli
 		box: box, policy: policy, fetch: policy.HTTPClient(90 * time.Second), sitePolicy: endpoint.Public{Policy: policy},
 		ixc:   &indexer.Client{HTTP: policy.HTTPClient(2 * typedPerSource)},
 		slots: make(chan struct{}, maxSourceRequests), refs: processKey(), timing: defaultTiming,
-		importWake: make(chan struct{}, 1), freeSpace: freeSpaceAt,
+		importWake: make(chan struct{}, 1), freeSpace: freeSpaceAt, storages: newStorageWork(), copyWith: arrivals.CopyWith,
 		grabWake: make(chan struct{}, 1), holdingsWake: make(chan struct{}, 1), holdingsIDs: map[string]bool{},
 		inventoryWake: make(chan struct{}, 1), inventoryIDs: map[string]bool{}, rssWake: make(chan struct{}, 1),
 		inventoryBudget: inventoryBudget, inventoryStart: inventoryAtStart, repairStart: repairAtStart, now: time.Now,

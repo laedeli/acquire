@@ -66,7 +66,18 @@ func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, d
 	if err != nil {
 		return fmt.Errorf("what item %s is played from is not known: %w", itemID, err)
 	}
-	if err := playsNoneOf(ctx, p, handed, download); err != nil {
+	look := func() error { return playsNoneOf(ctx, p, handed, download) }
+	if root := s.playsFrom(p); root != "" {
+		// Its file lies on a further storage, which may not answer: read with
+		// a time limit, the worker's loop going on.
+		leaveLoop(ctx)
+		if err := s.markSeen(root); err != nil {
+			return fmt.Errorf("item %s: the storage of its file is away: %w", itemID, err)
+		}
+		if err := s.storages.call("read "+root, s.storages.times.compare, look); err != nil {
+			return fmt.Errorf("item %s: %w", itemID, err)
+		}
+	} else if err := look(); err != nil {
 		return fmt.Errorf("item %s: %w", itemID, err)
 	}
 	again, err := s.kc.Playback(ctx, itemID)
@@ -77,6 +88,18 @@ func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, d
 		return fmt.Errorf("what item %s is played from changed meanwhile", itemID)
 	}
 	return nil
+}
+
+// playsFrom is the further storage an item's file or package lies on, "" on
+// the first.
+func (s *Service) playsFrom(p katalog.Playback) string {
+	if root := s.furtherRoot(p.File()); root != "" {
+		return root
+	}
+	if p.Original == nil && p.Package != nil {
+		return s.furtherRoot(p.Package.Dir)
+	}
+	return ""
 }
 
 // playsNoneOf is nil when what p says is there, and is none of ours. That it

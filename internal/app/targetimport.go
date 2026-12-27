@@ -143,7 +143,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 	if g.State == store.GrabFailed {
 		// Given up meanwhile — cancelled, or stale: nothing more goes over.
 		finish(store.ImportDone, clip("the grab was given up ("+g.Detail+"); nothing more handed over", 300))
-		s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
+		s.dropCopies(ctx, g.ID, s.untakenCopies(ctx, g.ID))
 		return
 	}
 	title, err := s.st.TitleByID(ctx, g.TitleID)
@@ -152,8 +152,8 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabFailed, "the title is no longer tracked")
 		if g.ReplacesItemID != "" {
 			// A replacement waiting for the catalog leaves no copy behind.
-			s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
-			s.pruneReplaceFolder(g.ID)
+			s.dropCopies(ctx, g.ID, s.untakenCopies(ctx, g.ID))
+			s.pruneReplaceFolder(ctx, g.ID, im.Arrival)
 		}
 		return
 	}
@@ -226,7 +226,17 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 
 	// The grab's id first: two downloads a client gave one job id never share
 	// a folder.
-	dir := filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID), safeName(im.Adapter+"-"+im.ClientJobID))
+	dir := filepath.Join("acquire", safeName(g.ID), safeName(im.Adapter+"-"+im.ClientJobID))
+	say := func(line string) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_, _ = s.st.MoveGrabTargets(sctx, im.WantedID, []string{store.TargetDownloaded, store.TargetGrabbed}, store.TargetDownloaded, line)
+		s.notify()
+	}
+	kind := katalog.PlaceEpisode
+	if title.Kind == "movie" {
+		kind = katalog.PlaceMovie
+	}
 	shared := sharesItsName(videos)
 	var pass importPass
 	for _, f := range plan.Files {
@@ -250,17 +260,27 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			pass.keep(why)
 			continue
 		}
-		copied := false
+		copied, copyFolder, src := false, "", path
 		if s.copiesIntoArrivals(path) {
 			// Of files that share a name — a pack whose seasons, or whose
 			// episodes' folders, do —, each one in a folder of its own: the
 			// same one at every try.
-			dst := filepath.Join(dir, filepath.Base(path))
+			rel := filepath.Join(dir, filepath.Base(path))
 			if shared(path) {
-				dst = filepath.Join(dir, safeName(f.Coverage.String()), filepath.Base(path))
+				rel = filepath.Join(dir, safeName(f.Coverage.String()), filepath.Base(path))
 			}
-			if arrivals.Verify(path, dst) != nil {
-				err := s.copyBeside(ctx, &im, path, dst)
+			folder, whole, wait := s.placeFor(ctx, &im, placeFile{key: path, src: path, rel: rel, def: s.cfg.ArrivalsRoot,
+				ask: katalog.PlaceRequest{Kind: kind, Use: katalog.PlaceNew}}, say, save)
+			if wait != nil {
+				s.waitForStorage(&im, wait, say, save)
+				return
+			}
+			dst := filepath.Join(folder, rel)
+			if !whole {
+				further := s.furtherRoot(folder)
+				var err error
+				s.onStorage(further, func() { say(waitingLine(katalog.WaitAway)) },
+					func() { err = s.copyBeside(ctx, &im, path, dst) })
 				var taken *placeTakenError
 				if errors.As(err, &taken) {
 					why := clip(taken.Error(), 300)
@@ -270,11 +290,15 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 					continue
 				}
 				if err != nil {
+					if failed := s.storageFailed(further, im.Places[path].Storage, err); failed != nil {
+						s.waitForStorage(&im, failed, say, save)
+						return
+					}
 					retry("copying into the library failed", err, copyLasting(err, downloadsPlace(c.LocalPath, path)))
 					return
 				}
 			}
-			path, copied = dst, true
+			path, copied, copyFolder = dst, true, folder
 		}
 
 		var res katalog.IngestResult
@@ -286,6 +310,12 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			res, err = s.kc.Ingest(ctx, episodeIngest(title, f.Coverage, path))
 		}
 		im.Steps.HandOver = store.Took(time.Since(handing))
+		if copied {
+			if wait := s.ingestStorageWait(&im, src, path, s.cfg.ArrivalsRoot, err, save); wait != nil {
+				s.waitForStorage(&im, wait, say, save)
+				return
+			}
+		}
 		var ie *katalog.IngestError
 		another, seen := false, ""
 		if holder := ingestHolder(err); holder != "" {
@@ -309,7 +339,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 			// Deleted next to the catalog's second word on it. Stopped before
 			// the answer is recorded, the next try copies it again and asks again.
 			if copied {
-				removeCopy(path, filepath.Join(s.cfg.ArrivalsRoot, "acquire", safeName(g.ID)))
+				s.dropCopy(ctx, path, filepath.Join(copyFolder, "acquire", safeName(g.ID)))
 			}
 			s.conflicted(ctx, g, im, f, answer, path, ie, &pass)
 		case errors.As(err, &ie) && ie.Unsupported():
@@ -586,15 +616,17 @@ func (s *Service) untakenCopies(ctx context.Context, grabID string) []string {
 // they leave empty. No scan reads that folder, and the catalog takes a file out
 // of it before it plays it. Only copies under the grab's own folder there are
 // touched, and none in the arrivals: a scan reads those, and what lies there
-// may be what the library plays (anotherfile.go).
-func (s *Service) dropCopies(grabID string, paths []string) {
-	if !filepath.IsAbs(s.cfg.ReplaceRoot) {
-		return
-	}
-	root := filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(grabID))
+// may be what the library plays (anotherfile.go). On a further storage that is
+// away the copy stays.
+func (s *Service) dropCopies(ctx context.Context, grabID string, paths []string) {
 	for _, p := range paths {
-		if s.cfg.ArrivalsRoot == "" || !under(p, s.cfg.ArrivalsRoot) {
-			removeCopy(p, root)
+		if s.inArrivals(p) {
+			continue
+		}
+		if root := s.furtherRoot(p); root != "" {
+			s.dropCopy(ctx, p, filepath.Join(root, storageReplace, "acquire", safeName(grabID)))
+		} else if filepath.IsAbs(s.cfg.ReplaceRoot) {
+			removeCopy(p, filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(grabID)))
 		}
 	}
 }

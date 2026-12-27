@@ -71,6 +71,13 @@ func TestCopyOnImportSettings(t *testing.T) {
 	if got := Load().ReplaceRoot; got != "/var/lib/katalog/.work/replace" {
 		t.Errorf("the replace folder = %q", got)
 	}
+	if got := Load().StorageRoots; len(got) != 0 {
+		t.Errorf("further storages unset = %v, want none", got)
+	}
+	t.Setenv("ACQUIRE_STORAGE_ROOTS", " /var/lib/katalog-volumes/fast, /var/lib/katalog-volumes/slow ,")
+	if got := Load().StorageRoots; len(got) != 2 || got[0] != "/var/lib/katalog-volumes/fast" || got[1] != "/var/lib/katalog-volumes/slow" {
+		t.Errorf("further storages = %v", got)
+	}
 }
 
 func TestClusterDomainFromResolvConf(t *testing.T) {

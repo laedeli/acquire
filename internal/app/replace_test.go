@@ -117,6 +117,12 @@ func (f *replaceCatalog) server(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(out)
 		}
+		if strings.Contains(body.Query, "takePlace") {
+			// A catalog from before takePlace.
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Cannot query field \"takePlace\" on type \"Mutation\"."}],"data":null}`))
+			return
+		}
 		item, _ := body.Variables["item"].(string)
 		path, _ := body.Variables["path"].(string)
 		key, _ := body.Variables["key"].(string)
@@ -1123,7 +1129,7 @@ func TestDropCopiesTouchesTheGrabsOwnReplaceFolderAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.svc.dropCopies("tg_own", []string{own, other, ownArrival, client, r.old, filepath.Join(r.replace, "acquire", "tg_own")})
+	r.svc.dropCopies(context.Background(), "tg_own", []string{own, other, ownArrival, client, r.old, filepath.Join(r.replace, "acquire", "tg_own")})
 	for _, gone := range []string{own, filepath.Dir(own)} {
 		if exists(gone) {
 			t.Errorf("%s stays", gone)
@@ -1136,7 +1142,7 @@ func TestDropCopiesTouchesTheGrabsOwnReplaceFolderAlone(t *testing.T) {
 	}
 	// A replace folder set to the arrivals themselves is the arrivals.
 	r.svc.cfg.ReplaceRoot = r.arrivals
-	r.svc.dropCopies("tg_own", []string{ownArrival})
+	r.svc.dropCopies(context.Background(), "tg_own", []string{ownArrival})
 	if !exists(ownArrival) {
 		t.Errorf("%s went", ownArrival)
 	}
@@ -1161,14 +1167,14 @@ func TestDropOwnCopyTouchesTheGrabsOwnCopyAlone(t *testing.T) {
 		}
 	}
 	for _, p := range []string{other, inArrivals, r.old, "acquire/tg_own/Own.mkv", ""} {
-		r.svc.dropOwnCopy(g, p)
+		r.svc.dropOwnCopy(context.Background(), g, p)
 	}
 	for _, kept := range []string{other, inArrivals, r.old, own} {
 		if !exists(kept) {
 			t.Errorf("%s went", kept)
 		}
 	}
-	r.svc.dropOwnCopy(g, own)
+	r.svc.dropOwnCopy(context.Background(), g, own)
 	if exists(own) || exists(filepath.Dir(own)) {
 		t.Errorf("the grab's own copy stays: %v", treeOf(t, r.replace))
 	}
@@ -1188,15 +1194,15 @@ func TestARelativeReplaceRootTouchesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.svc.cfg.ReplaceRoot = filepath.Join("relative", "replace")
-	r.svc.dropCopies("tg_x", []string{copyPath})
-	r.svc.pruneReplaceFolder("tg_x")
+	r.svc.dropCopies(context.Background(), "tg_x", []string{copyPath})
+	r.svc.pruneReplaceFolder(context.Background(), "tg_x", "")
 	if !exists(copyPath) {
 		t.Error("a copy under a relative replace root went")
 	}
 	if err := os.Remove(copyPath); err != nil {
 		t.Fatal(err)
 	}
-	r.svc.pruneReplaceFolder("tg_x")
+	r.svc.pruneReplaceFolder(context.Background(), "tg_x", "")
 	if !exists(filepath.Dir(copyPath)) {
 		t.Error("a folder under a relative replace root was pruned")
 	}

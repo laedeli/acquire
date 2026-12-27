@@ -760,7 +760,7 @@ func (s *Service) cancelTargetGrab(ctx context.Context, adapter, jobID string) {
 		im.State, im.Detail, im.NextAt = store.ImportDone, "the grab was cancelled; nothing more handed over", time.Now()
 		_ = s.st.SaveImport(ctx, im)
 	}
-	s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
+	s.dropCopies(ctx, g.ID, s.untakenCopies(ctx, g.ID))
 }
 
 // staleGrabAge is how long a grab in flight may go without a word of it — no

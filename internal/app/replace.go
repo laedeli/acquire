@@ -197,8 +197,8 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		_ = s.st.ReplaceSaid(ctx, g, replacing(g, "its file was not replaced: "+why+"; the library keeps the file it has"))
 		_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "not replaced", Subject: g.ID, Title: g.ReleaseTitle,
 			Indexer: g.Indexer, Protocol: g.Protocol, Reason: clip("item "+g.ReplacesItemID+": "+why, 300)})
-		s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
-		s.pruneReplaceFolder(g.ID)
+		s.dropCopies(ctx, g.ID, s.untakenCopies(ctx, g.ID))
+		s.pruneReplaceFolder(ctx, g.ID, im.Arrival)
 		log.Printf("acquire: grab %s: the file of item %s not replaced: %s", g.ID, g.ReplacesItemID, why)
 		s.notify()
 	}
@@ -206,7 +206,7 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	// Replacing still set up here? A grab picked before it was switched off
 	// ends, its copy gone.
 	if why := s.replaceUnready(); why != "" {
-		s.dropOwnCopy(g, im.Arrival)
+		s.dropOwnCopy(ctx, g, im.Arrival)
 		fail(why)
 		return
 	}
@@ -219,9 +219,35 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		fail(fmt.Sprintf("the catalog kept it waiting %s after its download finished (%s)", replaceWaitCap, why))
 		return true
 	}
+	// What a storage's wait says on the grab and its target; no try counted,
+	// and no end to the wait.
+	stored := func(line string) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		why := strings.TrimPrefix(line, "downloaded; ")
+		_ = s.st.SetTargetGrabState(sctx, g.ID, store.GrabDownloaded, line)
+		_ = s.st.ReplaceSaid(sctx, g, replacing(g, "its new file is downloaded; "+why))
+		s.notify()
+	}
+	// storageSays has the replacement wait where the catalog's refusal is a
+	// storage's.
+	storageSays := func(err error) bool {
+		var re *katalog.ReplaceError
+		if !errors.As(err, &re) {
+			return false
+		}
+		reason, name, ok := katalog.StorageWaits(re.Message)
+		if ok {
+			s.waitForStorage(&im, &storageWait{reason: reason, storage: name, why: re.Message}, stored, save)
+		}
+		return ok
+	}
 	// waitFor has the replacement wait for the catalog, which could not be
 	// asked or keeps it waiting (err), and asks again later.
 	waitFor := func(what string, err error) {
+		if storageSays(err) {
+			return
+		}
 		var re *katalog.ReplaceError
 		if !errors.As(err, &re) || !re.Waits() {
 			if !waited(what + ": " + err.Error()) {
@@ -284,10 +310,26 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	}
 
 	// Where the copy waits for the catalog (dst), and where the catalog takes
-	// it (arrival): both named after the download's file.
-	folder := filepath.Join(s.cfg.ReplaceRoot, "acquire", safeName(g.ID))
+	// it (arrival): both named after the download's file, on the storage the
+	// title is kept on.
+	const placeKey = "replace"
+	base := s.cfg.ReplaceRoot
+	if p, ok := im.Places[placeKey]; ok && s.furtherRoot(p.Folder) != "" {
+		base = p.Folder
+	} else if root := s.furtherRoot(im.Arrival); root != "" {
+		base = filepath.Join(root, storageReplace)
+	}
+	folder := filepath.Join(base, "acquire", safeName(g.ID))
 	place := func(name string) (dst, arrival string) {
-		return filepath.Join(folder, name), filepath.Join(s.cfg.ArrivalsRoot, name)
+		return filepath.Join(folder, name), filepath.Join(s.arrivalsOf(folder), name)
+	}
+	if root := s.furtherRoot(folder); root != "" && im.Arrival != "" {
+		// Copied there before: nothing of it is looked at while the storage is
+		// away.
+		if wait := s.enterStorage(ctx, root, base, im.Places[placeKey].Storage); wait != nil {
+			s.waitForStorage(&im, wait, stored, save)
+			return
+		}
 	}
 	videos, err := listVideos(files)
 	if err != nil {
@@ -352,6 +394,33 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		return
 	}
 
+	if src != "" && im.Arrival == "" {
+		// The first copy: the catalog says where it goes.
+		to, _, wait := s.placeFor(ctx, &im, placeFile{key: placeKey, src: src, def: s.cfg.ReplaceRoot,
+			rel: filepath.Join("acquire", safeName(g.ID), filepath.Base(src)), sub: storageReplace,
+			ask: katalog.PlaceRequest{ItemID: g.ReplacesItemID, Use: katalog.PlaceReplace}}, stored, save)
+		if wait != nil {
+			s.waitForStorage(&im, wait, stored, save)
+			return
+		}
+		base, folder = to, filepath.Join(to, "acquire", safeName(g.ID))
+	}
+	further := s.furtherRoot(folder)
+	// copyOver copies the download's file to where it waits for the catalog.
+	copyOver := func(dst string) bool {
+		var err error
+		s.onStorage(further, func() { stored(waitingLine(katalog.WaitAway)) },
+			func() { _, err = s.copyWith(ctx, src, dst, nil) })
+		if err == nil {
+			return true
+		}
+		if failed := s.storageFailed(further, im.Places[placeKey].Storage, err); failed != nil {
+			s.waitForStorage(&im, failed, stored, save)
+			return false
+		}
+		retry("copying it for the replacement failed", err)
+		return false
+	}
 	dst, arrival := place(filepath.Base(f.File.Path))
 	path := dst
 	switch {
@@ -359,11 +428,8 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		// What an earlier attempt handed over, nothing to check it against.
 		path = f.File.Path
 	case exists(dst):
-		if arrivals.Verify(src, dst) != nil {
-			if err := arrivals.Copy(ctx, src, dst); err != nil {
-				retry("copying it for the replacement failed", err)
-				return
-			}
+		if arrivals.Verify(src, dst) != nil && !copyOver(dst) {
+			return
 		}
 	case im.Arrival == dst && exists(arrival) && arrivals.Verify(src, arrival) == nil:
 		// Handed over before and taken into the arrivals, the catalog's
@@ -384,8 +450,7 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 				return
 			}
 		}
-		if err := arrivals.Copy(ctx, src, dst); err != nil {
-			retry("copying it for the replacement failed", err)
+		if !copyOver(dst) {
 			return
 		}
 	}
@@ -401,8 +466,8 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	// handed over.
 	if now, err := s.st.GetTargetGrab(ctx, g.ID); err == nil && now.State == store.GrabFailed {
 		finish(store.ImportDone, clip("the grab was given up ("+now.Detail+"); nothing handed over", 300))
-		s.dropCopies(g.ID, s.untakenCopies(ctx, g.ID))
-		s.pruneReplaceFolder(g.ID)
+		s.dropCopies(ctx, g.ID, s.untakenCopies(ctx, g.ID))
+		s.pruneReplaceFolder(ctx, g.ID, im.Arrival)
 		return
 	}
 
@@ -431,7 +496,7 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		if res.Repeated && filepath.Clean(res.Path) != filepath.Clean(dst) {
 			// What it did was done with an earlier attempt's copy: this
 			// one's goes.
-			s.dropOwnCopy(g, dst)
+			s.dropOwnCopy(ctx, g, dst)
 		}
 		s.replaced(ctx, im, g, title, t, f, c, res, path == arrival || res.Repeated, finish)
 	case errors.As(err, &re) && re.Refused():
@@ -448,6 +513,9 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		_ = s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID, TargetID: t.ID,
 			State: "failed", Path: dst, ItemID: g.ReplacesItemID, Detail: clip(why, 300)})
 		fail(why)
+	case storageSays(err):
+	case errors.As(err, &re) && re.Code == katalog.ReplaceStorageOther && s.moveReplacement(ctx, &im, g, dst, re.Message, save):
+		log.Printf("acquire: grab %s: %s", g.ID, named(re.Message))
 	case errors.As(err, &re) && re.Waits():
 		why := "waiting for the catalog: " + named(re.Error())
 		if re.Code == katalog.ReplaceBusy {
@@ -471,6 +539,33 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	}
 }
 
+// moveReplacement has a replacement's copy made anew on the storage the
+// catalog says its title is kept on (STORAGE_OTHER), once: the copy that
+// waits at dst, which no scan sees, is deleted. false where the sentence
+// names no storage acquire may write to, or said so before.
+func (s *Service) moveReplacement(ctx context.Context, im *store.Import, g store.TargetGrab, dst, message string, save func()) bool {
+	name, named, ok := katalog.StorageOther(message)
+	if p, told := im.Places["replace"]; !ok || (told && p.ID == "") {
+		return false
+	}
+	// The sentence names a folder of the storage: what waits lies in its
+	// replace folder.
+	to := s.cfg.ReplaceRoot
+	if root := s.furtherRoot(named); root != "" {
+		to = filepath.Join(root, storageReplace)
+	} else if !s.onFirst(filepath.Clean(named)) {
+		return false
+	}
+	if under(dst, to) {
+		return false
+	}
+	s.dropOwnCopy(ctx, g, dst)
+	im.Arrival = ""
+	s.keepPlace(im, "replace", store.ImportPlace{Storage: name, Folder: to}, save)
+	s.waitForStorage(im, &storageWait{moves: true, storage: name}, nil, save)
+	return true
+}
+
 // replaceWaitCap is how long after its download finished a replacement the
 // catalog keeps waiting is given up.
 const replaceWaitCap = 72 * time.Hour
@@ -479,14 +574,27 @@ const replaceWaitCap = 72 * time.Hour
 // it is the grab's own — in a folder acquire/<grab>/ outside the arrivals —,
 // and that folder once it is empty: what an earlier attempt handed over, once
 // replacing is no longer set up here to say where its folder is.
-func (s *Service) dropOwnCopy(g store.TargetGrab, path string) {
+func (s *Service) dropOwnCopy(ctx context.Context, g store.TargetGrab, path string) {
 	dir := filepath.Dir(filepath.Clean(path))
 	switch {
 	case path == "" || !filepath.IsAbs(path) || filepath.Base(dir) != safeName(g.ID) || filepath.Base(filepath.Dir(dir)) != "acquire":
 		return
 	case s.cfg.ArrivalsRoot != "" && (dir == filepath.Clean(s.cfg.ArrivalsRoot) || strings.HasPrefix(dir, filepath.Clean(s.cfg.ArrivalsRoot)+"/")):
 		return
+	case s.inArrivals(dir):
+		return
 	}
+	if root := s.furtherRoot(path); root != "" {
+		s.removeOn(ctx, root, func() { removeOwnCopy(g, path) })
+		return
+	}
+	removeOwnCopy(g, path)
+}
+
+// removeOwnCopy deletes path, the subtitles beside it and their folder once it
+// is empty (dropOwnCopy).
+func removeOwnCopy(g store.TargetGrab, path string) {
+	dir := filepath.Dir(filepath.Clean(path))
 	sides, err := arrivals.Sidecars(path)
 	if err != nil {
 		log.Printf("acquire: grab %s: the subtitles beside the copy %s: %v", g.ID, path, err)
@@ -544,7 +652,7 @@ func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetG
 	_ = s.st.RecordHistory(ctx, store.HistoryEntry{Kind: "replaced", Subject: g.ID, Title: g.ReleaseTitle,
 		Indexer: g.Indexer, Protocol: g.Protocol, SizeMb: g.SizeBytes >> 20, Reason: clip("item "+item+": "+said, 300)})
 	log.Printf("acquire: grab %s: the file of item %s (%s) replaced: %s", g.ID, item, title.Title, res.Message)
-	s.pruneReplaceFolder(g.ID)
+	s.pruneReplaceFolder(ctx, g.ID, im.Arrival)
 	im.Attempts = 0
 	switch {
 	case !releases(c):
@@ -602,8 +710,13 @@ func replaceSummary(res katalog.ReplaceResult, again bool) string {
 }
 
 // pruneReplaceFolder removes the grab's folder of the replace folder once
-// nothing is left in it: the catalog took the copy, or it was deleted.
-func (s *Service) pruneReplaceFolder(grabID string) {
+// nothing is left in it: the catalog took the copy, or it was deleted. at is
+// where the grab's copy waited, which says the storage.
+func (s *Service) pruneReplaceFolder(ctx context.Context, grabID, at string) {
+	if root := s.furtherRoot(at); root != "" {
+		s.removeOn(ctx, root, func() { _ = os.Remove(filepath.Join(root, storageReplace, "acquire", safeName(grabID))) })
+		return
+	}
 	if !filepath.IsAbs(s.cfg.ReplaceRoot) {
 		return
 	}
