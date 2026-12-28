@@ -1091,11 +1091,11 @@ The claim has to be mountable by acquire's node beside the media claim
 does not start, as the volume cannot be mounted: until the server is back, take
 the volume out of the platform, or its entry out of `storages`.
 
-An operator that names the storages allows an addon their claims. Its
-guardrails refuse the chart with any other claim: an entry of your own that
-they do not know, or any entry with an operator that names none. Without a
-further storage nothing changes, and such files stay on the first storage,
-where an addon that does not ask puts them.
+The platform's operator allows an addon the claims it names, and refuses the
+chart with any other: an entry of your own for a claim it does not name, and
+every entry where the operator is one that names none. Without a further
+storage nothing changes, and such files stay on the first storage, where an
+addon that does not ask puts them.
 
 ### Room on the downloads volume
 
