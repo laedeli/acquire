@@ -1,0 +1,37 @@
+=== a movie on the first storage
+ask: POST /query {"query":"mutation { takePlace(kind: MOVIE, use: NEW, bytes: 8.0) { id storage folder waits } }"}
+ask: POST /api/ingest {"path":"ROOT/media/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv","type":"movie","title":"Film","year":2020}
+request: packaging | copied into the library and ingested; pipeline running
+import: done | 0 | copied, handed over and released in nzbget, which removes it with its files | arrival ROOT/media/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv
+place: ROOT/downloads/nzbget/complete/acquire/Film.2020/Film.2020.mkv -> {ID:p1 Storage:media Folder:ROOT/media/.work/incoming Named:false Left:}
+=== a movie on a further storage, and one kept on another
+ask: POST /query {"query":"mutation { takePlace(kind: MOVIE, use: NEW, bytes: 8.0) { id storage folder waits } }"}
+ask: POST /api/ingest {"path":"FAST/fast/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv","type":"movie","title":"Film","year":2020}
+request: packaging | copied into the library and ingested; pipeline running
+import: done | 0 | copied, handed over and released in nzbget, which removes it with its files | arrival FAST/fast/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv
+place: ROOT/downloads/nzbget/complete/acquire/Film.2020/Film.2020.mkv -> {ID:p1 Storage:fast Folder:FAST/fast/.work/incoming Named:false Left:}
+ask: POST /query {"query":"mutation { takePlace(kind: MOVIE, use: NEW, bytes: 5.0) { id storage folder waits } }"}
+ask: POST /api/ingest {"path":"FAST/fast/.work/incoming/acquire/OTHER/nzbget-43/Other.2021.mkv","type":"movie","title":"Other","year":2021}
+request: downloading | downloaded; copying into the library
+import: pending | 0 | its title is kept on another storage: copied there next, storage media | arrival FAST/fast/.work/incoming/acquire/OTHER/nzbget-43/Other.2021.mkv
+place: ROOT/downloads/nzbget/complete/acquire/Other.2021/Other.2021.mkv -> {ID: Storage:media Folder:ROOT/media/.work/incoming Named:true Left:FAST/fast/.work/incoming/acquire/OTHER/nzbget-43/Other.2021.mkv}
+ask: POST /api/ingest {"path":"ROOT/media/.work/incoming/acquire/OTHER/nzbget-43/Other.2021.mkv","type":"movie","title":"Other","year":2021}
+request: packaging | copied into the library and ingested; pipeline running
+import: done | 0 | copied, handed over and released in nzbget, which removes it with its files | arrival ROOT/media/.work/incoming/acquire/OTHER/nzbget-43/Other.2021.mkv
+place: ROOT/downloads/nzbget/complete/acquire/Other.2021/Other.2021.mkv -> {ID: Storage:media Folder:ROOT/media/.work/incoming Named:true Left:}
+=== a movie the library holds already
+ask: POST /query {"query":"mutation { takePlace(kind: MOVIE, use: NEW, bytes: 8.0) { id storage folder waits } }"}
+ask: POST /api/ingest {"path":"ROOT/media/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv","type":"movie","title":"Film","year":2020}
+ask: GET /api/v1/items/item-held/playback
+ask: GET /api/v1/items/item-held/playback
+request: fulfilled | the library holds it already, as item item-held
+import: done | 0 | copied, handed over and released in nzbget, which removes it with its files | arrival ROOT/media/.work/incoming/acquire/WANTED/nzbget-42/Film.2020.mkv
+=== a replacement, its answer lost
+ask: POST /query {"query":"mutation { takePlace(itemId: \"item-film\", use: REPLACE, bytes: 12.0) { id storage folder waits } }"}
+ask: POST /query {"query":"mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean, $key: String) {\n  replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, key: $key) {\n    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated fileState oldSidecars\n    reencode { titles reencoded busy notSent message }\n    message\n  }\n}","variables":{"delete":true,"idle":true,"item":"item-film","key":"GRAB","path":"ROOT/media/.work/replace/acquire/GRAB/A.Film.1999.1080p.BluRay.x265-G.mkv","reencode":true}}
+grab: downloaded | downloaded; the catalog could not be asked to replace it, trying again in 1m0s: replaceSource 502: bad gateway
+import: pending | 1 | the catalog could not be asked to replace it: replaceSource 502: bad gateway | arrival ROOT/media/.work/replace/acquire/GRAB/A.Film.1999.1080p.BluRay.x265-G.mkv
+ask: POST /query {"query":"mutation($item: ID!, $path: String!, $delete: Boolean, $reencode: Boolean, $idle: Boolean, $key: String) {\n  replaceSource(itemId: $item, path: $path, deleteOldFile: $delete, reencode: $reencode, ifIdle: $idle, key: $key) {\n    itemId oldPath path replaced oldFileDeleted oldFileSuperseded repeated fileState oldSidecars\n    reencode { titles reencoded busy notSent message }\n    message\n  }\n}","variables":{"delete":true,"idle":true,"item":"item-film","key":"GRAB","path":"ROOT/media/.work/incoming/A.Film.1999.1080p.BluRay.x265-G.mkv","reencode":true}}
+log: acquire: grab GRAB: the file of item item-film (A Film) replaced: a replace asked with the key GRAB gave the title its file already: nothing changed
+grab: imported | its file is A.Film.1999.1080p.BluRay.x265-G.mkv, as the catalog took it before its answer was lost; the old file kept until the new version is verified, then retired through the library's trash
+import: done | 0 | copied, handed over and released in nzbget, which removes it with its files | arrival ROOT/media/.work/replace/acquire/GRAB/A.Film.1999.1080p.BluRay.x265-G.mkv
