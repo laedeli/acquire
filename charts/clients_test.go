@@ -887,7 +887,7 @@ func wantVolumes(t *testing.T, ac container, want string) {
 	}
 }
 
-// TestChartReplaceFolder: with replace.enabled,acquire mounts the catalog's
+// TestChartReplaceFolder: with replace.enabled, acquire mounts the catalog's
 // replace folder of the media claim writable and is told where it is — the
 // one writable mount of the claim besides the arrivals —, and the operator
 // takes the render; off (the default), and with no client to copy from,
