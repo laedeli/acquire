@@ -47,16 +47,24 @@ type PlaceRequest struct {
 	Use    string
 	Bytes  int64
 	Renew  string
+	// Names asks a catalog that takes names for the folder's name too.
+	Names bool
 }
 
 // Place is takePlace's answer: the place's id, the storage's name and the
-// folder the file goes to; or Waits, WaitNoRoom or WaitAway.
+// folder the file goes to; or Waits, WaitNoRoom or WaitAway. Folder is the
+// folder as the catalog sees it; FolderName, asked for and where it lies on a
+// volume, is its name, volume:/path.
 type Place struct {
-	ID      string
-	Storage string
-	Folder  string
-	Waits   string
+	ID         string
+	Storage    string
+	Folder     string
+	FolderName string
+	Waits      string
 }
+
+// errNoFolderName: the catalog has a takePlace that names no folder.
+var errNoFolderName = errors.New("the catalog has no folderName")
 
 // PlaceError is a takePlace the catalog answered with an error, or an answer
 // that is none (Status, its HTTP status).
@@ -78,8 +86,9 @@ func (e *PlaceError) Error() string {
 
 // mutation is the request. Its arguments are written into it, so that it
 // names no type of the catalog's schema. bytes is a Float there, written with
-// a point: a whole number over 2147483647 is none to GraphQL.
-func (r PlaceRequest) mutation() string {
+// a point: a whole number over 2147483647 is none to GraphQL. named asks for
+// the folder's name beside the folder.
+func (r PlaceRequest) mutation(named bool) string {
 	quoted := func(v string) string { b, _ := json.Marshal(v); return string(b) }
 	enum := func(v string) string { return strings.ToUpper(strings.ReplaceAll(v, "-", "_")) }
 	var args []string
@@ -92,7 +101,11 @@ func (r PlaceRequest) mutation() string {
 	if r.Renew != "" {
 		args = append(args, "renew: "+quoted(r.Renew))
 	}
-	return "mutation { takePlace(" + strings.Join(args, ", ") + ") { id storage folder waits } }"
+	fields := "id storage folder waits"
+	if named {
+		fields = "id storage folder folderName waits"
+	}
+	return "mutation { takePlace(" + strings.Join(args, ", ") + ") { " + fields + " } }"
 }
 
 // TakePlace asks the catalog where a file goes and has the room for it
@@ -101,7 +114,24 @@ func (c *Client) TakePlace(ctx context.Context, in PlaceRequest) (Place, error) 
 	if c == nil || c.ManagerURL == "" {
 		return Place{}, ErrNoTakePlace
 	}
-	body, err := json.Marshal(map[string]any{"query": in.mutation()})
+	if in.Names {
+		takes, err := c.takesNames(ctx)
+		if err != nil {
+			return Place{}, err
+		}
+		if takes {
+			got, err := c.takePlace(ctx, in.mutation(true))
+			if !errors.Is(err, errNoFolderName) {
+				return got, err
+			}
+		}
+	}
+	return c.takePlace(ctx, in.mutation(false))
+}
+
+// takePlace is one takePlace, mutation.
+func (c *Client) takePlace(ctx context.Context, mutation string) (Place, error) {
+	body, err := json.Marshal(map[string]any{"query": mutation})
 	if err != nil {
 		return Place{}, err
 	}
@@ -126,10 +156,11 @@ func (c *Client) TakePlace(ctx context.Context, in PlaceRequest) (Place, error) 
 	var out struct {
 		Data struct {
 			TakePlace *struct {
-				ID      *string `json:"id"`
-				Storage *string `json:"storage"`
-				Folder  *string `json:"folder"`
-				Waits   *string `json:"waits"`
+				ID         *string `json:"id"`
+				Storage    *string `json:"storage"`
+				Folder     *string `json:"folder"`
+				FolderName *string `json:"folderName"`
+				Waits      *string `json:"waits"`
 			} `json:"takePlace"`
 		} `json:"data"`
 		Errors []struct {
@@ -144,6 +175,9 @@ func (c *Client) TakePlace(ctx context.Context, in PlaceRequest) (Place, error) 
 		e := out.Errors[0]
 		if strings.Contains(e.Message, `Cannot query field "takePlace"`) {
 			return Place{}, ErrNoTakePlace
+		}
+		if strings.Contains(e.Message, `Cannot query field "folderName"`) {
+			return Place{}, errNoFolderName
 		}
 		code, _ := e.Extensions["code"].(string)
 		return Place{}, &PlaceError{Code: code, Message: e.Message}
@@ -160,6 +194,9 @@ func (c *Client) TakePlace(ctx context.Context, in PlaceRequest) (Place, error) 
 	}
 	got := Place{ID: str(p.ID), Storage: str(p.Storage), Folder: str(p.Folder),
 		Waits: strings.ToLower(strings.ReplaceAll(str(p.Waits), "_", "-"))}
+	if p.FolderName != nil {
+		got.FolderName = *p.FolderName // as it is: a name is not trimmed
+	}
 	if got.Waits == "" && got.Folder == "" {
 		return Place{}, &PlaceError{Message: "the answer names no folder and nothing to wait for"}
 	}

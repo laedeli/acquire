@@ -41,8 +41,9 @@ func (p Playback) File() string {
 
 // Playback asks what the library plays the item from. An error says that it
 // is not known: the read side out of reach, one that does not answer it, no
-// such item, or an answer that is not about the item.
-func (c *Client) Playback(ctx context.Context, itemID string) (Playback, error) {
+// such item, or an answer that is not about the item. with may ask for its
+// files by their names (Named).
+func (c *Client) Playback(ctx context.Context, itemID string, with ...func(*http.Request)) (Playback, error) {
 	if c.KatalogURL == "" {
 		return Playback{}, errors.New("katalog url not configured")
 	}
@@ -52,6 +53,9 @@ func (c *Client) Playback(ctx context.Context, itemID string) (Playback, error) 
 		return Playback{}, err
 	}
 	req.Header.Set("Accept", "application/json")
+	for _, w := range with {
+		w(req)
+	}
 	c.authHeader(ctx, req)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

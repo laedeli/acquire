@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,6 +72,9 @@ type ReplaceRequest struct {
 	Reencode      bool
 	IfIdle        bool
 	Key           string
+	// Name is the file at Path by its storage's name, volume:/path: given in
+	// Path's place to a catalog that takes names, "" for a file that has none.
+	Name string
 }
 
 // Reencode is what encoding the title again from its new file did, as the
@@ -184,11 +188,11 @@ const replaceDoneQuery = `query($item: ID!, $key: String!) {
 // GraphQL replaceSource, at /query), with acquire's service account. A
 // refusal, and any answer that says the replace did not happen, is a
 // *ReplaceError; an error of any other kind (the catalog out of reach, the
-// connection lost before its answer) says nothing of whether it happened.
+// connection lost before its answer) says nothing of whether it happened. The
+// file is given by its name to a catalog that takes names, and its answer
+// then names the files; by its path to any other.
 func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceResult, error) {
-	res, err := c.askReplace(ctx, "replaceSource", replaceMutation, map[string]any{
-		"item": in.ItemID, "path": in.Path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle, "key": in.Key,
-	})
+	res, err := c.replaceSource(ctx, in)
 	if err != nil {
 		return ReplaceResult{}, err
 	}
@@ -198,33 +202,68 @@ func (c *Client) ReplaceSource(ctx context.Context, in ReplaceRequest) (ReplaceR
 	return *res, nil
 }
 
+func (c *Client) replaceSource(ctx context.Context, in ReplaceRequest) (*ReplaceResult, error) {
+	vars := func(path string) map[string]any {
+		return map[string]any{
+			"item": in.ItemID, "path": path, "delete": in.DeleteOldFile, "reencode": in.Reencode, "idle": in.IfIdle, "key": in.Key,
+		}
+	}
+	if in.Name != "" && c.ManagerURL != "" {
+		takes, err := c.takesNames(ctx)
+		var no *UnaskedError
+		switch {
+		case errors.As(err, &no) && no.signIn():
+			return nil, &ReplaceError{Status: no.Status, Message: no.Body}
+		case err != nil:
+			return nil, err
+		case takes:
+			res, known, err := c.askReplace(ctx, "replaceSource", replaceMutation, vars(in.Name), Named)
+			var re *ReplaceError
+			if known || !errors.As(err, &re) || re.Status != 0 {
+				return res, err
+			}
+			// Rolled back between the question and this: it takes no name,
+			// and it changed nothing.
+		}
+	}
+	res, _, err := c.askReplace(ctx, "replaceSource", replaceMutation, vars(in.Path))
+	return res, err
+}
+
 // ReplaceSourceDone asks the catalog, changing nothing, what the replace of
 // the item asked with key did (katalog-manager's GraphQL replaceSourceDone):
 // its answer as replaceSource asked again with the key gives it (Repeated),
 // or nil when no replace of the item was asked with it. Its errors are
 // ReplaceSource's: a *ReplaceError when the catalog answered one, any other
-// when it could not be asked.
-func (c *Client) ReplaceSourceDone(ctx context.Context, itemID, key string) (*ReplaceResult, error) {
-	return c.askReplace(ctx, "replaceSourceDone", replaceDoneQuery, map[string]any{"item": itemID, "key": key})
+// when it could not be asked. with may ask for the answer's files by their
+// names (Named).
+func (c *Client) ReplaceSourceDone(ctx context.Context, itemID, key string, with ...func(*http.Request)) (*ReplaceResult, error) {
+	res, _, err := c.askReplace(ctx, "replaceSourceDone", replaceDoneQuery, map[string]any{"item": itemID, "key": key}, with...)
+	return res, err
 }
 
 // askReplace asks the catalog's GraphQL field of a replace, query with vars:
-// its answer, nil when it answered null.
-func (c *Client) askReplace(ctx context.Context, field, query string, vars map[string]any) (*ReplaceResult, error) {
+// its answer, nil when it answered null. known reports whether the catalog
+// that answered takes names.
+func (c *Client) askReplace(ctx context.Context, field, query string, vars map[string]any,
+	with ...func(*http.Request)) (res *ReplaceResult, known bool, err error) {
 	if c.ManagerURL == "" {
-		return nil, fmt.Errorf("katalog-manager URL not configured")
+		return nil, false, fmt.Errorf("katalog-manager URL not configured")
 	}
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, replaceTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ManagerURL+"/query", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for _, w := range with {
+		w(req)
+	}
 	c.authHeader(ctx, req)
 	hc := http.Client{Timeout: replaceTimeout}
 	if c.HTTP != nil {
@@ -232,20 +271,21 @@ func (c *Client) askReplace(ctx context.Context, field, query string, vars map[s
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer resp.Body.Close()
+	known = heard(resp)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, err
+		return nil, known, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		switch resp.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:
-			return nil, &ReplaceError{Status: resp.StatusCode, Message: clipBody(raw)}
+			return nil, known, &ReplaceError{Status: resp.StatusCode, Message: clipBody(raw)}
 		}
 		// A gateway's 502, a 503 of a restart: whether it happened is not said.
-		return nil, fmt.Errorf("%s %d: %s", field, resp.StatusCode, clipBody(raw))
+		return nil, known, fmt.Errorf("%s %d: %s", field, resp.StatusCode, clipBody(raw))
 	}
 	var out struct {
 		Data   map[string]*ReplaceResult `json:"data"`
@@ -255,17 +295,17 @@ func (c *Client) askReplace(ctx context.Context, field, query string, vars map[s
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%s: the answer is no GraphQL answer: %w", field, err)
+		return nil, known, fmt.Errorf("%s: the answer is no GraphQL answer: %w", field, err)
 	}
 	if len(out.Errors) > 0 {
 		e := out.Errors[0]
 		str := func(k string) string { s, _ := e.Extensions[k].(string); return s }
-		return nil, &ReplaceError{Code: str("code"), Message: e.Message, ItemID: str("itemId"), ExtraID: str("extraId")}
+		return nil, known, &ReplaceError{Code: str("code"), Message: e.Message, ItemID: str("itemId"), ExtraID: str("extraId")}
 	}
 	if _, ok := out.Data[field]; !ok {
-		return nil, fmt.Errorf("%s answered neither a result nor an error: %s", field, clipBody(raw))
+		return nil, known, fmt.Errorf("%s answered neither a result nor an error: %s", field, clipBody(raw))
 	}
-	return out.Data[field], nil
+	return out.Data[field], known, nil
 }
 
 // clipBody is an answer's body for an error, its first 300 bytes.

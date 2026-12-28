@@ -120,6 +120,10 @@ type IngestRequest struct {
 
 	// Identity names a movie, so it arrives matched rather than by title.
 	Identity *Identity `json:"identity,omitempty"`
+
+	// Name is the file at Path by its storage's name, volume:/path: given in
+	// Path's place to a catalog that takes names, "" for a file that has none.
+	Name string `json:"-"`
 }
 
 // ByIdentity reports whether the request carries a field of ingest by
@@ -234,32 +238,62 @@ func (c *Client) authHeader(ctx context.Context, req *http.Request) {
 }
 
 // Ingest registers a staged file as a catalog item (item + primary asset +
-// discovered event → pipeline). Idempotent on the path server-side.
+// discovered event → pipeline). Idempotent on the path server-side. The file
+// is given by its name to a catalog that takes names, by its path to any other.
 func (c *Client) Ingest(ctx context.Context, in IngestRequest) (IngestResult, error) {
 	if c.ManagerURL == "" {
 		return IngestResult{}, fmt.Errorf("katalog-manager URL not configured")
 	}
+	if in.Name != "" {
+		takes, err := c.takesNames(ctx)
+		var no *UnaskedError
+		switch {
+		case errors.As(err, &no) && no.signIn():
+			return IngestResult{}, &IngestError{Code: no.Status, Body: no.Body}
+		case err != nil:
+			return IngestResult{}, err
+		case takes:
+			named := in
+			named.Path = in.Name
+			res, known, err := c.ingest(ctx, named, Named)
+			var ie *IngestError
+			if known || !errors.As(err, &ie) || !turnedDown(ie.Code) {
+				return res, err
+			}
+			// Rolled back between the question and this: it takes no name.
+		}
+	}
+	res, _, err := c.ingest(ctx, in)
+	return res, err
+}
+
+// ingest is one POST /api/ingest. known reports whether the catalog that
+// answered takes names.
+func (c *Client) ingest(ctx context.Context, in IngestRequest, with ...func(*http.Request)) (res IngestResult, known bool, err error) {
 	body, _ := json.Marshal(in)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ManagerURL+"/api/ingest", bytes.NewReader(body))
 	if err != nil {
-		return IngestResult{}, err
+		return IngestResult{}, false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for _, w := range with {
+		w(req)
+	}
 	c.authHeader(ctx, req)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return IngestResult{}, err
+		return IngestResult{}, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return IngestResult{}, &IngestError{Code: resp.StatusCode, Body: string(b)}
+		return IngestResult{}, heard(resp), &IngestError{Code: resp.StatusCode, Body: string(b)}
 	}
 	var out IngestResult
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return IngestResult{}, err
+		return IngestResult{}, heard(resp), err
 	}
-	return out, nil
+	return out, heard(resp), nil
 }
 
 // Availability is what a library check can honestly report. "I could not tell"
