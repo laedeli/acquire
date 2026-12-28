@@ -229,8 +229,12 @@ func (m *mounted) serve(w http.ResponseWriter, r *http.Request) {
 		data("replaceSource", m.answer(res, named))
 	case playback && m.plays[item] != "":
 		file := m.plays[item]
-		if strings.HasPrefix(file, "/") {
+		volume, rest, isName := strings.Cut(file, ":/")
+		switch {
+		case strings.HasPrefix(file, "/"):
 			file = m.say(file, named)
+		case !named && isName && m.at[volume] != "":
+			file = m.at[volume] + "/" + rest // without the header, the catalog's own path
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"itemId": item, "original": map[string]any{"path": file}, "package": nil})
 	default:
