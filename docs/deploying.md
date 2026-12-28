@@ -215,7 +215,7 @@ The inputs, declared in the chart's `values.schema.json`:
 | `downloadsRoot` | `/var/lib/katalog` | `ACQUIRE_DOWNLOADS_ROOT` |
 | `clients.qbittorrent.*`, `clients.nzbget.*` | off | the download clients the chart runs (see [download clients and the VPN](#download-clients-and-the-vpn)); their passwords are secret and generated |
 | `replace.enabled` | `false` | `ACQUIRE_REPLACE_ROOT` — with a download client the chart runs, acquire mounts the catalog's replace folder `.work/replace` of the media claim writable and replaces a held title's file when an admin asks ([replacing a held title's file](./acquire.md#replacing-a-held-titles-file)). Needs the library's v2 layout, a catalog whose `replaceSource` lets acquire's service account replace a title's file — its setting `library.replace.clients` names `oidc.serviceClientId` — with the old file kept superseded, a key and only while the title is idle, and the folder writable for acquire's group as the arrivals are. Off: a pick with replace is refused, and one picked before ends, its copy deleted |
-| `storages` | `[]` | further storages of the library, `{name, claimName}` each, as `spec.storage.libraryVolumes` names them: with a download client the chart runs, acquire mounts each at `/var/lib/katalog-volumes/<name>`, read-only but for `.work/incoming` (and `.work/replace` with `replace.enabled`), and sets `ACQUIRE_STORAGE_ROOTS` ([several storages](./acquire.md#several-storages)) |
+| `storages` | `[]` | further storages of the library, `{name, claimName}` each, as `spec.storage.libraryVolumes` names them: with a download client the chart runs, acquire mounts each at `/var/lib/katalog-volumes/<name>`, read-only but for `.work/incoming` (and `.work/replace` with `replace.enabled`), and sets `ACQUIRE_STORAGE_ROOTS` and each one's place in `MEDIA_VOLUMES` ([several storages](./acquire.md#several-storages), [files by name](./acquire.md#files-by-name)) |
 
 Secret inputs are rendered into the Secret `acquire-secrets` and reach the
 containers through `secretKeyRef` only: no value appears in a Deployment.
@@ -298,7 +298,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.16/acquire-0.6.16.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.17/acquire-0.6.17.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -774,6 +774,14 @@ upgrade, or right after it:
 A request made before keeps the words it was made with: the apps show them
 to its writer and to the admins, and anyone else who asked for it reads
 neutral words until TMDB names the title.
+
+**To 0.6.17.** No migration. The chart tells acquire where it mounts each
+storage (`MEDIA_VOLUMES`), and a catalog that names files by storage and path
+is then given them that way ([files by
+name](acquire.md#files-by-name)). An older catalog is given full paths as
+before, and one more request before each `takePlace`, ingest and
+`replaceSource`: the question whether it takes names. Nothing to set. Going
+back changes nothing that was stored.
 
 **To 0.6.16.** Migration 067 runs at start and only adds: what an import
 keeps of where its files go and how long it waited for a storage (`places`,

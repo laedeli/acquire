@@ -173,6 +173,13 @@ spec:
                 secretKeyRef:
                   name: {{ $secret }}
                   key: download-clients
+            {{- if $z.media.claimName }}
+            # Where each storage of the library is mounted here, by the name of
+            # its volume: files are named to and by the catalog as volume:/path,
+            # and it need not mount them at these places.
+            - name: MEDIA_VOLUMES
+              value: {{ $volumes := list (printf "media=%s" $media) }}{{ if $clients }}{{ range .Values.storages }}{{ $volumes = append $volumes (printf "%s=%s/%s" .name (include "acquire.storagesMount" $) .name) }}{{ end }}{{ end }}{{ join "," $volumes | quote }}
+            {{- end }}
             {{- if $clients }}
             # Their downloads are copied into the library's arrivals, the one
             # part of the media storage acquire writes, before the hand-over;

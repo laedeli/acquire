@@ -27,6 +27,9 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/laedeli/acquire/internal/app"
+	"github.com/laedeli/acquire/internal/config"
 )
 
 // The chart's two clients and what is fixed about them.
@@ -774,6 +777,7 @@ func TestChartFurtherStorages(t *testing.T) {
 			if envOf(ac, "ACQUIRE_STORAGE_ROOTS") != nil {
 				t.Error("acquire is told of further storages")
 			}
+			wantVolumes(t, ac, "media=/var/lib/katalog")
 			for _, m := range ac.VolumeMounts {
 				if strings.HasPrefix(m.MountPath, volumes) {
 					t.Errorf("acquire mounts %s", m.MountPath)
@@ -791,6 +795,7 @@ func TestChartFurtherStorages(t *testing.T) {
 		acquire := mustFind(t, objs, "Deployment", "acquire")
 		aw, ac := workloadOf(t, acquire), containerOf(t, acquire)
 		wantEnv(t, "acquire", ac, map[string]string{"ACQUIRE_STORAGE_ROOTS": volumes + "fast," + volumes + "bulk"})
+		wantVolumes(t, ac, "media=/var/lib/katalog,fast="+volumes+"fast,bulk="+volumes+"bulk")
 		for _, n := range []string{"fast", "bulk"} {
 			wantMountOf(t, aw, ac, volumes+n, "library-"+n, "", true)
 			wantMountOf(t, aw, ac, volumes+n+"/.work/incoming", "library-"+n, ".work/incoming", false)
@@ -819,7 +824,25 @@ func TestChartFurtherStorages(t *testing.T) {
 	}
 }
 
-// TestChartReplaceFolder: with replace.enabled, acquire mounts the catalog's
+// wantVolumes: acquire is told where each storage it mounts is, by the name of
+// its volume, and takes that table as it starts, beside the roots it is told.
+func wantVolumes(t *testing.T, ac container, want string) {
+	t.Helper()
+	wantEnv(t, "acquire", ac, map[string]string{"MEDIA_VOLUMES": want})
+	value := func(name string) string {
+		if e := envOf(ac, name); e != nil {
+			return e.Value.Value
+		}
+		return ""
+	}
+	if _, err := app.CheckVolumes(config.Config{MediaVolumes: value("MEDIA_VOLUMES"), MediaVolumesSet: true,
+		ArrivalsRoot: value("ACQUIRE_ARRIVALS_ROOT"), ReplaceRoot: value("ACQUIRE_REPLACE_ROOT"),
+		StorageRoots: strings.Split(value("ACQUIRE_STORAGE_ROOTS"), ",")}); err != nil {
+		t.Errorf("acquire would not start with it: %v", err)
+	}
+}
+
+// TestChartReplaceFolder: with replace.enabled,acquire mounts the catalog's
 // replace folder of the media claim writable and is told where it is — the
 // one writable mount of the claim besides the arrivals —, and the operator
 // takes the render; off (the default), and with no client to copy from,

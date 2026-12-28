@@ -1073,6 +1073,47 @@ replacement: until the new copy is verified), and is then removed. Refused
 there again, it is a refusal as any other; a replacement whose download is
 gone from its client keeps its copy and waits.
 
+### Files by name
+
+A catalog that names files by storage and path (`volume:/path`, such as
+`media:/.work/incoming/Film.mkv`) need not mount the storages where acquire
+does. With a table of volumes acquire asks it for names: it takes the folder
+`takePlace` answers by its name (`folderName`), gives `POST /api/ingest` and
+`replaceSource` a name, and turns what the catalog names — the folder of a
+place, the file a replacement became, the file a held title plays — into its
+own paths. It opens a title's file at its own place, after the check of the
+names rule (`internal/names`): no link that leads out of the volumes, and on a
+further storage the mark read first.
+
+The table is `MEDIA_VOLUMES`
+(`media=/var/lib/katalog,fast=/var/lib/katalog-volumes/fast`), which the chart
+sets from what it mounts. The arrivals and the replace folder lie on `media`,
+and each of `ACQUIRE_STORAGE_ROOTS` is the volume of its name, or acquire does
+not start. Unset, the table is read from those settings: `media` is the top of
+`ACQUIRE_ARRIVALS_ROOT` where that ends in `.work/incoming`, and each storage
+root a volume by its last part; where that makes no table, full paths are given,
+as before.
+
+| the catalog | what acquire gives it |
+|---|---|
+| takes names | names |
+| is older, or was rolled back | full paths; the requests of before, and one more before each `takePlace`, ingest and `replaceSource`: the question whether it takes names |
+| cannot be asked whether it takes names | nothing: asked again at the next step, and no try of the import is counted |
+
+acquire asks that question before each of those three, whatever the catalog. Its
+reads of `playback` and `replaceSourceDone` carry the header that asks for
+names, which an older catalog ignores.
+
+A name of a volume acquire has no place for says nothing about its file:
+nothing is removed, released or failed for good because of it. A folder on such
+a volume waits as `storage-away`; a replacement verified on such a file leaves
+the download in its client.
+
+What acquire keeps with an import are its own paths, so an import under way
+goes on after an update or a rollback of either side. With storages mounted at
+other places than the catalog's, an older catalog is given paths it does not
+know and refuses them; the download stays.
+
 ### TMDB, read again
 
 The episodes acquire hunts are TMDB's. The import's derivation read them once;
@@ -2960,6 +3001,7 @@ new download the client gave that job id: it replaces the row.
 | `ACQUIRE_ARRIVALS_ROOT` | unset | the library's arrivals as acquire and the catalog see it, writable: finished downloads outside it are copied in before the hand-over; unset hands every download over in place |
 | `ACQUIRE_REPLACE_ROOT` | unset | the catalog's folder of the files handed to its `replaceSource` (the library's `.work/replace`), as acquire and the catalog see it, an absolute path, writable: where a grab that replaces a held title's file waits for the catalog ([replacing a held title's file](#replacing-a-held-titles-file)); unset, or no absolute path, replaces no title's file. Needs `ACQUIRE_ARRIVALS_ROOT` |
 | `ACQUIRE_STORAGE_ROOTS` | unset | the tops of the library's further storages acquire may write to, a comma list, as acquire and the catalog see them (`/var/lib/katalog-volumes/<name>`), each with its `.work/incoming` — and `.work/replace` where titles' files are replaced — writable ([several storages](#several-storages)). Needs `ACQUIRE_ARRIVALS_ROOT` |
+| `MEDIA_VOLUMES` | unset | where each storage of the library is mounted here, by its volume (`media=/var/lib/katalog,fast=/var/lib/katalog-volumes/fast`), for a catalog that names files `volume:/path` ([files by name](#files-by-name)); set, it has to hold the arrivals and the replace folder on `media` and each of `ACQUIRE_STORAGE_ROOTS`, or acquire does not start |
 | `ACQUIRE_DOWNLOADS_RESERVE` | `0` | bytes kept free on the volume the managed clients work on: a release for one of them waits until that volume holds twice its size for an NZB, its size for a torrent, plus this |
 | `ACQUIRE_MANAGED_CLIENTS` | unset | the download clients the deployment runs: a JSON list in the shape the console writes a client in (`id`, `type`, `baseUrl`, `auth`, `username`, `secret`, `protocols`, `category`, `remotePath`, `localPath`), stored as managed clients at start; set but empty declares none |
 | `ACQUIRE_SUBTITLES` | `true` | `false` turns [subtitles](#subtitles) off |

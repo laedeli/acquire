@@ -392,6 +392,9 @@ func TestChartPlaintextAndOptionalFacts(t *testing.T) {
 	}
 
 	wantEnv(t, "acquire", containerOf(t, mustFind(t, objs, "Deployment", "acquire")), map[string]string{"KAFKA_CERT_DIR": ""})
+	if envOf(containerOf(t, mustFind(t, objs, "Deployment", "acquire")), "MEDIA_VOLUMES") != nil {
+		t.Error("acquire is told of volumes without the media claim")
+	}
 	for _, name := range []string{"acquire", "download-gateway"} {
 		dep := mustFind(t, objs, "Deployment", name)
 		pod := workloadOf(t, dep).Template.Spec
