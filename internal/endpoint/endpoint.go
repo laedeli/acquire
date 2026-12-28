@@ -67,11 +67,15 @@ var (
 
 // Refused reports whether an address is one acquire never connects to:
 // link-local ranges (which include the common metadata address) and the cloud
-// metadata addresses that live outside them.
+// metadata addresses that live outside them, also where an IPv6 address carries
+// one of them (embeddedIPv4).
 func Refused(a netip.Addr) bool {
 	// A zoned address (fe80::1%eth0) is outside every prefix as far as
 	// netip.Prefix.Contains is concerned; the zone only picks the interface.
 	a = a.Unmap().WithZone("")
+	if v4, ok := embeddedIPv4(a); ok && a.Is6() {
+		a = v4
+	}
 	if linkLocal4.Contains(a) || linkLocal6.Contains(a) {
 		return true
 	}

@@ -170,6 +170,30 @@ func TestDialControlRefusesLinkLocal(t *testing.T) {
 	}
 }
 
+// Link-local and metadata addresses are refused however they are written; a
+// private address carried the same way stays allowed.
+func TestPolicyRefusesALinkLocalAddressCarriedInIPv6(t *testing.T) {
+	for _, a := range []string{"64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::", "64:ff9b::6464:64c8"} {
+		if _, err := (Policy{}).Check("http://[" + a + "]/"); err == nil {
+			t.Errorf("Check of %s was accepted", a)
+		}
+		resolve := func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr(a)}, nil
+		}
+		if err := (Policy{Resolve: resolve}).CheckResolved(context.Background(), "http://name:80"); err == nil {
+			t.Errorf("a name that resolves to %s was accepted", a)
+		}
+		if err := dialControl("tcp", "["+a+"]:80", nil); err == nil {
+			t.Errorf("dial to %s was allowed", a)
+		}
+	}
+	for _, a := range []string{"64:ff9b::a00:1", "2002:a00:1::", "64:ff9b::5db8:d822"} {
+		if err := dialControl("tcp", "["+a+"]:80", nil); err != nil {
+			t.Errorf("%s was refused: %v", a, err)
+		}
+	}
+}
+
 func TestHTTPClientRefusesSchemeChangingRedirect(t *testing.T) {
 	var target *httptest.Server
 	target = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

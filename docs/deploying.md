@@ -1349,8 +1349,9 @@ every link acquire fetches for them — goes through one policy:
 
 - `http` and `https` only, with no credentials in the address;
 - never a link-local or cloud metadata address (`169.254.0.0/16`, `fe80::/10`,
-  `100.100.100.200`, `fd00:ec2::254`), checked on save and again on the
-  resolved address at connect time;
+  `100.100.100.200`, `fd00:ec2::254`), also written as an IPv6 address that
+  carries one (NAT64, `64:ff9b::/96`; 6to4; IPv4-compatible), checked on save
+  and again on the resolved address at connect time;
 - nothing listed in `ACQUIRE_ENDPOINT_DENY` (the chart's `endpoints.deny`) — a
   comma list of hostnames and domain suffixes
   (`.other-namespace.svc,files.example.org`). Use it to keep a test instance
