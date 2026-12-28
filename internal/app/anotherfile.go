@@ -62,12 +62,22 @@ func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, d
 	if s.kc == nil {
 		return errors.New("there is no catalog to ask")
 	}
-	p, err := s.kc.Playback(ctx, itemID)
+	p, err := s.kc.Playback(ctx, itemID, s.byNames()...)
 	if err != nil {
 		return fmt.Errorf("what item %s is played from is not known: %w", itemID, err)
 	}
-	look := func() error { return playsNoneOf(ctx, p, handed, download) }
-	if root := s.playsFrom(p); root != "" {
+	own, err := s.played(p)
+	if err != nil {
+		return fmt.Errorf("item %s: its file can't be looked at here: %w", itemID, err)
+	}
+	look := func() error {
+		open, err := s.opened(p)
+		if err != nil {
+			return fmt.Errorf("its file can't be seen: %w", err)
+		}
+		return playsNoneOf(ctx, open, handed, download)
+	}
+	if root := s.playsFrom(own); root != "" {
 		// Its file lies on a further storage, which may not answer: read with
 		// a time limit, the worker's loop going on.
 		leaveLoop(ctx)
@@ -80,7 +90,7 @@ func (s *Service) playsAnotherFile(ctx context.Context, itemID, handed string, d
 	} else if err := look(); err != nil {
 		return fmt.Errorf("item %s: %w", itemID, err)
 	}
-	again, err := s.kc.Playback(ctx, itemID)
+	again, err := s.kc.Playback(ctx, itemID, s.byNames()...)
 	if err != nil {
 		return fmt.Errorf("what item %s is played from is not known, asked again: %w", itemID, err)
 	}

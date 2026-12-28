@@ -29,6 +29,14 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// A MEDIA_VOLUMES that can't be used would have files copied to one place
+	// and named as another.
+	switch note, err := app.CheckVolumes(cfg); {
+	case err != nil:
+		log.Fatalf("acquire: %v", err)
+	case note != "":
+		log.Printf("acquire: %s", note)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

@@ -93,6 +93,14 @@ type Config struct {
 	// says which of them a file goes to. Empty: acquire writes to the first
 	// storage alone.
 	StorageRoots []string
+	// MediaVolumes (MEDIA_VOLUMES, "media=/var/lib/katalog,fast=…") says where
+	// each volume of the platform is mounted here, for the files named by
+	// storage and path, volume:/path. With it the folders above are acquire's
+	// own, which the catalog need not see at the same place. MediaVolumesSet is
+	// false when the variable is unset, and the table is then the one the
+	// folders above make; set but empty is a table that can't be used.
+	MediaVolumes    string
+	MediaVolumesSet bool
 	// DownloadsReserveBytes (ACQUIRE_DOWNLOADS_RESERVE, bytes) is kept free on
 	// the volume the managed clients work on: no release is handed to one of
 	// them that would leave less.
@@ -207,6 +215,8 @@ func def(d string, keys ...string) string {
 func Load() Config {
 	downloads := def("/var/lib/katalog/packages/_downloads", "ACQUIRE_DOWNLOADS_ROOT")
 	managed, managedSet := os.LookupEnv("ACQUIRE_MANAGED_CLIENTS")
+	// Set but empty is not without: it is a table that can't be used.
+	volumes, volumesSet := os.LookupEnv("MEDIA_VOLUMES")
 	return Config{
 		Addr:         def(":8080", "ADDR"),
 		OIDCIssuer:   env("OIDC_ISSUER"),
@@ -244,6 +254,8 @@ func Load() Config {
 		ArrivalsRoot:          strings.TrimRight(env("ACQUIRE_ARRIVALS_ROOT"), "/"),
 		ReplaceRoot:           strings.TrimRight(env("ACQUIRE_REPLACE_ROOT"), "/"),
 		StorageRoots:          splitList(env("ACQUIRE_STORAGE_ROOTS")),
+		MediaVolumes:          volumes,
+		MediaVolumesSet:       volumesSet,
 		DownloadsReserveBytes: bytesOf(env("ACQUIRE_DOWNLOADS_RESERVE")),
 
 		EndpointDeny:          splitList(env("ACQUIRE_ENDPOINT_DENY")),

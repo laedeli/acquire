@@ -280,7 +280,7 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 	// attempt's answer lost: its answer (repeated), nil when none did. ok is
 	// false when the catalog could not tell, and the replacement waits.
 	takenBefore := func() (done *katalog.ReplaceResult, ok bool) {
-		done, err := s.kc.ReplaceSourceDone(ctx, g.ReplacesItemID, g.ID)
+		done, err := s.kc.ReplaceSourceDone(ctx, g.ReplacesItemID, g.ID, s.byNames()...)
 		var re *katalog.ReplaceError
 		switch {
 		case err == nil:
@@ -512,16 +512,11 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		return
 	}
 
-	res, err := s.kc.ReplaceSource(ctx, katalog.ReplaceRequest{ItemID: g.ReplacesItemID, Path: path,
+	res, err := s.kc.ReplaceSource(ctx, katalog.ReplaceRequest{ItemID: g.ReplacesItemID, Path: path, Name: s.nameOf(path),
 		DeleteOldFile: true, Reencode: true, IfIdle: true, Key: g.ID})
-	// The catalog's words name the files by their whole paths: a line names
-	// them by their names.
-	named := func(msg string) string {
-		for _, p := range []string{dst, arrival} {
-			msg = strings.ReplaceAll(msg, p, filepath.Base(p))
-		}
-		return msg
-	}
+	// The catalog's words name the files by their whole paths, or by storage and
+	// path: a line names them by their names.
+	named := func(msg string) string { return s.byItsName(msg, dst, arrival) }
 	var re *katalog.ReplaceError
 	switch {
 	case err == nil && res.ItemID != "" && res.ItemID != g.ReplacesItemID:
@@ -534,7 +529,8 @@ func (s *Service) runReplaceImport(ctx context.Context, im store.Import, g store
 		log.Printf("acquire: grab %s: %s", g.ID, why)
 		s.notify()
 	case err == nil:
-		if res.Repeated && filepath.Clean(res.Path) != filepath.Clean(dst) {
+		// Where the title's file is can't be told here, this copy stays.
+		if taken, unread := s.ownPath(res.Path); res.Repeated && unread == nil && filepath.Clean(taken) != filepath.Clean(dst) {
 			// What it did was done with an earlier attempt's copy: this
 			// one's goes.
 			s.dropOwnCopy(ctx, g, dst)
@@ -595,9 +591,10 @@ func (s *Service) moveReplacement(im *store.Import, path string, gone bool, mess
 	// The sentence names a folder of the storage: what waits lies in its
 	// replace folder.
 	to := s.cfg.ReplaceRoot
-	if root := s.furtherRoot(named); root != "" {
+	at := s.ownFolder(named) // the folder as acquire sees it
+	if root := s.furtherRoot(at); root != "" {
 		to = filepath.Join(root, storageReplace)
-	} else if !s.onFirst(filepath.Clean(named)) {
+	} else if !s.onFirst(filepath.Clean(at)) {
 		s.waitForStorage(im, &storageWait{reason: katalog.WaitAway, storage: name,
 			why: "its folder " + named + " is on no storage of ACQUIRE_STORAGE_ROOTS"}, say, save)
 		return true
@@ -664,9 +661,23 @@ func removeOwnCopy(g store.TargetGrab, path string) {
 // its first answer lost: the catalog answers that nothing changed then.
 func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetGrab, title store.Title, t store.Target,
 	f fileFor, c store.DownloadClient, res katalog.ReplaceResult, again bool, finish func(state, detail string)) {
+	// The files as acquire sees them; one acquire has no path for stays as the
+	// catalog names it.
+	said := res.Message
+	files := []string{res.Path, res.OldPath}
+	old, _ := s.ownPath(res.OldPath)
+	path, unread := s.ownPath(res.Path)
+	res.Path, res.OldPath = path, old
 	if movedOn(res) {
 		// The catalog says its file went on since (superseded, retired):
 		// there is nothing on disk to hold its word against.
+	} else if unread != nil {
+		// The catalog took the file, and where it keeps it can't be looked at
+		// here: nothing says that it is gone, and nothing that it is there. The
+		// client keeps the download.
+		log.Printf("acquire: grab %s: the title's file, %s, can't be looked at here (%v): the download stays in its client",
+			g.ID, res.Path, unread)
+		c = store.DownloadClient{}
 	} else if _, err := os.Stat(res.Path); err != nil {
 		// The catalog's word and the disk disagree: kept for someone to look
 		// at, the copy left where it is.
@@ -687,13 +698,7 @@ func (s *Service) replaced(ctx context.Context, im store.Import, g store.TargetG
 	// The catalog's own words on what it did — why it kept the old file,
 	// what the re-encode did —, the files named by their names, on the
 	// grab's file.
-	said := res.Message
-	for _, p := range []string{res.Path, res.OldPath} {
-		if p != "" {
-			said = strings.ReplaceAll(said, p, filepath.Base(p))
-		}
-	}
-
+	said = s.byItsName(said, files...)
 	_ = s.st.RecordGrabFile(ctx, store.GrabFile{Adapter: im.Adapter, ClientJobID: im.ClientJobID, GrabID: g.ID, TargetID: t.ID,
 		State: "imported", Path: res.Path, ItemID: item, Detail: clip(said, 300)})
 	_ = s.st.SetTargetGrabState(ctx, g.ID, store.GrabImported, clip(summary, 300))

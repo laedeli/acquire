@@ -312,7 +312,7 @@ func (s *Service) runTargetImport(ctx context.Context, im store.Import) {
 		if title.Kind == "movie" {
 			res, err = s.ingestMovie(ctx, movieTargetIngest(title, path))
 		} else {
-			res, err = s.kc.Ingest(ctx, episodeIngest(title, f.Coverage, path))
+			res, err = s.ingest(ctx, episodeIngest(title, f.Coverage, path))
 		}
 		im.Steps.HandOver = store.Took(time.Since(handing))
 		if copied {

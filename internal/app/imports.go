@@ -84,7 +84,8 @@ const stepTries = releaseTries
 // 504). What may get better is not: the storage not answering or full — an
 // I/O error, a stale or a lost mount, no room, a time-out —, the catalog not
 // answering — out of reach, 502, 503, 504, a time-out, 429 —, the work cut
-// short. A copy's place in the arrivals that can't be looked at
+// short, and whether the catalog takes names unanswered, however it went
+// unanswered: nothing was given to it. A copy's place in the arrivals that can't be looked at
 // (placeUnseenError) is lasting only where the place itself is why: no rights,
 // a name too long for it, a file where a folder should be. After anything else
 // nothing is known of it: the arrivals may be away.
@@ -104,6 +105,10 @@ func stepLasting(err error) bool {
 			return false
 		}
 		return true
+	}
+	var unasked *katalog.UnaskedError
+	if errors.As(err, &unasked) {
+		return false
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false

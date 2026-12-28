@@ -519,13 +519,20 @@ func releaseHint(path string) (string, int) {
 // does not take ingest by identity yet, or refuses the identity — as before,
 // by title alone.
 func (s *Service) ingestMovie(ctx context.Context, req katalog.IngestRequest) (katalog.IngestResult, error) {
-	res, err := s.kc.Ingest(ctx, req)
+	res, err := s.ingest(ctx, req)
 	var ie *katalog.IngestError
 	if err != nil && req.Identity != nil && errors.As(err, &ie) && (ie.Unsupported() || ie.RefusesIdentity()) {
 		req.Identity = nil
-		return s.kc.Ingest(ctx, req)
+		return s.ingest(ctx, req)
 	}
 	return res, err
+}
+
+// ingest hands one file over: by its storage's name and path to a catalog that
+// takes names.
+func (s *Service) ingest(ctx context.Context, req katalog.IngestRequest) (katalog.IngestResult, error) {
+	req.Name = s.nameOf(req.Path)
+	return s.kc.Ingest(ctx, req)
 }
 
 // ingestHolder is the item a 409 says holds the file's title already, or "".

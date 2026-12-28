@@ -155,15 +155,7 @@ func (s *Service) furtherRoot(p string) string {
 		return ""
 	}
 	p = filepath.Clean(p)
-	for _, r := range s.cfg.StorageRoots {
-		r = filepath.Clean(r)
-		if !filepath.IsAbs(r) || r == string(filepath.Separator) {
-			continue
-		}
-		// What holds the arrivals is the first storage, whatever the setting says.
-		if a := s.cfg.ArrivalsRoot; a != "" && (filepath.Clean(a) == r || under(a, r)) {
-			continue
-		}
+	for _, r := range furtherRoots(s.cfg) {
 		if p == r || under(p, r) {
 			return r
 		}
@@ -601,7 +593,13 @@ func (s *Service) takePlace(ctx context.Context, ask katalog.PlaceRequest) (kata
 	if s.kc == nil {
 		return katalog.Place{}, katalog.ErrNoTakePlace
 	}
-	return s.kc.TakePlace(ctx, ask)
+	_, ask.Names = s.volumes()
+	got, err := s.kc.TakePlace(ctx, ask)
+	if err == nil && got.FolderName != "" {
+		// The folder as acquire sees it; the catalog's own path says nothing here.
+		got.Folder = s.ownFolder(got.FolderName)
+	}
+	return got, err
 }
 
 // keepPlace records where a file of an import goes, and saves it.
@@ -648,7 +646,7 @@ func (s *Service) ingestStorageWait(im *store.Import, key, dst, def string, err 
 	if !ok {
 		return nil
 	}
-	to := filepath.Clean(folder)
+	to := filepath.Clean(s.ownFolder(folder))
 	switch root := s.furtherRoot(to); {
 	case root != "" && to == root:
 		to = filepath.Join(root, storageArrivals)
