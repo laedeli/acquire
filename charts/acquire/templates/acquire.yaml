@@ -4,6 +4,7 @@
 {{- $certDir := include "acquire.kafkaCertDir" . }}
 {{- $clients := include "acquire.anyClient" . }}
 {{- $media := include "acquire.mediaMount" . }}
+{{- $storages := include "acquire.storages" . | fromJsonArray }}
 # acquire — the primary component: console, API, and the capability manifest the
 # portal registers the addon from. It consumes download.client.* and
 # catalog.item.packaged, ingests finished downloads through katalog-manager and
@@ -178,7 +179,7 @@ spec:
             # its volume: files are named to and by the catalog as volume:/path,
             # and it need not mount them at these places.
             - name: MEDIA_VOLUMES
-              value: {{ $volumes := list (printf "media=%s" $media) }}{{ if $clients }}{{ range .Values.storages }}{{ $volumes = append $volumes (printf "%s=%s/%s" .name (include "acquire.storagesMount" $) .name) }}{{ end }}{{ end }}{{ join "," $volumes | quote }}
+              value: {{ $volumes := list (printf "media=%s" $media) }}{{ if $clients }}{{ range $storages }}{{ $volumes = append $volumes (printf "%s=%s/%s" .name (include "acquire.storagesMount" $) .name) }}{{ end }}{{ end }}{{ join "," $volumes | quote }}
             {{- end }}
             {{- if $clients }}
             # Their downloads are copied into the library's arrivals, the one
@@ -194,7 +195,7 @@ spec:
             - name: ACQUIRE_REPLACE_ROOT
               value: {{ printf "%s/%s" $media (include "acquire.replace" .) | quote }}
             {{- end }}
-            {{- with .Values.storages }}
+            {{- with $storages }}
             # The library's further storages: a finished download goes to the
             # one the catalog names.
             - name: ACQUIRE_STORAGE_ROOTS
@@ -247,7 +248,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- if $clients }}
-            {{- range .Values.storages }}
+            {{- range $storages }}
             # A further storage, as the media storage: read, with its arrivals
             # writable, and its replace folder where files are replaced.
             - name: storage-{{ .name }}
@@ -300,7 +301,7 @@ spec:
             {{- end }}
         {{- end }}
         {{- if $clients }}
-        {{- range .Values.storages }}
+        {{- range $storages }}
         - name: storage-{{ .name }}
           persistentVolumeClaim:
             claimName: {{ .claimName | quote }}

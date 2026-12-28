@@ -1063,8 +1063,9 @@ before; a removal it cannot do stays owed, and is done once the storage is
 back.
 
 While a storage's server is off, an acquire pod that restarts does not start:
-its volume cannot be mounted. Until the server is back, take the storage's
-entry out of `storages`; its files wait.
+its volume cannot be mounted. Until the server is back, take the storage out of
+what the chart mounts ([further storages](deploying.md#further-storages)); its
+files wait.
 
 A hand-over or a replace the catalog refuses because the title is kept on
 another storage is copied into the folder the catalog names, once. The copy

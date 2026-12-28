@@ -215,7 +215,7 @@ The inputs, declared in the chart's `values.schema.json`:
 | `downloadsRoot` | `/var/lib/katalog` | `ACQUIRE_DOWNLOADS_ROOT` |
 | `clients.qbittorrent.*`, `clients.nzbget.*` | off | the download clients the chart runs (see [download clients and the VPN](#download-clients-and-the-vpn)); their passwords are secret and generated |
 | `replace.enabled` | `false` | `ACQUIRE_REPLACE_ROOT` — with a download client the chart runs, acquire mounts the catalog's replace folder `.work/replace` of the media claim writable and replaces a held title's file when an admin asks ([replacing a held title's file](./acquire.md#replacing-a-held-titles-file)). Needs the library's v2 layout, a catalog whose `replaceSource` lets acquire's service account replace a title's file — its setting `library.replace.clients` names `oidc.serviceClientId` — with the old file kept superseded, a key and only while the title is idle, and the folder writable for acquire's group as the arrivals are. Off: a pick with replace is refused, and one picked before ends, its copy deleted |
-| `storages` | `[]` | further storages of the library, `{name, claimName}` each, as `spec.storage.libraryVolumes` names them: with a download client the chart runs, acquire mounts each at `/var/lib/katalog-volumes/<name>`, read-only but for `.work/incoming` (and `.work/replace` with `replace.enabled`), and sets `ACQUIRE_STORAGE_ROOTS` and each one's place in `MEDIA_VOLUMES` ([several storages](./acquire.md#several-storages), [files by name](./acquire.md#files-by-name)) |
+| `storages` | `[]` | further storages of the library, `{name, claimName}` each, as `spec.storage.libraryVolumes` names them; empty, those the platform names in `zaentrum.media.storages`, and a list of your own wins over them: with a download client the chart runs, acquire mounts each at `/var/lib/katalog-volumes/<name>`, read-only but for `.work/incoming` (and `.work/replace` with `replace.enabled`), and sets `ACQUIRE_STORAGE_ROOTS` and each one's place in `MEDIA_VOLUMES` ([several storages](./acquire.md#several-storages), [files by name](./acquire.md#files-by-name)) |
 
 Secret inputs are rendered into the Secret `acquire-secrets` and reach the
 containers through `secretKeyRef` only: no value appears in a Deployment.
@@ -780,14 +780,16 @@ storage (`MEDIA_VOLUMES`), and a catalog that names files by storage and path
 is then given them that way ([files by
 name](acquire.md#files-by-name)). An older catalog is given full paths as
 before, and one more request before each `takePlace`, ingest and
-`replaceSource`: the question whether it takes names. Nothing to set. Going
-back changes nothing that was stored.
+`replaceSource`: the question whether it takes names. The chart now mounts the
+storages the platform names in `zaentrum.media.storages` where its own value
+`storages` is empty ([further storages](#further-storages)). Nothing to set.
+Going back changes nothing that was stored.
 
 **To 0.6.16.** Migration 067 runs at start and only adds: what an import
 keeps of where its files go and how long it waited for a storage (`places`,
 `storage_since`, `storage_ms`), and the table `storage_removals`. Nothing to
 set, and with one storage nothing changes. A catalog that keeps titles on
-several storages needs the value `storages` ([further
+several storages needs them mounted into acquire ([further
 storages](#further-storages)). Going back keeps the new columns and table,
 unread.
 
@@ -1068,24 +1070,31 @@ one:
 
 1. Make its volume a storage in the catalog, so that it has its folders and its
    mark.
-2. Give its claim to acquire:
+2. Add its claim to the platform (`spec.storage.libraryVolumes`). The platform
+   names it to its addons in `zaentrum.media.storages`, and acquire mounts it
+   with no change to its values; its pods start again.
 
-   ```yaml
-   storages:
-     - name: fast
-       claimName: library-fast
-   ```
+Where the platform does not name it, give its claim to acquire:
+
+```yaml
+storages:
+  - name: fast
+    claimName: library-fast
+```
+
+A list of your own wins over the platform's: it names every storage acquire is
+to mount.
 
 The claim has to be mountable by acquire's node beside the media claim
 (ReadWriteMany). While a storage's server is off, an acquire pod that restarts
 does not start, as the volume cannot be mounted: until the server is back, take
-its entry out of `storages`.
+the volume out of the platform, or its entry out of `storages`.
 
-The platform's operator has to allow an addon these claims:
-its guardrails allow an addon the media claim and the claims its own chart
-renders, and refuse the chart with an entry here until they allow the library's
-volumes. Without an entry nothing changes, and such files stay on the first
-storage, where an addon that does not ask puts them.
+An operator that names the storages allows an addon their claims. Its
+guardrails refuse the chart with any other claim: an entry of your own that
+they do not know, or any entry with an operator that names none. Without a
+further storage nothing changes, and such files stay on the first storage,
+where an addon that does not ask puts them.
 
 ### Room on the downloads volume
 
@@ -1334,7 +1343,7 @@ these from its values and the platform's.
 | `ACQUIRE_MANAGED_CLIENTS` | the download clients the deployment runs, stored as managed clients at start (see [what acquire does with them](#what-acquire-does-with-them)) |
 | `ACQUIRE_ARRIVALS_ROOT` | the library's arrivals, writable: finished downloads outside it are copied in before the hand-over (see [from download to library](#from-download-to-library)) |
 | `ACQUIRE_REPLACE_ROOT` | the catalog's replace folder (`.work/replace`), writable: where the copy of a grab that replaces a held title's file waits for the catalog's `replaceSource` (the chart's `replace.enabled`) |
-| `ACQUIRE_STORAGE_ROOTS` | the tops of the library's further storages, a comma list: where the catalog names one for a file, it is copied there (the chart's `storages`) |
+| `ACQUIRE_STORAGE_ROOTS` | the tops of the library's further storages, a comma list: where the catalog names one for a file, it is copied there (the chart's `storages`, or the platform's `zaentrum.media.storages`) |
 | `ACQUIRE_DOWNLOADS_RESERVE` | bytes kept free on the downloads volume (see [room on it](#room-on-the-downloads-volume)) |
 | `ACQUIRE_CONFIG_KEY`, `ACQUIRE_CONFIG_KEY_PREVIOUS` | credential encryption (above) |
 | `ACQUIRE_ENDPOINT_DENY` | hosts acquire must never be pointed at (below) |

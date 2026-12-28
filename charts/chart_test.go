@@ -723,6 +723,15 @@ func platformGuard(t *testing.T, vals map[string]any, meta chartYAML) guardInput
 			pull = append(pull, s.(string))
 		}
 	}
+	var storages []string
+	if list, ok := lookup(vals, "zaentrum.media.storages"); ok {
+		items, _ := list.([]any)
+		for _, s := range items {
+			storage, _ := s.(map[string]any)
+			claim, _ := storage["claimName"].(string)
+			storages = append(storages, claim)
+		}
+	}
 	opt := func(path string) string {
 		v, _ := lookup(vals, path)
 		s, _ := v.(string)
@@ -732,6 +741,7 @@ func platformGuard(t *testing.T, vals map[string]any, meta chartYAML) guardInput
 		Namespace:       namespace,
 		Addon:           release,
 		MediaClaim:      opt("zaentrum.media.claimName"),
+		StorageClaims:   storages,
 		Primary:         meta.Annotations["zaentrum.io/primary"],
 		EventsTLSSecret: opt("zaentrum.events.tlsSecret"),
 		PullSecrets:     pull,

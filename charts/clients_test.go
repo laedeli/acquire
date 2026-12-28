@@ -12,6 +12,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -760,16 +762,21 @@ func TestChartDownloadsTolerations(t *testing.T) {
 // TestChartFurtherStorages: every further storage of the library is mounted at
 // /var/lib/katalog-volumes/<name> from its claim, read-only but for its
 // arrivals — and its replace folder where files are replaced —, and acquire is
-// told of them; without the value, or with no client to copy from, nothing of
-// the chart changes. The operator's guardrails, as copied here, refuse a claim
-// besides the media one.
+// told of them. They are those of its own value storages, or, where that is
+// empty, those the platform names (zaentrum.media.storages); with neither, or
+// with no client to copy from, nothing of the chart changes. The operator's
+// guardrails, as copied here, take the claims the platform names and refuse
+// one of acquire's own list that it does not name.
 func TestChartFurtherStorages(t *testing.T) {
-	const value = `storages=[{"name":"fast","claimName":"library-fast"},{"name":"bulk","claimName":"library-bulk"}]`
+	const own = `storages=[{"name":"fast","claimName":"library-fast"},{"name":"bulk","claimName":"library-bulk"}]`
+	const platforms = `zaentrum.media.storages=[{"name":"archive","claimName":"library-archive"},{"name":"cold","claimName":"library-cold"}]`
 	const volumes = "/var/lib/katalog-volumes/"
+	noClients := []string{"--set", "clients.qbittorrent.enabled=false", "--set", "clients.nzbget.enabled=false"}
 	for name, args := range map[string][]string{
-		"none":       nil,
-		"empty":      {"--set-json", "storages=[]"},
-		"no clients": {"--set-json", value, "--set", "clients.qbittorrent.enabled=false", "--set", "clients.nzbget.enabled=false"},
+		"none":                       nil,
+		"empty":                      {"--set-json", "storages=[]", "--set-json", "zaentrum.media.storages=[]"},
+		"no clients":                 append([]string{"--set-json", own}, noClients...),
+		"no clients, the platform's": append([]string{"--set-json", platforms}, noClients...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dep := mustFind(t, mustRender(t, args...), "Deployment", "acquire")
@@ -786,33 +793,71 @@ func TestChartFurtherStorages(t *testing.T) {
 		})
 	}
 
-	for _, replace := range []bool{false, true} {
-		args := []string{"--set-json", value}
-		if replace {
-			args = append(args, "--set", "replace.enabled=true")
-		}
-		objs := mustRender(t, args...)
-		acquire := mustFind(t, objs, "Deployment", "acquire")
-		aw, ac := workloadOf(t, acquire), containerOf(t, acquire)
-		wantEnv(t, "acquire", ac, map[string]string{"ACQUIRE_STORAGE_ROOTS": volumes + "fast," + volumes + "bulk"})
-		wantVolumes(t, ac, "media=/var/lib/katalog,fast="+volumes+"fast,bulk="+volumes+"bulk")
-		for _, n := range []string{"fast", "bulk"} {
-			wantMountOf(t, aw, ac, volumes+n, "library-"+n, "", true)
-			wantMountOf(t, aw, ac, volumes+n+"/.work/incoming", "library-"+n, ".work/incoming", false)
-			replaced := false
-			for _, m := range ac.VolumeMounts {
-				replaced = replaced || m.MountPath == volumes+n+"/.work/replace"
-			}
-			if replaced != replace {
-				t.Errorf("replace %v: the replace folder of %s is mounted: %v", replace, n, replaced)
-			}
-			if replace {
-				wantMountOf(t, aw, ac, volumes+n+"/.work/replace", "library-"+n, ".work/replace", false)
-			}
-		}
-		refused := strings.Join(violations(objs, platformGuard(t, values(t), chartMeta(t))), "\n")
-		if !strings.Contains(refused, "persistentVolumeClaim library-fast not allowed") {
-			t.Errorf("the operator's copied guardrails say: %q", refused)
+	// named: the platform names its storages, and its operator allows an addon
+	// their claims.
+	for name, c := range map[string]struct {
+		args  []string
+		want  []string
+		named bool
+	}{
+		"its own":        {args: []string{"--set-json", own}, want: []string{"fast", "bulk"}},
+		"the platform's": {args: []string{"--set-json", platforms}, want: []string{"archive", "cold"}, named: true},
+		"the platform's, its own empty": {args: []string{"--set-json", platforms, "--set-json", "storages=[]"},
+			want: []string{"archive", "cold"}, named: true},
+		"both": {args: []string{"--set-json", platforms, "--set-json", own}, want: []string{"fast", "bulk"}, named: true},
+	} {
+		for _, replace := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, replace %v", name, replace), func(t *testing.T) {
+				args := c.args
+				if replace {
+					args = append([]string{"--set", "replace.enabled=true"}, args...)
+				}
+				objs := mustRender(t, args...)
+				acquire := mustFind(t, objs, "Deployment", "acquire")
+				aw, ac := workloadOf(t, acquire), containerOf(t, acquire)
+				wantEnv(t, "acquire", ac, map[string]string{
+					"ACQUIRE_STORAGE_ROOTS": volumes + c.want[0] + "," + volumes + c.want[1],
+				})
+				wantVolumes(t, ac, "media=/var/lib/katalog,"+c.want[0]+"="+volumes+c.want[0]+","+c.want[1]+"="+volumes+c.want[1])
+				for _, n := range c.want {
+					wantMountOf(t, aw, ac, volumes+n, "library-"+n, "", true)
+					wantMountOf(t, aw, ac, volumes+n+"/.work/incoming", "library-"+n, ".work/incoming", false)
+					replaced := false
+					for _, m := range ac.VolumeMounts {
+						replaced = replaced || m.MountPath == volumes+n+"/.work/replace"
+					}
+					if replaced != replace {
+						t.Errorf("the replace folder of %s is mounted: %v", n, replaced)
+					}
+					if replace {
+						wantMountOf(t, aw, ac, volumes+n+"/.work/replace", "library-"+n, ".work/replace", false)
+					}
+				}
+				for _, m := range ac.VolumeMounts {
+					if rest, ok := strings.CutPrefix(m.MountPath, volumes); ok {
+						if n, _, _ := strings.Cut(rest, "/"); !slices.Contains(c.want, n) {
+							t.Errorf("acquire mounts %s", m.MountPath)
+						}
+					}
+				}
+
+				vals := values(t)
+				if c.named {
+					media := vals["zaentrum"].(map[string]any)["media"].(map[string]any)
+					media["storages"] = []any{
+						map[string]any{"name": "archive", "claimName": "library-archive"},
+						map[string]any{"name": "cold", "claimName": "library-cold"},
+					}
+				}
+				refused := strings.Join(violations(objs, platformGuard(t, vals, chartMeta(t))), "\n")
+				if slices.Contains(c.want, "fast") {
+					if !strings.Contains(refused, "persistentVolumeClaim library-fast not allowed") {
+						t.Errorf("the operator's copied guardrails say: %q", refused)
+					}
+				} else if refused != "" {
+					t.Errorf("the operator would refuse:\n%s", refused)
+				}
+			})
 		}
 	}
 

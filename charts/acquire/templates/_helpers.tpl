@@ -28,6 +28,14 @@ anything an install or the chart gives.
      mounted, each at <it>/<the storage's name>, as the catalog sees them. */}}
 {{- define "acquire.storagesMount" -}}/var/lib/katalog-volumes{{- end -}}
 
+{{/* acquire.storages — the further storages acquire mounts, a JSON list of
+     {name, claimName}: its own (storages) where it has any, else those the
+     platform mounts into the library (zaentrum.media.storages).
+     Use: {{- $storages := include "acquire.storages" . | fromJsonArray }} */}}
+{{- define "acquire.storages" -}}
+{{- .Values.storages | default .Values.zaentrum.media.storages | default list | toJson -}}
+{{- end -}}
+
 {{/* acquire.downloadsClaim — the claim the download clients work on (the
      release is always acquire). */}}
 {{- define "acquire.downloadsClaim" -}}acquire-downloads{{- end -}}

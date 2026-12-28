@@ -40,6 +40,10 @@ zaentrum:
     # The platform media claim; mounted read-only into acquire, which writes
     # only its arrivals (.work/incoming) when the chart runs download clients.
     claimName: ""
+    # storages: the claims of the library's further volumes, a list of
+    # {name, claimName}, which the platform mounts beside the media claim and
+    # an addon may mount too. Not there while there is none. acquire mounts
+    # them where its own storages below is empty.
   vpn:
     # The platform VPN's SOCKS5 proxy, socks5h://host:port, or "" when the
     # platform has no VPN. A download client with vpn: true reaches the
@@ -121,16 +125,19 @@ downloadsRoot: /var/lib/katalog
 replace:
   enabled: false
 
-# The library's further storages, for a catalog that keeps titles on several:
-# one entry each, {name, claimName}, as the platform's library volumes name
-# them (spec.storage.libraryVolumes). acquire mounts each at
-# /var/lib/katalog-volumes/<name>, read-only but for its arrivals
-# (.work/incoming) and, with replace.enabled, its replace folder
+# The library's further storages, for a catalog that keeps titles on several.
+# Empty: those the platform names in zaentrum.media.storages (above), so that a
+# volume added to the platform reaches acquire with no change here; without
+# those, the media claim alone, as before. A list of your own wins over the
+# platform's: one entry each, {name, claimName}, as the platform's library
+# volumes name them (spec.storage.libraryVolumes).
+# acquire mounts each at /var/lib/katalog-volumes/<name>, read-only but for its
+# arrivals (.work/incoming) and, with replace.enabled, its replace folder
 # (.work/replace), and copies a finished download to the storage the catalog
-# names for it. Make the volume a storage in the catalog first. Takes effect
-# with a download client the chart runs. The platform's operator has to allow
-# an addon these claims: one that allows the media claim alone refuses the
-# chart with an entry here. Empty: the media claim alone, as before.
+# names for it: the volume is to be a storage in the catalog. Takes effect with
+# a download client the chart runs. The platform's operator allows an addon the
+# claims it names itself; a claim of your own list that it does not name has
+# the chart refused.
 storages: []
 
 # The download clients the addon can run itself, each optional. acquire stores

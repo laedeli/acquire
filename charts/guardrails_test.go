@@ -26,6 +26,9 @@ type guardInput struct {
 	Addon string
 	// MediaClaim is zaentrum.media.claimName, which pods may mount unrendered.
 	MediaClaim string
+	// StorageClaims are the claims of zaentrum.media.storages, which pods may
+	// mount likewise.
+	StorageClaims []string
 	// Primary is the zaentrum.io/primary Service; "" skips that check.
 	Primary string
 	// EventsTLSSecret is zaentrum.events.tlsSecret, which pods may reference unrendered.
@@ -65,6 +68,7 @@ func violations(objs []object, in guardInput) []string {
 	refs := podRefs{
 		rendered:     rendered,
 		mediaClaim:   in.MediaClaim,
+		storages:     in.StorageClaims,
 		mountSecrets: map[string]bool{},
 		pullSecrets:  map[string]bool{},
 		vpn:          in.VPN != "",
@@ -172,6 +176,7 @@ func violations(objs []object, in guardInput) []string {
 type podRefs struct {
 	rendered     map[string]bool // "Kind/name" the chart renders
 	mediaClaim   string
+	storages     []string        // the claims of the library's further volumes
 	mountSecrets map[string]bool // rendered Secrets, the events TLS secret, the pull secrets
 	pullSecrets  map[string]bool // rendered Secrets and the pull secrets
 	vpn          bool            // the platform has a VPN
@@ -300,7 +305,7 @@ func volumeViolations(o object, v map[string]any, refs podRefs) []string {
 	}
 	switch source {
 	case "persistentVolumeClaim":
-		if claim := field(source, "claimName"); claim != refs.mediaClaim && !refs.rendered["PersistentVolumeClaim/"+claim] {
+		if claim := field(source, "claimName"); claim != refs.mediaClaim && !slices.Contains(refs.storages, claim) && !refs.rendered["PersistentVolumeClaim/"+claim] {
 			return []string{add("persistentVolumeClaim %s not allowed (not rendered by the chart)", claim)}
 		}
 	case "secret":
@@ -416,12 +421,13 @@ func primaryViolations(objs []object, primary string) []string {
 
 // TestGuardrailCopy: each rule refuses a minimal manifest that breaks it, and
 // what the platform hands an addon (events TLS secret, pull secrets, media
-// claim) stays allowed.
+// claim, further volumes' claims) stays allowed.
 func TestGuardrailCopy(t *testing.T) {
 	in := guardInput{
 		Namespace:       "zaentrum-example",
 		Addon:           "example",
 		MediaClaim:      "media",
+		StorageClaims:   []string{"media-archive"},
 		EventsTLSSecret: "event-client-tls",
 		PullSecrets:     []string{"registry-pull"},
 		VPN:             "socks5h://vpn.vpn.svc.cluster.local:1080",
@@ -443,6 +449,7 @@ func TestGuardrailCopy(t *testing.T) {
 				"volumes": []any{
 					map[string]any{"name": "tls", "secret": map[string]any{"secretName": "event-client-tls"}},
 					map[string]any{"name": "media", "persistentVolumeClaim": map[string]any{"claimName": "media"}},
+					map[string]any{"name": "archive", "persistentVolumeClaim": map[string]any{"claimName": "media-archive"}},
 					map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": "worker-data"}},
 					map[string]any{"name": "config", "configMap": map[string]any{"name": "worker-config"}},
 					map[string]any{"name": "scratch"},
