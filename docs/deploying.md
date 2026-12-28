@@ -780,10 +780,11 @@ storage (`MEDIA_VOLUMES`), and a catalog that names files by storage and path
 is then given them that way ([files by
 name](acquire.md#files-by-name)). An older catalog is given full paths as
 before, and one more request before each `takePlace`, ingest and
-`replaceSource`: the question whether it takes names. The chart now mounts the
-storages the platform names in `zaentrum.media.storages` where its own value
-`storages` is empty ([further storages](#further-storages)). Nothing to set.
-Going back changes nothing that was stored.
+`replaceSource`: the question whether it takes names. acquire runs this version
+or a later one before a second storage is added to the platform. The chart now
+mounts the storages the platform names in `zaentrum.media.storages` where its
+own value `storages` is empty ([further storages](#further-storages)). Nothing
+to set. Going back changes nothing that was stored.
 
 **To 0.6.16.** Migration 067 runs at start and only adds: what an import
 keeps of where its files go and how long it waited for a storage (`places`,
