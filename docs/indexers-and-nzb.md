@@ -164,12 +164,13 @@ to more than an address an admin types: they reach **public addresses
 alone**. Never a loopback, private, unique local, shared (`100.64.0.0/10`),
 link-local, multicast or reserved address, nor an IPv6 address that reaches
 IPv4 networks acquire cannot see (NAT64 for local use, `64:ff9b:1::/48`;
-Teredo, `2001::/32`) or that carries an IPv4 address that is not public (6to4,
-`2002::/16`; IPv4-compatible, `::a.b.c.d`), nor a name without a dot or one only
-a cluster or a local network answers (`.svc`, `.cluster.local`, `.local`,
-`.internal`, the cluster's own domain). A name is checked again on the address
-it resolves to when the connection is made, and the connection goes to that
-very address. `ACQUIRE_ENDPOINT_DENY` applies on top. A row that links inside
+Teredo, `2001::/32`), nor a name without a dot or one only a cluster or a local
+network answers (`.svc`, `.cluster.local`, `.local`, `.internal`, the cluster's
+own domain). An IPv6 address that carries an IPv4 one (NAT64, `64:ff9b::/96`;
+6to4, `2002::/16`; IPv4-compatible, `::a.b.c.d`) is judged by that IPv4 address,
+so on a network with IPv6 only a site with an IPv4 address alone is reached. A
+name is checked again on the address it resolves to when the connection is made,
+and the connection goes to that very address. `ACQUIRE_ENDPOINT_DENY` applies on top. A row that links inside
 is not fetched: its grab fails as a bad release, and the source stays on. A
 source's link must be public when it is saved.
 
