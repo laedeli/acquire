@@ -10,7 +10,33 @@ import (
 
 	"github.com/laedeli/acquire/internal/app"
 	"github.com/laedeli/acquire/internal/config"
+	"github.com/laedeli/acquire/internal/katalog"
+	"github.com/laedeli/acquire/internal/store"
 )
+
+// A pick sends back the ids its list was searched by: from a list of another
+// film than the title is matched to by now it is answered 409 with its code,
+// though the title's row says the new film already.
+func TestAPickFromTheOldFilmsListIsAConflict(t *testing.T) {
+	_, st := testServer(t)
+	cat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// it takes no subtitle now, so a pick that went on would end here, before the source
+		_, _ = w.Write([]byte(`{"itemId":"item-1","type":"movie","attachable":false,"reason":"not packaged","subtitles":[],` +
+			`"externalIds":{"tmdb":"202"}}`))
+	}))
+	t.Cleanup(cat.Close)
+	cfg := config.Config{AdminRole: "zaentrum-admin", SubtitlesEnabled: true, SubtitleLanguages: []string{"de"},
+		OpenSubtitlesAPIKey: "key", OpenSubtitlesUsername: "user", OpenSubtitlesPassword: "password"}
+	h := NewServer(cfg, app.New(cfg, st, nil, katalog.New(cat.URL, cat.URL, nil), nil, nil, nil), st, nil).Handler()
+	if err := st.PutSubtitleTitle(context.Background(), store.SubtitleTitle{ItemID: "item-1", Kind: "movie", TMDBID: 202,
+		Priority: store.SubtitleLibrary}, cfg.SubtitleLanguages); err != nil {
+		t.Fatal(err)
+	}
+	w, body := call(t, h, http.MethodPost, "/api/subtitles/item-1/de/pick", `{"fileId":5,"language":"de","ids":{"tmdb":101}}`)
+	if w.Code != http.StatusConflict || body["code"] != "matched-anew" {
+		t.Errorf("the pick: %d %s", w.Code, w.Body.String())
+	}
+}
 
 // A search, a pick, a removal, asking for titles first and the settings are
 // an admin's; a request to find is bounded and says what it lacks before

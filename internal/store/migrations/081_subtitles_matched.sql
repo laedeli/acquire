@@ -12,10 +12,18 @@ ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS ids_at timestamptz;
 ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS ids_gone jsonb;
 ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS matched_anew_at timestamptz;
 
--- subtitle_wants.ids are the identities the want's match was searched by, the
--- one found or the one attached; NULL where acquire kept none (a row from
--- before this, or a want with no match). taken_off is the catalog's id of the
--- last subtitle taken off because the title was matched anew: an answer read
--- before it was taken off still lists it.
+-- takeoff_at is when a subtitle of the title that is to be removed from the
+-- catalog is next tried (NULL: none waits), takeoff_tries how many tries in a
+-- row failed.
+ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS takeoff_at timestamptz;
+ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS takeoff_tries integer NOT NULL DEFAULT 0;
+
+-- subtitle_wants.ids are the identities the want's match was searched by, and
+-- which match that is: "for", the subtitle attached, or "file", the source's
+-- file found. An acquire from before them writes another match and leaves
+-- them, so they count only for the one they name. NULL where acquire kept
+-- none. taken_off is the catalog's id of the last subtitle taken off because
+-- the title was matched anew: an answer read before it was taken off still
+-- lists it.
 ALTER TABLE subtitle_wants ADD COLUMN IF NOT EXISTS ids jsonb;
 ALTER TABLE subtitle_wants ADD COLUMN IF NOT EXISTS taken_off text NOT NULL DEFAULT '';

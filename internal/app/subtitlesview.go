@@ -235,7 +235,7 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 	}
 	if r.MatchedAnewAt != nil {
 		it.MatchedAnew = r.MatchedAnewAt.UTC().Format("2006-01-02")
-		it.SubtitleSourceUnknown = w.SubtitleID != "" && w.IDs == nil && w.AttachedHow == "auto" && w.Match != subtitles.MatchFile
+		it.SubtitleSourceUnknown = w.SubtitleID != "" && w.Origin() == nil && w.AttachedHow == "auto" && w.Match != subtitles.MatchFile
 	}
 	if len(w.Found) > 0 {
 		var c subtitles.Candidate
@@ -414,6 +414,8 @@ type SubtitleSearch struct {
 	Release    string                `json:"release,omitempty"`
 	Original   string                `json:"original,omitempty"`
 	Candidates []subtitles.Candidate `json:"candidates"`
+	// IDs are what the candidates were searched by: a pick sends them back.
+	IDs store.SubtitleIDs `json:"ids"`
 	// Left is the downloads the account has left today, the one number the
 	// console shows (AccountLeft); using a candidate takes one of them. Nil
 	// while it is not known.
@@ -426,6 +428,10 @@ var ErrSubtitlesOff = errors.New("subtitles are off: switched off, or the subtit
 
 // ErrNoDownloadsLeft is a pick while the account has no downloads left today.
 var ErrNoDownloadsLeft = errors.New("the account has no downloads left today")
+
+// ErrMatchedAnew is a pick from a list searched for another film than the one
+// the title is matched to now.
+var ErrMatchedAnew = errors.New("this title is matched anew: search again")
 
 // SearchSubtitleTitle searches one title in one language for a person: the
 // catalog asked again (and its fingerprint read when it was not), then the
@@ -449,12 +455,8 @@ func (s *Service) SearchSubtitleTitle(ctx context.Context, k store.SubtitleKey) 
 	if _, t, err = s.readSubtitleCatalog(ctx, t, langs); err != nil {
 		return SubtitleSearch{}, err
 	}
-	// again: the reading can have taken one off, whose file is not offered
-	if w, err = s.st.SubtitleWantOf(ctx, k); err != nil {
-		return SubtitleSearch{}, err
-	}
 	out := SubtitleSearch{Source: opensubtitles.Name, ItemID: t.ItemID, Title: t.Title, Language: k.Language, Name: subtitles.Name(k.Language),
-		Hash: t.Sum64 != "", Release: t.Release, Original: t.OriginalNote, Candidates: []subtitles.Candidate{}}
+		Hash: t.Sum64 != "", Release: t.Release, Original: t.OriginalNote, IDs: t.IDs(), Candidates: []subtitles.Candidate{}}
 	if t.Kind == "episode" {
 		out.Title = fmt.Sprintf("%s S%02dE%02d", t.Title, t.Season, t.Episode)
 	}
@@ -478,7 +480,11 @@ func (s *Service) SearchSubtitleTitle(ctx context.Context, k store.SubtitleKey) 
 // account has none left today. It takes the place of the one acquire
 // attached in the language before, which is removed from the catalog once
 // the new one is listed, its file never taken again for the title.
-func (s *Service) PickSubtitle(ctx context.Context, k store.SubtitleKey, c subtitles.Candidate) error {
+//
+// list are the ids the list the candidate was picked from was searched by
+// (SubtitleSearch.IDs): ErrMatchedAnew where the title is another film's by
+// now. With none, the title as it was before this reading stands for it.
+func (s *Service) PickSubtitle(ctx context.Context, k store.SubtitleKey, c subtitles.Candidate, list *store.SubtitleIDs) error {
 	if !s.subtitlesOn() {
 		return ErrSubtitlesOff
 	}
@@ -499,12 +505,15 @@ func (s *Service) PickSubtitle(ctx context.Context, k store.SubtitleKey, c subti
 	if err != nil {
 		return err
 	}
-	was := t.IDs()
+	of := t.IDs()
+	if list != nil {
+		of = *list
+	}
 	if _, t, err = s.readSubtitleCatalog(ctx, t, langs); err != nil {
 		return err
 	}
-	if was.Changed(t.IDs()) {
-		return errors.New("this title is matched anew: search again")
+	if of.Changed(t.IDs()) {
+		return ErrMatchedAnew
 	}
 	before, err := s.st.SubtitleWantOf(ctx, k)
 	if err != nil {

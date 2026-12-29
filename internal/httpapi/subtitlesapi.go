@@ -75,6 +75,8 @@ func subtitleKey(r *http.Request) store.SubtitleKey {
 func writeSubtitleError(w http.ResponseWriter, err error) {
 	var qe *opensubtitles.QuotaError
 	switch {
+	case errors.Is(err, app.ErrMatchedAnew):
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "matched-anew", "message": err.Error()})
 	case errors.Is(err, app.ErrSubtitlesOff), errors.Is(err, app.ErrNoDownloadsLeft):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, store.ErrNotFound):
@@ -106,20 +108,26 @@ func (s *Server) searchSubtitle(w http.ResponseWriter, r *http.Request) {
 // pickSubtitle downloads the candidate picked and attaches it to the title,
 // at once: a download from the account's own, not the automatic budget.
 //
-//	POST /api/subtitles/{itemId}/{language}/pick   {candidate}
+//	POST /api/subtitles/{itemId}/{language}/pick   {candidate, ids}
+//
+// ids are the search's, sent back (optional): 409 with the code matched-anew
+// where the title is another film's by now.
 func (s *Server) pickSubtitle(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
-	var c subtitles.Candidate
-	if !decodeBody(w, r, &c) {
+	var in struct {
+		subtitles.Candidate
+		IDs *store.SubtitleIDs `json:"ids"`
+	}
+	if !decodeBody(w, r, &in) {
 		return
 	}
-	if c.FileID == 0 {
+	if in.FileID == 0 {
 		http.Error(w, "fileId is required", http.StatusBadRequest)
 		return
 	}
-	if err := s.svc.PickSubtitle(r.Context(), subtitleKey(r), c); err != nil {
+	if err := s.svc.PickSubtitle(r.Context(), subtitleKey(r), in.Candidate, in.IDs); err != nil {
 		writeSubtitleError(w, err)
 		return
 	}

@@ -424,7 +424,7 @@ func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle
 	if err != nil {
 		return katalog.ItemSubtitles{}, t, err
 	}
-	cat, t, again, err := s.matchSubtitleTitle(ctx, t, cat, langs)
+	cat, t, err = s.matchSubtitleTitle(ctx, t, cat, langs)
 	if err != nil {
 		return katalog.ItemSubtitles{}, t, err
 	}
@@ -454,11 +454,6 @@ func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle
 	}
 	if err := s.st.SetSubtitleCatalog(ctx, t.ItemID, rec); err != nil {
 		return katalog.ItemSubtitles{}, t, err
-	}
-	if again { // one could not be taken off: the title is read again, whatever it has
-		if err := s.st.ReadSubtitleTitleAgain(ctx, t.ItemID); err != nil {
-			return katalog.ItemSubtitles{}, t, err
-		}
 	}
 	t.Attachable, t.NotAttachable, t.VersionID = rec.Attachable, rec.NotAttachable, rec.VersionID
 	return cat, t, nil

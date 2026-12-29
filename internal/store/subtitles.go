@@ -107,10 +107,10 @@ type SubtitleWant struct {
 	Blocked     []int64         `json:"blocked"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
 	// IDs are what its match, found or attached, was searched by; nil where
-	// acquire kept none. TakenOff is the last subtitle taken off because the
-	// title was matched anew.
-	IDs      *SubtitleIDs `json:"-"`
-	TakenOff string       `json:"-"`
+	// acquire kept none, and read through Origin. TakenOff is the last
+	// subtitle taken off because the title was matched anew.
+	IDs      *SubtitleOrigin `json:"-"`
+	TakenOff string          `json:"-"`
 }
 
 const subtitleWantCols = `w.item_id, w.language, w.state, w.detail, w.trouble, w.retry, w.versions, w.other_script, w.has_kind, w.found,
@@ -462,18 +462,26 @@ const dueWant = `(w.language = ANY($2) AND ((w.state = 'wanted' AND (w.next_at I
 // languages of langs due to be searched (dueWant): of titles that take a
 // subtitle, those with such a language, and every title the catalog has not
 // been asked about yet — one packaged again too, whose languages may all be
-// had, as its new file may have lost one.
+// had, as its new file may have lost one. Behind those, in what the limit
+// leaves: the titles whose removal that failed is due again
+// (SubtitleTakeOffFailed), and last the titles that take a subtitle and were
+// read more than seven days ago, the longest ago first — a title with nothing
+// left to search is seen matched anew so.
 func (s *Store) DueSubtitleSearches(ctx context.Context, limit int, langs []string) ([]DueSubtitle, error) {
 	if langs == nil {
 		langs = []string{}
 	}
+	const searching = `(t.read_at IS NULL OR (t.attachable AND COALESCE(bool_or(` + dueWant + `), false)))`
+	const removing = `COALESCE(t.takeoff_at <= now(), false)`
+	const stale = `(t.attachable AND t.read_at < now() - interval '7 days')`
 	rows, err := s.pool.Query(ctx, `SELECT `+subtitleTitleCols+`,
 			COALESCE(array_agg(w.language ORDER BY w.language) FILTER (WHERE `+dueWant+`), '{}')
 		FROM subtitle_titles t LEFT JOIN subtitle_wants w ON w.item_id = t.item_id
-		WHERE t.read_at IS NULL OR t.attachable
 		GROUP BY t.item_id
-		HAVING t.read_at IS NULL OR bool_or(`+dueWant+`)
-		ORDER BY COALESCE(bool_or(w.asked_at IS NOT NULL), false) DESC, `+subtitleOrder+`
+		HAVING `+searching+` OR `+removing+` OR `+stale+`
+		ORDER BY CASE WHEN `+searching+` THEN 0 WHEN `+removing+` THEN 1 ELSE 2 END,
+			CASE WHEN NOT `+searching+` AND NOT `+removing+` THEN t.read_at END,
+			COALESCE(bool_or(w.asked_at IS NOT NULL), false) DESC, `+subtitleOrder+`
 		LIMIT $1`, limit, langs)
 	if err != nil {
 		return nil, err
@@ -549,11 +557,15 @@ func (s *Store) RecordSubtitleSearch(ctx context.Context, k SubtitleKey, o Subti
 		}
 		body = b
 	}
+	var of *SubtitleOrigin
+	if o.IDs != nil {
+		of = &SubtitleOrigin{SubtitleIDs: *o.IDs, File: foundFile(body)}
+	}
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_wants SET state = $3, found = $4, detail = $5, next_at = $6,
 		trouble = $7, retry = '', versions = $8, searched_at = now(), searches = searches + 1,
 		asked_at = CASE WHEN $3 = 'found' THEN asked_at END, ids = $9, updated_at = now()
 		WHERE item_id = $1 AND language = $2 AND state <> 'has'`, k.ItemID, k.Language, o.State, body, clip(o.Detail, 500),
-		o.Next, clip(o.Trouble, 120), o.Versions, o.IDs)
+		o.Next, clip(o.Trouble, 120), o.Versions, of)
 	return err
 }
 
@@ -577,11 +589,17 @@ func (s *Store) RecordSubtitleAttached(ctx context.Context, k SubtitleKey, a Sub
 	if kind == "" {
 		kind = "attached"
 	}
+	var of *SubtitleOrigin
+	if a.IDs != nil {
+		of = &SubtitleOrigin{SubtitleIDs: *a.IDs, Subtitle: a.SubtitleID}
+	}
+	// a subtitle taken off and attached again, under the id it had, is had
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_wants SET state = 'has', has_kind = $3, subtitle_id = $4, file_id = $5,
 		release = $6, match = $7, preview = $8, attached_at = now(), attached_how = $9, found = NULL, detail = '',
-		trouble = '', retry = '', next_at = NULL, asked_at = NULL, failures = 0, ids = $10, updated_at = now()
+		trouble = '', retry = '', next_at = NULL, asked_at = NULL, failures = 0, ids = $10,
+		taken_off = CASE WHEN taken_off = $4 THEN '' ELSE taken_off END, updated_at = now()
 		WHERE item_id = $1 AND language = $2`, k.ItemID, k.Language, kind, a.SubtitleID, a.FileID, clip(a.Release, 300),
-		a.Match, clip(a.Preview, 4000), a.How, a.IDs)
+		a.Match, clip(a.Preview, 4000), a.How, of)
 	return err
 }
 

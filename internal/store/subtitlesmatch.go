@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -34,19 +35,65 @@ func (t SubtitleTitle) IDs() SubtitleIDs {
 // Known reports whether there is an IMDb or a TMDB id.
 func (a SubtitleIDs) Known() bool { return a.IMDb != "" || a.TMDB != 0 }
 
-// Changed reports whether b names another film, series or episode than a: an
-// id of one kind that both have differs, or both have a season and an episode
-// number and they differ. One that is not known on either side says nothing.
+// Changed reports whether b names another film, series or episode than a.
+// Where both have a TMDB id it alone says which film it is, whatever their
+// IMDb ids say (a corrected IMDb link is no other film); else their IMDb ids
+// do, where both have one. Another season or episode number, where both are
+// numbered, is another episode. What is not known on either side says nothing.
 func (a SubtitleIDs) Changed(b SubtitleIDs) bool {
-	number := func(id string) string { return strings.TrimLeft(strings.TrimPrefix(strings.ToLower(id), "tt"), "0") }
-	return a.IMDb != "" && b.IMDb != "" && number(a.IMDb) != number(b.IMDb) ||
-		a.TMDB != 0 && b.TMDB != 0 && a.TMDB != b.TMDB ||
-		a.numbered() && b.numbered() && (a.Season != b.Season || a.Episode != b.Episode)
+	if a.numbered() && b.numbered() && (a.Season != b.Season || a.Episode != b.Episode) {
+		return true
+	}
+	if a.TMDB != 0 && b.TMDB != 0 {
+		return a.TMDB != b.TMDB
+	}
+	return a.IMDb != "" && b.IMDb != "" && imdbDigits(a.IMDb) != imdbDigits(b.IMDb)
+}
+
+// confirms reports whether b says it names what a names: an id both have, and
+// nothing changed.
+func (a SubtitleIDs) confirms(b SubtitleIDs) bool {
+	return !a.Changed(b) && (a.TMDB != 0 && b.TMDB != 0 || a.IMDb != "" && b.IMDb != "")
+}
+
+func imdbDigits(id string) string {
+	return strings.TrimLeft(strings.TrimPrefix(strings.ToLower(id), "tt"), "0")
 }
 
 // numbered reports whether there is a season or an episode number (season 0
 // is the specials').
 func (a SubtitleIDs) numbered() bool { return a.Season != 0 || a.Episode != 0 }
+
+// SubtitleOrigin is what a want's match was searched by, and the match it is
+// of: the subtitle attached, else the file found (none for a search that found
+// nothing). An acquire from before it writes another match and leaves it as
+// it was, so it counts only for the match it names.
+type SubtitleOrigin struct {
+	SubtitleIDs
+	Subtitle string `json:"for,omitempty"`
+	File     int64  `json:"file,omitempty"`
+}
+
+// Origin are the ids the want's present match was searched by; nil where
+// acquire kept none of it.
+func (w SubtitleWant) Origin() *SubtitleIDs {
+	o := w.IDs
+	if o == nil || o.Subtitle != w.SubtitleID || w.SubtitleID == "" && o.File != foundFile(w.Found) {
+		return nil
+	}
+	return &o.SubtitleIDs
+}
+
+// foundFile is the source's file a stored match is of; 0 for none.
+func foundFile(found []byte) int64 {
+	var c struct {
+		FileID int64 `json:"fileId"`
+	}
+	if len(found) > 0 {
+		_ = json.Unmarshal(found, &c)
+	}
+	return c.FileID
+}
 
 // SubtitleMatched is what the ids the catalog said of a title came to.
 type SubtitleMatched struct {
@@ -55,19 +102,21 @@ type SubtitleMatched struct {
 	// Anew: this reading found the title matched to another film.
 	Anew bool
 	// TakeOff are the subtitles acquire attached on its own by other ids than
-	// these, and not by the file's fingerprint: to be removed from the catalog.
+	// these, and not by the file's fingerprint: to be removed from the catalog
+	// now. None while a removal that failed waits for its next try.
 	TakeOff []SubtitleWant
 }
 
-// MatchSubtitleTitle records the ids the catalog says a title has now (now,
-// with at least one of IMDb and TMDB). Where an id that was there is another
-// one, the title is matched anew: every language it has not is wanted again,
-// at once, what was found or not found by the ids before forgotten. A want
-// whose own match was searched by other ids is treated the same, whatever the
-// title's row said by then. An id that was there and is gone is kept aside, and
-// nothing is dropped for it. A subtitle acquire attached is never dropped
-// here: it is answered to be taken off (TakeOff), at every reading until it
-// is.
+// MatchSubtitleTitle records the ids the catalog says a title has now (now;
+// empty where it names it by others alone). Where they name another film
+// (SubtitleIDs.Changed), the title is matched anew: every language it has not
+// is wanted again, at once, what was found or not found by the ids before
+// forgotten. A match that says itself what it was searched by (Origin) is
+// kept or dropped by that, whatever the title's row said by then. An id that
+// was there and is gone is kept aside, and nothing is dropped for it. A
+// subtitle acquire attached is never dropped here: it is answered to be taken
+// off (TakeOff) until it is, and the title stays unread until then, so that a
+// reading cut off is made again.
 func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now SubtitleIDs) (SubtitleMatched, error) {
 	var out SubtitleMatched
 	tx, err := s.pool.Begin(ctx)
@@ -77,9 +126,10 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 	defer func() { _ = tx.Rollback(ctx) }()
 	var t SubtitleTitle
 	var gone SubtitleIDs
+	var waits bool // a removal that failed waits for its next try
 	// FOR UPDATE: two instances reading the same title take their turns
-	err = tx.QueryRow(ctx, `SELECT `+subtitleTitleCols+`, COALESCE(t.ids_gone, '{}'::jsonb) FROM subtitle_titles t
-		WHERE t.item_id = $1 FOR UPDATE`, itemID).Scan(append(t.dest(), &gone)...)
+	err = tx.QueryRow(ctx, `SELECT `+subtitleTitleCols+`, COALESCE(t.ids_gone, '{}'::jsonb), COALESCE(t.takeoff_at > now(), false)
+		FROM subtitle_titles t WHERE t.item_id = $1 FOR UPDATE`, itemID).Scan(append(t.dest(), &gone, &waits)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -126,14 +176,16 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 		return out, err
 	}
 	reset := false
+	var off []SubtitleWant
 	for _, w := range wants {
-		other := w.IDs != nil && w.IDs.Changed(now)
+		of := w.Origin()
+		other := of != nil && of.Changed(now)
 		switch {
 		case w.SubtitleID != "":
 			if other && w.AttachedHow == "auto" && w.Match != "file" {
-				out.TakeOff = append(out.TakeOff, w)
+				off = append(off, w)
 			}
-		case changed || other:
+		case other || changed && !(of != nil && of.confirms(now)):
 			// a language the title has from elsewhere only forgets the ids
 			reset = reset || w.State != SubtitleHas
 			if _, err := tx.Exec(ctx, `UPDATE subtitle_wants SET ids = NULL,
@@ -146,6 +198,10 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 		}
 	}
 	out.Anew = changed || reset
+	// another matching starts the waits over
+	if len(off) > 0 && (changed || !waits) {
+		out.TakeOff = off
+	}
 
 	imdb, tmdb, parentIMDb, parentTMDB := now.IMDb, now.TMDB, "", int64(0)
 	if t.Kind == "episode" {
@@ -158,8 +214,11 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 	if _, err := tx.Exec(ctx, `UPDATE subtitle_titles SET imdb_id = $2, tmdb_id = NULLIF($3::bigint, 0), parent_imdb_id = $4,
 		parent_tmdb_id = NULLIF($5::bigint, 0), season = NULLIF($6, 0), episode = NULLIF($7, 0), ids_gone = $8, ids_at = now(),
 		matched_anew_at = CASE WHEN $9 THEN now() WHEN $10 THEN COALESCE(matched_anew_at, now()) ELSE matched_anew_at END,
+		takeoff_at = CASE WHEN NOT $10 THEN NULL WHEN $11 THEN now() ELSE takeoff_at END,
+		takeoff_tries = CASE WHEN NOT $10 OR $12 THEN 0 ELSE takeoff_tries END,
+		read_at = CASE WHEN $11 THEN NULL ELSE read_at END,
 		updated_at = now() WHERE item_id = $1`, itemID, imdb, tmdb, parentIMDb, parentTMDB, now.Season, now.Episode, keep,
-		out.Anew, len(out.TakeOff) > 0); err != nil {
+		out.Anew, len(off) > 0, len(out.TakeOff) > 0, changed); err != nil {
 		return out, err
 	}
 	if err := tx.QueryRow(ctx, `SELECT `+subtitleTitleCols+` FROM subtitle_titles t WHERE t.item_id = $1`, itemID).
@@ -171,21 +230,32 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 
 // ForgetTakenOffSubtitle records that the subtitle subtitleID, attached for a
 // want by the ids the title had before, was removed from the catalog: the
-// language is wanted again at once, and the file it was made of is never taken
-// again for it. A want that holds another subtitle by now is left as it is.
+// language is wanted again at once. Its file is not kept from being taken
+// again: matched back, the title is to have it again. A want that holds
+// another subtitle by now is left as it is.
 func (s *Store) ForgetTakenOffSubtitle(ctx context.Context, k SubtitleKey, subtitleID string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_wants SET state = 'wanted', has_kind = '', subtitle_id = '', taken_off = $3,
-		blocked = CASE WHEN file_id IS NULL OR blocked @> to_jsonb(file_id) THEN blocked ELSE blocked || to_jsonb(file_id) END,
 		file_id = NULL, release = '', match = '', preview = '', attached_at = NULL, attached_how = '', ids = NULL, found = NULL,
 		next_at = NULL, searched_at = NULL, searches = 0, versions = 0, failures = 0, detail = '', trouble = '', retry = '',
 		updated_at = now() WHERE item_id = $1 AND language = $2 AND subtitle_id = $3`, k.ItemID, k.Language, subtitleID)
 	return err
 }
 
-// ReadSubtitleTitleAgain has the catalog asked about the title at the next
-// pass, whatever its languages' states.
-func (s *Store) ReadSubtitleTitleAgain(ctx context.Context, itemID string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE subtitle_titles SET read_at = NULL, updated_at = now() WHERE item_id = $1`, itemID)
+// SubtitleTakeOffFailed puts off a title's due removals: about a quarter of an
+// hour after the first failure, then one hour, six, and then a day. A title
+// with none due is left as it is.
+func (s *Store) SubtitleTakeOffFailed(ctx context.Context, itemID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE subtitle_titles SET takeoff_tries = takeoff_tries + 1,
+		takeoff_at = now() + CASE takeoff_tries WHEN 0 THEN interval '15 minutes' WHEN 1 THEN interval '1 hour'
+			WHEN 2 THEN interval '6 hours' ELSE interval '1 day' END,
+		updated_at = now() WHERE item_id = $1 AND takeoff_at <= now()`, itemID)
+	return err
+}
+
+// SubtitleTakeOffDone records that nothing of the title waits to be removed.
+func (s *Store) SubtitleTakeOffDone(ctx context.Context, itemID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE subtitle_titles SET takeoff_at = NULL, takeoff_tries = 0, updated_at = now()
+		WHERE item_id = $1`, itemID)
 	return err
 }
 
@@ -204,8 +274,8 @@ func (s *Store) SubtitlesMatchedAnew(ctx context.Context, itemIDs []string) (map
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT t.item_id, to_char(t.matched_anew_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
-		EXISTS (SELECT 1 FROM subtitle_wants w WHERE w.item_id = t.item_id AND w.subtitle_id <> '' AND w.ids IS NULL
-			AND w.attached_how = 'auto' AND w.match <> 'file')
+		EXISTS (SELECT 1 FROM subtitle_wants w WHERE w.item_id = t.item_id AND w.subtitle_id <> ''
+			AND (w.ids->>'for') IS DISTINCT FROM w.subtitle_id AND w.attached_how = 'auto' AND w.match <> 'file')
 		FROM subtitle_titles t WHERE t.item_id = ANY($1) AND t.matched_anew_at IS NOT NULL`, itemIDs)
 	if err != nil {
 		return nil, err

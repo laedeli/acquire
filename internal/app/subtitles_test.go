@@ -39,6 +39,7 @@ type subtitleCatalog struct {
 	fingerRea int               // fingerprint reads
 	reads     map[string]int    // reads of a title's subtitles, by item
 	keeps     map[string]bool   // answer 503 to the removal of these
+	foreign   map[string]bool   // answer 403 to the removal of these: another's
 	held      func()            // run once, after an answer about a title is made and before it is sent
 }
 
@@ -136,6 +137,10 @@ func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
 				w.WriteHeader(http.StatusCreated)
 				_ = json.NewEncoder(w).Encode(map[string]any{"itemId": id, "created": true, "subtitle": sub})
 			case http.MethodDelete:
+				if c.foreign[parts[5]] {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
 				if c.keeps[parts[5]] {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					_, _ = io.WriteString(w, `{"error":"the catalog is starting"}`)
@@ -426,7 +431,7 @@ func TestTheBudgetAndWhatIsNotFound(t *testing.T) {
 	// a pick, though the automatic budget is spent: the account's own download
 	pick := store.SubtitleKey{ItemID: "item-c", Language: "de"}
 	c23 := subtitles.Candidate{Result: opensubtitles.Result{FileID: 23, Language: "de", Release: "Film.C"}}
-	if err := r.svc.PickSubtitle(ctx, pick, c23); err == nil || errors.Is(err, ErrNoDownloadsLeft) {
+	if err := r.svc.PickSubtitle(ctx, pick, c23, nil); err == nil || errors.Is(err, ErrNoDownloadsLeft) {
 		t.Errorf("a pick the catalog refused: %v", err)
 	}
 	// the only version there is, refused: none is left, looked for again after days
@@ -472,7 +477,7 @@ func TestAPickAndARemoval(t *testing.T) {
 		r.svc.SubtitleOverview(ctx, "").Source != opensubtitles.Name {
 		t.Errorf("the source's name: %q, %q", found.Source, found.Candidates[1].Source)
 	}
-	if err := r.svc.PickSubtitle(ctx, k, found.Candidates[1]); err != nil {
+	if err := r.svc.PickSubtitle(ctx, k, found.Candidates[1], nil); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := r.svc.SearchSubtitleTitle(ctx, k); again.Left == nil || *again.Left != 19 {
@@ -509,10 +514,10 @@ func TestAPickAndARemoval(t *testing.T) {
 	}
 	// the account has none left: a pick is refused, the want as it was
 	r.src.quota = 0
-	if err := r.svc.PickSubtitle(ctx, k, again.Candidates[0]); !errors.Is(err, ErrNoDownloadsLeft) {
+	if err := r.svc.PickSubtitle(ctx, k, again.Candidates[0], nil); !errors.Is(err, ErrNoDownloadsLeft) {
 		t.Errorf("a pick with the account empty: %v", err)
 	}
-	if err := r.svc.PickSubtitle(ctx, k, again.Candidates[0]); !errors.Is(err, ErrNoDownloadsLeft) {
+	if err := r.svc.PickSubtitle(ctx, k, again.Candidates[0], nil); !errors.Is(err, ErrNoDownloadsLeft) {
 		t.Errorf("a second pick with the account empty: %v", err)
 	}
 	if w := r.want(t, "item-p", "en"); w.State != store.SubtitleWanted || w.Failures != 0 {
@@ -677,7 +682,7 @@ func TestAPickTakesThePlaceOfTheOneBefore(t *testing.T) {
 		t.Helper()
 		for _, c := range found.Candidates {
 			if c.FileID == fileID {
-				if err := r.svc.PickSubtitle(ctx, k, c); err != nil {
+				if err := r.svc.PickSubtitle(ctx, k, c, nil); err != nil {
 					t.Fatal(err)
 				}
 				return
