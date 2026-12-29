@@ -1653,28 +1653,39 @@ else it asks the catalog about a title — before a search, a download or a
 pick, in the one answer of `GET /api/library/items/{id}/subtitles`:
 `externalIds` for a movie; `seriesExternalIds`, `seasonNumber` and
 `episodeNumber` for an episode. A catalog whose answer has no ids changes
-nothing here.
+nothing here, and neither does the answer for an episode that another
+episode's file covers, which has that one's ids.
 
-The title is matched anew when an IMDb or TMDB id it had is another one now,
-or an episode's season or number is. An id filled in for the first time is no
+Where the old ids and the new both have a TMDB id, it alone says which film or
+series it is: the same TMDB id with another IMDb id is the same film, and the
+new IMDb id is searched by from then on. Where one side has no TMDB id, the
+IMDb ids say. The title is matched anew when that id is another one now, or an
+episode's season or number is. An id filled in for the first time is no
 change; nor is one that is gone, which is no longer searched by, though
 another one in its place is a change. Then:
 
 - what was found for the old ids and not fetched is dropped;
 - a subtitle acquire added **by itself** by the old ids is removed from the
-  catalog, as one you remove, and its file is never downloaded again for the
-  title. One you picked, one matched by the file's own fingerprint, one that
-  came with the file and one made otherwise (AI) stay. A removal that fails
-  is tried again at the next reading of the title;
+  catalog. Unlike one you remove, its file is not ruled out: matched back, the
+  title can have it again. One you picked, one matched by the file's own
+  fingerprint, one that came with the file and one made otherwise (AI) stay;
+- a removal that fails is tried again after about 15 minutes, then after an
+  hour, six hours, and then once a day;
 - a subtitle acquire added before it recorded the ids it was found by stays,
   and the title shows **source of subtitle: unknown**;
 - every language the title lacks is searched at once, a "nothing found" of the
   old ids forgotten — with **downloading** off too, which still only holds the
   downloads back.
 
-The title's page and its subtitle rows show **matched anew** with the day. A
-title with nothing left to search or download is read again when it is next
-searched, picked or packaged, and what was fetched for it stays until then.
+The title's page and its subtitle rows show **matched anew** with the day.
+
+A title that takes a subtitle is read at least once a week, also with nothing
+left to search or download. Such a reading, like a removal that is tried
+again, comes after the titles with something to search.
+
+A list of versions says which ids it was searched by, and a pick sends them
+back. When the title is matched to another film since, the pick is refused —
+`409` with the code `matched-anew` — and the console offers **search again**.
 
 ### In the console
 
@@ -1727,8 +1738,8 @@ in **settings**.
 |---|---|---|---|
 | `GET` | `/api/subtitles/overview?language=` | any signed-in | whether it runs and why not, the languages with their coverage, the day's downloads, the settings, the tabs' counts |
 | `GET` | `/api/subtitles?tab=&language=&q=&limit=` | any signed-in | a tab's titles and languages (`attention`, `notfound`, `waiting`, `way`, `has`), each with its status and its facts apart: `trouble` (a term of a fixed list: `nothing found`, `machine translations only`, `nothing usable`, `search failed`, `result unreadable`, `refused by source`, `file unusable`, `link failed`, `file unreadable`, `refused by catalog`, `not in catalog`, `failed`; a row stored before the terms is sent as its term), `retry` (`same`, `another`, `none`), `failures`, `source` (`acquire`, `file`, `separately`, `ai`), `otherScript` (`hans`, `hant`), `queue` (`today`, `daily limit`, `downloads off`, `not attachable`) with `queueWaitDays`, `matchedAnew` (the day) and `subtitleSourceUnknown`; `detail`, the same in one line, goes with the next minor version of the API |
-| `GET` | `/api/subtitles/{itemId}/{language}/search` | **admin** | a search for one title and language: every version found, ranked, saying how it fits and why one is never downloaded automatically |
-| `POST` | `/api/subtitles/{itemId}/{language}/pick` | **admin** | download one of them and add it, at once (sends back the version) |
+| `GET` | `/api/subtitles/{itemId}/{language}/search` | **admin** | a search for one title and language: every version found, ranked, saying how it fits and why one is never downloaded automatically, and `ids`, what the title was searched by (`{imdb, tmdb, season, episode}`, a series' ids for an episode) |
+| `POST` | `/api/subtitles/{itemId}/{language}/pick` | **admin** | download one of them and add it, at once (sends back the version, with the list's `ids`; `409` `{code: "matched-anew", message}` when the title is [matched](#a-title-matched-anew) to another film since; without `ids` nothing is compared) |
 | `DELETE` | `/api/subtitles/{itemId}/{language}` | **admin** | remove the subtitle acquire added |
 | `GET` | `/api/subtitles/{itemId}/{language}/preview` | any signed-in | the first cues of the subtitle acquire added |
 | `POST` | `/api/subtitles/find` | **admin** | queue searches for `{"keys": [{"itemId", "language"}, …]}`, first, at most 500; `202 {queued, skipped}` |
