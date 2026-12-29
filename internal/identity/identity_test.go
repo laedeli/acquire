@@ -25,4 +25,9 @@ func TestIDsReadNumbersAndStrings(t *testing.T) {
 	if v.None != nil || !v.None.Empty() || v.IDs.Empty() {
 		t.Errorf("empty: %v %v", v.None, v.IDs)
 	}
+	for _, written := range []string{"TT0133093", "Tt0133093", "tt0133093"} {
+		if got := (IDs{"imdb": written}).IMDb(); got != "tt0133093" {
+			t.Errorf("%s read as %s", written, got)
+		}
+	}
 }

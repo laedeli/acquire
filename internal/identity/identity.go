@@ -58,10 +58,10 @@ func (ids IDs) IMDb() string {
 	if v == "" {
 		return ""
 	}
-	if !strings.HasPrefix(v, "tt") {
-		v = "tt" + v
+	if len(v) >= 2 && strings.EqualFold(v[:2], "tt") {
+		v = v[2:]
 	}
-	return v
+	return "tt" + v
 }
 
 // Empty reports whether no identity is known.
