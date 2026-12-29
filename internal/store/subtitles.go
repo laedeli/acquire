@@ -62,17 +62,19 @@ type SubtitleTitle struct {
 	Labels        map[string]string `json:"labels"`
 	OriginalNote  string            `json:"originalNote"`
 	ReadAt        *time.Time        `json:"readAt"`
+	// MatchedAnewAt is when it was last seen matched to another film.
+	MatchedAnewAt *time.Time `json:"matchedAnewAt"`
 }
 
 const subtitleTitleCols = `t.item_id, t.kind, t.title, COALESCE(t.year, 0), COALESCE(t.season, 0), COALESCE(t.episode, 0),
 	t.imdb_id, COALESCE(t.tmdb_id, 0), t.parent_imdb_id, COALESCE(t.parent_tmdb_id, 0), t.target_id, t.title_id, t.release,
 	t.priority, t.aired_at, t.packaged_at, t.version_id, t.attachable, t.not_attachable, COALESCE(t.size_bytes, 0), t.sum64,
-	t.labels, t.original_note, t.read_at`
+	t.labels, t.original_note, t.read_at, t.matched_anew_at`
 
 func (t *SubtitleTitle) dest() []any {
 	return []any{&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Season, &t.Episode, &t.IMDbID, &t.TMDBID, &t.ParentIMDbID,
 		&t.ParentTMDBID, &t.TargetID, &t.TitleID, &t.Release, &t.Priority, &t.AiredAt, &t.PackagedAt, &t.VersionID,
-		&t.Attachable, &t.NotAttachable, &t.SizeBytes, &t.Sum64, &t.Labels, &t.OriginalNote, &t.ReadAt}
+		&t.Attachable, &t.NotAttachable, &t.SizeBytes, &t.Sum64, &t.Labels, &t.OriginalNote, &t.ReadAt, &t.MatchedAnewAt}
 }
 
 // SubtitleWant is one of a title's instance languages and what acquire did
@@ -104,16 +106,21 @@ type SubtitleWant struct {
 	AttachedHow string          `json:"attachedHow"`
 	Blocked     []int64         `json:"blocked"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	// IDs are what its match, found or attached, was searched by; nil where
+	// acquire kept none. TakenOff is the last subtitle taken off because the
+	// title was matched anew.
+	IDs      *SubtitleIDs `json:"-"`
+	TakenOff string       `json:"-"`
 }
 
 const subtitleWantCols = `w.item_id, w.language, w.state, w.detail, w.trouble, w.retry, w.versions, w.other_script, w.has_kind, w.found,
 	w.searched_at, w.next_at, w.searches, w.failures, w.asked_at, w.subtitle_id, COALESCE(w.file_id, 0), w.release, w.match,
-	w.preview, w.attached_at, w.attached_how, w.blocked, w.updated_at`
+	w.preview, w.attached_at, w.attached_how, w.blocked, w.updated_at, w.ids, w.taken_off`
 
 func (w *SubtitleWant) dest() []any {
 	return []any{&w.ItemID, &w.Language, &w.State, &w.Detail, &w.Trouble, &w.Retry, &w.Versions, &w.OtherScript, &w.HasKind, &w.Found,
 		&w.SearchedAt, &w.NextAt, &w.Searches, &w.Failures, &w.AskedAt, &w.SubtitleID, &w.FileID, &w.Release, &w.Match,
-		&w.Preview, &w.AttachedAt, &w.AttachedHow, &w.Blocked, &w.UpdatedAt}
+		&w.Preview, &w.AttachedAt, &w.AttachedHow, &w.Blocked, &w.UpdatedAt, &w.IDs, &w.TakenOff}
 }
 
 // What a failed want does next (subtitle_wants.retry).
@@ -137,7 +144,9 @@ type SubtitleKey struct {
 // urgent priority of the two, the newest packaging. It has a want for each of
 // langs, and none for another language — but for one acquire attached a
 // subtitle in, which stays removable; with no langs (the languages unknown
-// for now) its wants stay as they are.
+// for now) its wants stay as they are. Once the catalog said its ids
+// (MatchSubtitleTitle), its ids and numbers stay as the catalog said them: a
+// target of acquire's can still name the film it was matched to before.
 func (s *Store) PutSubtitleTitle(ctx context.Context, t SubtitleTitle, langs []string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -153,12 +162,18 @@ func (s *Store) PutSubtitleTitle(ctx context.Context, t SubtitleTitle, langs []s
 			kind = EXCLUDED.kind,
 			title = COALESCE(NULLIF(EXCLUDED.title, ''), subtitle_titles.title),
 			year = COALESCE(EXCLUDED.year, subtitle_titles.year),
-			season = COALESCE(EXCLUDED.season, subtitle_titles.season),
-			episode = COALESCE(EXCLUDED.episode, subtitle_titles.episode),
-			imdb_id = COALESCE(NULLIF(EXCLUDED.imdb_id, ''), subtitle_titles.imdb_id),
-			tmdb_id = COALESCE(EXCLUDED.tmdb_id, subtitle_titles.tmdb_id),
-			parent_imdb_id = COALESCE(NULLIF(EXCLUDED.parent_imdb_id, ''), subtitle_titles.parent_imdb_id),
-			parent_tmdb_id = COALESCE(EXCLUDED.parent_tmdb_id, subtitle_titles.parent_tmdb_id),
+			season = CASE WHEN subtitle_titles.ids_at IS NULL THEN COALESCE(EXCLUDED.season, subtitle_titles.season)
+				ELSE subtitle_titles.season END,
+			episode = CASE WHEN subtitle_titles.ids_at IS NULL THEN COALESCE(EXCLUDED.episode, subtitle_titles.episode)
+				ELSE subtitle_titles.episode END,
+			imdb_id = CASE WHEN subtitle_titles.ids_at IS NULL
+				THEN COALESCE(NULLIF(EXCLUDED.imdb_id, ''), subtitle_titles.imdb_id) ELSE subtitle_titles.imdb_id END,
+			tmdb_id = CASE WHEN subtitle_titles.ids_at IS NULL THEN COALESCE(EXCLUDED.tmdb_id, subtitle_titles.tmdb_id)
+				ELSE subtitle_titles.tmdb_id END,
+			parent_imdb_id = CASE WHEN subtitle_titles.ids_at IS NULL
+				THEN COALESCE(NULLIF(EXCLUDED.parent_imdb_id, ''), subtitle_titles.parent_imdb_id) ELSE subtitle_titles.parent_imdb_id END,
+			parent_tmdb_id = CASE WHEN subtitle_titles.ids_at IS NULL
+				THEN COALESCE(EXCLUDED.parent_tmdb_id, subtitle_titles.parent_tmdb_id) ELSE subtitle_titles.parent_tmdb_id END,
 			target_id = COALESCE(NULLIF(EXCLUDED.target_id, ''), subtitle_titles.target_id),
 			title_id = COALESCE(NULLIF(EXCLUDED.title_id, ''), subtitle_titles.title_id),
 			release = COALESCE(NULLIF(EXCLUDED.release, ''), subtitle_titles.release),
@@ -518,6 +533,8 @@ type SubtitleSearchOutcome struct {
 	Trouble  string
 	Detail   string
 	Next     *time.Time
+	// IDs are what the search asked by, where it answered.
+	IDs *SubtitleIDs
 }
 
 // RecordSubtitleSearch records a search's outcome for a want acquire does not
@@ -534,9 +551,9 @@ func (s *Store) RecordSubtitleSearch(ctx context.Context, k SubtitleKey, o Subti
 	}
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_wants SET state = $3, found = $4, detail = $5, next_at = $6,
 		trouble = $7, retry = '', versions = $8, searched_at = now(), searches = searches + 1,
-		asked_at = CASE WHEN $3 = 'found' THEN asked_at END, updated_at = now()
+		asked_at = CASE WHEN $3 = 'found' THEN asked_at END, ids = $9, updated_at = now()
 		WHERE item_id = $1 AND language = $2 AND state <> 'has'`, k.ItemID, k.Language, o.State, body, clip(o.Detail, 500),
-		o.Next, clip(o.Trouble, 120), o.Versions)
+		o.Next, clip(o.Trouble, 120), o.Versions, o.IDs)
 	return err
 }
 
@@ -549,6 +566,8 @@ type SubtitleAttached struct {
 	Preview    string
 	How        string // auto | manual
 	Kind       string // attached | traditional | ai
+	// IDs are what the title was searched by for it.
+	IDs *SubtitleIDs
 }
 
 // RecordSubtitleAttached records the subtitle acquire attached for a want:
@@ -560,9 +579,9 @@ func (s *Store) RecordSubtitleAttached(ctx context.Context, k SubtitleKey, a Sub
 	}
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_wants SET state = 'has', has_kind = $3, subtitle_id = $4, file_id = $5,
 		release = $6, match = $7, preview = $8, attached_at = now(), attached_how = $9, found = NULL, detail = '',
-		trouble = '', retry = '', next_at = NULL, asked_at = NULL, failures = 0, updated_at = now()
+		trouble = '', retry = '', next_at = NULL, asked_at = NULL, failures = 0, ids = $10, updated_at = now()
 		WHERE item_id = $1 AND language = $2`, k.ItemID, k.Language, kind, a.SubtitleID, a.FileID, clip(a.Release, 300),
-		a.Match, clip(a.Preview, 4000), a.How)
+		a.Match, clip(a.Preview, 4000), a.How, a.IDs)
 	return err
 }
 

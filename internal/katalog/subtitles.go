@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/laedeli/acquire/internal/identity"
 )
 
 // The catalog's attach seam (katalog-manager): the languages every title is
@@ -60,6 +62,13 @@ type ItemSubtitles struct {
 	Subtitles    []CatalogSubtitle `json:"subtitles"`
 	Original     *Original         `json:"original"`
 	OriginalNote string            `json:"originalNote"`
+	// What the catalog says the title is now, named as its events name it: a
+	// movie's ids, or an episode's series' and its numbers. All left out by a
+	// catalog that does not say them, and for a title it has not matched.
+	ExternalIDs       identity.IDs `json:"externalIds,omitempty"`
+	SeriesExternalIDs identity.IDs `json:"seriesExternalIds,omitempty"`
+	SeasonNumber      *int         `json:"seasonNumber,omitempty"`
+	EpisodeNumber     *int         `json:"episodeNumber,omitempty"`
 }
 
 // SeamError is an answer of the seam other than success.
