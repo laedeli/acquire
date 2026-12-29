@@ -40,6 +40,7 @@ type subtitleCatalog struct {
 	reads     map[string]int    // reads of a title's subtitles, by item
 	keeps     map[string]bool   // answer 503 to the removal of these
 	foreign   map[string]bool   // answer 403 to the removal of these: another's
+	broken    map[string]bool   // answer 500 to the reading of these items
 	held      func()            // run once, after an answer about a title is made and before it is sent
 }
 
@@ -88,6 +89,11 @@ func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
 			}
 			switch r.Method {
 			case http.MethodGet:
+				if c.broken[id] {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = io.WriteString(w, `{"error":"the title's version could not be read"}`)
+					return
+				}
 				answer := map[string]any{"itemId": id, "type": "movie", "versionId": "v-" + id, "attachable": ti.attachable,
 					"subtitles": ti.subs}
 				if !ti.attachable {

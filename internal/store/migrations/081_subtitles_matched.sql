@@ -18,6 +18,11 @@ ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS matched_anew_at timestamptz
 ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS takeoff_at timestamptz;
 ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS takeoff_tries integer NOT NULL DEFAULT 0;
 
+-- reread_at is when the weekly reading of a title whose last reading failed is
+-- next tried (NULL: none failed), reread_tries how many failed in a row.
+ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS reread_at timestamptz;
+ALTER TABLE subtitle_titles ADD COLUMN IF NOT EXISTS reread_tries integer NOT NULL DEFAULT 0;
+
 -- subtitle_wants.ids are the identities the want's match was searched by, and
 -- which match that is: "for", the subtitle attached, or "file", the source's
 -- file found. An acquire from before them writes another match and leaves

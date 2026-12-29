@@ -31,26 +31,17 @@ func catalogIDs(kind string, cat katalog.ItemSubtitles) store.SubtitleIDs {
 	return ids
 }
 
-// namesTitle reports whether the answer names the title by any id, one it is
-// searched by or not: named by TheTVDB's alone, the IMDb and TMDB ids it had
-// are gone.
-func namesTitle(kind string, cat katalog.ItemSubtitles) bool {
-	if kind == "episode" {
-		return len(cat.SeriesExternalIDs) > 0
-	}
-	return len(cat.ExternalIDs) > 0
-}
-
 // matchSubtitleTitle records the ids the catalog's answer says the title has
 // now, and takes off, one after the other, what acquire attached by others; a
 // removal that fails is tried again after a wait that grows. It answers the
 // catalog's answer without what was taken off, and the title as it is searched
-// now. An answer without ids changes nothing, nor does one about another item:
-// an episode another's file covers is answered with that one's ids and numbers.
+// now. An answer without an IMDb or TMDB id changes nothing (acquire keeps its
+// own and searches by them), nor does one about another item: an episode
+// another's file covers is answered with that one's ids and numbers.
 func (s *Service) matchSubtitleTitle(ctx context.Context, t store.SubtitleTitle, cat katalog.ItemSubtitles,
 	langs []string) (katalog.ItemSubtitles, store.SubtitleTitle, error) {
 	ids := catalogIDs(t.Kind, cat)
-	if cat.ItemID != t.ItemID || !ids.Known() && !namesTitle(t.Kind, cat) {
+	if cat.ItemID != t.ItemID || !ids.Known() {
 		// nothing is removed by such an answer: a removal that is due waits
 		return cat, t, s.st.SubtitleTakeOffFailed(ctx, t.ItemID)
 	}

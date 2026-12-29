@@ -615,14 +615,16 @@ func TestAnotherIMDbIdOfTheSameSubtitledFilm(t *testing.T) {
 	r.src.results["101"] = []map[string]any{osResult(11, "de", "A.Film.WEB", 10, false, nil),
 		osResult(12, "zh-cn", "A.Film.WEB", 10, false, nil)}
 	r.svc.SubtitlePass(ctx)
-	for _, imdb := range []string{"TT0000101", "tt0000102"} {
-		ti.ids = filmIDs("101", imdb)
+	// the last answer has no TMDB id: the title had one, so it is the same film
+	// still, and the ids kept with each match are compared with both
+	for _, ids := range [][2]string{{"101", "TT0000101"}, {"101", "tt0000102"}, {"", "tt0000102"}} {
+		ti.ids = filmIDs(ids[0], ids[1])
 		if _, _, err := r.svc.readSubtitleCatalog(ctx, r.title(t, "item-m"), r.cat.langs); err != nil {
 			t.Fatal(err)
 		}
 		if de, zh := r.want(t, "item-m", "de"), r.want(t, "item-m", "zh"); de.State != store.SubtitleHas || zh.State != store.SubtitleFound ||
 			len(r.detached()) != 0 || r.title(t, "item-m").MatchedAnewAt != nil {
-			t.Errorf("%s: %+v %+v %v", imdb, de, zh, r.detached())
+			t.Errorf("%v: %+v %+v %v", ids, de, zh, r.detached())
 		}
 	}
 	if got := r.title(t, "item-m").IMDbID; got != "tt0000102" {
@@ -676,8 +678,8 @@ func TestASubtitleOfACoveredEpisodeStays(t *testing.T) {
 	}
 }
 
-// Named by TheTVDB's id alone, the title's IMDb and TMDB ids are gone: nothing
-// is dropped for it, and they are no longer searched by.
+// An answer with a TVDB id alone changes nothing: acquire keeps the IMDb and
+// TMDB ids it has and searches by them.
 func TestASubtitleSearchAfterAnotherServicesIdAlone(t *testing.T) {
 	r, ti := matchRig(t, 18, "de")
 	r.svc.SubtitlePass(context.Background()) // nothing found
@@ -690,8 +692,146 @@ func TestASubtitleSearchAfterAnotherServicesIdAlone(t *testing.T) {
 	if len(r.src.searches) == searches {
 		t.Fatal("not searched again")
 	}
-	if last := r.src.searches[len(r.src.searches)-1]; strings.Contains(last, "tmdb_id") || strings.Contains(last, "imdb_id") {
-		t.Errorf("searched by ids that are gone: %s", last)
+	if last := r.src.searches[len(r.src.searches)-1]; !strings.Contains(last, "tmdb_id=101") || !strings.Contains(last, "imdb_id=101") {
+		t.Errorf("searched by other than the ids kept: %s", last)
+	}
+}
+
+// An answer read before a subtitle was attached says nothing of it: what was
+// recorded meanwhile stays. A reading begun after the attach does say.
+func TestAnOlderSubtitleReadingLeavesANewAttach(t *testing.T) {
+	r, _ := matchRig(t, 18, "de")
+	ctx := context.Background()
+	k := store.SubtitleKey{ItemID: "item-m", Language: "de"}
+	r.svc.SubtitlePass(ctx) // nothing found
+	r.cat.held = func() {
+		if err := r.svc.st.RecordSubtitleAttached(ctx, k, store.SubtitleAttached{SubtitleID: "new", FileID: 11, Match: "release",
+			How: "auto"}); err != nil {
+			t.Error(err)
+		}
+	}
+	read := func() {
+		t.Helper()
+		if _, _, err := r.svc.readSubtitleCatalog(ctx, r.title(t, "item-m"), r.cat.langs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	if w := r.want(t, "item-m", "de"); w.State != store.SubtitleHas || w.SubtitleID != "new" {
+		t.Errorf("erased by the older answer: %+v", w)
+	}
+	read() // the catalog lists none
+	if w := r.want(t, "item-m", "de"); w.State != store.SubtitleWanted || w.SubtitleID != "" {
+		t.Errorf("a later reading: %+v", w)
+	}
+}
+
+// Weekly readings the catalog keeps failing wait as removals do, and stand
+// behind those not tried yet: they keep no other title from being read.
+func TestAFailingWeeklySubtitleReadingWaits(t *testing.T) {
+	r := newSubtitleRig(t, 18)
+	ctx := context.Background()
+	r.cat.langs = []string{"de"}
+	r.cat.broken = map[string]bool{}
+	put := func(item, read string) {
+		t.Helper()
+		r.cat.titles[item] = &catalogTitle{attachable: true, ids: filmIDs("303", "")}
+		if err := r.svc.st.PutSubtitleTitle(ctx, store.SubtitleTitle{ItemID: item, Kind: "movie", TMDBID: 303,
+			Priority: store.SubtitleLibrary}, r.cat.langs); err != nil {
+			t.Fatal(err)
+		}
+		r.sql(t, `UPDATE subtitle_titles SET attachable = true, read_at = now() - interval '`+read+`' WHERE item_id = '`+item+`'`)
+		r.sql(t, `UPDATE subtitle_wants SET state = 'has', has_kind = 'own' WHERE item_id = '`+item+`'`)
+	}
+	for i := range subtitleBatch {
+		item := fmt.Sprintf("a-%02d", i)
+		put(item, "9 days")
+		r.cat.broken[item] = true
+	}
+	put("z", "8 days")
+	r.sql(t, `UPDATE subtitle_titles SET takeoff_at = now() WHERE item_id = 'a-00'`)
+	r.svc.SubtitlePass(ctx)
+	r.svc.SubtitlePass(ctx)
+	if r.cat.reads["z"] != 1 {
+		t.Fatalf("the title behind the failing ones: %d readings", r.cat.reads["z"])
+	}
+	if n := r.number(t, `SELECT count(*) FROM subtitle_titles WHERE item_id = 'a-00' AND takeoff_at > now()`); n != 1 {
+		t.Errorf("the removal of a title that cannot be read does not wait")
+	}
+
+	wait := func() time.Duration {
+		t.Helper()
+		return time.Duration(r.number(t, `SELECT round(EXTRACT(EPOCH FROM reread_at - now()) / 60) FROM subtitle_titles WHERE item_id = 'a-01'`)) *
+			time.Minute
+	}
+	for i, want := range []time.Duration{15 * time.Minute, time.Hour, 6 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
+		if i > 0 {
+			r.sql(t, `UPDATE subtitle_titles SET reread_at = now() WHERE item_id = 'a-01'`)
+			r.svc.SubtitlePass(ctx)
+		}
+		if got := wait(); got < want-time.Minute || got > want {
+			t.Errorf("after failure %d: %v, want %v", i+1, got, want)
+		}
+	}
+
+	// due again, the failing ones come behind a title not tried yet, however
+	// long ago they were read
+	put("zz", "8 days")
+	r.sql(t, `UPDATE subtitle_titles SET reread_at = now() - interval '1 minute' WHERE reread_at IS NOT NULL`)
+	r.sql(t, `UPDATE subtitle_titles SET takeoff_at = NULL`)
+	due, err := r.svc.st.DueSubtitleSearches(ctx, 1, r.cat.langs)
+	if err != nil || len(due) != 1 || due[0].ItemID != "zz" {
+		t.Errorf("first: %+v %v", due, err)
+	}
+
+	// a reading that succeeds ends the waits
+	r.cat.broken["a-01"] = false
+	r.sql(t, `UPDATE subtitle_titles SET reread_at = now() WHERE item_id = 'a-01'`)
+	if _, _, err := r.svc.readSubtitleCatalog(ctx, r.title(t, "a-01"), r.cat.langs); err != nil {
+		t.Fatal(err)
+	}
+	ended := func(which string) {
+		t.Helper()
+		if n := r.number(t, `SELECT count(*) FROM subtitle_titles WHERE item_id = 'a-01' AND reread_at IS NULL AND reread_tries = 0`); n != 1 {
+			t.Errorf("still waits after %s reading that succeeded", which)
+		}
+	}
+	ended("the first")
+	// one that asks for no fingerprint any more, too
+	r.sql(t, `UPDATE subtitle_titles SET reread_at = now(), reread_tries = 2 WHERE item_id = 'a-01'`)
+	if _, _, err := r.svc.readSubtitleCatalog(ctx, r.title(t, "a-01"), r.cat.langs); err != nil {
+		t.Fatal(err)
+	}
+	ended("a later")
+}
+
+// A removal that waits is not forgotten when the answer stops saying the IMDb
+// id the title was matched to: the one kept is compared with.
+func TestASubtitleStaysDueWhenTheNewIMDbIdIsGone(t *testing.T) {
+	r, ti := matchRig(t, 18, "de")
+	ctx := context.Background()
+	r.svc.SubtitlePass(ctx) // nothing found
+	// one acquire attached when the title had an IMDb id alone
+	if err := r.svc.st.RecordSubtitleAttached(ctx, store.SubtitleKey{ItemID: "item-m", Language: "de"}, store.SubtitleAttached{
+		SubtitleID: "s", FileID: 5, Match: "release", How: "auto", IDs: &store.SubtitleIDs{IMDb: "tt0000101"}}); err != nil {
+		t.Fatal(err)
+	}
+	ti.subs = append(ti.subs, katalog.CatalogSubtitle{ID: "s", Language: "de", Attached: true})
+	r.cat.foreign = map[string]bool{"s": true}
+	read := func() {
+		t.Helper()
+		if _, _, err := r.svc.readSubtitleCatalog(ctx, r.title(t, "item-m"), r.cat.langs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	anew(ti)
+	read() // to be removed, and the removal fails
+	ti.ids = filmIDs("202", "")
+	r.cat.foreign = nil
+	r.sql(t, `UPDATE subtitle_titles SET takeoff_at = now()`)
+	read()
+	if got := r.detached(); !slices.Equal(got, []string{"s"}) {
+		t.Errorf("taken off: %v", got)
 	}
 }
 

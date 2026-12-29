@@ -420,6 +420,10 @@ func (s *Service) forgetIfGone(ctx context.Context, itemID string, err error) bo
 // read once.
 func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle, langs []string) (katalog.ItemSubtitles, store.SubtitleTitle, error) {
 	fingerprint := t.Sum64 == "" && t.OriginalNote == ""
+	since, err := s.st.SubtitleClock(ctx)
+	if err != nil {
+		return katalog.ItemSubtitles{}, t, err
+	}
 	cat, err := s.kc.ItemSubtitles(ctx, t.ItemID, fingerprint)
 	if err != nil {
 		return katalog.ItemSubtitles{}, t, err
@@ -430,7 +434,7 @@ func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle
 	}
 	has := s.hasSubtitles(cat, langs)
 	rec := store.SubtitleCatalog{Attachable: cat.Attachable, NotAttachable: cat.Reason, Has: has,
-		Other: otherScripts(cat, langs, has), Languages: langs}
+		Other: otherScripts(cat, langs, has), Languages: langs, Since: since}
 	if rec.Languages == nil {
 		rec.Languages = []string{}
 	}
@@ -590,7 +594,7 @@ func (s *Service) searchSubtitles(ctx context.Context, d store.DueSubtitle, set 
 		return 0, 0, nil
 	}
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, errors.Join(err, s.st.SubtitleReadingFailed(ctx, d.ItemID))
 	}
 	if !t.Attachable {
 		return 0, 0, nil // not packaged in the library: its packaged event brings it back

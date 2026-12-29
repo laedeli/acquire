@@ -317,6 +317,16 @@ type SubtitleCatalog struct {
 	Has           map[string]string
 	Other         map[string]string
 	Languages     []string
+	// Since is when the catalog was asked, by the database's clock
+	// (SubtitleClock): what was attached after it is not in this answer.
+	Since time.Time
+}
+
+// SubtitleClock is the database's time now, which a reading of a title is
+// dated by (SubtitleCatalog.Since).
+func (s *Store) SubtitleClock(ctx context.Context) (t time.Time, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t)
+	return t, err
 }
 
 // SubtitleFingerprint is what subtitle sources match a title's original by.
@@ -334,7 +344,8 @@ type SubtitleFingerprint struct {
 // language that is no longer the instance's (kept for the subtitle acquire
 // attached in it) is left as it is: Has does not say of it. Each want of a
 // language in use keeps the script of a subtitle the title has in the other
-// characters (Other), or none.
+// characters (Other), or none. A want attached after the catalog was asked
+// (Since) is left as it is: the answer says nothing of it.
 func (s *Store) SetSubtitleCatalog(ctx context.Context, itemID string, c SubtitleCatalog) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -348,24 +359,29 @@ func (s *Store) SetSubtitleCatalog(ctx context.Context, itemID string, c Subtitl
 			labels = map[string]string{}
 		}
 		_, err = tx.Exec(ctx, `UPDATE subtitle_titles SET version_id = $2, attachable = $3, not_attachable = $4, read_at = now(),
-			size_bytes = NULLIF($5::bigint, 0), sum64 = $6, labels = $7, original_note = $8, updated_at = now() WHERE item_id = $1`,
+			reread_at = NULL, reread_tries = 0, size_bytes = NULLIF($5::bigint, 0), sum64 = $6, labels = $7, original_note = $8,
+			updated_at = now() WHERE item_id = $1`,
 			itemID, c.VersionID, c.Attachable, c.NotAttachable, f.SizeBytes, f.Sum64, labels, f.Note)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE subtitle_titles SET version_id = $2, attachable = $3, not_attachable = $4, read_at = now(),
-			updated_at = now() WHERE item_id = $1`, itemID, c.VersionID, c.Attachable, c.NotAttachable)
+			reread_at = NULL, reread_tries = 0, updated_at = now() WHERE item_id = $1`,
+			itemID, c.VersionID, c.Attachable, c.NotAttachable)
 	}
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT language, state FROM subtitle_wants WHERE item_id = $1 FOR UPDATE`, itemID)
+	rows, err := tx.Query(ctx, `SELECT language, state, attached_at FROM subtitle_wants WHERE item_id = $1 FOR UPDATE`, itemID)
 	if err != nil {
 		return err
 	}
-	type want struct{ lang, state string }
+	type want struct {
+		lang, state string
+		attached    *time.Time
+	}
 	var wants []want
 	for rows.Next() {
 		var w want
-		if err := rows.Scan(&w.lang, &w.state); err != nil {
+		if err := rows.Scan(&w.lang, &w.state, &w.attached); err != nil {
 			rows.Close()
 			return err
 		}
@@ -377,6 +393,9 @@ func (s *Store) SetSubtitleCatalog(ctx context.Context, itemID string, c Subtitl
 	}
 	for _, w := range wants {
 		if c.Languages != nil && !slices.Contains(c.Languages, w.lang) {
+			continue
+		}
+		if !c.Since.IsZero() && w.attached != nil && w.attached.After(c.Since) {
 			continue
 		}
 		kind, has := c.Has[w.lang]
@@ -466,20 +485,22 @@ const dueWant = `(w.language = ANY($2) AND ((w.state = 'wanted' AND (w.next_at I
 // leaves: the titles whose removal that failed is due again
 // (SubtitleTakeOffFailed), and last the titles that take a subtitle and were
 // read more than seven days ago, the longest ago first — a title with nothing
-// left to search is seen matched anew so.
+// left to search is seen matched anew so. Of those, one whose reading failed
+// waits (SubtitleReadingFailed), and then stands behind those not tried yet.
 func (s *Store) DueSubtitleSearches(ctx context.Context, limit int, langs []string) ([]DueSubtitle, error) {
 	if langs == nil {
 		langs = []string{}
 	}
 	const searching = `(t.read_at IS NULL OR (t.attachable AND COALESCE(bool_or(` + dueWant + `), false)))`
 	const removing = `COALESCE(t.takeoff_at <= now(), false)`
-	const stale = `(t.attachable AND t.read_at < now() - interval '7 days')`
+	const stale = `(t.attachable AND t.read_at < now() - interval '7 days' AND COALESCE(t.reread_at <= now(), true))`
 	rows, err := s.pool.Query(ctx, `SELECT `+subtitleTitleCols+`,
 			COALESCE(array_agg(w.language ORDER BY w.language) FILTER (WHERE `+dueWant+`), '{}')
 		FROM subtitle_titles t LEFT JOIN subtitle_wants w ON w.item_id = t.item_id
 		GROUP BY t.item_id
 		HAVING `+searching+` OR `+removing+` OR `+stale+`
 		ORDER BY CASE WHEN `+searching+` THEN 0 WHEN `+removing+` THEN 1 ELSE 2 END,
+			CASE WHEN NOT `+searching+` AND NOT `+removing+` THEN t.reread_at END NULLS FIRST,
 			CASE WHEN NOT `+searching+` AND NOT `+removing+` THEN t.read_at END,
 			COALESCE(bool_or(w.asked_at IS NOT NULL), false) DESC, `+subtitleOrder+`
 		LIMIT $1`, limit, langs)

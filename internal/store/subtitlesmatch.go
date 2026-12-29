@@ -107,8 +107,8 @@ type SubtitleMatched struct {
 	TakeOff []SubtitleWant
 }
 
-// MatchSubtitleTitle records the ids the catalog says a title has now (now;
-// empty where it names it by others alone). Where they name another film
+// MatchSubtitleTitle records the ids the catalog says a title has now (now).
+// Where they name another film
 // (SubtitleIDs.Changed), the title is matched anew: every language it has not
 // is wanted again, at once, what was found or not found by the ids before
 // forgotten. A match that says itself what it was searched by (Origin) is
@@ -156,6 +156,16 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 	if !now.numbered() {
 		now.Season, now.Episode = before.Season, before.Episode
 	}
+	// what a match was searched by is compared with what the answer says and
+	// what is kept of the ids it says no more: a TMDB id only missing is the
+	// same film's, whatever the IMDb id was corrected to since
+	known := now
+	if known.IMDb == "" {
+		known.IMDb = gone.IMDb
+	}
+	if known.TMDB == 0 {
+		known.TMDB = gone.TMDB
+	}
 
 	rows, err := tx.Query(ctx, `SELECT `+subtitleWantCols+` FROM subtitle_wants w WHERE w.item_id = $1
 		ORDER BY w.language FOR UPDATE`, itemID)
@@ -179,13 +189,13 @@ func (s *Store) MatchSubtitleTitle(ctx context.Context, itemID string, now Subti
 	var off []SubtitleWant
 	for _, w := range wants {
 		of := w.Origin()
-		other := of != nil && of.Changed(now)
+		other := of != nil && of.Changed(known)
 		switch {
 		case w.SubtitleID != "":
 			if other && w.AttachedHow == "auto" && w.Match != "file" {
 				off = append(off, w)
 			}
-		case other || changed && !(of != nil && of.confirms(now)):
+		case other || changed && !(of != nil && of.confirms(known)):
 			// a language the title has from elsewhere only forgets the ids
 			reset = reset || w.State != SubtitleHas
 			if _, err := tx.Exec(ctx, `UPDATE subtitle_wants SET ids = NULL,
@@ -241,15 +251,32 @@ func (s *Store) ForgetTakenOffSubtitle(ctx context.Context, k SubtitleKey, subti
 	return err
 }
 
-// SubtitleTakeOffFailed puts off a title's due removals: about a quarter of an
-// hour after the first failure, then one hour, six, and then a day. A title
+// growingWait is when something that failed tries times before is tried again:
+// about a quarter of an hour after the first failure, then one hour, six, and
+// then a day.
+func growingWait(tries string) string {
+	return `now() + CASE ` + tries + ` WHEN 0 THEN interval '15 minutes' WHEN 1 THEN interval '1 hour'
+		WHEN 2 THEN interval '6 hours' ELSE interval '1 day' END`
+}
+
+// SubtitleTakeOffFailed puts off a title's due removals (growingWait). A title
 // with none due is left as it is.
 func (s *Store) SubtitleTakeOffFailed(ctx context.Context, itemID string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE subtitle_titles SET takeoff_tries = takeoff_tries + 1,
-		takeoff_at = now() + CASE takeoff_tries WHEN 0 THEN interval '15 minutes' WHEN 1 THEN interval '1 hour'
-			WHEN 2 THEN interval '6 hours' ELSE interval '1 day' END,
+		takeoff_at = `+growingWait("takeoff_tries")+`,
 		updated_at = now() WHERE item_id = $1 AND takeoff_at <= now()`, itemID)
 	return err
+}
+
+// SubtitleReadingFailed puts off the next weekly reading of a title whose
+// reading failed, as a removal that failed is put off, and a removal of it that
+// is due with it. A reading that succeeds ends the wait (SetSubtitleCatalog).
+func (s *Store) SubtitleReadingFailed(ctx context.Context, itemID string) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE subtitle_titles SET reread_tries = reread_tries + 1,
+		reread_at = `+growingWait("reread_tries")+`, updated_at = now() WHERE item_id = $1`, itemID); err != nil {
+		return err
+	}
+	return s.SubtitleTakeOffFailed(ctx, itemID)
 }
 
 // SubtitleTakeOffDone records that nothing of the title waits to be removed.
