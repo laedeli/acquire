@@ -66,7 +66,7 @@ type subtitleWork struct {
 	pass   sync.Mutex    // one pass at a time
 	pause  time.Duration // between two titles of a pass
 
-	mu       sync.Mutex
+	mu        sync.Mutex
 	langs     []string              // the languages in use
 	langsFrom SubtitleLanguagesFrom // where they are set
 	langsAt   time.Time
