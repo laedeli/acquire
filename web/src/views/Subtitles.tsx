@@ -766,6 +766,7 @@ export function Subtitles({
             toast(fill(W.added, { name: rowName(picking) }),{ state: 'success' })
             void load()
           }}
+          onAnew={() => void load()}
         />
       )}
       {previewing && (

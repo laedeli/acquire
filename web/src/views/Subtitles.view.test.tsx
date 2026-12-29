@@ -2,8 +2,9 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import type { Api, SubtitleItem, SubtitleOverview } from '../lib/api'
+import { ApiError, type Api, type SubtitleItem, type SubtitleOverview } from '../lib/api'
 import { keepView } from '../lib/viewstate'
+import { words } from '../lib/words'
 import { Subtitles, viewFrom, type SubtitlesStart } from './Subtitles'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -215,6 +216,21 @@ describe('coming back from a title’s page', () => {
     const s = stub()
     await draw(s.api, { pick: true })
     expect(s.subtitleSearch).toHaveBeenCalled()
+  })
+
+  test('a pick refused as the title is matched anew has the rows read again', async () => {
+    const s = stub()
+    const version = { fileId: 1, release: 'Harbour.1', fileName: 'x.srt', tag: 'de', match: 'file', downloads: 10, votes: 0, rating: 0 }
+    Object.assign(s.api, {
+      subtitleSearch: async () => ({ source: 'a source', candidates: [version], left: 5 }),
+      pickSubtitle: () => Promise.reject(new ApiError(409, 'refused', {}, undefined, [], 'matched-anew')),
+    })
+    await draw(s.api, { pick: true })
+    const reads = s.subtitles.mock.calls.length
+    const use = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === words.subtitlePicker.useThisOne)!
+    await act(async () => use.click())
+    expect(s.subtitles.mock.calls.length).toBe(reads + 1)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
   })
 
   test('a kept place wins over a start, and the picker is not opened', async () => {

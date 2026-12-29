@@ -2,8 +2,8 @@
 // How the search was made is facts, a name and its value each, under details: no dash joins two phrases.
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeAll, describe, expect, test } from 'vitest'
-import type { Api, SubtitleSearch } from '../lib/api'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { ApiError, makeApi, type Api, type SubtitleSearch } from '../lib/api'
 import { fitWord } from '../lib/format'
 import { words } from '../lib/words'
 import { SubtitlePicker } from './SubtitlePicker'
@@ -31,6 +31,7 @@ afterEach(() => {
   act(() => root?.unmount())
   host?.remove()
   host = root = undefined
+  vi.unstubAllGlobals()
 })
 
 const search = (more: Partial<SubtitleSearch>): SubtitleSearch => ({
@@ -89,6 +90,70 @@ describe('a version nobody rated', () => {
     expect(rows[0].querySelector('.acq__sr')?.textContent).toBe(words.subtitlePicker.noRating)
     expect(rows[1].querySelector('.acq__sr')).toBeNull()
     expect(rows[1].textContent).toContain('7.3')
+  })
+})
+
+describe('a pick from the list of the film the title was matched to before', () => {
+  const one = (fileId: number, release: string) =>
+    ({ fileId, release, fileName: 'x.srt', tag: 'de', match: 'file', downloads: 10, votes: 0, rating: 0, source: 'Source A' }) as never
+  const button = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === name)!
+  const rows = () => document.querySelectorAll('[role="dialog"] tbody tr[data-kind="row"]')
+
+  test('sends the list’s ids, says matched anew, empties the list and searches again', async () => {
+    const lists = [
+      search({ ids: { tmdb: 101 }, candidates: [one(1, 'Old.Film')] }),
+      search({ ids: { tmdb: 202 }, candidates: [one(2, 'New.Film')] }),
+    ]
+    const sent: unknown[] = []
+    let told = 0
+    let picked = 0
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(lists.shift())
+      const body = JSON.parse(String(init.body)) as { fileId: number; ids: unknown }
+      sent.push([body.fileId, body.ids])
+      return sent.length === 1 ? json({ code: 'matched-anew', message: 'refused' }, 409) : new Response(null, { status: 204 })
+    })
+    const api = makeApi('/x/', undefined, () => undefined)
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root!.render(<SubtitlePicker api={api} row={{ itemId: 'i1', language: 'de', languageName: 'German' } as never} name="x" source="Source A" onClose={() => undefined} onPicked={() => picked++} onAnew={() => told++} />),
+    )
+    await act(async () => button(words.subtitlePicker.useThisOne).click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain(words.subtitles.facts.matchedAnew)
+    expect(dialog.textContent).not.toContain(words.subtitlePicker.addFailed)
+    expect(rows()).toHaveLength(0)
+    expect([told, picked]).toEqual([1, 0])
+
+    await act(async () => button(words.subtitlePicker.searchAgain).click())
+    expect(dialog.textContent).not.toContain(words.subtitles.facts.matchedAnew)
+    expect(dialog.textContent).toContain('New.Film')
+    await act(async () => button(words.subtitlePicker.useThisOne).click())
+    expect(sent).toEqual([
+      [1, { tmdb: 101 }],
+      [2, { tmdb: 202 }],
+    ])
+    expect(picked).toBe(1)
+  })
+
+  test('another refusal is a failed request, as before', async () => {
+    const api = {
+      subtitleSearch: () => Promise.resolve(search({ candidates: [one(1, 'A.Film')] })),
+      pickSubtitle: () => Promise.reject(new ApiError(409, 'no downloads left today')),
+    } as unknown as Api
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root!.render(<SubtitlePicker api={api} row={{ itemId: 'i1', language: 'de', languageName: 'German' } as never} name="x" source="Source A" onClose={() => undefined} onPicked={() => undefined} />),
+    )
+    await act(async () => button(words.subtitlePicker.useThisOne).click())
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(words.subtitlePicker.addFailed)
+    expect(rows()).toHaveLength(1)
   })
 })
 

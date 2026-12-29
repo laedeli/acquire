@@ -11,9 +11,9 @@
 // for another title — says so and can't be taken; a machine translation can,
 // by a person. How the search was made is under details.
 import { fill } from '../lib/fill'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge, Banner, Button, DataTable, Facts, KeepCase, Modal, NumberCell, Text, formatCount, type DataTableColumn, type Fact } from '@nalet/design-system'
-import type { Api, SubtitleCandidate, SubtitleItem, SubtitleSearch } from '../lib/api'
+import { ApiError, type Api, type SubtitleCandidate, type SubtitleItem, type SubtitleSearch } from '../lib/api'
 import { fitWord } from '../lib/format'
 import { words } from '../lib/words'
 import { Empty } from './Bits'
@@ -59,6 +59,7 @@ export function SubtitlePicker({
   source: sourceName,
   onClose,
   onPicked,
+  onAnew,
 }: {
   api: Api
   row: SubtitleItem
@@ -68,19 +69,28 @@ export function SubtitlePicker({
   source: string
   onClose: () => void
   onPicked: () => void
+  /** A pick was refused because the title is matched to another film since the search. */
+  onAnew?: () => void
 }) {
   const [result, setResult] = useState<SubtitleSearch | null>(null)
   const [error, setError] = useState('')
+  const [anew, setAnew] = useState(false)
   const [taking, setTaking] = useState(0)
+  const live = useRef(true)
 
-  useEffect(() => {
-    let live = true
+  function search() {
+    setAnew(false)
     api
       .subtitleSearch(row.itemId, row.language)
-      .then((r) => live && setResult(r))
-      .catch((e) => live && setError(String((e as Error).message || e)))
+      .then((r) => live.current && setResult(r))
+      .catch((e) => live.current && setError(String((e as Error).message || e)))
+  }
+
+  useEffect(() => {
+    live.current = true
+    search()
     return () => {
-      live = false
+      live.current = false
     }
     // the search runs once, when the picker opens
   }, [])
@@ -89,11 +99,18 @@ export function SubtitlePicker({
     setTaking(c.fileId)
     setError('')
     try {
-      await api.pickSubtitle(row.itemId, row.language, c)
+      await api.pickSubtitle(row.itemId, row.language, c, result?.ids)
       onPicked()
       onClose()
     } catch (e) {
-      setError(String((e as Error).message || e))
+      if (e instanceof ApiError && e.code === 'matched-anew') {
+        // the list is the old film's
+        setResult(null)
+        setAnew(true)
+        onAnew?.()
+      } else {
+        setError(String((e as Error).message || e))
+      }
     } finally {
       setTaking(0)
     }
@@ -193,7 +210,12 @@ export function SubtitlePicker({
           {result ? W.addFailed : W.searchFailed}
         </Banner>
       )}
-      {!result && !error && <Loading />}
+      {anew && (
+        <Banner state="warning" actions={<Button onClick={search}>{W.searchAgain}</Button>}>
+          {S.facts.matchedAnew}
+        </Banner>
+      )}
+      {!result && !error && !anew && <Loading />}
       {result && (
         <>
           <Text variant="muted" as="p">

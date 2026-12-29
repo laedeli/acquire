@@ -503,6 +503,8 @@ export type StubOptions = {
   releases?: 'wide'
   /** wide: the subtitle picker's list has three rows more, of the widest values its columns can show (a picture and a measure; no test reads it). */
   candidates?: 'wide'
+  /** anew: a pick from that list is refused, the title matched to another film since it was searched. */
+  pick?: 'anew'
   /** The n-th call of a grab (POST targets/grab) fails with a 502, as a server that stops answering does. */
   grabFail?: number
   /** The setup checklist: needs (search sources and clients missing), mixed (sources missing, clients degraded), ready (nothing open); default one part degraded. */
@@ -656,6 +658,12 @@ export function stubFetch(base: string, options: StubOptions = {}) {
       }
       if ((options.writes === 'confirm' || options.writes === 'confirmfail' || options.writes === 'confirm422') && method === 'PUT' && path === 'settings/search' && !url.searchParams.get('confirm')) {
         return new Response(JSON.stringify({ message: 'series that run have no air times yet', confirm: 'token-1' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (options.pick === 'anew' && method === 'POST' && /^subtitles\/[^/]+\/[^/]+\/pick$/.test(path)) {
+        return new Response(JSON.stringify({ code: 'matched-anew', message: 'this title is matched anew: search again' }), {
           status: 409,
           headers: { 'Content-Type': 'application/json' },
         })

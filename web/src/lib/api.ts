@@ -784,6 +784,8 @@ export class ApiError extends Error {
     public confirm?: string,
     /** Why a site definition cannot be read (a 400), one reason each. */
     public problems: string[] = [],
+    /** A 409 the console answers in its own way: "matched-anew" (a pick from the list of another film). */
+    public code?: string,
   ) {
     super(message)
   }
@@ -813,8 +815,8 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
     }
     if (res.status === 409 && (res.headers.get('Content-Type') || '').includes('application/json')) {
       // A refusal an admin may confirm: its message, and what to confirm.
-      const body = (await res.json().catch(() => ({}))) as { message?: string; confirm?: string }
-      throw new ApiError(409, body.message || res.statusText, {}, body.confirm)
+      const body = (await res.json().catch(() => ({}))) as { message?: string; confirm?: string; code?: string }
+      throw new ApiError(409, body.message || res.statusText, {}, body.confirm, [], body.code)
     }
     if (res.status === 400 && (res.headers.get('Content-Type') || '').includes('application/json')) {
       // A site definition that cannot be read: every reason.
@@ -1019,10 +1021,10 @@ export function makeApi(base: string, token: string | undefined, onUnauthorized:
       call<SubtitleSearch>(`subtitles/${encodeURIComponent(itemId)}/${encodeURIComponent(language)}/search`).then(
         (r) => ({ ...r, candidates: r.candidates ?? [] }),
       ),
-    pickSubtitle: (itemId: string, language: string, c: SubtitleCandidate) =>
+    pickSubtitle: (itemId: string, language: string, c: SubtitleCandidate, ids?: SubtitleIds) =>
       call<unknown>(`subtitles/${encodeURIComponent(itemId)}/${encodeURIComponent(language)}/pick`, {
         method: 'POST',
-        body: JSON.stringify(c),
+        body: JSON.stringify({ ...c, ids }),
       }),
     removeSubtitle: (itemId: string, language: string) =>
       call<void>(`subtitles/${encodeURIComponent(itemId)}/${encodeURIComponent(language)}`, { method: 'DELETE' }),
@@ -1386,6 +1388,9 @@ export type SubtitleOverview = {
   counts: Partial<Record<SubtitleStatus, number>>
 }
 
+/** A movie's own ids, or a series' with the episode's season and number. */
+export type SubtitleIds = { imdb?: string; tmdb?: number; season?: number; episode?: number }
+
 export type SubtitleSearch = {
   /** The name of the source searched. */
   source: string
@@ -1397,6 +1402,8 @@ export type SubtitleSearch = {
   release?: string
   original?: string
   candidates: SubtitleCandidate[]
+  /** What the title was searched by: a pick from this list sends it back. */
+  ids?: SubtitleIds
   /** The downloads the account has left today, the one number the console shows; using a candidate takes one of them. Null while not known. */
   left: number | null
   quota?: SubtitleQuota

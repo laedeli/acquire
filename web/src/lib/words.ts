@@ -245,6 +245,7 @@ export const words = {
     unusable: 'unusable',
     traditional: 'traditional',
     useThisOne: 'use this one',
+    searchAgain: 'search again',
     noRating: '—',
     /** The languages whose name the data gives otherwise, by tag. */
     languages: { 'zh-Hans': 'Chinese (Simplified)', 'zh-Hant': 'Chinese (Traditional)', 'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese' },
