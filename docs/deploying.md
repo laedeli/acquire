@@ -298,7 +298,7 @@ metadata:
   namespace: zaentrum
 spec:
   chart:
-    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.17/acquire-0.6.17.tgz
+    ref: https://github.com/laedeli/acquire/releases/download/chart-acquire-0.6.18/acquire-0.6.18.tgz
     # digest: sha256:…           # optional: the archive digest the release names
   values:
     endpoints:
@@ -774,6 +774,17 @@ upgrade, or right after it:
 A request made before keeps the words it was made with: the apps show them
 to its writer and to the admins, and anyone else who asked for it reads
 neutral words until TMDB names the title.
+
+**To 0.6.18.** Migration 081 runs at start and only adds columns, to the two
+tables of the subtitles. A title you match to another film, series or episode
+in the catalog is searched by its new ids from then on: a subtitle acquire had
+added by itself by the old ids is removed from the catalog, and what the title
+lacks is searched at once ([a title matched
+anew](acquire.md#a-title-matched-anew)). A subtitle added before this version
+stays, as acquire did not keep the ids it was found by. The ids come with the
+catalog's answer about a title's subtitles, from the platform's v0.8.1 on; with
+an older catalog nothing changes. Nothing to set. Going back keeps the new
+columns, unread.
 
 **To 0.6.17.** No migration. The chart tells acquire where it mounts each
 storage (`MEDIA_VOLUMES`), and a catalog that names files by storage and path
