@@ -122,10 +122,13 @@ export function versionOf(r: SubtitleItem): string {
 const SOURCE = words.settings.subtitles.facts.noName
 
 /** One fact of a row's details: its name and its value. */
-export type FactItem = { name: string; value: string; date?: string }
+export type FactItem = { name: string; value: string; date?: string; day?: boolean }
 
-/** A fact's value as the view draws it: a date in the console's one date form, any other value as it is. */
-const drawn = <T extends { value: string; date?: string }>(f: T) => ({ ...f, value: f.date ? <DateOrEmpty value={f.date} read={W.noAired} time /> : f.value })
+/** A fact's value as the view draws it: a date in the console's one date form (a day alone where marked), any other value as it is. */
+const drawn = <T extends { value: string; date?: string; day?: boolean }>(f: T) => ({
+  ...f,
+  value: f.date ? <DateOrEmpty value={f.date} read={W.noAired} time={!f.day} day={f.day} /> : f.value,
+})
 
 /**
  * What a row's details say of the version behind it, each fact apart: the source (its name as the data gives it), the
@@ -170,6 +173,8 @@ export function rowFacts(r: SubtitleItem): FactItem[] {
   if (r.retry && W.retry[r.retry]) items.push({ name: F.retry, value: W.retry[r.retry] })
   if (r.status === 'attention') items.push({ name: F.failures, value: formatCount(r.failures) })
   if (r.source && W.origin[r.source]) items.push({ name: F.origin, value: W.origin[r.source] })
+  if (r.matchedAnew) items.push({ name: F.matchedAnew, value: r.matchedAnew, date: r.matchedAnew, day: true })
+  if (r.subtitleSourceUnknown) items.push({ name: F.subtitleSource, value: W.values.unknown })
   if (r.otherScript && W.script[r.otherScript]) items.push({ name: F.otherScript, value: W.script[r.otherScript] })
   if (r.search && W.search[r.search]) items.push({ name: F.search, value: W.search[r.search] })
   if (r.queue && W.queue[r.queue]) items.push({ name: F.queue, value: W.queue[r.queue] })

@@ -78,6 +78,7 @@ describe('the facts of a version', () => {
     expect(Object.values(words.subtitles.facts)).toEqual([
       'trouble', 'retry', 'failures', 'origin', 'other script', 'search', 'queue', 'wait',
       'source', 'release', 'fit', 'fingerprint', 'downloads', 'rating', 'hearing impaired', 'script', 'file', 'reported', 'original', 'added',
+      'matched anew', 'source of subtitle',
     ])
   })
 })
@@ -142,6 +143,15 @@ describe('a row\'s own facts', () => {
     const r = item({ status: 'attention', trouble: 'refused by catalog', retry: 'another', failures: 1, found: found() })
     expect(names(detailItems(r, SOURCE, true))).toEqual(['trouble', 'retry', 'failures', 'source', 'release', 'fit', 'downloads', 'rating', 'file'])
     expect(names(detailItems(r, SOURCE, false))).toEqual(['trouble', 'retry', 'failures'])
+  })
+
+  test('a title matched anew says the day, and where an older subtitle\'s source is not known, that', () => {
+    const r = item({ status: 'has', matchedAnew: '2026-12-20', subtitleSourceUnknown: true })
+    expect(rowFacts(r).map((f) => [f.name, f.value ?? f.date])).toEqual([['matched anew', '2026-12-20'], ['source of subtitle', 'unknown']])
+    expect(rowFacts(r)[0].day).toBe(true)
+    expect(hasDetails(r, SOURCE)).toBe(true)
+    expect(names(rowFacts(item({ status: 'has', matchedAnew: '2026-12-20' })))).toEqual(['matched anew'])
+    expect(rowFacts(item({ status: 'has' }))).toEqual([])
   })
 
   test('the words are the lists\'', () => {

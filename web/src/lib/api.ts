@@ -1219,6 +1219,9 @@ export type TrackedTarget = {
   cause?: TargetCause
   heldPlayable: boolean
   grabs?: TrackedGrab[]
+  /** Of the title whose file it holds: the day (YYYY-MM-DD) it was seen matched anew, and a subtitle that stayed. */
+  matchedAnew?: string
+  subtitleSourceUnknown?: boolean
 }
 
 /** Why discover's page is not there: no TMDB id, no TMDB key, TMDB does not know it, TMDB did not answer; "" when it is. */
@@ -1351,6 +1354,10 @@ export type SubtitleItem = {
   found?: SubtitleCandidate | null
   asked: boolean
   original?: string
+  /** The day (YYYY-MM-DD) the title was last seen matched to another film. */
+  matchedAnew?: string
+  /** A subtitle that stayed then: what it was found by was not kept. */
+  subtitleSourceUnknown?: boolean
 }
 
 export type SubtitleLanguage = { tag: string; name: string; has: number; total: number }

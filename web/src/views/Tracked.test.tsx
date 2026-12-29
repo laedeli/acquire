@@ -263,6 +263,19 @@ describe('the details of an episode row', () => {
   test('say nothing of it where the server sent none', () => {
     expect(facts(target('a', 'missing', { detail: 'gone' }))).not.toContain('searched from')
   })
+  test('say `matched anew` with its day alone, and the source of an older subtitle', () => {
+    const items = detailItems(target('a', 'held', { matchedAnew: '2026-12-20', subtitleSourceUnknown: true }))
+    expect(items.map((f) => [f.name, f.value])).toEqual([['matched anew', '2026-12-20'], ['source of subtitle', 'unknown']])
+    const seen = facts(target('a', 'held', { matchedAnew: '2026-12-20' })).replace(/<[^>]*>/g, ' ')
+    expect(seen).toContain('matched anew')
+    expect(seen).not.toMatch(/\d{2}:\d{2}/)
+    expect(seen).not.toContain('source of subtitle')
+  })
+  test('say neither of a title not matched anew', () => {
+    const html = facts(target('a', 'held'))
+    expect(html).not.toContain('matched anew')
+    expect(html).not.toContain('source of subtitle')
+  })
 })
 
 describe('the newest grabs of a target', () => {

@@ -104,6 +104,8 @@ export function makeTracked(spec: TrackedSpec, hits: DiscoverHit[], requests: Ma
     })
   }
   if (spec.kind === 'movie') targets.push(target(spec.id, null, 1, spec.movie ?? 'held', NOW - 200 * DAY, seed))
+  // (d) was matched to another film in the catalog, its subtitle from before the ids were kept
+  if (spec.id === 'movie:2003') Object.assign(targets[0], { matchedAnew: day(NOW - 3 * DAY), subtitleSourceUnknown: true })
   seasons.sort((a, b) => (a.season === 0 ? -1 : b.season === 0 ? 1 : 0) || b.season - a.season)
   seasons.sort((a, b) => (a.season === 0 ? 1 : b.season === 0 ? -1 : b.season - a.season))
   const read = seasons.filter((s) => s.read)

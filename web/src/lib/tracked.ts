@@ -283,11 +283,13 @@ export const hasDetails = (t: TrackedTarget) => detailItems(t).length > 0 || (t.
  * term not said again where the row's status says it, nor the number of releases found where the column has it —; a
  * reason with no code (or one this list has no term for) is its sentence.
  */
-export function detailItems(t: TrackedTarget): { name: string; value: string; date?: string }[] {
+export function detailItems(t: TrackedTarget): { name: string; value: string; date?: string; day?: boolean }[] {
   const cause = causeFacts(t.cause, { id: 'reason', name: W.details.reason }, [targetStatusText(t.status)], t.releases != null ? ['releasesFound'] : [])
   return [
     ...(t.searchedFrom ? [{ name: words.requests.facts.searchedFrom, value: t.searchedFrom, date: t.searchedFrom }] : []),
     ...(cause ? cause.map((f) => ({ name: f.name, value: f.value })) : t.detail ? [{ name: W.details.reason, value: t.detail }] : []),
     ...(t.bestRelease ? [{ name: W.details.bestRelease, value: t.bestRelease }] : []),
+    ...(t.matchedAnew ? [{ name: words.subtitles.facts.matchedAnew, value: t.matchedAnew, date: t.matchedAnew, day: true }] : []),
+    ...(t.subtitleSourceUnknown ? [{ name: words.subtitles.facts.subtitleSource, value: words.subtitles.values.unknown }] : []),
   ]
 }

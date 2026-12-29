@@ -46,10 +46,12 @@ export function DateOrEmpty({ value, read, relative = false, time = false, day =
 
 /**
  * A row's details as facts: each one's name and value, and a fact with a `date` (a moment the server sent) drawn as that
- * moment with its time of day. The console computes and compares nothing of it.
+ * moment with its time of day, or, marked `day`, as the day alone. The console computes and compares nothing of it.
  */
-export function DatedFacts({ items, read }: { items: { name: string; value: string; date?: string }[]; read: string }) {
-  return <Facts items={items.map((f) => ({ ...f, value: f.date ? <DateOrEmpty value={f.date} read={read} time /> : f.value }))} />
+export function DatedFacts({ items, read }: { items: { name: string; value: string; date?: string; day?: boolean }[]; read: string }) {
+  return (
+    <Facts items={items.map((f) => ({ ...f, value: f.date ? <DateOrEmpty value={f.date} read={read} time={!f.day} day={f.day} /> : f.value }))} />
+  )
 }
 
 /** A day as the date cell reads it: `YYYY-MM-DD` as it is, midnight UTC (fraction zeros allowed) as its first ten characters; any other value as it is. */

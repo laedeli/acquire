@@ -1071,9 +1071,13 @@ export const words = {
       reported: 'reported',
       original: 'original',
       added: 'added',
+      // of a title the catalog matched to another film, on its page too: the day it was seen, and a subtitle that stayed
+      // because what it was found by was not kept
+      matchedAnew: 'matched anew',
+      subtitleSource: 'source of subtitle',
     },
     /** The values the flags take: shown only where they are set. */
-    values: { matches: 'matches', yes: 'yes', traditional: 'traditional' },
+    values: { matches: 'matches', yes: 'yes', traditional: 'traditional', unknown: 'unknown' },
     /** The fixed lists of a row's facts, by the server's value. */
     retry: { same: 'same version', another: 'another version', none: 'none' },
     origin: { acquire: 'acquire', file: 'file', separately: 'added separately', ai: 'AI' },
