@@ -63,9 +63,10 @@ const (
 type subtitleWork struct {
 	client *opensubtitles.Client
 	wake   chan struct{}
-	pass   sync.Mutex // one pass at a time
+	pass   sync.Mutex    // one pass at a time
+	pause  time.Duration // between two titles of a pass
 
-	mu        sync.Mutex
+	mu       sync.Mutex
 	langs     []string              // the languages in use
 	langsFrom SubtitleLanguagesFrom // where they are set
 	langsAt   time.Time
@@ -75,7 +76,7 @@ type subtitleWork struct {
 }
 
 func newSubtitleWork(c *opensubtitles.Client) *subtitleWork {
-	return &subtitleWork{client: c, wake: make(chan struct{}, 1)}
+	return &subtitleWork{client: c, wake: make(chan struct{}, 1), pause: subtitlePause}
 }
 
 // SubtitleSettings are the subtitle settings the console edits: whether the
@@ -259,7 +260,7 @@ func (s *Service) SubtitlePass(ctx context.Context) {
 			return
 		}
 		if i > 0 {
-			if sleep(ctx, subtitlePause) != nil {
+			if sleep(ctx, s.subs.pause) != nil {
 				return
 			}
 		}

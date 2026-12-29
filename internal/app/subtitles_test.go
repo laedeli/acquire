@@ -244,6 +244,7 @@ func newSubtitleRig(t *testing.T, budget int) *subtitleRig {
 	r.svc = New(cfg, st, nil, katalog.New(srv.URL, srv.URL, nil), nil, nil, nil)
 	r.svc.subs.client = opensubtitles.New(opensubtitles.Config{BaseURL: r.src.srv.URL + "/api/v1", APIKey: "k",
 		Username: "u", Password: "p", UserAgent: "acquire v0.5.0", MinInterval: time.Millisecond, HTTPClient: r.src.srv.Client()})
+	r.svc.subs.pause = 0 // a pass of many titles takes no minutes
 	return r
 }
 
