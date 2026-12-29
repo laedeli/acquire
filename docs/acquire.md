@@ -1654,7 +1654,9 @@ pick, in the one answer of `GET /api/library/items/{id}/subtitles`:
 `externalIds` for a movie; `seriesExternalIds`, `seasonNumber` and
 `episodeNumber` for an episode. A catalog whose answer has no ids changes
 nothing here, and neither does the answer for an episode that another
-episode's file covers, which has that one's ids.
+episode's file covers, which has that one's ids. An answer that has a TVDB id
+alone changes nothing either: acquire keeps the IMDb and TMDB ids it has and
+searches by them.
 
 Where the old ids and the new both have a TMDB id, it alone says which film or
 series it is: the same TMDB id with another IMDb id is the same film, and the
@@ -1679,9 +1681,11 @@ another one in its place is a change. Then:
 
 The title's page and its subtitle rows show **matched anew** with the day.
 
-A title that takes a subtitle is read at least once a week, also with nothing
-left to search or download. Such a reading, like a removal that is tried
-again, comes after the titles with something to search.
+A title that takes a subtitle is read about once a week, also with nothing
+left to search or download. A pass takes 20 titles: those with something to
+search first, then the removals due, then these, so with much to do they come
+later. A weekly reading that fails is tried again after the waits of a
+removal, behind those not tried yet.
 
 A list of versions says which ids it was searched by, and a pick sends them
 back. When the title is matched to another film since, the pick is refused —
