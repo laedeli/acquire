@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -382,6 +383,10 @@ func (s *Service) spendSubtitleBudget(ctx context.Context, set SubtitleSettings,
 		if _, had := s.hasSubtitles(cat, langs)[k.Language]; had || !t.Attachable {
 			continue
 		}
+		// the match may be gone by now: dropped, as the title is matched anew
+		if w, werr := s.st.SubtitleWantOf(ctx, k); werr != nil || w.State != store.SubtitleFound || !bytes.Equal(w.Found, m.Want.Found) {
+			continue
+		}
 		err = s.attachCandidate(ctx, t, k.Language, c, "auto")
 		var qe *opensubtitles.QuotaError
 		var down *unavailableError
@@ -410,11 +415,16 @@ func (s *Service) forgetIfGone(ctx context.Context, itemID string, err error) bo
 }
 
 // readSubtitleCatalog asks the catalog what the title has and records it: the
-// version a subtitle is attached to, the languages it has a full subtitle in,
-// and its original's fingerprint, read once.
+// ids it has now (matchSubtitleTitle), the version a subtitle is attached to,
+// the languages it has a full subtitle in, and its original's fingerprint,
+// read once.
 func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle, langs []string) (katalog.ItemSubtitles, store.SubtitleTitle, error) {
 	fingerprint := t.Sum64 == "" && t.OriginalNote == ""
 	cat, err := s.kc.ItemSubtitles(ctx, t.ItemID, fingerprint)
+	if err != nil {
+		return katalog.ItemSubtitles{}, t, err
+	}
+	cat, t, again, err := s.matchSubtitleTitle(ctx, t, cat, langs)
 	if err != nil {
 		return katalog.ItemSubtitles{}, t, err
 	}
@@ -444,6 +454,11 @@ func (s *Service) readSubtitleCatalog(ctx context.Context, t store.SubtitleTitle
 	}
 	if err := s.st.SetSubtitleCatalog(ctx, t.ItemID, rec); err != nil {
 		return katalog.ItemSubtitles{}, t, err
+	}
+	if again { // one could not be taken off: the title is read again, whatever it has
+		if err := s.st.ReadSubtitleTitleAgain(ctx, t.ItemID); err != nil {
+			return katalog.ItemSubtitles{}, t, err
+		}
 	}
 	t.Attachable, t.NotAttachable, t.VersionID = rec.Attachable, rec.NotAttachable, rec.VersionID
 	return cat, t, nil
@@ -604,6 +619,7 @@ func (s *Service) searchSubtitles(ctx context.Context, d store.DueSubtitle, set 
 	if len(want) == 0 {
 		return 0, 0, nil
 	}
+	ids := t.IDs()
 	results, err := s.searchResults(ctx, subtitleQuery(t, want))
 	if err != nil {
 		next := time.Now().Add(subtitleFailWait)
@@ -621,14 +637,14 @@ func (s *Service) searchSubtitles(ctx context.Context, d store.DueSubtitle, set 
 		if len(ranked) > 0 && ranked[0].Best {
 			found++
 			_ = s.st.RecordSubtitleSearch(ctx, k, store.SubtitleSearchOutcome{State: store.SubtitleFound, Found: ranked[0],
-				Versions: usable(ranked), Detail: foundDetail(ranked)})
+				Versions: usable(ranked), Detail: foundDetail(ranked), IDs: &ids})
 			continue
 		}
 		none++
 		next := time.Now().Add(notFoundWait(w.Searches))
 		trouble, detail := notFoundWords(ranked)
 		_ = s.st.RecordSubtitleSearch(ctx, k, store.SubtitleSearchOutcome{State: store.SubtitleNotFound, Trouble: trouble,
-			Detail: detail, Next: &next})
+			Detail: detail, Next: &next, IDs: &ids})
 	}
 	return found, none, nil
 }
@@ -812,8 +828,9 @@ func (s *Service) attachCandidate(ctx context.Context, t store.SubtitleTitle, la
 	case c.AITranslated || c.MachineTranslated:
 		kind = "ai"
 	}
+	ids := t.IDs()
 	if err := s.st.RecordSubtitleAttached(ctx, k, store.SubtitleAttached{SubtitleID: res.Subtitle.ID, FileID: c.FileID,
-		Release: c.Release, Match: c.Match, Preview: preview(text, subtitlePreviewCues), How: how, Kind: kind}); err != nil {
+		Release: c.Release, Match: c.Match, Preview: preview(text, subtitlePreviewCues), How: how, Kind: kind, IDs: &ids}); err != nil {
 		return err
 	}
 	s.subtitleProblem("") // the account and the catalog work

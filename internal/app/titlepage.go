@@ -111,6 +111,32 @@ type TrackedTarget struct {
 	Cause        *store.TargetCause `json:"cause,omitempty"`
 	HeldPlayable bool               `json:"heldPlayable"`
 	Grabs        []TrackedGrab      `json:"grabs,omitempty"`
+	// MatchedAnew and SubtitleSourceUnknown are of the item whose file the
+	// target holds, as the subtitles list says them (SubtitleItem).
+	MatchedAnew           string `json:"matchedAnew,omitempty"`
+	SubtitleSourceUnknown bool   `json:"subtitleSourceUnknown,omitempty"`
+}
+
+// matchedAnewOf says on the page's targets (out, in rows' order) which hold an
+// item that was matched anew. The page is drawn without it where it can't be
+// read, never failed for it.
+func (s *Service) matchedAnewOf(ctx context.Context, rows []store.TargetRow, out []TrackedTarget) {
+	var items []string
+	for _, r := range rows {
+		if r.HeldItemID != "" && r.HeldVia == "" {
+			items = append(items, r.HeldItemID)
+		}
+	}
+	anew, err := s.st.SubtitlesMatchedAnew(ctx, items)
+	if err != nil {
+		log.Printf("acquire: a title's page: which of it was matched anew: %v", err)
+		return
+	}
+	for i, r := range rows {
+		if m, ok := anew[r.HeldItemID]; ok && r.HeldVia == "" {
+			out[i].MatchedAnew, out[i].SubtitleSourceUnknown = m.Day, m.SourceUnknown
+		}
+	}
 }
 
 // TrackedGrab is one of a target's newest grabs.
@@ -173,6 +199,7 @@ func (s *Service) TrackedTitleByID(ctx context.Context, id string, by Requester,
 		}
 	}
 	out.Targets = trackedTargets(targets, progress, grabs, s.searchStarts(ctx, id))
+	s.matchedAnewOf(ctx, targets, out.Targets)
 
 	var listed []tmdb.SeasonInfo
 	switch {

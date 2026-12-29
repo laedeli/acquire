@@ -179,6 +179,11 @@ type SubtitleItem struct {
 	Found      *subtitles.Candidate `json:"found,omitempty"`
 	Asked      bool                 `json:"asked"`
 	Original   string               `json:"original,omitempty"`
+	// MatchedAnew is the day (YYYY-MM-DD, UTC) the title was last seen matched
+	// to another film; SubtitleSourceUnknown a subtitle that stayed then, as
+	// acquire kept no ids of what it was found by.
+	MatchedAnew           string `json:"matchedAnew,omitempty"`
+	SubtitleSourceUnknown bool   `json:"subtitleSourceUnknown,omitempty"`
 }
 
 // tabStates are the stored states a tab is made of.
@@ -227,6 +232,10 @@ func (s *Service) subtitleItem(r store.SubtitleRow, rank map[store.SubtitleKey]i
 	}
 	if r.OriginalNote != "" {
 		it.Original = r.OriginalNote
+	}
+	if r.MatchedAnewAt != nil {
+		it.MatchedAnew = r.MatchedAnewAt.UTC().Format("2006-01-02")
+		it.SubtitleSourceUnknown = w.SubtitleID != "" && w.IDs == nil && w.AttachedHow == "auto" && w.Match != subtitles.MatchFile
 	}
 	if len(w.Found) > 0 {
 		var c subtitles.Candidate
@@ -440,6 +449,10 @@ func (s *Service) SearchSubtitleTitle(ctx context.Context, k store.SubtitleKey) 
 	if _, t, err = s.readSubtitleCatalog(ctx, t, langs); err != nil {
 		return SubtitleSearch{}, err
 	}
+	// again: the reading can have taken one off, whose file is not offered
+	if w, err = s.st.SubtitleWantOf(ctx, k); err != nil {
+		return SubtitleSearch{}, err
+	}
 	out := SubtitleSearch{Source: opensubtitles.Name, ItemID: t.ItemID, Title: t.Title, Language: k.Language, Name: subtitles.Name(k.Language),
 		Hash: t.Sum64 != "", Release: t.Release, Original: t.OriginalNote, Candidates: []subtitles.Candidate{}}
 	if t.Kind == "episode" {
@@ -473,14 +486,29 @@ func (s *Service) PickSubtitle(ctx context.Context, k store.SubtitleKey, c subti
 	if err != nil {
 		return err
 	}
-	before, err := s.st.SubtitleWantOf(ctx, k)
-	if err != nil {
+	if _, err := s.st.SubtitleWantOf(ctx, k); err != nil {
 		return err
 	}
 	if ok, how := subtitles.Serves(c.Language, "", k.Language); !ok || c.FileID == 0 {
 		return fmt.Errorf("that version isn't a %s subtitle", subtitles.Name(k.Language))
 	} else {
 		c.Traditional, c.Tag = how == "hant", subtitles.TagOf(c.Language)
+	}
+	// the catalog asked first: what was found before may be another film's
+	langs, _, err := s.SubtitleLanguages(ctx)
+	if err != nil {
+		return err
+	}
+	was := t.IDs()
+	if _, t, err = s.readSubtitleCatalog(ctx, t, langs); err != nil {
+		return err
+	}
+	if was.Changed(t.IDs()) {
+		return errors.New("this title is matched anew: search again")
+	}
+	before, err := s.st.SubtitleWantOf(ctx, k)
+	if err != nil {
+		return err
 	}
 	if !t.Attachable {
 		return fmt.Errorf("this title can't take a subtitle right now: %s", t.NotAttachable)

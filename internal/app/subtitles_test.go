@@ -37,6 +37,9 @@ type subtitleCatalog struct {
 	down      bool              // answer every call 503
 	contents  map[string]string // the text of each subtitle attached, by its id
 	fingerRea int               // fingerprint reads
+	reads     map[string]int    // reads of a title's subtitles, by item
+	keeps     map[string]bool   // answer 503 to the removal of these
+	held      func()            // run once, after an answer about a title is made and before it is sent
 }
 
 type catalogTitle struct {
@@ -45,10 +48,12 @@ type catalogTitle struct {
 	original   *katalog.Original
 	note       string
 	name       katalog.ItemName
+	ids        map[string]any // the ids and numbers the seam says with the title's subtitles
 }
 
 func newSubtitleCatalog() *subtitleCatalog {
-	return &subtitleCatalog{langs: []string{"en", "de", "zh"}, titles: map[string]*catalogTitle{}, contents: map[string]string{}}
+	return &subtitleCatalog{langs: []string{"en", "de", "zh"}, titles: map[string]*catalogTitle{}, contents: map[string]string{},
+		reads: map[string]int{}}
 }
 
 func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
@@ -87,6 +92,9 @@ func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
 				if !ti.attachable {
 					answer["versionId"], answer["reason"] = nil, "the title has no package in the library"
 				}
+				for k, v := range ti.ids {
+					answer[k] = v
+				}
 				if r.URL.Query().Get("fingerprint") == "true" {
 					c.fingerRea++
 					answer["original"] = ti.original
@@ -94,7 +102,15 @@ func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
 						answer["originalNote"] = ti.note
 					}
 				}
-				_ = json.NewEncoder(w).Encode(answer)
+				c.reads[id]++
+				body, _ := json.Marshal(answer)
+				if held := c.held; held != nil {
+					c.held = nil
+					c.mu.Unlock()
+					held()
+					c.mu.Lock()
+				}
+				_, _ = w.Write(body)
 			case http.MethodPost:
 				var req katalog.AttachRequest
 				_ = json.NewDecoder(r.Body).Decode(&req)
@@ -120,6 +136,11 @@ func (c *subtitleCatalog) server(t *testing.T) *httptest.Server {
 				w.WriteHeader(http.StatusCreated)
 				_ = json.NewEncoder(w).Encode(map[string]any{"itemId": id, "created": true, "subtitle": sub})
 			case http.MethodDelete:
+				if c.keeps[parts[5]] {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = io.WriteString(w, `{"error":"the catalog is starting"}`)
+					return
+				}
 				c.detached = append(c.detached, parts[5])
 				kept := ti.subs[:0]
 				for _, s := range ti.subs {
